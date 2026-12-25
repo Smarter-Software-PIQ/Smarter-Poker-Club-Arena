@@ -39,6 +39,7 @@ export default function ClubApplicantsPage() {
       </nav>
       <ArenaWorkspaceHeader
         area="operations"
+        layout="player-management"
         title="Applicants"
         context={clubContext(clubId)}
         summary="Review Requests To Join This Club."

@@ -1,0 +1,3 @@
+# tests/the-second-club-owner-welcome-is-retired.law.test.ts
+
+Dan, 2026-12-19: remove the second 10-minute auto-send club owner Messenger welcome so only the first immediate downline welcome is ever sent. Pins that `fn_deliver_club_messenger_welcome` never queues `club_messenger_owner_followups` while keeping the `'downline'` send and `fn_ca_is_cert_account` guard, that `fn_dispatch_club_owner_welcomes` cancels any pending follow-ups without calling `fn_send_club_welcome_text`, that `fn_save_club_owner_welcome_message` refuses saves, and that `ClubWelcomeMessagePage.tsx` does not offer the retired second message option.

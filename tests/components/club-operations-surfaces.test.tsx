@@ -273,6 +273,20 @@ function mountWorkspace(kind: 'finance' | 'control') {
 }
 
 describe('the finance sub-workspace reads its own group', () => {
+  it.each(['finance', 'control'] as const)(
+    'keeps all %s section links on the current workspace',
+    async (kind) => {
+      const { container } = mountWorkspace(kind);
+      await screen.findByRole('button', { name: 'Refresh Club Readings' });
+      const workspace = container.querySelector('[data-lobby-view="compact"]');
+      const jumpLinks = workspace?.querySelectorAll('nav a[href^="#"]');
+      expect(jumpLinks?.length).toBeGreaterThan(1);
+      for (const link of Array.from(jumpLinks ?? [])) {
+        expect(workspace?.querySelector(link.getAttribute('href')!)).toBeTruthy();
+      }
+    }
+  );
+
   it('keeps cached finance readings visibly stale after a failed refresh', async () => {
     rpcMock.mockResolvedValueOnce({ data: payload(), error: null });
     mountWorkspace('finance');

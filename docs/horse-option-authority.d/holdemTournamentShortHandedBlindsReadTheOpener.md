@@ -66,3 +66,7 @@ Newly wrong, restricted view, 52: by the audit's own price the option's action i
 ## Tests
 
 `server/src/engine/aHoldemTournamentShortHandedBlindsReadTheOpener.law.test.ts` (off identity in every neighbouring option state including the predecessor, cause (1) and its fix with the exploit read null, the two-standard-error gate, cause (2) and its fix, the crossing checked independently against the solved grid, stand-aside after the raise-defence options, determinism, cost, no unshown card). League development cards `hu_holdem_tournament_short_handed_reads_opener_{10,18,30}bb`, `human_hu_short_handed_reads_opener_vs_{minraise,premiums}_{10,18,30}bb`, `sng3_holdem_tournament_short_handed_reads_opener_{15,25}bb`.
+
+## Off Status
+
+- Off status: dead. Its one grade failed B2, B2b, B3 and B3h. Read the pooled priors; a successor reads the people table under a new name.

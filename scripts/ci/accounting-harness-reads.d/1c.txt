@@ -1,0 +1,6 @@
+scripts/ci/test-full-session-hands-postgres.py
+scripts/verification-harness/horse-legacy-test-learning-purge.py
+supabase/migrations/20261120014240_every_horse_dealt_hole_cards_are_kept_for_audit.sql
+tests/fixtures/cash-source-compatibility/regression.sql
+tests/fixtures/club-data-fact-db/scenario.sql
+tests/fixtures/union-pnl-blocked-resolution/captured-preimages.sql

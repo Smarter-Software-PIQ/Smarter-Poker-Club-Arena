@@ -102,6 +102,34 @@ describe('seated appearance uses the private source signal', () => {
       aura: 'aura-fire',
     });
   });
+  it('coalesces signals during a delayed read without caching or painting the superseded row', async () => {
+    let finish!: (reply: unknown) => void;
+    model.pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const change = vi.fn();
+    renderHook(() => useSeatedProfileSync(T, [A], change));
+    await flush();
+    expect(model.reads).toEqual([[A]]);
+    model.pending = null;
+    model.rows = [
+      { ...row('/new.webp'), equipped_frame: 'frame-slate', equipped_aura: 'aura-mist' },
+    ];
+    act(() => {
+      model.options.onPayload({ payload: { user_id: A } });
+      model.options.onPayload({ payload: { user_id: A } });
+    });
+    await act(async () => finish({ data: [row('/old.webp')], error: null }));
+    await flush();
+    expect(model.reads).toEqual([[A], [A]]);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledWith({
+      userId: A,
+      avatar: '/new.webp',
+      frame: 'frame-slate',
+      aura: 'aura-mist',
+    });
+  });
   it('reports live only after a subscribed channel and successful authoritative read', async () => {
     model.error = new Error('permission refused');
     const { result } = renderHook(() => useSeatedProfileSync(T, [A], vi.fn()));

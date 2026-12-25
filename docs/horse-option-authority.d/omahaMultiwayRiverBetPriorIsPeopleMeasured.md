@@ -71,3 +71,12 @@ The value-only cards do not move because a never-bluffer's shown record is value
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 868; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm MW vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm MW vs off; replayed 2697 of 2697
 - Note (2026-11-27): arm MW = omahaPeoplePriorCountsHiddenBets + omahaTurnFacingBetPriorIsLineSplit + omahaHiddenBetsArePricedAsGiveUps + this option, opponent memory off (no record of any bettor); the arm without this option (BASE) gives: - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm BASE vs off; replayed 869 of 869 / - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm BASE vs off; replayed 2697 of 2697
+
+## Note 2026-12-21: The Opponent Memory Of This Grade
+
+Written by the PLO lane (lead-24 worker replayaudit24). It changes no verdict line above; the lead rules on verdicts. Record: `docs/horse-root-causes.d/a-grade-did-not-say-which-memory-it-replayed.md`.
+
+- Memory its grade decided from: one pooled memory of every people hand before the decision, whichever Horse decides (no live Horse holds it).
+- Read again on seen hands (people cash hands Nov 22 to Dec 21 2026, 173,613 Horse decisions, today's switches, production against production without this option, changes that repeat over 15 seeds): changed decisions 6 with the pooled memory and no lifetime profile (how the lane's guard replays ran until this date), 6 with what a live Horse holds (his own view restarted at every engine boot, the opponents' lifetime profiles, the shown-bet records, the published settings); 6 are the same, 0 disappear, 0 appear, 0 become another action.
+- Chips against people per changed decision, from the decision on: -32.0 bb (one decision) then, -32.0 bb (one decision) now; without the most frequent person none valued then, none valued now; against Horses -16.8 bb (one decision) now.
+- Finding: **STANDS (too few to value)**. Six changes in 30 days.

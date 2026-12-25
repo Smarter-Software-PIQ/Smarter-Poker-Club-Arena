@@ -452,6 +452,7 @@ describe('Wave 6A behavioral hardening', () => {
         tournamentId: 't-freeze',
         phase: 'counting_down',
         endsAtMs: extendedEnd,
+        totalSeconds: 60,
         cost: 20,
         chips: 10000,
       });
@@ -590,7 +591,10 @@ describe('Wave 6A behavioral hardening', () => {
           const chain: any = {
             select: () => chain,
             eq: () => chain,
-            maybeSingle: async () => ({ data: { diamond_cost: nextPrice }, error: null }),
+            maybeSingle: async () => ({
+              data: { diamond_cost: nextPrice, diamond_cost_without_vip: nextPrice * 3 },
+              error: null,
+            }),
           };
           return chain;
         }
@@ -598,24 +602,26 @@ describe('Wave 6A behavioral hardening', () => {
       });
 
       const cache = createTimeBankCache();
-      expect(await cache.readDiamondCost()).toBe(1);
+      expect(await cache.readDiamondCost(true)).toBe(1);
+      // One read answers both viewers: the row carries both prices.
+      expect(await cache.readDiamondCost(false)).toBe(3);
       expect(pricingCalls).toBe(1);
 
       // Within 5-minute TTL: returns cached value without querying.
       vi.advanceTimersByTime(299_000);
       nextPrice = 2;
-      expect(await cache.readDiamondCost()).toBe(1);
+      expect(await cache.readDiamondCost(true)).toBe(1);
       expect(pricingCalls).toBe(1);
 
       // Past 5-minute TTL: re-queries and picks up updated price.
       vi.advanceTimersByTime(2_000);
-      expect(await cache.readDiamondCost()).toBe(2);
+      expect(await cache.readDiamondCost(true)).toBe(2);
       expect(pricingCalls).toBe(2);
 
       // Thrown error past TTL returns null without rejecting.
       vi.advanceTimersByTime(301_000);
       shouldThrow = true;
-      await expect(cache.readDiamondCost()).resolves.toBeNull();
+      await expect(cache.readDiamondCost(true)).resolves.toBeNull();
     });
   });
 

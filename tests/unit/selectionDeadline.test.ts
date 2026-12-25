@@ -12,7 +12,7 @@ import ts from 'typescript';
 function actualSelector(
   options: Record<string, unknown>,
   read: () => Promise<unknown>,
-  poll: (operation: () => Promise<unknown>) => Promise<void>,
+  poll: (operation: () => Promise<unknown>, timeout: number) => Promise<void>,
   classification = { verdict: 'absent', inScope: 0, runningShape: 0 }
 ) {
   const source = readFileSync('tests/e2e/production-live-table-realtime.spec.ts', 'utf8');
@@ -43,7 +43,9 @@ function actualSelector(
     MTT_HUD_LEVEL_CAP_MS: 1000,
     HUD_DISCOVERY_CANDIDATE_LIMIT: 32,
     expect: {
-      poll: (operation: () => Promise<unknown>) => ({ toBeGreaterThan: () => poll(operation) }),
+      poll: (operation: () => Promise<unknown>, config: { timeout: number }) => ({
+        toBeGreaterThan: () => poll(operation, config.timeout),
+      }),
     },
     classifyMissingTournamentSubject: () => classification,
     healthyRunningTable: (_health: unknown, _id: unknown, _format: unknown) => ({}),
@@ -55,9 +57,15 @@ function actualSelector(
     orderByEndurance: (tables: unknown) => tables,
   };
   const selector = new Function(...Object.keys(globals), js)(...Object.values(globals));
-  return () => selector({}, 'sng', { attach: vi.fn() }, { deadline: 90000, ...options });
+  return () =>
+    selector(
+      {},
+      'sng',
+      { attach: vi.fn(), timeout: 390000, setTimeout: vi.fn() },
+      { deadline: 90000, ...options }
+    );
 }
-const emptyHealth = { tableLiveness: [] };
+const emptyHealth = { tableLiveness: [], maintenance: { schedule: { frequency: 'three-hourly' } } };
 const occupiedHealth = {
   tableLiveness: [{ tableId: 't', gameFormat: 'sng', clubId: 'club', seated: 2, dealable: 2 }],
 };
@@ -295,3 +303,41 @@ it('preserves non-timeout refusal even when the deadline expires', async () => {
     )
   ).rejects.toBe(error);
 });
+
+it.each([
+  [true, [], 240_000, 330_000],
+  [false, [], 240_000, 90_000],
+  [true, ['previous'], 240_000, 90_000],
+  [true, [], 0, 90_000],
+] as const)(
+  'only a first explicit admission can use a real start lead (%s, %j, %i)',
+  async (naturalStarts, excludeTableIds, lead, budget) => {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const nextStartLeadMs = vi.fn(async () => lead);
+      const observed = vi.fn();
+      const select = actualSelector(
+        { deadline: 390_000, naturalStarts, excludeTableIds, boardReader: { nextStartLeadMs } },
+        async () => emptyHealth,
+        async (_operation, timeout) => {
+          observed(timeout);
+          throw new Error('no admission');
+        }
+      );
+      await expect(select()).rejects.toMatchObject({ name: 'AbsentCertifiableSubject' });
+      expect(observed).toHaveBeenCalledWith(budget);
+      if (naturalStarts && !excludeTableIds.length)
+        expect(nextStartLeadMs).toHaveBeenCalledWith(
+          'sng',
+          ['club', 'union'],
+          emptyHealth.maintenance.schedule,
+          90_000
+        );
+      expect(nextStartLeadMs).toHaveBeenCalledTimes(
+        naturalStarts && !excludeTableIds.length ? 1 : 0
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }
+);

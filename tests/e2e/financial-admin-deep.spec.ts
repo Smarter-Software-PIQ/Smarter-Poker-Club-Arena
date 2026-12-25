@@ -26,7 +26,7 @@ type LinkedConsole = Readonly<{
   root: string;
   /** #SmarterDesign (Dan 2026-11-27): a routed page section prints in the
    *  arena workspace's thin chrome case, not the painted console. */
-  chassis?: 'arena';
+  chassis: 'arena';
 }>;
 
 const LINKED_CONSOLES: readonly LinkedConsole[] = [
@@ -42,6 +42,7 @@ const LINKED_CONSOLES: readonly LinkedConsole[] = [
     relativeUrl: `rate-audit?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Rate Audit Trail',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Agent Portal',
@@ -178,9 +179,10 @@ async function visibleRoot(page: Page, selector: string): Promise<Locator> {
  * .law.test.ts). The rim moved and these checks kept reading ::before, which
  * is `content: none` and answers "none". Pinned by
  * tests/a-chrome-case-proof-reads-where-the-rim-is-painted.law.test.ts. */
-async function chromeCaseRim(frame: Locator): Promise<string> {
-  return frame.evaluate((element) => getComputedStyle(element).borderImageSource);
-}
+// A wallet scope change can replace a visible case while a style is being
+// read. A detached element reports an empty computed style. Assert the live
+// locator's own border image for all three surfaces.
+const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/;
 
 /** A console page off the table (PR #12299, 2026-11-28): SpadeConsole renders in
  *  its #SmarterDesign skin, a thin chrome case whose rim is the smarterdesign
@@ -191,23 +193,19 @@ async function expectSpadeConsoleCase(root: Locator): Promise<void> {
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('data-console-skin', 'smarterdesign');
   await expect(frame.locator('.sc__head').first()).toBeVisible();
-  expect(await chromeCaseRim(frame)).toContain(
-    '/assets/club-buttons/console/smarterdesign-v1/chrome-case'
-  );
+  await expect(frame).toHaveCSS('border-image-source', SPADE_RIM);
 }
 
 /** The arena chrome case: its rim is the chrome-case art laid by border-image. */
 async function expectArenaCase(root: Locator): Promise<void> {
   const page = root.locator('.arena-case:visible').first();
   await expect(page).toBeVisible();
-  expect(await chromeCaseRim(page)).toContain('chrome-case');
+  await expect(page).toHaveCSS('border-image-source', /chrome-case/);
   // The shared console keeps its title classes inside the arena's chrome case.
   // Prove the nested skin and its real rim, rather than banning that title.
   for (const console of await root.locator('.sc:visible').all()) {
     await expect(console).toHaveAttribute('data-console-skin', 'smarterdesign');
-    expect(await chromeCaseRim(console)).toContain(
-      '/assets/club-buttons/console/smarterdesign-v1/chrome-case'
-    );
+    await expect(console).toHaveCSS('border-image-source', SPADE_RIM);
   }
 }
 
@@ -349,6 +347,9 @@ async function expectLinkedConsoleOutcome(page: Page, route: LinkedConsole): Pro
       await expect(page.getByText('Dispute Docket Unavailable', { exact: true })).toHaveCount(0);
       break;
     case 'Rate Audit Trail':
+      await expect(page.getByRole('region', { name: 'Rate Changes' })).toHaveClass(
+        /\barena-case\b/
+      );
       await expect(page.getByRole('group', { name: 'Rate Type' })).toBeVisible();
       await expect(page.getByRole('group', { name: 'Reading Window' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);

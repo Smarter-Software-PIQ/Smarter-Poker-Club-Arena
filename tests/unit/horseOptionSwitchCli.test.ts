@@ -1089,8 +1089,23 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       return {
         deps: {
           queryDb,
+          // check 13 runs the snapshot readers on a real tree; here they are stated as run and green
+          runSnapshotReaders: vi.fn(async () => ({
+            ran: true,
+            commit: 'f'.repeat(40),
+            files: ['server/src/x.law.test.ts'],
+            total: 1,
+            passed: 1,
+            failed: [],
+            durationMs: 1,
+          })),
           fetchHealth: vi.fn(async () => healthyEngine()),
-          readFile: vi.fn(() => JSON.stringify({ version: 1, windows: [] })),
+          readFile: vi.fn((p?: string) =>
+            // the two records check 11f refuses without are the real ones; every other file is the old stub
+            /^docs\/horse-(fitted-shades|measured-tables)\.json$/.test(String(p))
+              ? readFileSync(resolve(String(p)), 'utf8')
+              : JSON.stringify({ version: 1, windows: [] })
+          ),
           readFileBuffer: vi.fn(() => Buffer.from(METAUTHORITY_DOC)),
           appendLogLine: vi.fn((file: string, line: string) => loggedLines.push({ file, line })),
           writeStateFile: vi.fn((file: string, text: string) => stateWrites.push({ file, text })),

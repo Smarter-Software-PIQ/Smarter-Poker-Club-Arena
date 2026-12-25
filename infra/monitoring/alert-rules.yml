@@ -123,12 +123,26 @@ groups:
           # 30m covers the floor refilling from 06:00. server/src/services/
           # cashDesignedClosedWindow.ts.
           unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          # A BIG EVENT THAT ENDED IS NOT A LOST SHARD (2026-12-23). The 2026-09-07
+          # threshold was measured on a fleet of hundreds of cash tables. The
+          # floor is now tens of tables and one large tournament is most of them,
+          # so the count fell under 0.4 every time one finished: 59 alert rows in the
+          # six days to 2026-12-23, at the same hours each day, every one but the
+          # last already cleared by itself. The schedule repeats daily, so a count
+          # that is at least 0.6 of the low end of the same two hours yesterday is
+          # the schedule. quantile 0.2, not min, so a cutover's few empty minutes
+          # cannot silence the next day. Replayed on 5-minute dealing-table counts
+          # from hand_history, 2026-12-20 to 12-23: 14 firings became 1. A
+          # simulated hour with no tables was still caught at 21 of 21 start
+          # hours, and one with a fifth of them at 18 of 21 (16 before). No series
+          # from yesterday silences nothing.
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Active table count dropped >60% vs 1h baseline'
+          summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
             {{ $labels.instance }} reports {{ $value }} tables. Baseline was
             much higher. Investigate lobby.promote failures.
@@ -289,6 +303,35 @@ groups:
             release is failing, and engine /health maintenance.unparkedReasons.
             A recovery window is not a fix (CLAUDE.md 10.12): find the failing
             release step and fix that.
+          runbook: docs/runbooks/maintenance-break-fire-drill.md
+
+      # ONE BREAK RAN LONG (2026-12-24).
+      #
+      # The flag is on from the 2-minute announcement to the 5-minute release:
+      # 7 minutes. PlatformFrozenTooOften above reads a 3-hour share, so one
+      # ten-minute freeze (12.6 minutes of flag, share 0.07) is invisible to
+      # it. engine_maintenance_thaws, 2026-12-10 to 12-24: every break froze
+      # 300 s except four, at 488, 606, 617 and 632 s, and none of the four
+      # said anything. Nine minutes without a zero sample is none of the
+      # ordinary breaks and all four of those. A replaced engine leaves a gap,
+      # not a zero, so a cutover does not hide it. No break guard: it is about
+      # the break.
+      - alert: PlatformFreezeRanLong
+        expr: max(min_over_time(poker_maintenance_break_active[9m])) == 1
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The maintenance break has held every table for more than two minutes past its end'
+          description: |
+            A break is announced 2 minutes ahead and lasts 5. This one is still
+            on 9 minutes after its announcement, so nobody can play. Read the
+            newest row of engine_maintenance_thaws: release_target_at is when
+            play resumes, and shifted->'_target_counts' names the deadline
+            family with the most rows to credit. The thaw may start 90 seconds
+            before the end and needs one engine call per batch of the largest
+            family; if they do not all finish by 04:52 of the break, the
+            release is planned late (migration 20261224221502).
           runbook: docs/runbooks/maintenance-break-fire-drill.md
 
       # THE DEPLOY-ROUTE WATCHDOG CAN BE BLIND, AND ON 2026-09-21 IT WAS.
@@ -2054,6 +2097,35 @@ groups:
             pass reaches this in under a minute of passes; check that game's
             cash_cluster_events for the last thing it did.
 
+      # THE FIRST PASS AFTER A BREAK WAS THROWN AWAY (2026-12-25).
+      #
+      # Every rule in this group is muted for six minutes after a break, and
+      # one lost pass is far below ClusterPassErrors' ten. So nothing said
+      # that the first pass after nearly every engine break was cancelled at
+      # the 8 s statement limit: nine times in the 7 breaks from 2026-12-24
+      # 04:10Z to 2026-12-25 01:10Z that show one. A single game's failure is
+      # counted here too, and there were none in the 30 hours measured, so one
+      # is enough. No break guard: it is about the break. A pass inside a
+      # break skips as frozen and counts no error.
+      - alert: ClusterPassLostAfterBreak
+        expr: |
+          sum(increase(poker_cluster_pass_errors_total[5m])) > 0
+          and on() max_over_time(poker_maintenance_break_active[10m]) == 1
+        labels:
+          severity: warning
+          component: cluster
+        annotations:
+          summary: 'A cash table pass failed just after a maintenance break'
+          description: |
+            The controller's pass is one transaction, so when it is cancelled
+            all of its work is lost and no feeder opens and no move is planned
+            until a later pass finishes. Read postgres_logs for sqlstate 57014
+            with fn_cash_clusters_tick_all_uncapped in the context: the first
+            line of the context names the function that was slow. On
+            2026-12-24 it was fn_cash_hourly_feeder_admissible reading every
+            fleet heartbeat because none was recent (migration 20261225011619).
+          runbook: 'docs/runbooks/cash-pass-after-a-break.md'
+
       # Nothing ticks at all while there is work. Distinct from the stall:
       # passes complete, on time, and every one of them fails.
       - alert: ClusterTickingNothing
@@ -3124,10 +3196,27 @@ groups:
       # certificate, no route), PagerDeliveryFailing can say only that
       # deliveries fail. This says why, from the same host, using the probe
       # collect-monitoring-health.sh already runs every minute.
+      #
+      # THREE RULES, ONE NAME (2026-12-18, incidents e2e05fc7 and e3a900aa). The
+      # probe has two ends. When the hosting provider cut engine-01 off for an
+      # unpaid invoice, this alert told the owner smarter.poker was down while
+      # it was serving players. The first rule covers a host that still reaches
+      # and resolves the rest of the internet; the second a host that reaches
+      # nothing; the third a host whose name lookups are broken. They cannot
+      # fire together, and a missing control reading keeps the first rule, so
+      # an unknown never silences the alarm. The shared name keeps one route,
+      # one owner and one incident class.
+      #
+      # THE FIVE MINUTES ARE COUNTED ON EACH READING, NOT ON THE COMBINATION.
+      # With `for: 5m` on the combination, a connection that came back for one
+      # minute in five moved the alarm between rules and restarted both holds,
+      # so a smarter.poker that never answered raised nothing at all.
       - alert: WorldHubUnreachableFromMonitoring
         expr: |
-          smarter_poker_web_health_collect_ok == 0
-        for: 5m
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+        for: 1m
         labels:
           severity: critical
           component: web
@@ -3146,9 +3235,80 @@ groups:
             the registrar parked smarter.poker. Check
             https://rdap.namecheap.com/domain/smarter.poker for the expiration
             date and that the nameservers are ns1/ns2.vercel-dns.com. `connect`
-            or `timeout` with other hosts also failing means engine-01's own
-            network. Alerts are held by Alertmanager and delivered on recovery;
+            or `timeout` here is the path to Vercel: engine-01 reached another
+            outside host in the same run. Alerts are held by Alertmanager and delivered on recovery;
             nothing needs replaying unless the inbox shows gaps afterwards.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_isolated
+        annotations:
+          summary: 'The game server (engine-01), which also runs the monitoring, lost its internet connection for at least 5 minutes. Games cannot run and no alert can leave it. This does not mean smarter.poker is down. If every Hetzner server is dark, check the Hetzner account for an unpaid invoice.'
+          description: |
+            In the same run engine-01 got no answer from smarter.poker or from
+            two control hosts on unrelated networks
+            (smarter_poker_monitoring_host_egress_ok 0), so the fault is on
+            engine-01's side and not at Vercel, the domain or the inbox. The
+            engine cannot reach its database either. This notice can only be
+            delivered once the connection is back. Read the outside view first:
+            EngineUnreachable is written by the database, not by this host. If
+            the Backup host and ca-static.smarter.poker are dark too, it is the
+            provider account: on 2026-12-18 (04:50:53 to about 10:18 Chicago)
+            Hetzner had suspended it for an overdue invoice and restored it
+            automatically within 30 minutes of payment. Do not reboot, rebuild
+            or change the address of a server for that. If only engine-01 is
+            dark, it is that server's network or firewall.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_dns
+        annotations:
+          summary: 'The game server (engine-01) has internet but cannot look up any website name, so no alert can reach the inbox. This does not mean smarter.poker is down.'
+          description: |
+            For at least 5 minutes engine-01 resolved neither smarter.poker nor
+            dns.google (smarter_poker_monitoring_host_dns_ok 0) while the
+            address 1.1.1.1 still answered it. The fault is engine-01's name
+            server configuration or its provider's resolvers, not Vercel and
+            not the smarter.poker registration. The engine reaches its database
+            by name too, so check /health next. Read the resolver state on the
+            host with `resolvectl status` (read-only).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # A PROBE THAT STOPS IS NOT A PROBE THAT PASSES (2026-12-18). Every rule
+      # above reads the last value written. If the collector stops writing it,
+      # that value stays on the board and all of them go quiet or stay lit.
+      - alert: RoadProbeMetricsStale
+        expr: |
+          time() - smarter_poker_web_health_collected_timestamp_seconds > 600
+          or absent(smarter_poker_web_health_collected_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: 'The check that tells whether alerts can reach the inbox has not reported for over ten minutes'
+          description: |
+            collect-monitoring-health.sh writes
+            smarter_poker_web_health.prom every minute on engine-01, before it
+            reads anything else. While it is stale, VercelDeploymentFailed and
+            WorldHubUnreachableFromMonitoring are judging an old reading. Check
+            club-arena-money-health.timer, free space under
+            /var/lib/node-exporter-textfile, and that service's journal.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
   - name: monitoring-canary
@@ -3382,6 +3542,77 @@ groups:
             public.engine_maintenance_thaws (announced_at, release_target_at).
           runbook: 'docs/runbooks/client-errors.md'
 
+      # A PLAYER WHO COULD NOT ENTER IS HEARD (2026-12-24). The Sign Up card
+      # opened with Confirm pushed off a laptop screen. No error was raised, so
+      # it was known only because the player said so. One player with a hidden
+      # Confirm is a fault whatever the count. A quick reopen can be a change of
+      # mind, so it takes three players in ten minutes. The value is how many.
+      - alert: PlayersCouldNotEnterTournament
+        expr: |
+          poker_entry_confirm_hidden_users_10m >= 1
+          or
+          poker_entry_card_reopened_users_10m >= 3
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: '{{ $value }} players may not have been able to enter a tournament in the last 10 minutes'
+          description: |
+            ENTRY_CONFIRM_HIDDEN: the Sign Up card was open with its Confirm
+            button out of view. ENTRY_CARD_REOPENED: the card was closed and
+            opened again within 15 seconds. Read them, with the event and the
+            screen size, with SELECT received_at, user_id, code, app_version,
+            user_agent, context FROM public.client_error_events WHERE code IN
+            ('ENTRY_CONFIRM_HIDDEN','ENTRY_CARD_REOPENED') ORDER BY received_at
+            DESC LIMIT 50; then open that card at that screen size.
+          runbook: 'docs/runbooks/client-errors.md'
+
+      # THE TERMS KEEP NOBODY OUT (2026-12-24). 21 players were refused over
+      # four hours, a few an hour, and no alert fired. A player refused here
+      # cannot enter Club Arena at all, so this one is critical.
+      - alert: PlayersLockedOutByTerms
+        expr: |
+          poker_terms_refused_users_60m >= 3
+        for: 0m
+        labels:
+          severity: critical
+          component: client
+        annotations:
+          summary: '{{ $value }} players could not accept the terms in the last hour, and cannot enter Club Arena'
+          description: |
+            The database refuses the terms revision the published client sends.
+            It must accept both the revision being replaced and the new one:
+            compare TERMS_REVISION in src/components/legal/legalDates.ts, at the
+            commit in /hub/club-arena/build-info.json, with the revisions named
+            in public.fn_ca_accept_terms_revision. Fix the function by a
+            migration that names both. Do not roll the client back alone.
+          runbook: 'docs/runbooks/client-errors.md'
+
+      # ONE PLAYER SHUT OUT IS ENOUGH (2026-12-24). A page that cannot read a
+      # wheel receipt keeps the spin and sends it again on every visit, so
+      # that player cannot spin until it is fixed. One was for four days, and
+      # ClientErrorSpike above needs ten.
+      - alert: WheelReceiptUnreadable
+        expr: |
+          poker_wheel_receipt_unread_users_60m >= 1
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: "{{ $value }} players' Diamond Spins pages could not read a wheel receipt in the last hour, and those players may not be able to spin"
+          description: |
+            The server answered a spin, or a past spin in the history, and the
+            page refused it. Find who with SELECT received_at, user_id, source,
+            app_version, message FROM public.client_error_events WHERE code =
+            'WheelReceiptUnverified' ORDER BY received_at DESC LIMIT 20; pass
+            that player's newest wheel_spins receipts through
+            parseWheelSpinReceipt (src/services/DiamondWheelService.ts) to see
+            which one is refused, and fix the rule that refuses it. Money is
+            already settled at the server.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
@@ -3411,22 +3642,22 @@ groups:
     rules:
       - alert: HorseBrainDecisionRecordsLost
         # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
-        # The record writer (server/src/services/HorseDecisionRecords.ts) sheds
-        # past its per-minute and open-write ceilings, sheds while it rests
-        # after a failed write, and loses a failed write's row. Until today
-        # each was only a field of /health, which nothing scrapes: on December
-        # 16 the 100-a-minute ceiling shed about 4,470 hands between 8 and
-        # 10 PM Chicago (65% and 77% kept) and nobody was told. The ceiling is
-        # now 300 (1.3x the busiest measured 60 s, 229 hands), so the correct
-        # count is 0. MEASURED BASELINE: record coverage on engine a8fc6e79
-        # (booted 2026-12-17 07:00 CST) 690 of 690 hands, 0 lost. THRESHOLD:
-        # 10 hands in 15 minutes, about 3 s of the busiest measured minute;
-        # far above the 0 baseline and far below the December 16 loss rate
-        # (about 560 per 15 minutes). One failed write sheds the next minute
-        # as `resting`, so a single database blip at a quiet hour stays under
-        # it; a sustained loss at any volume crosses it. Named HorseBrain* so
-        # it is classified horse_policy_domain (warning, opens an incident):
-        # a lost record loses grade evidence, not a decision or a chip.
+        # Until that date a lost record was only a field of /health, which
+        # nothing scrapes: on December 16 the 100-a-minute ceiling shed about
+        # 4,470 hands between 8 and 10 PM Chicago and nobody was told.
+        # SINCE 2026-12-18 (writer23) the record writer
+        # (server/src/services/HorseDecisionRecords.ts) HOLDS a hand it cannot
+        # send (a ceiling, or the rest after a failed write) and writes it
+        # late; the causes per_minute, in_flight and resting no longer exist.
+        # A record is lost only by `write_failed` (the database answered and
+        # refused that row), `overflow` (the memory hold and the disk spill are
+        # both full) or `spill_failed` (a paged-out segment could not be read
+        # back). The correct count is 0. MEASURED BASELINE: engine 3dff2fe5
+        # (2026-12-18 04:05 to 04:50 CST) 182 of 182 hands, 0 lost. THRESHOLD:
+        # 10 hands in 15 minutes for any cause, about 3 s of the busiest
+        # measured minute. Named HorseBrain* so it is classified
+        # horse_policy_domain (warning, opens an incident): a lost record loses
+        # grade evidence, not a decision or a chip.
         # Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
         expr: sum by (cause) (increase(poker_horse_decision_records_lost_total[15m])) >= 10
         for: 5m
@@ -3438,14 +3669,68 @@ groups:
           description: |
             Hands are being saved without their Horse decision record, so the
             option grades and audits that read ca_horse_decision_records lose
-            those hands. Read the cause label: per_minute means the writer's
-            ceiling (HORSE_DECISION_RECORDS_PER_MINUTE_MAX) is below the hands
-            being played, so re-measure the busiest minute and raise it from
-            the measurement; in_flight means writes are not finishing (database
-            latency); resting and write_failed mean writes are failing (read
-            /health horseDecisionRecords.lastError). No decision, action or
-            chip is affected. This alert reports; it starts no repair.
-          runbook: docs/changelog/2026-12-17-the-record-writer-sheds-are-an-alarm.md
+            those hands. Read the cause label: write_failed means the database
+            answered and refused the row (read /health
+            horseDecisionRecords.lastError); overflow means the writer's hold
+            (memory and disk spill) is full because the database has not taken
+            rows for a long time; spill_failed means a paged-out segment could
+            not be read back (read horseDecisionRecords.spillError). No
+            decision, action or chip is affected. This alert reports; it starts
+            no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainDecisionRecordsDropped
+        # A HELD RECORD WAS DROPPED (2026-12-18, writer23). The writer holds
+        # 36,864 hands (2,048 in memory, 32,768 on local disk, 2,048 more in
+        # memory) before it lets one go, which is more than two hours of the
+        # busiest measured minute (219 hands, 2026-12-17 8:30 PM), so ONE
+        # dropped hand means the database took no record for hours or the
+        # engine host's disk refused the spill. MEASURED BASELINE: 0 (the
+        # causes did not exist before this date; the December 17 episodes, 4
+        # minutes and 1 minute long, peak at 876 held hands). THRESHOLD: any
+        # increase in 15 minutes, held 1 minute. The writer publishes each
+        # cause at 0 from its first scrape, so the first dropped hand is an
+        # increase. Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
+        expr: sum by (cause) (increase(poker_horse_decision_records_lost_total{cause=~"overflow|spill_failed"}[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | printf "%.0f" }} held Horse decision records dropped in 15 minutes (cause {{ $labels.cause }})'
+          description: |
+            The record writer holds a hand it cannot write and drops one only
+            when its memory hold and its disk spill are both full (overflow:
+            the arriving hand is the one dropped, whoever sat in it) or when a
+            paged-out segment cannot be read back (spill_failed). Read /health
+            horseDecisionRecords: held, heldOnDisk, oldestHeldPlayedAt,
+            lastError and spillError. No decision, action or chip is affected.
+            This alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainJournalStopped
+        # A STOPPED JOURNAL RAISES AN ALARM (2026-12-24). From the 22:00Z engine
+        # release all four Horse decision journal writers refused every new record
+        # and nothing said so: the state was only in /health. A stopped writer is
+        # restarted every minute and reads ready for a few seconds each time, so
+        # an instant reading flaps; the 15 minute average does not. MEASURED
+        # BASELINE: 0 with every shard capturing (a start takes seconds).
+        # MEASURED FAULT: 3 to 4 stopped in every reading. THRESHOLD: half a
+        # writer over 15 minutes, so one shard alone is enough.
+        # Fixtures: tests/monitoring/horse-journal-stopped.test.yml.
+        expr: avg_over_time(poker_horse_journal_writers_stopped[15m]) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The Horse decision journal is not being written'
+          description: |
+            At least one Horse decision journal writer has not captured for most
+            of the last 15 minutes, so those hands are missing from the archive
+            the hand audits and replays read. Read /health horseJournal: capture
+            says which reason (paused with pausedReason, or failed with
+            lastFailureReason). No decision, action or chip is affected. This
+            alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play

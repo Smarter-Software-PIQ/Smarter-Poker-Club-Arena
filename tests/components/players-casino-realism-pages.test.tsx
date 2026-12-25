@@ -441,7 +441,7 @@ describe('Players detail surfaces', () => {
     expect(identity.querySelector('.mm-credential__art, .mm-credential__shade')).toBeNull();
     expect(identity.querySelector('.mm-avatar img')).toHaveAttribute(
       'src',
-      expect.stringContaining('free_ninja@2x.webp')
+      expect.stringContaining('free_fox@2x.webp')
     );
     expect(identity.querySelector('.mm-avatar')).toHaveTextContent('');
 

@@ -95,7 +95,9 @@ describe('a settlement refused the same way every sweep is an incident', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-18T19:22:17Z'));
     const m = manager();
-    const busy = new SatelliteSettlementRefusedError('canceling statement due to statement timeout');
+    const busy = new SatelliteSettlementRefusedError(
+      'canceling statement due to statement timeout'
+    );
     await m.recordSatelliteSettlementRefusal(busy, 20);
     vi.setSystemTime(new Date(Date.now() + 10_000));
     await m.recordSatelliteSettlementRefusal(busy, 20);
@@ -111,7 +113,27 @@ describe('a settlement refused the same way every sweep is an incident', () => {
     );
     await m.recordSatelliteSettlementRefusal(busy, 20);
     expect(alerts.raise).toHaveBeenCalledTimes(1);
-    expect(alerts.raise.mock.calls[0][1]).toBe('Tournament.satellite_qualifiers_refused_repeatedly');
+    expect(alerts.raise.mock.calls[0][1]).toBe(
+      'Tournament.satellite_qualifiers_refused_repeatedly'
+    );
+  });
+
+  it('an exclusion racing the read pages only if persistent, other 55000 refusals still page immediately', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T03:04:17.677Z'));
+    const m = manager();
+    const excluded = new SatelliteSettlementRefusedError('F06_SOURCE_EXCLUDED (55000)');
+    await m.recordSatelliteSettlementRefusal(excluded, 16);
+    vi.setSystemTime(Date.now() + 3000);
+    await m.recordSatelliteSettlementRefusal(excluded, 16);
+    expect(alerts.raise).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + TournamentManagerEliminations.SATELLITE_CONTENTION_GRACE_MS);
+    await m.recordSatelliteSettlementRefusal(excluded, 16);
+    expect(alerts.raise).toHaveBeenCalledTimes(1);
+    const unsafe = new SatelliteSettlementRefusedError('F06_SOURCE_NOT_EXACT (55000)');
+    await m.recordSatelliteSettlementRefusal(unsafe, 16);
+    await m.recordSatelliteSettlementRefusal(unsafe, 16);
+    expect(alerts.raise).toHaveBeenCalledTimes(2);
   });
 
   it('classifies only busy-database refusals as contention', () => {

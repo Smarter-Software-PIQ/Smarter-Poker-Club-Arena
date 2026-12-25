@@ -77,8 +77,8 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1000 / 348;
-  background: url('/assets/club-buttons/console/spade-console-v2/top.png') top center / 100% auto
-    no-repeat;
+  background: url('/assets/club-buttons/console/spade-console-v2/top-opt-v1.webp') top center / 100%
+    auto no-repeat;
 }
 
 .buy-in-modal__title > span {
@@ -691,4 +691,26 @@
 }
 .buy-in-modal.buy-in-modal .buy-in-modal__balance-retry {
   color: var(--sd-ice);
+}
+
+/* A SIDEWAYS PHONE (2026-12-24): stacked, the sheet is taller than the screen
+   and Close / Buy Chips opened past its bottom edge. Lying down, the slider and
+   the amount sit beside the four tiles and the two keys. */
+@media (max-height: 480px) and (min-width: 600px) {
+  .buy-in-modal.buy-in-modal.ac-popup {
+    width: min(100%, 580px);
+  }
+  .buy-in-modal.buy-in-modal .buy-in-modal__master {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .buy-in-modal.buy-in-modal .buy-in-modal__head {
+    grid-column: 1 / -1;
+  }
+  .buy-in-modal.buy-in-modal .buy-in-modal__stage .sc-copy {
+    font-size: 13px;
+    line-height: 1.3;
+  }
 }

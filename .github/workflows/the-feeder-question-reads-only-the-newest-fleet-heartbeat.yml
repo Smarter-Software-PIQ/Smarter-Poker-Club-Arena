@@ -1,0 +1,34 @@
+name: The feeder question reads only the newest fleet heartbeat
+
+# fn_cash_hourly_feeder_admissible (migration 20261225011619) against a
+# throwaway PostgreSQL 17 cluster, never production. No timer (CLAUDE.md 10.85).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/*fleet_heartbeat*
+      - supabase/migrations/20261207060332_the_ruled_half_games_always_run.sql
+      - supabase/migrations/20261218142726_lightning_prime_time_reaches_its_crowd.sql
+      - scripts/ci/test-the-feeder-question-reads-only-the-newest-fleet-heartbeat.py
+      - .github/workflows/the-feeder-question-reads-only-the-newest-fleet-heartbeat.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: the-feeder-question-reads-only-the-newest-fleet-heartbeat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  the-feeder-question-reads-only-the-newest-fleet-heartbeat:
+    name: The feeder question reads only the newest fleet heartbeat
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The feeder question reads only the newest fleet heartbeat
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-the-feeder-question-reads-only-the-newest-fleet-heartbeat.py

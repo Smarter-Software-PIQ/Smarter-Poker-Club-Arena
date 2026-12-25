@@ -2203,3 +2203,62 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Wave 2 Lightning inline free-check fold guard (no :hover, no blocking modal). */
+.action-panel__free-fold-guard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 460px;
+  margin: 0 auto 6px;
+  padding: 6px 10px;
+  border: 1px solid rgb(69 173 255 / 45%);
+  border-radius: 10px;
+  background: rgb(14 20 30 / 92%);
+  color: #f4f7fb;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.action-panel__free-fold-text {
+  line-height: 1.25;
+}
+
+.action-panel__free-fold-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.action-panel__free-fold-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.action-panel__free-fold-btn--check {
+  background: rgb(32 132 76 / 90%);
+  border-color: rgb(92 214 141 / 60%);
+  color: #fff;
+}
+
+.action-panel__free-fold-btn--fold {
+  background: rgb(168 42 42 / 90%);
+  border-color: rgb(255 120 120 / 55%);
+  color: #fff;
+}
+
+.action-panel__free-fold-btn:active {
+  opacity: 0.78;
+}
+
+.action-panel__free-fold-btn:focus-visible {
+  outline: 2px solid #45adff;
+  outline-offset: 2px;
+}

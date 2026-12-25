@@ -213,7 +213,8 @@ describe('every other pull request workflow cancels its superseded run per PR', 
       // A pull_request_target workflow cancels only its pull request runs the
       // same way: migration-merge-window.yml (2026-11-27) cancels a superseded
       // pull request run but never its keeper, which shares one group.
-      const prEvent = 'pull_request_target' in triggers(wf) ? 'pull_request_target' : 'pull_request';
+      const prEvent =
+        'pull_request_target' in triggers(wf) ? 'pull_request_target' : 'pull_request';
       expect(
         cancel === true ||
           mergedDispatch ||
@@ -298,8 +299,10 @@ describe('a docs-only pull request runs no heavy suite', () => {
     expect(squash(ci.jobs.unit_shards.if)).toContain(
       "needs.changes.outputs.src == 'true' || needs.changes.outputs.tests == 'true'"
     );
-    for (const id of ['accounting_postgres', 'server_shards'])
+    for (const id of ['accounting_postgres', 'server_repository_readers'])
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.server == 'true'");
+    // Published as false whenever server is false.
+    expect(squash(ci.jobs.server_shards.if)).toContain("needs.changes.outputs.engine == 'true'");
     for (const id of ['build', 'css-beats-e2e', 'diamond-playfield-e2e', 'css-beats-gate'])
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.src == 'true'");
     expect(squash(ci.jobs.fixture_native.if)).toContain("needs.changes.outputs.fixture != 'false'");

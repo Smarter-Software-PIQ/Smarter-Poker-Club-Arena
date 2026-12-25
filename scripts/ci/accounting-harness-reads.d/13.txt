@@ -1,0 +1,16 @@
+scripts/ci/build-f06-mixed-custody.py
+scripts/ci/fixtures/addon-after-entry-levels/entry-close.sql
+scripts/ci/fixtures/tournament-abort/owner-retirement-nov2-manifest.json
+scripts/ci/fixtures/tournament-cancellation-lane/preimages.json
+scripts/ci/fixtures/tournament-creation-rules/cases.json
+scripts/ci/probes/hand-submission-successor.sql
+scripts/ci/test-referral-reward-settlement.py
+scripts/dev/cashout-reader-sql.py
+supabase/accounting/weekly-v3/components/20260914164600_credit_request_reviews_share_one_credit_authority.sql
+supabase/migrations/20260927041025_pulse_cron_aggregates_preserve_caller_product_privacy.sql
+supabase/migrations/20261003163015_a_busted_chair_taken_by_a_late_entry_is_movement_evidence.sql
+supabase/migrations/20261012161152_horse_retention_requires_original_no_human_evidence.sql
+supabase/migrations/20261028062855_recovery_contract_recognizes_the_exact_privilege_only_ddl_gu.sql
+supabase/migrations/20261216182322_multi_day_accepted_custody_and_stack_evidence.sql
+supabase/migrations/20261222150448_a_late_invite_claim_still_records_the_invite.sql
+tests/fixtures/satellite-value-awards/custody-constraints.json

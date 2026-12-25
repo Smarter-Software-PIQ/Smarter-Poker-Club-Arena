@@ -20,7 +20,7 @@ import { resolve } from 'path';
 import { sliceEnclosingBlock } from './helpers/sourceWindow';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
-const STATS = read('src/pages/PlayerStatsPage.tsx');
+const STATS = read('src/pages/stats/StatsSectionTabs.tsx');
 const MARKET = read('src/pages/MarketplacePage.tsx');
 
 describe.each([

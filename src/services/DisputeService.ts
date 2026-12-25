@@ -218,10 +218,13 @@ function requireMutationReceipt(
   }
 }
 
+export const DISPUTE_SELECT_COLUMNS =
+  'id, submitted_by, submitter_name, target_type, target_id, club_id, amount, reason, status, assigned_to, resolution, created_at, updated_at, resolved_at';
+
 async function readBackDispute(disputeId: string, expectedStatus: DisputeStatus): Promise<Dispute> {
   const { data, error } = await supabase
     .from('disputes')
-    .select('*')
+    .select(DISPUTE_SELECT_COLUMNS)
     .eq('id', disputeId)
     .maybeSingle();
   if (error) throw error;
@@ -325,9 +328,7 @@ export const DisputeService = {
     const resolvedClubId = await resolveClubUUID(clubId);
     let query = supabase
       .from('disputes')
-      .select(
-        'id, submitted_by, submitter_name, target_type, target_id, club_id, amount, reason, status, assigned_to, resolution, created_at, updated_at, resolved_at'
-      )
+      .select(DISPUTE_SELECT_COLUMNS)
       .eq('club_id', resolvedClubId)
       .order('created_at', { ascending: false })
       .limit(QUERY_LIMITS.LIST);
@@ -345,9 +346,7 @@ export const DisputeService = {
   async getMyDisputes(userId: string): Promise<Dispute[]> {
     const { data, error } = await supabase
       .from('disputes')
-      .select(
-        'id, submitted_by, submitter_name, target_type, target_id, club_id, amount, reason, status, assigned_to, resolution, created_at, updated_at, resolved_at'
-      )
+      .select(DISPUTE_SELECT_COLUMNS)
       .eq('submitted_by', userId)
       .order('created_at', { ascending: false })
       .limit(QUERY_LIMITS.LIST);

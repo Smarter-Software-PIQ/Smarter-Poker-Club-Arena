@@ -301,17 +301,12 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
       /Could Not Update Notification Preference/i
     );
 
-    // Re-opening options sheet still reflects muted state (Turn On ...) because Undo failed.
-    fx.fetch.mockImplementationOnce(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ prefs: { seat_open: false } }),
-    }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
-    await flush();
-    expect(
-      screen.getByRole('button', { name: /Turn On Seat Available Notifications/i })
-    ).toBeTruthy();
+    // Undo failed, so Seat Available stays turned off: its row is not shown (a turned-off
+    // type is never delivered or labelled "Muted") and the Turned Off manager still lists it.
+    expect(screen.queryByText('Seat available at Table 4.')).toBeNull();
+    expect(screen.getByTestId('ca-notif-muted-manager-trigger')).toHaveTextContent(
+      'Turned Off (1)'
+    );
   });
 
   it('discards stale pref load responses and isolates state across account switches', async () => {
@@ -493,5 +488,39 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
       name: /Turn On Seat Available Notifications/i,
     });
     expect(resolvedBtn).not.toBeDisabled();
+  });
+  // First live run 51121009708 (2026-12-22): the reloaded page's "Turned Off"
+  // button depended on the feed read succeeding first. The saved switches now
+  // load on their own, so a refused feed never hides what the player shut off.
+  it('shows the Turned Off button from the saved switches even when the feed read is refused', async () => {
+    fx.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/notifications/feed')) {
+        return { ok: false, status: 503, json: async () => ({ success: false }) };
+      }
+      if (url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')) {
+        return { ok: true, status: 200, json: async () => ({ prefs: { seat_open: false } }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true }) };
+    });
+    mountPage();
+    await flush();
+    await flush();
+    expect(screen.getByTestId('ca-notif-muted-manager-trigger').textContent).toBe('Turned Off (1)');
+    const gets = fx.fetch.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')
+    );
+    expect(gets).toHaveLength(1);
+  });
+
+  it('loads the saved switches once on open, not again from the feed', async () => {
+    mountPage();
+    await flush();
+    await flush();
+    const gets = fx.fetch.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')
+    );
+    expect(gets).toHaveLength(1);
   });
 });

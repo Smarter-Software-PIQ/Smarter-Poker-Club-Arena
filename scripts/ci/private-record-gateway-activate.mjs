@@ -27,7 +27,11 @@ import {
   verifyGatewayArtifact,
   GATEWAY_PUBLISHER_WORKFLOW,
 } from './private-record-gateway-artifact.mjs';
-import { gatewayMachineIdSha256 } from './private-record-gateway-host-identity.mjs';
+import {
+  gatewayMachineIdSha256,
+  parseGatewayHostRecord,
+  assertGatewayHostIdentity,
+} from './private-record-gateway-host-identity.mjs';
 const workflow = GATEWAY_PUBLISHER_WORKFLOW;
 const fullSha = (value) => /^[0-9a-f]{40}$/.test(value ?? '');
 function durableJson(path, value) {
@@ -346,15 +350,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const trustedRoot = lstatSync('/etc/club-arena/github-actions-trusted-root.jsonl');
   if (!trustedRoot.isFile() || trustedRoot.uid !== 0 || (trustedRoot.mode & 0o022) !== 0)
     throw new Error('attestation trust roots must be root-owned and immutable to the publisher');
-  const host = JSON.parse(readFileSync(configPath, 'utf8'));
+  const host = parseGatewayHostRecord(readFileSync(configPath, 'utf8'));
   const actual = gatewayMachineIdSha256(readFileSync('/etc/machine-id'));
-  if (
-    !/^[0-9a-f]{64}$/.test(host.engineMachineIdSha256 ?? '') ||
-    host.originMachineIdSha256 !== actual ||
-    host.engineMachineIdSha256 === actual ||
-    host.independentHostVerified !== true
-  )
-    throw new Error('independent host identity is unqualified');
+  // Names the failed condition(s) without printing any identifier (#13928).
+  assertGatewayHostIdentity(host, actual);
   const run = (verb, id) =>
     execFileSync('/usr/bin/systemctl', [verb, `ca-private-record-gateway@${id}.service`], {
       stdio: 'inherit',

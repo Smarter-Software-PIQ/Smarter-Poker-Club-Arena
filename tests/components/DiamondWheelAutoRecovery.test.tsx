@@ -2,6 +2,7 @@ vi.mock('../../src/hooks/useLiveBonusGuard', () => ({ useLiveBonusGuard: () => (
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import receipts from '../fixtures/diamond-wheel-v2-receipts.json';
+import underACent from '../fixtures/diamond-spins/wheel-under-a-cent-receipts.json';
 import {
   readWheelPending,
   saveWheelPending,
@@ -58,6 +59,8 @@ vi.mock('../../src/services/SoundService', () => ({
 }));
 vi.mock('../../src/services/HapticService', () => ({ triggerHaptic: vi.fn() }));
 import DiamondWheelPage from '../../src/pages/DiamondWheelPage';
+import DiamondWheelService, { parseWheelSpinReceipt } from '../../src/services/DiamondWheelService';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
 import {
   WheelBatchService,
   type PaidWheelBatch,
@@ -153,6 +156,7 @@ beforeEach(() => {
     run_id,
     spins_done: 0,
     pending_awards: [],
+    pending_cards: [],
   }));
 });
 afterEach(() => {
@@ -369,6 +373,52 @@ describe('the wheel says recovering only when it is one', () => {
   });
 });
 
+/* 2026-12-21: a one-diamond spin on 0.5x was worth half a cent and rounded to nothing. The
+   page refused that receipt on every visit, so the saved spin was never let go. The receipt
+   is production's, under contract 6, with its ids replaced. */
+describe('a saved spin whose prize rounded to nothing', () => {
+  it('is shown for what it is, let go, and does not come back on the next visit', async () => {
+    const raw = underACent[0];
+    const spin = parseWheelSpinReceipt(raw);
+    saveWheelPending({
+      userId: 'player',
+      clubId: raw.club_id,
+      mode: 'paid',
+      commitId: raw.fairness.commit_id,
+      commitHash: raw.fairness.server_seed_hash,
+      clientSeed: raw.fairness.client_seed,
+      ticketId: null,
+      contractVersion: 6,
+      entryDiamonds: 1,
+    });
+    backend.spin.mockResolvedValue(spin);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    await tick(0);
+    expect(backend.spin).toHaveBeenCalledTimes(1);
+    await landPressed();
+    const reveal = screen.getByRole('dialog');
+    expect(reveal).toHaveTextContent('No Chips This Spin');
+    expect(reveal).toHaveTextContent('Worth Less Than One Cent And Rounded To Nothing');
+    expect(reveal).not.toHaveTextContent('Paid To Your Club Balance');
+    expect(reveal).not.toHaveTextContent('You Won');
+    await act(async () => {
+      fireEvent.click(within(reveal).getByRole('button', { name: 'Continue' }));
+    });
+    await tick(0);
+    expect(screen.getByText('No Prize This Spin')).toBeInTheDocument();
+    expect(readWheelPending('player', raw.club_id)).toBeNull();
+    // The next visit sends nothing, and the wheel is open.
+    cleanup();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    await tick(0);
+    expect(backend.spin).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /^Spin / })).toBeEnabled();
+  });
+});
+
 describe('a failed read never leaves a spinner', () => {
   it('a spin amount whose quote fails is read again by the page itself', async () => {
     await readyOnFakeTimers();
@@ -519,13 +569,13 @@ async function reviewHistoricalPaidRun(prizes = [bonusSample]) {
   return { read, paid };
 }
 describe('previously committed prepaid runs', () => {
-  it('presents the remaining saved prizes after Not Now without placing a spin', async () => {
+  it('presents the remaining saved prizes after Keep Spinning without placing a spin', async () => {
     await reviewHistoricalPaidRun();
     await land();
     const offer = screen.getByRole('dialog', { name: 'Bonus Game Won' });
     await tick(1200);
     expect(backend.spin).not.toHaveBeenCalled();
-    fireEvent.click(within(offer).getByRole('button', { name: 'Not Now' }));
+    fireEvent.click(within(offer).getByRole('button', { name: 'Keep Spinning' }));
     await tick(1200);
     for (let index = 1; index < 5; index++) {
       await land();
@@ -550,7 +600,7 @@ describe('previously committed prepaid runs', () => {
       if (prize.bonus) {
         fireEvent.click(
           within(screen.getByRole('dialog', { name: 'Bonus Game Won' })).getByRole('button', {
-            name: 'Not Now',
+            name: 'Keep Spinning',
           })
         );
       }
@@ -598,5 +648,150 @@ describe('previously committed prepaid runs', () => {
     expect(backend.runBegin).not.toHaveBeenCalled();
     expect(backend.spin).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Run Complete' })).toBeInTheDocument();
+  });
+});
+
+/* A STEP THAT FAILED IS TAKEN AGAIN BY THE PAGE (owner ruling 2026-12-22: "it
+   needs to self heal and auto refresh"). These four used to end in a slide-in
+   message and nothing else: the player had to press again or reload. */
+describe('a failed step after the spin mends itself', () => {
+  const reload = vi.fn();
+  const offline = () => new Error('Failed To Fetch');
+  const open = { run_id: RUN_ID, spins: 5, spins_done: 5 };
+  beforeEach(() => {
+    reload.mockClear();
+    selfHealDoor.reload = reload;
+  });
+
+  it('a paid prize whose balance read failed reads the balance again, and pays once', async () => {
+    const claim = vi.fn(async () => 40);
+    (DiamondWheelService as any).claimChipPrize = claim;
+    const reserved = {
+      ...state,
+      pending_chip_prizes: [{ key: 'wheel:1', chips: 40 }],
+    };
+    backend.state.mockResolvedValue(reserved);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    backend.state.mockRejectedValueOnce(offline());
+    backend.state.mockResolvedValue({ ...state, pending_chip_prizes: [] });
+    fireEvent.click(screen.getByRole('button', { name: /Claim Prize/ }));
+    await tick(0);
+    expect(screen.getByRole('button', { name: /Claim Prize/ })).toBeInTheDocument();
+    await tick(1000);
+    expect(screen.queryByRole('button', { name: /Claim Prize/ })).toBeNull();
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(backend.toast.error).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a run whose close was lost is closed again by the page', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    backend.runEnd.mockRejectedValueOnce(offline());
+    fireEvent.click(screen.getByRole('button', { name: 'End Run' }));
+    await tick(0);
+    expect(backend.runEnd).toHaveBeenCalledTimes(1);
+    await tick(1000);
+    expect(backend.runEnd).toHaveBeenCalledTimes(2);
+    expect(backend.runEnd).toHaveBeenLastCalledWith(RUN_ID);
+    await tick(60_000);
+    expect(backend.runEnd).toHaveBeenCalledTimes(2);
+    expect(backend.toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a saved run that could not be read back is read again, on one press', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    const paid = prepaidFixture({
+      userId: 'player',
+      clubId: sample.club_id!,
+      requestId: 'd1000000-0000-4000-8000-000000000abc',
+      spins: 5,
+      entryDiamonds: 100,
+      seed: 'previously-committed',
+      presented: 0,
+    });
+    const read = vi
+      .spyOn(WheelBatchService, 'read')
+      .mockRejectedValueOnce(offline())
+      .mockRejectedValueOnce(offline())
+      .mockResolvedValue(paid);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await tick(1000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    await tick(2000);
+    expect(read).toHaveBeenCalledTimes(3);
+    await tick(0);
+    expect(screen.getByRole('button', { name: 'Land Wheel' })).toBeEnabled();
+    expect(screen.queryByText('Resuming Your Game')).toBeNull();
+    expect(backend.toast.error).not.toHaveBeenCalled();
+    expect(backend.spin).not.toHaveBeenCalled();
+  });
+
+  it('a run the server closed meanwhile is not resumed for ever', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    const read = vi.spyOn(WheelBatchService, 'read').mockRejectedValue(offline());
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    await tick(1000);
+    expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: null });
+    fireEvent.click(screen.getByRole('button', { name: 'End Run' }));
+    await tick(0);
+    await tick(8000);
+    expect(screen.queryByText('Resuming Your Game')).toBeNull();
+    const reads = read.mock.calls.length;
+    await tick(60_000);
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('the next saved prize opens by itself after a read that failed', async () => {
+    const { paid } = await reviewHistoricalPaidRun();
+    await land();
+    backend.state.mockRejectedValueOnce(offline());
+    backend.state.mockResolvedValue({
+      ...state,
+      contract_version: 4,
+      auto_run: open,
+      pending_awards: [paid.receipts[0].bonus],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Play Next Saved Game' }));
+    await tick(0);
+    expect(backend.navigate).not.toHaveBeenCalled();
+    await tick(1000);
+    expect(backend.navigate).toHaveBeenCalledTimes(1);
+    expect(backend.navigate).toHaveBeenCalledWith(
+      `/clubs/club/plinko?wheelAward=${paid.receipts[0].bonus!.id}`
+    );
+    expect(backend.toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a step that keeps failing refreshes the page once, never in a loop', async () => {
+    backend.state.mockResolvedValue({ ...state, contract_version: 4, auto_run: open });
+    vi.spyOn(WheelBatchService, 'read').mockRejectedValue(offline());
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Review Saved Run' }));
+    await tick(0);
+    expect(reload).not.toHaveBeenCalled();
+    for (const wait of [1000, 2000, 4000, 8000]) await tick(wait);
+    expect(reload).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 10; i++) await tick(8000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(backend.spin).not.toHaveBeenCalled();
   });
 });

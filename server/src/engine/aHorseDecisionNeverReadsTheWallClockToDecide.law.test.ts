@@ -27,8 +27,10 @@ import { vi } from 'vitest';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLOCK = /performance\.now|Date\.now|process\.hrtime|new Date\(\)/;
-/** The deciding reads on 2026-12-17 (determ21). May only shrink. */
-const DECIDING_MAX = 7;
+/** The deciding reads: 7 on 2026-12-17 (determ21); 5 on 2026-12-20 (slow24: the Phase 13 tournament 4 ms clock and its
+ *  start were mislabelled deciding; a shadow receipt is the only one that reaches them, see
+ *  aTournamentPhase13ClockNeverDecides.law.test.ts). May only shrink. */
+const DECIDING_MAX = 5;
 
 interface Use {
   file: string;

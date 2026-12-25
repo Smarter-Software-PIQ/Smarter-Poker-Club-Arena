@@ -24,11 +24,15 @@ import {
   orderTableSettingWrite,
 } from '../lib/tableSettingIntents';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
+import { VIP_MONTHLY_ALLOWANCE_BY_FEATURE } from '../constants/vipMonthlyAllowances';
+export { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { STORAGE_KEYS } from '../lib/storage';
 import { reportError } from '../utils/errorReporter';
 import { markSettingsTouched } from './useTableSettings';
+import { resolveDefaultEnhancedView } from '../utils/devicePerformanceTier';
 
 const USER_SETTINGS_SYNC_CHANNEL = 'ca.userTableSettings.sync.v1';
 const TAB_SETTINGS_SYNC_SENDER_ID =
@@ -358,8 +362,7 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'auto_rabbit_hunt',
     label: 'Auto Run Rabbit Hunt',
-    description:
-      'Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, 100 A Month With VIP, Then Credits, Then Diamonds. VIP Perk',
+    description: `Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, ${VIP_MONTHLY_ALLOWANCE_BY_FEATURE.rabbit_hunt} A Month With VIP, Then Credits, Then Diamonds. VIP Perk`,
     /* VIP-gated like all_in_squeeze, and deliberately NOT `quick`: the Hero
        Hub's quick list writes straight through toggleSetting with no VIP
        gate in front of it. */
@@ -374,7 +377,8 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'show_stack_in_bb',
     label: 'Show Stack In Big Blinds',
-    description: 'Display Chip Stacks As BB Count Instead Of Chip Value',
+    description:
+      'Display Every Chip Amount As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
     quick: true,
   },
   {
@@ -433,18 +437,47 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
 ];
 
 const LOCAL_CACHE_PREFIX = 'user_table_settings_cache:';
+const EXPLICIT_ENHANCED_PREFIX = 'user_table_settings_explicit_enhanced:';
 
 const cacheKeyForUser = (userId: string) => `${LOCAL_CACHE_PREFIX}${userId}`;
+const explicitEnhancedKeyForUser = (userId: string) => `${EXPLICIT_ENHANCED_PREFIX}${userId}`;
+
+function markEnhancedViewExplicitLocal(userId: string): void {
+  try {
+    localStorage.setItem(explicitEnhancedKeyForUser(userId), '1');
+  } catch {
+    /* private mode */
+  }
+}
+
+function hasExplicitEnhancedViewLocal(userId: string): boolean {
+  try {
+    return localStorage.getItem(explicitEnhancedKeyForUser(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function effectiveDefaultSettings(): UserTableSettings {
+  return {
+    ...DEFAULT_USER_TABLE_SETTINGS,
+    enhanced_view: resolveDefaultEnhancedView(),
+  };
+}
 
 export function readCachedSettings(userId: string | null | undefined): UserTableSettings {
-  if (!userId) return { ...DEFAULT_USER_TABLE_SETTINGS };
+  const defaults = effectiveDefaultSettings();
+  if (!userId) return defaults;
   try {
     const cached = localStorage.getItem(cacheKeyForUser(userId));
-    if (cached) return { ...DEFAULT_USER_TABLE_SETTINGS, ...JSON.parse(cached) };
+    if (cached) {
+      const parsed = JSON.parse(cached) as Partial<UserTableSettings>;
+      return { ...defaults, ...parsed };
+    }
   } catch {
     /* stale or unavailable localStorage falls through to canonical defaults */
   }
-  return { ...DEFAULT_USER_TABLE_SETTINGS };
+  return defaults;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -494,7 +527,10 @@ export function readCachedSettings(userId: string | null | undefined): UserTable
  * forget, because nothing is retained.
  */
 const settingsRowQuery = (userId: string, signal?: AbortSignal) => {
-  const base = supabase.from('user_table_settings').select('*').eq('user_id', userId);
+  const base = supabase
+    .from('user_table_settings')
+    .select(USER_TABLE_SETTINGS_COLUMNS)
+    .eq('user_id', userId);
   const withSignal =
     signal && typeof (base as { abortSignal?: unknown }).abortSignal === 'function'
       ? (base as unknown as { abortSignal: (s: AbortSignal) => typeof base }).abortSignal(signal)
@@ -507,6 +543,120 @@ type SettingsRowResult = Awaited<ReturnType<typeof settingsRowQuery>>;
 const settingsReadRevisions = new WeakMap<Promise<SettingsRowResult>, number>();
 const inFlightSettingsReads = new Map<string, Promise<SettingsRowResult>>();
 export const SETTINGS_READ_TIMEOUT_MS = 8_000;
+export const SETTINGS_ROW_CACHE_TTL_MS = 10_000;
+
+interface CachedSettingsRowEntry {
+  result: SettingsRowResult;
+  expiresAt: number;
+  revision: number;
+}
+
+const settingsRowMemoryCache = new Map<string, CachedSettingsRowEntry>();
+let settingsCacheInvalidatorsRegistered = false;
+
+export function invalidateUserTableSettingsRowCache(userId?: string | null): void {
+  if (userId) {
+    settingsRowMemoryCache.delete(userId);
+  } else {
+    settingsRowMemoryCache.clear();
+  }
+}
+
+export function __resetSettingsRowCacheForTests(): void {
+  settingsRowMemoryCache.clear();
+}
+
+function ensureSettingsCacheInvalidators(): void {
+  if (settingsCacheInvalidatorsRegistered) return;
+  settingsCacheInvalidatorsRegistered = true;
+  try {
+    masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+      settingsRowMemoryCache.clear();
+    });
+    masterBus.subscribe('SETTINGS_CHANGED', (event) => {
+      invalidateUserTableSettingsRowCache(event?.payload?.userId);
+    });
+    masterBus.subscribe('CUSTOMIZATION_MUTATION_STATE', (event) => {
+      if (event?.payload?.kind === 'user-table-setting') {
+        const scope = String(event.payload.scope ?? '');
+        const idx = scope.indexOf(':');
+        invalidateUserTableSettingsRowCache(idx > 0 ? scope.slice(0, idx) : undefined);
+      }
+    });
+  } catch {
+    /* test mocks without full masterBus */
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const key = Symbol.for('ca.localStorageMutationInvalidators');
+      const ls = window.localStorage;
+      const target =
+        ls && Object.prototype.hasOwnProperty.call(ls, 'setItem')
+          ? ls
+          : (ls && Object.getPrototypeOf(ls)) ||
+            (typeof Storage !== 'undefined' ? Storage.prototype : null);
+      if (target) {
+        const host = target as Record<
+          symbol,
+          Set<(changedKey: string | null) => void> | undefined
+        > &
+          Storage;
+        if (!host[key]) {
+          host[key] = new Set<(changedKey: string | null) => void>();
+          const origClear = target.clear;
+          if (typeof origClear === 'function') {
+            target.clear = function (this: Storage): void {
+              try {
+                return origClear.call(this);
+              } finally {
+                for (const fn of host[key]!) {
+                  try {
+                    fn(null);
+                  } catch {
+                    /* ignore */
+                  }
+                }
+              }
+            };
+          }
+        }
+        host[key]!.add((changedKey) => {
+          if (changedKey === null) {
+            settingsRowMemoryCache.clear();
+          }
+        });
+      }
+    } catch {
+      /* restricted prototype */
+    }
+  }
+}
+
+export function readUserTableSettingsRowCached(userId: string): Promise<SettingsRowResult> {
+  ensureSettingsCacheInvalidators();
+  const currentRevision = tableSettingRevision(userId);
+  const hit = settingsRowMemoryCache.get(userId);
+  if (hit && hit.expiresAt > Date.now() && hit.revision === currentRevision) {
+    const resolved = Promise.resolve(hit.result);
+    settingsReadRevisions.set(resolved, hit.revision);
+    return resolved;
+  }
+  settingsRowMemoryCache.delete(userId);
+  const req = fetchUserTableSettingsRow(userId);
+  const revAtStart = settingsReadRevisions.get(req) ?? currentRevision;
+  const tracked = req.then((res) => {
+    if (res && !res.error && tableSettingRevision(userId) === revAtStart) {
+      settingsRowMemoryCache.set(userId, {
+        result: res,
+        expiresAt: Date.now() + SETTINGS_ROW_CACHE_TTL_MS,
+        revision: revAtStart,
+      });
+    }
+    return res;
+  });
+  settingsReadRevisions.set(tracked, revAtStart);
+  return tracked;
+}
 
 function isTransientPostgresReadError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -737,7 +887,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
     let mounted = true;
     const load = async () => {
       try {
-        const request = fetchUserTableSettingsRow(userId);
+        const request = readUserTableSettingsRowCached(userId);
         const revisionAtRead = settingsReadRevisions.get(request) ?? tableSettingRevision(userId);
         const { data, error } = await request;
 
@@ -759,7 +909,24 @@ export function useUserTableSettings(userId: string | null | undefined) {
           mounted &&
           activeUserIdRef.current === userId
         ) {
-          const row = data ?? {};
+          const row = (data ?? {}) as Record<string, any>;
+          const touchedColumns: string[] | null = Array.isArray(row.settings_touched)
+            ? (row.settings_touched as string[])
+            : Array.isArray(row.touched_columns)
+              ? (row.touched_columns as string[])
+              : null;
+          const rowHasExplicitEnhancedView =
+            row.enhanced_view === false ||
+            (row.enhanced_view === true &&
+              (touchedColumns === null ||
+                touchedColumns.includes('enhanced_view') ||
+                hasExplicitEnhancedViewLocal(userId)));
+          if (rowHasExplicitEnhancedView) {
+            markEnhancedViewExplicitLocal(userId);
+          }
+          const resolvedEnhancedView = rowHasExplicitEnhancedView
+            ? Boolean(row.enhanced_view)
+            : resolveDefaultEnhancedView();
           const loaded: UserTableSettings = {
             highlight_active_players:
               row.highlight_active_players ?? DEFAULT_USER_TABLE_SETTINGS.highlight_active_players,
@@ -771,7 +938,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
             card_squeeze: row.card_squeeze ?? DEFAULT_USER_TABLE_SETTINGS.card_squeeze,
             show_stack_in_bb: row.show_stack_in_bb ?? DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb,
             auto_time_bank: row.auto_time_bank ?? DEFAULT_USER_TABLE_SETTINGS.auto_time_bank,
-            enhanced_view: row.enhanced_view ?? DEFAULT_USER_TABLE_SETTINGS.enhanced_view,
+            enhanced_view: resolvedEnhancedView,
             voice_message: row.voice_message ?? DEFAULT_USER_TABLE_SETTINGS.voice_message,
             text_message: row.text_message ?? DEFAULT_USER_TABLE_SETTINGS.text_message,
             emoji_enabled: row.emoji_enabled ?? DEFAULT_USER_TABLE_SETTINGS.emoji_enabled,
@@ -920,6 +1087,10 @@ export function useUserTableSettings(userId: string | null | undefined) {
            would then calculate from a value the user never saw. */
         const updated = { ...settingsRef.current, [setting]: value };
         settingsRef.current = updated;
+        if (userId) {
+          invalidateUserTableSettingsRowCache(userId);
+          if (setting === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
+        }
         try {
           if (userId) localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
         } catch {
@@ -940,6 +1111,8 @@ export function useUserTableSettings(userId: string | null | undefined) {
           const key = setting as keyof UserTableSettings;
           if (settingsRef.current[key] === msg.value) return;
           locallyTouchedRef.current.add(key);
+          invalidateUserTableSettingsRowCache(userId);
+          if (key === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
           const updated = { ...settingsRef.current, [key]: msg.value };
           settingsRef.current = updated;
           try {
@@ -977,6 +1150,8 @@ export function useUserTableSettings(userId: string | null | undefined) {
       const mutationId = `${mutationScope}:${revision}`;
       mutationRevisionRef.current.set(mutationScope, revision);
       locallyTouchedRef.current.add(key);
+      invalidateUserTableSettingsRowCache(userId);
+      if (key === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
 
       // Optimistic update
       const optimistic = { ...settingsRef.current, [key]: newValue };
@@ -1098,6 +1273,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
       const mutationId = `${mutationScope}:${revision}`;
       mutationRevisionRef.current.set(mutationScope, revision);
       locallyTouchedRef.current.add('table_alias');
+      invalidateUserTableSettingsRowCache(userId);
 
       masterBus.emit('CUSTOMIZATION_MUTATION_STATE', {
         kind: 'user-table-setting',

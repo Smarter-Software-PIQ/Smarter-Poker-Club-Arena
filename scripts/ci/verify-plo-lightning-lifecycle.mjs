@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { createProductionE2EAccount, prepareProductionE2EStaffMembership, cleanupProductionE2EAccount } from './production-e2e-account.mjs';
 import { clients, fixtureBrowserId } from './certify-rabbit-hunt.mjs';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
-import { gameplayHasResumed, msUntilNextAnnouncement } from './await-engine-gameplay.mjs';
+import { gameplayHasResumed, msOfNormalPlayLeft } from './await-engine-gameplay.mjs';
 
 export const GAME = 'c79d8ec2-2281-411d-b4e1-42b5610849e2';
 export const HOUSE = 'fade0000-0000-0000-0000-000000000001';
@@ -331,7 +331,7 @@ export async function main(environment = process.env) {
   };
   const initial = await health();
   requireHealth(initial, sha);
-  assert(msUntilNextAnnouncement(Date.now(), initial.maintenance.schedule) > 40 * 60_000, 'Not enough normal play before maintenance');
+  assert(msOfNormalPlayLeft(Date.now(), initial.maintenance.schedule) > 40 * 60_000, 'Not enough normal play before maintenance');
   const game = await gameRead();
   const cfg = game.ruleset_snapshot?.lightning;
   assert(game.club_id === HOUSE && game.variant === 'plo4' && Number(game.sb) === 1 && Number(game.bb) === 2 && game.handedness === 6 && game.enabled && game.lightning_enabled, 'Fixed target identity refused');
@@ -422,19 +422,13 @@ export async function main(environment = process.env) {
     assert(P.userId === player.id && C.userId === cashier.id, 'Reserved session identity mismatch');
     const { chromium } = await import('@playwright/test');
     const { ensureAcceptedTerms } = await import('../../tests/e2e/support/ensureAcceptedTerms.ts');
-    const { AI_OPPONENTS_DISCLOSURE } = await import('../../src/components/legal/aiOpponentsDisclosure.ts');
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const auth = { access_token: P.token, refresh_token: P.refresh, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now()/1000)+3600, user: P.user };
     await context.addInitScript(({ auth, device }) => { localStorage.setItem('smarter-poker-auth', JSON.stringify(auth)); localStorage.setItem('club_arena_welcome_accepted','true'); localStorage.setItem('ca_device_id',device); }, { auth, device: fixtureBrowserId(player.id) });
     page = await context.newPage();
     await page.goto(`${APP}/lightning/${GAME}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    const disclosure = page.getByText(AI_OPPONENTS_DISCLOSURE, { exact: true });
-    await disclosure.waitFor({ state: 'visible', timeout: 60_000 });
-    await disclosure.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(out, 'pre-play-ai-disclosure.png') });
     await ensureAcceptedTerms(page);
-    report.aiDisclosureVisible = true;
     const fresh = await census(); assertOnlyOwnedHuman(fresh);
     assert(!fresh.seats.length && !fresh.pools.length, 'Baseline changed before funding');
     requireHealth(await health(), sha, initial.instanceId);

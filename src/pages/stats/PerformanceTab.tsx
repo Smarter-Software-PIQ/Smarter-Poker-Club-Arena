@@ -9,10 +9,12 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
+import StatsJump from './StatsJump';
 import { Suspense } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
+import StatsLock from './StatsLock';
 import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { OverallStats } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
@@ -70,40 +72,13 @@ export default function PerformanceTab({
   const cbetMeasured = Boolean(exactCbet && exactCbet.opportunities > 0);
   return (
     <div className="stats-workbench stats-readouts">
-      {/* Luck first. Every number below it is a rate the player can act
-          on; this is the one that tells them whether the results they are
-          staring at were earned or dealt. Owner only: it is derived from
-          their own per-hand records. */}
-      {isOwnProfile && (
-        <PanelBoundary name="EV And Luck" resetKey={panelResetKey}>
-          <Suspense fallback={<div className="hand-empty hand-loading">Loading Chart...</div>}>
-            <EVLuckChart
-              userId={targetUserId}
-              days={windowDays}
-              still={printing}
-              scope={scope}
-              clubId={clubId}
-            />
-          </Suspense>
-        </PanelBoundary>
-      )}
-
-      {isOwnProfile && (
-        <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
-          <Suspense
-            fallback={<div className="hand-empty hand-loading">Loading Cash Intelligence...</div>}
-          >
-            <CashIntelligencePanel
-              data={cashOpportunityStats}
-              loading={cashOpportunityLoading}
-              error={cashOpportunityError}
-              onRetry={onRetryCashOpportunities}
-              onOpenEvidence={onOpenCashEvidence}
-            />
-          </Suspense>
-        </PanelBoundary>
-      )}
-
+      <StatsJump
+        links={[
+          ['Preflop', '[aria-label="Preflop"]'],
+          ['Postflop', '[aria-label="Postflop"]'],
+          ['Results', '[aria-label="Results"]'],
+        ]}
+      />
       {/* Preflop */}
       <section className="stats-workbench-surface stats-rate-report" aria-label="Preflop">
         <div className="stats-section-header">
@@ -135,6 +110,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="3-Bet %"
+            vip={overall.locked}
             value={
               exactThreeBet
                 ? threeBetMeasured
@@ -155,6 +131,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="Fold To 3-Bet"
+            vip={overall.locked}
             value={
               metricAvailability?.fold_to_three_bet !== true
                 ? NOT_YET_MEASURED
@@ -177,6 +154,7 @@ export default function PerformanceTab({
         <div className="stats-rate-grid">
           <StatRow
             label="C-Bet Flop"
+            vip={overall.locked}
             value={
               exactCbet
                 ? cbetMeasured
@@ -197,6 +175,7 @@ export default function PerformanceTab({
           />
           <StatRow
             label="WTSD"
+            vip={overall.locked}
             value={
               metricAvailability?.wtsd !== true
                 ? NOT_YET_MEASURED
@@ -212,6 +191,7 @@ export default function PerformanceTab({
           {/* See the Overview tab: the provable empty sample is "no hands". */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={overall.locked}
             value={
               metricAvailability?.aggression_factor !== true
                 ? NOT_YET_MEASURED
@@ -276,6 +256,36 @@ export default function PerformanceTab({
           <StatRow label="Hands Lost" value={overall.hands_lost.toLocaleString()} color="#c0e7ff" />
         </div>
       </section>
+      {isOwnProfile && (
+        <PanelBoundary name="EV And Luck" resetKey={panelResetKey}>
+          <Suspense fallback={<div className="hand-empty hand-loading">Loading Chart...</div>}>
+            <EVLuckChart
+              userId={targetUserId}
+              days={windowDays}
+              still={printing}
+              scope={scope}
+              clubId={clubId}
+            />
+          </Suspense>
+        </PanelBoundary>
+      )}
+
+      {overall.locked && <StatsLock tab="performance" />}
+      {isOwnProfile && !overall.locked && (
+        <PanelBoundary name="Cash Intelligence" resetKey={panelResetKey}>
+          <Suspense
+            fallback={<div className="hand-empty hand-loading">Loading Cash Intelligence...</div>}
+          >
+            <CashIntelligencePanel
+              data={cashOpportunityStats}
+              loading={cashOpportunityLoading}
+              error={cashOpportunityError}
+              onRetry={onRetryCashOpportunities}
+              onOpenEvidence={onOpenCashEvidence}
+            />
+          </Suspense>
+        </PanelBoundary>
+      )}
     </div>
   );
 }

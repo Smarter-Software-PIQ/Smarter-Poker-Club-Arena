@@ -30,13 +30,29 @@
  */
 import type { Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from '../engine/HorseLogic.js';
-import { HorseMind, readScopeOf, type HorseMindSandbox } from '../engine/HorseMind.js';
-import { seedFastRandom } from '../engine/HorseEval.js';
+import {
+  HorseMind,
+  readScopeOf,
+  type HorseMindDecisionEffect,
+  type HorseMindSandbox,
+} from '../engine/HorseMind.js';
+import { restoreFastRandom, seedFastRandom } from '../engine/HorseEval.js';
 import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
-import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
+import {
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+  decisionBranchSoFar,
+} from '../engine/BrainTelemetry.js';
+import { handOptionReceiptText, handOptionReceiptsOf } from '../engine/HorseHandOptionReceipts.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
 import { completedHandActionsForMind } from '../engine/horseDecision/completedHandActions.js';
-import { bigBlindFromForcedPosts, type ExploitHandAction } from '../engine/HorseOpponentExploit.js';
+import {
+  bigBlindFromForcedPosts,
+  exploitHandIncrements,
+  observeExploitRow,
+  type ExploitHandAction,
+} from '../engine/HorseOpponentExploit.js';
 import { bettingStructureFor } from '../engine/BettingStructure.js';
 import { publicMemoryDomainIsValid } from '../engine/HorsePublicMemoryDomain.js';
 import { addStreetReadEvidence, streetReadHandIncrements } from '../engine/HorseOmahaStreetRead.js';
@@ -55,6 +71,7 @@ import {
   type ReplayProfile,
   replayNodeKey,
   type stateAt,
+  isLiveDrawSeed,
 } from '../engine/HorseComplaintReplay.js';
 
 /** One retained hand as the pull writes it (hand_history, public columns only), parsed. */
@@ -67,6 +84,8 @@ export interface HistoryHand {
   handNumber: number | null;
   tournament: boolean;
   speed: 'table' | 'lightning' | null;
+  /** hand_history.public_memory_domain as pulled (the live observer context's partition key); null when absent */
+  publicMemoryDomain?: unknown;
   bigBlind: number;
   board: Card[];
   showdown: Array<{ user_id: string; mucked: boolean; hand_name?: string }> | null;
@@ -124,6 +143,7 @@ export function historyHandOf(row: Record<string, unknown>): HistoryHand | null 
     handNumber: row.hn === null || row.hn === undefined ? null : Number(row.hn),
     tournament: row.tourney === true || row.tourney === 'true',
     speed: pmd?.speed === 'lightning' ? 'lightning' : pmd?.speed === 'table' ? 'table' : null,
+    publicMemoryDomain: row.pmd ?? null,
     bigBlind: Number(row.bb ?? 0),
     board: cc.map(cardOf).filter((c): c is Card => c !== null),
     showdown: Array.isArray(row.sd)
@@ -158,7 +178,17 @@ export class AsOfOpponentMemory {
   readonly handsOf = new Map<string, number>();
   skipped = 0;
 
-  constructor(hands: readonly HistoryHand[]) {
+  /** hands whose platform rows were learned (0 unless the memory was built with `platformRows`) */
+  platformRowHands = 0;
+  /**
+   * `platformRows` (horse-memory-replay.ts --platform-rows; memread28, 2026-12-24): also keep, per player, the shared
+   * row of each GAME, FORMAT and table-size class (learnHistoryPlatformRows), which the live worker holds as the pooled
+   * public profile rows and this memory otherwise lacks.
+   */
+  readonly platformRows: boolean;
+
+  constructor(hands: readonly HistoryHand[], options: { platformRows?: boolean } = {}) {
+    this.platformRows = options.platformRows === true;
     this.hands = [...hands].sort(
       (a, b) => a.settledAtMs - b.settledAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     );
@@ -192,78 +222,131 @@ export class AsOfOpponentMemory {
 
   /** The live completed-hand learner's calls for one settled hand, inside the sandbox. */
   private learn(h: HistoryHand): boolean {
-    const identity = horseMindHandFromHistory({
-      id: h.id,
-      table_id: h.tableId,
-      hand_number: h.handNumber,
-    });
-    const projected = completedHandActionsForMind(h.actions, null);
-    if (!identity || !projected) {
+    if (!learnHistoryHand(this.sandbox, h)) {
       this.skipped++;
       return false;
     }
-    const scope = readScopeOf(h.variant, h.dealt);
-    const bb =
-      h.bigBlind > 0
-        ? h.bigBlind
-        : (bigBlindFromForcedPosts(h.actions as Parameters<typeof bigBlindFromForcedPosts>[0]) ??
-          0);
-    const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
-    HorseMind.runInSandbox(this.sandbox, () => {
-      const previous = HorseMind.currentScope();
-      HorseMind.setDecisionScope(scope);
-      try {
-        HorseMind.observe(
-          projected.actions,
-          [],
-          identity,
-          undefined,
-          bb,
-          bettingStructureFor(h.variant)
-        );
-      } finally {
-        HorseMind.setDecisionScope(previous);
-      }
-      HorseMind.observeHandComplete(
-        `replay:${h.id}`,
-        projected.actions,
-        bb,
-        h.showdown,
-        scope,
-        false,
-        { variant: h.variant, boardCount: 1 },
-        undefined,
-        mode,
-        true,
-        h.speed ?? undefined
-      );
-    });
-    this.learnStreetRead(h, projected.actions as unknown as ExploitHandAction[], scope, mode);
     this.learned.push(h.id);
+    if (this.platformRows && learnHistoryPlatformRows(this.sandbox, h)) this.platformRowHands++;
     this.latestLearnedMs = Math.max(this.latestLearnedMs, h.settledAtMs);
     for (const u of new Set(h.players.map((p) => p.userId)))
       this.handsOf.set(u, (this.handsOf.get(u) ?? 0) + 1);
     return true;
   }
+}
 
-  /** The accepted-hand street-read reducer (as benchmark/HorseLeagueStreetRead.ts), keyed by the hand's mode. */
-  private learnStreetRead(
-    h: HistoryHand,
-    actions: ExploitHandAction[],
-    scope: string,
-    mode: MemoryMode
-  ): void {
-    const variant = memoryVariant(h.variant);
-    const size = scope.split(':')[1] as MemorySize | undefined;
-    if (!variant || !size || h.board.length < 3) return;
-    const increments = streetReadHandIncrements(actions, h.board.slice(0, 3));
-    if (increments.size === 0) return;
-    const map = (this.sandbox.pooledStreetRead ??= new Map());
-    for (const [userId, inc] of increments) {
-      const key = opponentMemoryKey(userId, variant, mode, size);
-      const next = addStreetReadEvidence(map.get(key) ?? null, inc);
-      if (next) map.set(key, next);
+/**
+ * The live completed-hand learner's calls for one settled hand (workerRuntime.observeCompletedHandInMind: HorseMind.observe
+ * under the hand's scope with the hand's identity, then HorseMind.observeHandComplete) plus the street-read reducer,
+ * inside `sandbox`. False when the hand cannot be learned (no identity or no projectable actions); nothing is written then.
+ * One learner for the floor memory (AsOfOpponentMemory) and the observer memory (ReplayObserverMemory).
+ */
+export function learnHistoryHand(sandbox: HorseMindSandbox, h: HistoryHand): boolean {
+  const identity = horseMindHandFromHistory({
+    id: h.id,
+    table_id: h.tableId,
+    hand_number: h.handNumber,
+  });
+  const projected = completedHandActionsForMind(h.actions, null);
+  if (!identity || !projected) return false;
+  const scope = readScopeOf(h.variant, h.dealt);
+  const bb =
+    h.bigBlind > 0
+      ? h.bigBlind
+      : (bigBlindFromForcedPosts(h.actions as Parameters<typeof bigBlindFromForcedPosts>[0]) ?? 0);
+  const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
+  HorseMind.runInSandbox(sandbox, () => {
+    const previous = HorseMind.currentScope();
+    HorseMind.setDecisionScope(scope);
+    try {
+      HorseMind.observe(
+        projected.actions,
+        [],
+        identity,
+        undefined,
+        bb,
+        bettingStructureFor(h.variant)
+      );
+    } finally {
+      HorseMind.setDecisionScope(previous);
     }
+    HorseMind.observeHandComplete(
+      `replay:${h.id}`,
+      projected.actions,
+      bb,
+      h.showdown,
+      scope,
+      false,
+      { variant: h.variant, boardCount: 1 },
+      undefined,
+      mode,
+      true,
+      h.speed ?? undefined
+    );
+  });
+  learnHistoryStreetRead(
+    sandbox,
+    h,
+    projected.actions as unknown as ExploitHandAction[],
+    scope,
+    mode
+  );
+  return true;
+}
+
+/**
+ * THE PLATFORM'S SHARED ROWS, AS OF THE DECISION (memread28, 2026-12-24; horse-memory-replay.ts --platform-rows).
+ * A live worker holds, for every seated player, the pooled public profile row of the decision's own game, format and
+ * table-size class (horse_exact_profiles through PooledPublicProfiles; HorseMind.blendDurableRead reads it under
+ * opponentMemoryKey). The replay does not read those rows (they are aggregates that include hands after the decision)
+ * and its own exploit rows are keyed by card family and table size, so a read of "this game and this format" found
+ * nothing and an option that reads it (holdemThinViewBandReadsThePlatformRecord) could not act in a replay. This
+ * rebuilds the row from the retained history with the store's own reducer (exploitHandIncrements, observeExploitRow:
+ * the 30-hand windows and the 120-hand participation window), keyed exactly as the live row is, so
+ * composeObserverDecisionView lays it over the deciding view with the other rows of the seated players.
+ * LIMITS: one row per game, format and size whatever the speed or ante domain (the live row is per domain); the
+ * retained history holds hands with a measured player dealt in only, so a row of a player who also plays other hands
+ * lacks them; with the rows laid, every exploit read of every arm reads them (as live does), not the family rows.
+ * False when the hand cannot be keyed; nothing is written then.
+ */
+export function learnHistoryPlatformRows(sandbox: HorseMindSandbox, h: HistoryHand): boolean {
+  const variant = memoryVariant(h.variant);
+  const projected = completedHandActionsForMind(h.actions, null);
+  const size = readScopeOf(h.variant, h.dealt).split(':')[1] as MemorySize | undefined;
+  if (!variant || !projected || !size) return false;
+  const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
+  for (const [userId, increments] of exploitHandIncrements(
+    projected.actions as unknown as ExploitHandAction[],
+    true
+  ))
+    observeExploitRow(
+      sandbox.exploit,
+      opponentMemoryKey(userId, variant, mode, size),
+      increments,
+      Number.MAX_SAFE_INTEGER,
+      true
+    );
+  return true;
+}
+
+/** The accepted-hand street-read reducer (as benchmark/HorseLeagueStreetRead.ts), keyed by the hand's mode. */
+function learnHistoryStreetRead(
+  sandbox: HorseMindSandbox,
+  h: HistoryHand,
+  actions: ExploitHandAction[],
+  scope: string,
+  mode: MemoryMode
+): void {
+  const variant = memoryVariant(h.variant);
+  const size = scope.split(':')[1] as MemorySize | undefined;
+  if (!variant || !size || h.board.length < 3) return;
+  const increments = streetReadHandIncrements(actions, h.board.slice(0, 3));
+  if (increments.size === 0) return;
+  const map = (sandbox.pooledStreetRead ??= new Map());
+  for (const [userId, inc] of increments) {
+    const key = opponentMemoryKey(userId, variant, mode, size);
+    const next = addStreetReadEvidence(map.get(key) ?? null, inc);
+    if (next) map.set(key, next);
   }
 }
 
@@ -360,11 +443,17 @@ let telemetryArmed = false;
  * after; nothing is reset between seeds because nothing was written.
  */
 export function replayAtWithMemory(
-  memory: AsOfOpponentMemory,
+  /** the sandbox the decision reads: the as-of memory's own, or a copy of it carrying an arm's own style maps
+   *  (ReplayStyleEvidenceArms) */
+  memory: Pick<AsOfOpponentMemory, 'sandbox'>,
   st: ReturnType<typeof stateAt>,
   profile: ReplayProfile,
   seeds: readonly number[],
-  opts: Record<string, unknown> = {}
+  opts: Record<string, unknown> = {},
+  /** receives each seed's captured intent effects, in seed order (ReplayHandPlans carries them to the next street) */
+  onEffects?: (effects: readonly HorseMindDecisionEffect[]) => void,
+  /** the live decision's own draw seed (record `rs`); the decision is replayed once more on it into `exact` */
+  exactSeed?: number
 ): ProfileReplay {
   if (!telemetryArmed) {
     enableBrainTelemetry();
@@ -381,25 +470,42 @@ export function replayAtWithMemory(
     reproduced: 0,
   };
   const nodeKey = replayNodeKey(st);
+  const decideOnce = () => {
+    drainFires();
+    let branchNote: ReturnType<typeof decisionBranchSoFar>;
+    const scoped = withDecisionFireScope(() => {
+      const ran = HorseMind.runInSandbox(memory.sandbox, () =>
+        HorseMind.captureDecisionEffects(() =>
+          HorseLogic.decide(
+            st.hero,
+            st.gs,
+            profile.style,
+            profile.mods as HorseProfileMods,
+            {
+              telemetry: true,
+              ...opts,
+              mind: true,
+              observeMind: false,
+            } as never
+          )
+        )
+      );
+      branchNote = decisionBranchSoFar();
+      return ran;
+    });
+    return { scoped, branchNote };
+  };
   for (const seed of seeds) {
     seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
-    drainFires();
-    const d = HorseMind.runInSandbox(memory.sandbox, () =>
-      HorseMind.captureDecisionEffects(() =>
-        HorseLogic.decide(
-          st.hero,
-          st.gs,
-          profile.style,
-          profile.mods as HorseProfileMods,
-          {
-            telemetry: true,
-            ...opts,
-            mind: true,
-            observeMind: false,
-          } as never
-        )
-      )
-    ).value;
+    const { scoped, branchNote } = decideOnce();
+    const captured = scoped.value;
+    (out.handReceipts ??= []).push(
+      [
+        ...new Set((handOptionReceiptsOf(scoped.ruleReceipts) ?? []).map(handOptionReceiptText)),
+      ].filter((x): x is string => x !== null)
+    );
+    const d = captured.value;
+    onEffects?.(captured.effects);
     for (const f of drainFires())
       out.receipts[f.feature] = (out.receipts[f.feature] ?? 0) + f.fires;
     const k = actionKind(d.action, d.amount, st.pn);
@@ -407,7 +513,18 @@ export function replayAtWithMemory(
     out.actions[d.action] = (out.actions[d.action] ?? 0) + 1;
     const amountBb = replayWagerBb(k, d.amount, st.pn);
     if (amountBb !== null) out.sizesBb.push(amountBb);
-    out.decisions.push({ kind: k, amountBb });
+    out.decisions.push({ kind: k, amountBb, ...(branchNote ? { branch: branchNote } : {}) });
+  }
+  // THE LIVE DRAW (replay35, 2026-12-25): once more on the live decision's own seed (record `rs`), exactly as the worker
+  // starts a decision (the stream restored to that value, then the brain). Kept apart: no count, receipt or effect of
+  // the seeded replay reads it.
+  if (isLiveDrawSeed(exactSeed)) {
+    restoreFastRandom(exactSeed);
+    const { scoped } = decideOnce();
+    drainFires();
+    const d = scoped.value.value;
+    const k = actionKind(d.action, d.amount, st.pn);
+    out.exact = { kind: k, amountBb: replayWagerBb(k, d.amount, st.pn) };
   }
   return out;
 }

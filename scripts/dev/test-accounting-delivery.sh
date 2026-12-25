@@ -486,3 +486,100 @@ run_game_probe daily-bonus-progressive-ladder 'NOTICE:  PASS Daily Bonus progres
 "${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
 run_game_probe diamond-spins-never-overpay 'NOTICE:  PASS Diamond Spins never overpay:'
 bash "$root/scripts/dev/test-diamond-wheel-single-spin-race.sh" "$fixture" diamond_games_probe fn_wheel_spin_v6
+
+# Diamond Spins contract 7 (owner rulings 2026-12-22): production's own bodies, the
+# 24 hour rule it settles against, then the sealed games, the prize pool and the
+# returns rows. It installs switched off; the probe turns it on inside its own
+# transaction. The race commits thousands of spins on one pool from many players.
+"${diamond_psql[@]}" -f "$diamond/production-doors-20261223.sql"
+"${diamond_psql[@]}" -c "SET cron.timezone='GMT'" \
+  -f "$root/supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261223102051_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+# A game starts only from a won wheel prize (2026-12-23). The first run proves
+# the hole on the bodies production had; the migration closes it; contract 7's
+# own probe then plays every prize again and the historical rounds still replay.
+# This estate never loaded the standalone Plinko door or the first wheel's table
+# activation: take each one's latest declaration from the migrations.
+python3 - "$root/supabase/migrations" > "$fixture/closed-doors.sql" <<'PY'
+import pathlib, re, sys
+want = {'fn_plinko_drop_result': None, 'fn_plinko_drop': None, 'fn_wheel_activate_segments': None}
+for path in sorted(pathlib.Path(sys.argv[1]).glob('*.sql')):
+    if path.name >= '20261223140842':
+        break
+    sql = path.read_text(errors='replace')
+    for name in want:
+        for m in re.finditer(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.' + name + r'\s*\(', sql):
+            tag = re.compile(r'\$[A-Za-z_]*\$').search(sql, m.start())
+            want[name] = sql[m.start():sql.index(tag.group(0), tag.end()) + len(tag.group(0))]
+for name, sql in want.items():
+    assert sql, name
+    print(re.sub(r'^CREATE\s+(OR\s+REPLACE\s+)?', 'CREATE OR REPLACE ', sql) + ';')
+PY
+"${diamond_psql[@]}" -f "$fixture/closed-doors.sql"
+"${diamond_psql[@]}" -v stage=before -f "$root/tests/sql/diamond-game-starts-only-from-a-won-prize.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261223140842_a_diamond_game_starts_only_from_a_won_wheel_prize.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-game-starts-only-from-a-won-prize 'NOTICE:  PASS Diamond game starts only from a won prize:'
+run_game_probe diamond-spins-contract-seven 'NOTICE:  PASS Diamond Spins contract 7:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+# A finished game paid under what it was owed is found within the hour (2026-12-24),
+# by the hourly health report production already runs: its own text, then the area added.
+"${diamond_psql[@]}" -f "$diamond/diamond-health-20261224.sql"
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261224112851_a_finished_spins_game_is_never_paid_short_unseen.sql"
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-short-payments 'NOTICE:  PASS Diamond Spins short payments:'
+# The switch itself: it refuses a release that is not enabled on 6, moves it once,
+# refuses to run again, and the written way back returns it. The race then runs live.
+go_live="$root/supabase/migrations/20261224034350_diamond_spins_contract_seven_goes_live.sql"
+way_back="$root/scripts/ops/diamond-spins-contract-seven-rollback.sql"
+release_reads() {
+  [ "$("${diamond_psql[@]}" -At -c "SELECT enabled||':'||contract_version FROM public.diamond_wheel_release")" = "$1" ] || { echo "the Diamond Spins release does not read $1" >&2; exit 1; }
+}
+refuses_to_go_live() {
+  if "${diamond_psql[@]}" -f "$go_live" > "$fixture/go-live.out" 2>&1; then echo "contract 7 went live from $1" >&2; exit 1; fi
+  grep -Fq 'preimage: the release is not enabled on contract 6' "$fixture/go-live.out" || { cat "$fixture/go-live.out" >&2; exit 1; }
+}
+"${diamond_psql[@]}" -c "UPDATE public.diamond_wheel_release SET enabled=false,contract_version=6"
+refuses_to_go_live 'a closed release'
+release_reads false:6
+"${diamond_psql[@]}" -c "UPDATE public.diamond_wheel_release SET enabled=true"
+"${diamond_psql[@]}" -f "$go_live"
+release_reads true:7
+refuses_to_go_live 'contract 7'
+"${diamond_psql[@]}" -f "$way_back"
+release_reads true:6
+"${diamond_psql[@]}" -f "$go_live"
+release_reads true:7
+echo 'PASS: Diamond Spins contract 7 goes live once, from an enabled contract 6 only, and its way back returns it'
+# No odds leave under any contract (2026-12-24): installed over the live release, then every
+# player's read under 7 and after the way back, and the historical rounds once more.
+# It installs only where the live site says its client takes a receipt without odds.
+no_odds="$root/supabase/migrations/20261224113124_diamond_spins_send_no_odds_under_any_contract.sql"
+"${diamond_psql[@]}" -f "$diamond/published-client.sql"
+for answer in "404,'Not Found'" "200,'<html></html>'" "200,'{\"acceptsReceiptsWithoutOdds\":false}'" "500,'{\"acceptsReceiptsWithoutOdds\":true}'"; do
+  "${diamond_psql[@]}" -c "UPDATE extensions.published_client SET (status,content)=($answer)"
+  if "${diamond_psql[@]}" -f "$no_odds" > "$fixture/no-odds.out" 2>&1; then echo "odds were stripped before the client was live: $answer" >&2; exit 1; fi
+  grep -Fq 'client first: the published site does not say' "$fixture/no-odds.out" || { cat "$fixture/no-odds.out" >&2; exit 1; }
+done
+"${diamond_psql[@]}" -c "UPDATE extensions.published_client SET (status,content)=(200,'{\"acceptsReceiptsWithoutOdds\":true}')"
+"${diamond_psql[@]}" -f "$no_odds"
+echo 'PASS: the odds leave the answers only after the published client takes a receipt without them'
+"${diamond_psql[@]}" -At -f "$diamond/snapshot.sql" > "$fixture/diamond-before.jsonl"
+run_game_probe diamond-spins-send-no-odds 'NOTICE:  PASS Diamond Spins send no odds:'
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-historical-rounds.sql"
+release_reads true:7
+bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487 diamond_games_probe 8 400
+# An older Mines or Donkey Cross round says what the server checked (2026-12-24).
+"${diamond_psql[@]}" -f "$root/supabase/migrations/20261224210457_diamond_spins_older_rounds_say_what_the_server_checked.sql"
+DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
+  "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-older-rounds-checked.sql"
+# A history of older receipts reads fast again, byte for byte what it was (2026-12-25).
+"${diamond_psql[@]}" -f "$(ls "$root"/supabase/migrations/*_a_diamond_spins_history_reads_fast_again.sql)"
+DIAMOND_WHEEL_RECEIPTS="$diamond/wheel-receipts-20261224.json" \
+  "${diamond_psql[@]}" -f "$diamond/history-reads-fast.sql"

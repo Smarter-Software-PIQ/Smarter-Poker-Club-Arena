@@ -1,5 +1,6 @@
 /**
- * FirstRunPushPrompt — bottom sheet on mobile, centred card from 480px up.
+ * FirstRunPushPrompt — top-anchored notification prompt (owner 2026-12-23:
+ * popup notifications always appear at the top of the page, never the bottom).
  * Mobile first at 375px (CLAUDE.md section 10 rule 6).
  */
 
@@ -8,11 +9,12 @@
   inset: 0;
   z-index: 9999;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
   padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-top: var(--ca-notice-top, calc(16px + env(safe-area-inset-top, 0px)));
   background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
   animation: ca-push-prompt-fade 160ms ease-out;
 }
 
@@ -26,6 +28,7 @@
 }
 
 .ca-push-prompt__sheet {
+  pointer-events: auto;
   width: 100%;
   max-width: 420px;
   padding: 22px;
@@ -39,7 +42,7 @@
 
 @keyframes ca-push-prompt-rise {
   from {
-    transform: translateY(16px);
+    transform: translateY(-16px);
     opacity: 0;
   }
   to {

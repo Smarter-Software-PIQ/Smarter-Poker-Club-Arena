@@ -37,3 +37,7 @@ Wraps PLO4/PLO5 cash decisions inside `HorseLogic.decide` (after `withOmahaOptio
 ## Tests
 
 `server/src/engine/anOmahaWave2AdaptationIsPriced.law.test.ts`, `server/src/engine/anOmahaWave2AdaptationIsFast.law.test.ts`, `server/src/engine/opponentHud/OpponentHudContextReads.law.test.ts`.
+
+## Off Status
+
+- Off status: needs a test. A replay with memory on, on fresh hands with a person. 3 changes so far.

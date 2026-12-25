@@ -17,6 +17,9 @@ import {
   spinWaitsForHuman,
 } from './humanDemandHorseSupply.js';
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
+import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
+import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /**
@@ -51,6 +54,9 @@ import { isGuaranteeBankRefusal } from '../domain/guaranteeBankRefusal.js';
  */
 
 import { supabase } from './supabase.js';
+import { runWithServiceTournamentEventScope } from './supabase/dataActorContext.js';
+import { tournamentLaneCoordinator } from './supabase/tournamentLaneCoordinator.js';
+import { emitInProcessTournamentWake } from '../tournament/inProcessTournamentWakeBus.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { spinSngBoardsOpen, tournamentStartAllowed } from '../maintenance/dailyWindow.js';
 import { fetchAllRows } from './supabase/pagination.js';
@@ -2477,6 +2483,56 @@ export { SPIN_SEATS };
  * showing 0 is one they scroll past.
  */
 export const CASH_FLOOR_PER_TABLE = 2;
+export const LIGHTNING_FEEDER_MIN_PRIME_TARGET = 12;
+export const LIGHTNING_FEEDER_SURGE_BUFFER = 6;
+
+export function isChicagoPrimeTimeHorseReserveWindow(
+  clock: { hour: number; minute: number } = chicagoNow()
+): boolean {
+  const minuteOfDay = clock.hour * 60 + clock.minute;
+  // 19:45 (1,185) through 22:30 (1,350) America/Chicago inclusive.
+  return minuteOfDay >= 19 * 60 + 45 && minuteOfDay <= 22 * 60 + 30;
+}
+
+export function computeLightningFeederClusterFloor(primeTarget: number | null | undefined): number {
+  const target =
+    typeof primeTarget === 'number' && Number.isFinite(primeTarget) && primeTarget > 0
+      ? Math.round(primeTarget)
+      : 0;
+  return Math.max(LIGHTNING_FEEDER_MIN_PRIME_TARGET, target) + LIGHTNING_FEEDER_SURGE_BUFFER;
+}
+
+function isLightningFeederVariant(raw: unknown): boolean {
+  const v = String(raw ?? '').toLowerCase();
+  return v === '' || v.includes('nlh') || v.includes('holdem') || v.includes('plo4') || v === 'plo';
+}
+
+async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const cgQuery = supabase.from('cash_games') as any;
+  if (typeof cgQuery?.select !== 'function') return out;
+  const { data: games, error } = await cgQuery
+    .select('id, variant, enabled, lightning_enabled')
+    .eq('enabled', true)
+    .eq('lightning_enabled', true);
+  if (error || !Array.isArray(games) || !games.length) return out;
+  const primeRules =
+    typeof (supabase as any).rpc === 'function' && (supabase.from as any)?.mock === undefined
+      ? await readLightningPrimeRulesCoalesced(
+          supabase,
+          () => supabase.rpc('fn_lightning_prime_time_targets'),
+          Date.now
+        ).catch(() => null)
+      : null;
+  const fallback = isChicagoPrimeTimeHorseReserveWindow() ? 18 : LIGHTNING_SEEDED_POOL_PLAYERS;
+  for (const g of games) {
+    const id = String(g?.id ?? '');
+    if (!id || !isLightningFeederVariant(g?.variant)) continue;
+    const t = primeRules?.get(id)?.target;
+    out.set(id, computeLightningFeederClusterFloor(Number.isFinite(t) ? t : fallback));
+  }
+  return out;
+}
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -4333,7 +4389,17 @@ export class TournamentRecurringService {
       // own row, and only when a bounty target is in the read (the one kind
       // the Diamond Arena refuses). Unread (null) leaves diamond_host null,
       // which refuses only the bounty targets, never a plain one.
-      const rows = (data ?? []) as SatelliteTargetRow[];
+      const rows = ((data ?? []) as SatelliteTargetRow[]).filter((row) => {
+        try {
+          readPersistedTournamentFormatContract(row);
+          return true;
+        } catch (formatError) {
+          reportError(formatError, 'TournamentRecurring.satellite_target_format_unproven', {
+            tournamentId: row.id,
+          });
+          return false;
+        }
+      });
       const anyBounty = rows.some((r) => r.is_bounty || r.is_pko || r.is_mystery_bounty);
       const diamondHost =
         owner.unionId || !anyBounty ? false : await this.diamondArenaHost(owner.clubId);
@@ -5962,17 +6028,17 @@ export class TournamentRecurringService {
     try {
       const { data: cashTables, error: tErr } = await supabase
         .from('tables')
-        .select('id')
+        .select('id, cluster_id')
         .is('tournament_id', null)
         .eq('is_deleted', false)
         .in('status', ['waiting', 'running'])
-        .limit(2000);
+        .limit(2500);
       if (tErr || !cashTables) return null;
       if (cashTables.length === 0) return 0;
 
       const ids = cashTables.map((t) => (t as { id: string }).id);
       /* CHUNKED, AND A FAILED READ IS REPORTED (2026-09-03). `ids` is up to
-         2,000 live cash tables by the limit above, and the floor measured
+         2,500 live cash tables by the limit above, and the floor measured
          1,131 the day this was written - one `.in()` that long is past the
          ~675-id ceiling PostgREST accepts in a URL, so this answered HTTP 400
          and returned 0. Zero here means "reserve nobody for the cash room",
@@ -6003,10 +6069,106 @@ export class TournamentRecurringService {
         return null;
       }
 
-      const wanted = ids.length * CASH_FLOOR_PER_TABLE;
-      return Math.max(0, wanted - seated);
+      let lightningFloors = new Map<string, number>();
+      try {
+        lightningFloors = await readLightningFeederFloorMap();
+      } catch {
+        /* fail open to table-count floor when cash_games is unavailable in isolated mocks */
+      }
+      // Counted from the live tables alone; see cashRoomReserve.ts for the
+      // flat prime-time number that held back the whole fleet.
+      return cashRoomReserveSlots({
+        tables: cashTables as Array<{ id: string; cluster_id?: string | null }>,
+        lightningFloors,
+        floorPerTable: CASH_FLOOR_PER_TABLE,
+        seated,
+      });
     } catch {
       return null;
+    }
+  }
+
+  private async readLightningFeederProtectionState(pass?: HorseTopUpPass): Promise<{
+    lightningDeficit: number;
+    classicSeatedHorseIds: ReadonlySet<string>;
+    protectedLightningOnlyHorseIds: ReadonlySet<string>;
+  }> {
+    const empty = {
+      lightningDeficit: 0,
+      classicSeatedHorseIds: new Set<string>(),
+      protectedLightningOnlyHorseIds: new Set<string>(),
+    };
+    if ((supabase.from as any)?.mock !== undefined) return empty;
+    try {
+      return (
+        (await viaTopUpPass(
+          pass,
+          'lightning-feeder-protection',
+          async () => {
+            const targetByCluster = await readLightningFeederFloorMap();
+            if (targetByCluster.size === 0) return empty;
+            const { data: cashTables, error: tErr } = await supabase
+              .from('tables')
+              .select('id, cluster_id')
+              .is('tournament_id', null)
+              .eq('is_deleted', false)
+              .in('status', ['waiting', 'running'])
+              .limit(2500);
+            if (tErr || !Array.isArray(cashTables) || !cashTables.length) return empty;
+            const clusterOfTable = new Map<string, string | null>();
+            for (const t of cashTables as any[])
+              clusterOfTable.set(String(t.id), t.cluster_id ? String(t.cluster_id) : null);
+            const tableIds = [...clusterOfTable.keys()];
+            const seatedByCluster = new Map<string, number>();
+            const classicSeated = new Set<string>();
+            const lightningClustersByUser = new Map<string, Set<string>>();
+            for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
+              const { data: rows, error: sErr } = await supabase
+                .from('table_seats')
+                .select('user_id, table_id')
+                .is('left_at', null)
+                .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK));
+              if (sErr || !Array.isArray(rows)) return empty;
+              for (const r of rows as any[]) {
+                if (!r.user_id || !r.table_id) continue;
+                const uid = String(r.user_id);
+                const cid = clusterOfTable.get(String(r.table_id)) ?? null;
+                if (cid && targetByCluster.has(cid)) {
+                  seatedByCluster.set(cid, (seatedByCluster.get(cid) ?? 0) + 1);
+                  let set = lightningClustersByUser.get(uid);
+                  if (!set) lightningClustersByUser.set(uid, (set = new Set()));
+                  set.add(cid);
+                } else {
+                  classicSeated.add(uid);
+                }
+              }
+            }
+            let lightningDeficit = 0;
+            const underTarget = new Set<string>();
+            const primeTime = isChicagoPrimeTimeHorseReserveWindow();
+            for (const [cid, floor] of targetByCluster) {
+              const cur = seatedByCluster.get(cid) ?? 0;
+              if (cur < floor) {
+                lightningDeficit += floor - cur;
+                underTarget.add(cid);
+              } else if (primeTime) underTarget.add(cid);
+            }
+            const protectedLightningOnly = new Set<string>();
+            for (const [uid, clusters] of lightningClustersByUser) {
+              if (!classicSeated.has(uid) && [...clusters].some((c) => underTarget.has(c)))
+                protectedLightningOnly.add(uid);
+            }
+            return {
+              lightningDeficit,
+              classicSeatedHorseIds: classicSeated,
+              protectedLightningOnlyHorseIds: protectedLightningOnly,
+            };
+          },
+          () => true
+        )) ?? empty
+      );
+    } catch {
+      return empty;
     }
   }
 
@@ -6556,6 +6718,7 @@ export class TournamentRecurringService {
       const reserved = await this.cashRoomReserve(pass);
       const owedToHumans = humanSeatsOwed(this.humanSeatDemand, tournamentId);
       const claimable = Math.max(0, candidates.length - reserved - owedToHumans);
+      recordHorseReserveAsk(candidates.length, Math.max(0, candidates.length - reserved));
       if (claimable < count) {
         console.log(
           `[TournamentRecurring] holding ${reserved} horse(s) back for the cash room` +
@@ -8289,6 +8452,62 @@ export class TournamentRecurringService {
                 () => this.diamondArenaHost(clubId),
                 (v) => v !== null
               );
+          const bankrollCacheStore = ((
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache ??= new Map());
+          const walletScopeKey = unionId
+            ? `union:${unionId}:event:${tournamentId}`
+            : `club:${clubId}`;
+          let scopeMap = bankrollCacheStore.get(walletScopeKey);
+          if (!scopeMap) {
+            scopeMap = new Map();
+            bankrollCacheStore.set(walletScopeKey, scopeMap);
+          }
+          const readCachedOrFreshBankrolls = async () => {
+            const nowMs = Date.now();
+            const cachedRows: Array<{ user_id: string; chip_balance: number | null }> = [];
+            const missingIds: string[] = [];
+            for (const horseId of ids) {
+              const hit = scopeMap!.get(horseId);
+              if (hit && nowMs - hit.atMs < 20_000) {
+                cachedRows.push({ user_id: horseId, chip_balance: hit.balance });
+              } else {
+                if (hit) scopeMap!.delete(horseId);
+                missingIds.push(horseId);
+              }
+            }
+            if (missingIds.length === 0) {
+              return { rows: cachedRows, complete: true };
+            }
+            const fetched = await selectInChunks<{ user_id: string; chip_balance: number | null }>(
+              missingIds,
+              (batch) =>
+                runWithServiceTournamentEventScope(tournamentId, () =>
+                  supabase.rpc('fn_ca_horse_tournament_bankrolls', {
+                    p_tournament_id: tournamentId,
+                    p_horse_ids: batch,
+                  })
+                ),
+              'TournamentRecurring.bankrolls'
+            );
+            if (!fetched.complete) return fetched;
+            const stampedAtMs = Date.now();
+            for (const r of fetched.rows) {
+              if (r.chip_balance === null) continue;
+              const v = Number(r.chip_balance);
+              if (!Number.isFinite(v)) continue;
+              scopeMap!.set(r.user_id, { balance: v, atMs: stampedAtMs });
+            }
+            return {
+              rows: cachedRows.length > 0 ? [...cachedRows, ...fetched.rows] : fetched.rows,
+              complete: true,
+            };
+          };
           const rollPage = diamondEvent
             ? await this.diamondRollsFor(ids)
             : diamondEvent === null
@@ -8296,14 +8515,11 @@ export class TournamentRecurringService {
                   rows: [] as Array<{ user_id: string; chip_balance: number | null }>,
                   complete: false,
                 }
-              : await selectInChunks<{ user_id: string; chip_balance: number | null }>(
-                  ids,
-                  (batch) =>
-                    supabase.rpc('fn_ca_horse_tournament_bankrolls', {
-                      p_tournament_id: tournamentId,
-                      p_horse_ids: batch,
-                    }),
-                  'TournamentRecurring.bankrolls'
+              : await viaTopUpPass(
+                  pass,
+                  `horse-bankrolls:${walletScopeKey}`,
+                  readCachedOrFreshBankrolls,
+                  (page) => page.complete
                 );
           if (rollPage.complete) {
             for (const r of rollPage.rows) {
@@ -8370,6 +8586,40 @@ export class TournamentRecurringService {
         reportError(err, 'TournamentRecurring.bankroll_gate');
       }
 
+      // Enforce cashRoomReserve + dedicated Lightning Feeder Liquidity Floor
+      // inside registerHorses() (Prime-Time Phase 7, Item #8): keep cash/Lightning
+      // reserve headroom intact, preserve the Lightning feeder floor even on
+      // overlayCover, and ensure callHorsesFromCash vacates Classic ring seats
+      // first while never pulling Horses out of under-target/Prime-Time Lightning pools.
+      const [cashReserveSlots, feederProtection] = await Promise.all([
+        (supabase.from as unknown as { mock?: unknown })?.mock === undefined
+          ? this.cashRoomReserve(pass)
+          : Promise.resolve(0),
+        this.readLightningFeederProtectionState(pass),
+      ]);
+      const effectiveReserveHoldback = overlayCover
+        ? feederProtection.lightningDeficit
+        : cashReserveSlots;
+      if (!redeemTickets && effectiveReserveHoldback > 0) {
+        const ticketHolders = pool.filter((h) => ticketHintIds.has(h.id));
+        const nonTicketCandidates = pool.filter(
+          (h) =>
+            !ticketHintIds.has(h.id) && !feederProtection.protectedLightningOnlyHorseIds.has(h.id)
+        );
+        const permittedWalletSlots = Math.max(
+          0,
+          nonTicketCandidates.length - effectiveReserveHoldback
+        );
+        if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
+        pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+      }
+      const callableFromCash = atLimitNotEntered
+        .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
+        .sort(
+          (a, b) =>
+            Number(feederProtection.classicSeatedHorseIds.has(b)) -
+            Number(feederProtection.classicSeatedHorseIds.has(a))
+        );
       // Ticket holders first. Slicing the ordinary rotated pool before this
       // partition was the count-truncation half of the stranding bug.
       /* Not enough free horses to cover the guarantee: horses at the game
@@ -8379,12 +8629,12 @@ export class TournamentRecurringService {
         recordOverlayCoverPool(tournamentId, {
           asked: count,
           free: pool.length,
-          atLimit: atLimitNotEntered.length,
+          atLimit: callableFromCash.length,
           cannotPay,
         });
-      if (overlayCover && pool.length < count && atLimitNotEntered.length > 0) {
+      if (overlayCover && pool.length < count && callableFromCash.length > 0) {
         const called = callHorsesFromCash(
-          overlayCashCallList(atLimitNotEntered, count - pool.length)
+          overlayCashCallList(callableFromCash, count - pool.length)
         );
         console.log(
           `[TournamentRecurring] overlay cover for ${tournamentId.slice(0, 8)}: ${pool.length} free horse(s) ` +
@@ -8492,12 +8742,19 @@ export class TournamentRecurringService {
         // The caller's roster snapshot cannot serialize independent fill
         // passes. The target-qualified door checks the real field under the
         // ordinary acquisition lock, then delegates the same paid admission.
-        const { data: res, error: regError } = await (isMtt
-          ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
-              ...registrationArgs,
-              p_target_live_entries: attendanceTarget,
-            })
-          : supabase.rpc('fn_register_horse_for_tournament', registrationArgs));
+        const { data: res, error: regError } = await tournamentLaneCoordinator.run(
+          tournamentId,
+          2,
+          () =>
+            runWithServiceTournamentEventScope(tournamentId, () =>
+              isMtt
+                ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
+                    ...registrationArgs,
+                    p_target_live_entries: attendanceTarget,
+                  })
+                : supabase.rpc('fn_register_horse_for_tournament', registrationArgs)
+            )
+        );
 
         if (regError) {
           const capRefusal = horseEntryCapRefusalContext(
@@ -8524,6 +8781,20 @@ export class TournamentRecurringService {
         const ok = (res as { ok?: boolean } | null)?.ok === true;
         if (ok) {
           this.horseEntryBackoff.settled(tournamentId, horse.id);
+          const cacheStore = (
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache;
+          if (cacheStore) {
+            for (const [, scopeEntries] of cacheStore) {
+              scopeEntries.delete(horse.id);
+            }
+          }
+          emitInProcessTournamentWake(tournamentId, 'late_registration');
           registered++;
         } else {
           const reason = (res as { reason?: string } | null)?.reason || 'unknown';

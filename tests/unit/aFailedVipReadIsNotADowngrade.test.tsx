@@ -20,8 +20,11 @@ const authState = vi.hoisted(() => ({ user: { id: 'u1' } }));
 
 vi.mock('../../src/services/VIPService', () => ({
   FEATURE_PRICING: {},
-  vipService: { isVIP: vi.fn(), checkVIPStatus: vi.fn() },
+  featureCost: () => 0,
+  vipService: {},
 }));
+const read = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: read } }));
 vi.mock('../../src/hooks/useAuthUser', () => ({
   useAuthUser: () => ({ user: authState.user }),
 }));
@@ -44,13 +47,26 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 
 import { useVIPStatus } from '../../src/hooks/useVIP';
-import { vipService } from '../../src/services/VIPService';
+import { __resetVipEntitlement } from '../../src/services/vipEntitlement';
 
-const isVIPMock = vipService.isVIP as unknown as ReturnType<typeof vi.fn>;
+/** One server answer about `userId`. */
+const answer = (userId: string, state: string, endsAt: number | null = null) => ({
+  data: {
+    user_id: userId,
+    state,
+    is_vip: state === 'vip' || state === 'lifetime',
+    ends_at: endsAt === null ? null : new Date(endsAt).toISOString(),
+    features: { all_in_squeeze: state !== 'none' },
+    allowances: {},
+  },
+  error: null,
+});
+const failed = { data: null, error: { message: 'network' } };
 
 beforeEach(() => {
   authState.user = { id: 'u1' };
-  isVIPMock.mockReset();
+  read.mockReset();
+  __resetVipEntitlement();
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -58,23 +74,21 @@ afterEach(() => {
 
 describe('useVIPStatus', () => {
   it('retries once before believing a failure', async () => {
-    isVIPMock
-      .mockRejectedValueOnce(new Error('VIP status unreadable: network'))
-      .mockResolvedValue(true);
+    read.mockResolvedValueOnce(failed).mockResolvedValue(answer('u1', 'vip'));
     const { result } = renderHook(() => useVIPStatus());
     await waitFor(() => expect(result.current.isVIP).toBe(true), { timeout: 3000 });
-    expect(isVIPMock, 'the first answer never arrived, so ask again').toHaveBeenCalledTimes(2);
+    expect(read, 'the first answer never arrived, so ask again').toHaveBeenCalledTimes(2);
   });
 
   it('a member confirmed VIP is NOT un-confirmed by a later failed read', async () => {
     busHandlers.length = 0;
-    isVIPMock.mockResolvedValue(true);
+    read.mockResolvedValue(answer('u1', 'vip'));
     const { result } = renderHook(() => useVIPStatus());
     await waitFor(() => expect(result.current.isVIP).toBe(true), { timeout: 3000 });
 
     // Every later read fails, and the re-check runs down the REAL path an
     // entitlement change takes.
-    isVIPMock.mockRejectedValue(new Error('VIP status unreadable: blip'));
+    read.mockResolvedValue(failed);
     expect(busHandlers.length, 'the hook subscribes for re-checks').toBeGreaterThan(0);
     for (const h of busHandlers) h({ payload: { userId: 'u1', category: 'vip' } });
     await new Promise((r) => setTimeout(r, 1400));
@@ -82,41 +96,61 @@ describe('useVIPStatus', () => {
   });
 
   it('still grants nothing when the very first read never succeeds', async () => {
-    isVIPMock.mockRejectedValue(new Error('VIP status unreadable: down'));
+    read.mockResolvedValue(failed);
     const { result } = renderHook(() => useVIPStatus());
     await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 3000 });
     expect(result.current.isVIP, 'fail CLOSED on a perk never confirmed').toBe(false);
+    expect(result.current.known, 'and it is unknown, not a no: nothing may be sold on it').toBe(
+      false
+    );
   });
 
   it('masks the old account immediately and ignores its late VIP result', async () => {
-    let resolveFirst!: (value: boolean) => void;
-    let resolveSecond!: (value: boolean) => void;
-    const first = new Promise<boolean>((resolve) => {
-      resolveFirst = resolve;
-    });
-    const second = new Promise<boolean>((resolve) => {
-      resolveSecond = resolve;
-    });
-    isVIPMock.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    read
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (resolveSecond = resolve)));
 
     const { result, rerender } = renderHook(() => useVIPStatus());
-    await waitFor(() => expect(isVIPMock).toHaveBeenCalledWith('u1'));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
 
     authState.user = { id: 'u2' };
     rerender();
-    expect(result.current).toEqual({ isVIP: false, isLoading: true });
-    await waitFor(() => expect(isVIPMock).toHaveBeenCalledWith('u2'));
+    expect(result.current).toMatchObject({ isVIP: false, known: false, isLoading: true });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
 
-    await act(async () => {
-      resolveFirst(true);
-      await first;
-    });
-    expect(result.current).toEqual({ isVIP: false, isLoading: true });
+    await act(async () => resolveFirst(answer('u1', 'vip')));
+    expect(result.current).toMatchObject({ isVIP: false, known: false, isLoading: true });
 
-    await act(async () => {
-      resolveSecond(true);
-      await second;
-    });
-    await waitFor(() => expect(result.current).toEqual({ isVIP: true, isLoading: false }));
+    await act(async () => resolveSecond(answer('u2', 'vip')));
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ isVIP: true, known: true, isLoading: false })
+    );
+  });
+
+  it('the free week and a pass open the table and are not membership', async () => {
+    read.mockResolvedValue(answer('u1', 'trial'));
+    const { result } = renderHook(() => useVIPStatus());
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current).toMatchObject({ isVIP: true, isMember: false });
+  });
+
+  it('ends at its own end time with the page open, and asks what comes next', async () => {
+    read
+      .mockResolvedValueOnce(answer('u1', 'vip', Date.now() + 300))
+      .mockResolvedValue(answer('u1', 'none'));
+    const { result } = renderHook(() => useVIPStatus());
+    await waitFor(() => expect(result.current.isVIP).toBe(true));
+    await waitFor(() => expect(result.current.isVIP).toBe(false), { timeout: 2000 });
+    expect(result.current.known).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing while it is switched off', async () => {
+    const { result } = renderHook(() => useVIPStatus(false));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(read).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ isVIP: false, known: false, isLoading: false });
   });
 });

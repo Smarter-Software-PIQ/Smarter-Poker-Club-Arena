@@ -16,8 +16,12 @@ import {
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { signUpDialog } from '../components/tournament/signUpDialog';
+import { preloadSignUpArtwork } from '../components/tournament/signUpArtwork';
+import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
+import { formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
+import { freezeRefusalText, getEntryFreeze, readEntryFreeze } from './useEntryFreeze';
 import {
   markTournamentEntered,
   rememberTournamentLobby,
@@ -29,6 +33,7 @@ import {
   MIDWAY_MTT_SERVER_UPDATE_POPUP_MESSAGE,
   readTournamentStartHoldStatus,
 } from './useTournamentStartHold';
+import { isFreerollTournamentLike } from '../lib/freerollPromoDisclosure';
 
 /**
  * How hard we look for the seat the server was meant to give us.
@@ -94,6 +99,8 @@ export interface RegisterTournamentParams {
    */
   club_id?: string | null;
   union_id?: string | null;
+  free_buy?: boolean | null;
+  tournament_type?: string | null;
 }
 
 export function useTournamentRegistration(onHold?: () => void) {
@@ -120,6 +127,9 @@ export function useTournamentRegistration(onHold?: () => void) {
     return () => controller.abort();
   }, [currentUserId]);
   const username = useUserStore((s: any) => s.user?.username) || 'Player';
+  const registerRef = useRef<
+    (t: RegisterTournamentParams, onSuccess?: () => void) => Promise<void>
+  >(async () => undefined);
 
   const register = useCallback(
     async (t: RegisterTournamentParams, onSuccess?: () => void) => {
@@ -138,6 +148,19 @@ export function useTournamentRegistration(onHold?: () => void) {
       if (registeringRef.current) return;
       registeringRef.current = true;
       const signal = promptOwner.current?.signal;
+      // Beside the reads below, so the card opens with its picture in place.
+      if (!t.startsWhenFull) preloadSignUpArtwork(t.artworkTournament);
+
+      if (getEntryFreeze().frozen) {
+        const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+        void readEntryFreeze();
+        showMaintenanceBreakDialog({
+          tournamentName: displayName,
+          onRetry: () => void registerRef.current(t, onSuccess),
+        });
+        registeringRef.current = false;
+        return;
+      }
 
       const isLateReg = t.is_late_registration ?? isLateStatus(t.status);
       if (!isLateReg) {
@@ -174,11 +197,21 @@ export function useTournamentRegistration(onHold?: () => void) {
         reportError(e, 'useTournamentRegistration.findTournamentEntryTicket', {
           tournamentId: t.id,
         });
-        toast.error(
-          e instanceof Error
-            ? e.message
-            : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
-        );
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+          showMaintenanceBreakDialog({
+            tournamentName: displayName,
+            onRetry: () => void registerRef.current(t, onSuccess),
+          });
+        } else
+          toast.error(
+            formatEntryRefusalCopy(
+              e,
+              'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
+            )
+          );
         registeringRef.current = false;
         return;
       }
@@ -241,7 +274,20 @@ export function useTournamentRegistration(onHold?: () => void) {
         unionId: t.union_id ?? null,
         tournamentId: t.id,
         tournamentTicketId: entryTicket?.id ?? null,
+        promoChipBuyIn: entryTicket?.promoChipBuyIn === true,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
+        isFreeroll: isFreerollTournamentLike({
+          buy_in_amount: t.buy_in_amount,
+          free_buy:
+            t.free_buy ??
+            (t.artworkTournament as { free_buy?: boolean | null } | undefined)?.free_buy ??
+            (ticketBook?.applies ? true : null),
+          tournament_type:
+            t.tournament_type ??
+            (t.artworkTournament as { tournament_type?: string | null } | undefined)
+              ?.tournament_type ??
+            null,
+        }),
       });
       if (!confirmed) {
         registeringRef.current = false;
@@ -272,7 +318,9 @@ export function useTournamentRegistration(onHold?: () => void) {
         toast.success(
           ticketsAfter?.applies
             ? `You Are Registered For ${displayName}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
-            : `You Are Registered For ${displayName}`
+            : entryTicket?.promoChipBuyIn
+              ? `You Are Registered For ${displayName} With A Promo Chip Buy-In`
+              : `You Are Registered For ${displayName}`
         );
 
         /* 2026-08-25, second audit: chips just left this player's wallet and
@@ -429,7 +477,17 @@ export function useTournamentRegistration(onHold?: () => void) {
         }
       } catch (e) {
         reportError(e, 'useTournamentRegistration.register', { tournamentId: t.id });
-        toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
+        /* THE FROZEN DOOR SAYS WHEN IT OPENS, HERE TOO (BUG-8D358E96). A player
+           was told "Try Again In A Few Minutes" and tapped Late Register again
+           and again through one five-minute break. */
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          showMaintenanceBreakDialog({
+            tournamentName: displayName,
+            onRetry: () => void registerRef.current(t, onSuccess),
+          });
+        } else toast.error(formatEntryRefusalCopy(e, 'Registration Failed, Please Try Again'));
       } finally {
         registeringRef.current = false;
         if (aliveRef.current) setIsRegistering(false);
@@ -437,6 +495,8 @@ export function useTournamentRegistration(onHold?: () => void) {
     },
     [currentUserId, username, navigate, toast, inTab, onHold]
   );
+
+  registerRef.current = register;
 
   return { register, isRegistering };
 }

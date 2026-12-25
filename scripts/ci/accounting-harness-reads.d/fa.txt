@@ -1,0 +1,13 @@
+scripts/ci/fixtures/agent-wallet/member-history-search-and-funding.sql
+scripts/ci/fixtures/discovery-privacy/setup.sql
+scripts/ci/fixtures/existing-transfer-discharge/original-main-round2.json
+scripts/ci/fixtures/leaderboard-extrema-preimage.sql
+scripts/ci/test-unused-pg-net-removal.py
+scripts/qualification/cash-pot-check-evidence.manifest.json
+scripts/verification-harness/horse-adaptive-numbered-retirement.py
+supabase/components/direct-operational-source-legacy-envelope.rollback.sql
+supabase/migrations/20260909052547_one_committed_cash_game_seat_per_player.sql
+supabase/migrations/20260917120432_parked_time_banks_retain_their_seat_occupancy.sql
+supabase/migrations/20261006154344_a_raked_diamond_cash_hand_passes_the_commit_door.sql
+supabase/migrations/20261029202847_unfinalized_mtt_fields_adopt_fifteen_percent_payout_depth.sql
+tests/fixtures/club-data-report-db/chicago-days-scenario.sql

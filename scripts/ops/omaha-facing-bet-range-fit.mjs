@@ -36,9 +36,15 @@
  * hands (the cell's own shown hands at strength >= WEAK_EDGE, by their shape), on every street.
  *
  * Identity-free: no user is keyed. Every cell pools every player who made that action.
+ *
+ * --games a,b (pull, fit, fit-checker; default plo4,plo5, which is what the engine's tables are): plo6 is accepted so
+ * the hand audit (scripts/ops/horse-hand-audit-omaha.mjs --games plo6) has six-card bettor and caller tables on the
+ * same scale. A PLO6 fit writes a file of its own (scripts/ops/horse-hand-audit-omaha-lib/range-tables-plo6.json);
+ * the engine never reads it, and `calibrate` stays PLO4/PLO5.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fitGames, fitHoleCounts } from './horse-hand-audit-omaha-lib/fit-games.mjs';
 
 export const BIN_EDGES = [0, 0.01, 0.03, 0.07, 0.13, 0.2, 0.35, 0.55, 1];
 export const WEAK_EDGE = 0.2;
@@ -54,7 +60,7 @@ const SQL = `select h.id, h.created_at, h.game_variant gv, h.button_seat btn,
    where exists (select 1 from jsonb_array_elements(case when jsonb_typeof(h.showdown)='array' then h.showdown else '[]'::jsonb end) s
      where s->>'user_id' = e.key and coalesce((s->>'mucked')::boolean, false) = false)) hc
 from hand_history h
-where h.created_at >= '%FROM%' and h.created_at < '%TO%' and h.tournament_id is null and h.game_variant in ('plo4','plo5')`;
+where h.created_at >= '%FROM%' and h.created_at < '%TO%' and h.tournament_id is null and h.game_variant in (%GAMES%)`;
 
 function arg(name, dflt) {
   const i = process.argv.indexOf(`--${name}`);
@@ -68,12 +74,15 @@ async function pull() {
   const from = new Date(arg('from'));
   const to = new Date(arg('to'));
   const out = resolve(arg('out'));
+  const games = fitGames(arg('games'));
   mkdirSync(out, { recursive: true });
   for (let t = from; t < to; ) {
     const u = new Date(Math.min(t.getTime() + 2 * 3600e3, to.getTime()));
     const file = join(out, `${t.toISOString().slice(0, 13).replace(/[-:]/g, '')}.json`);
     if (!existsSync(file)) {
-      const sql = SQL.replace('%FROM%', t.toISOString()).replace('%TO%', u.toISOString());
+      const sql = SQL.replace('%FROM%', t.toISOString())
+        .replace('%TO%', u.toISOString())
+        .replace('%GAMES%', games.map((g) => `'${g}'`).join(','));
       if (!/^\s*select/i.test(sql)) throw new Error('select only');
       const r = await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`, {
         method: 'POST',
@@ -183,9 +192,16 @@ function decisionsOf(h) {
 
 async function fit() {
   const { scoreOmahaHiPartial } = await import(resolve('src/engine/HorseEval.ts'));
-  const { PairSet, countHoldingsWithout } = await import(
-    resolve('src/engine/HorseOmahaFacingBetEv.ts')
-  );
+  const {
+    PairSet,
+    countHoldingsWithout: countWalk,
+    withSixCardCount,
+  } = await import(resolve('src/engine/HorseOmahaFacingBetEv.ts'));
+  // six-card holdings are counted on the engine's six-card counter (the same integers as the walk, faster)
+  const countHoldingsWithout = (m, n, bar) =>
+    n === 6 ? withSixCardCount(() => countWalk(m, n, bar)) : countWalk(m, n, bar);
+  const GAMES_FIT = fitGames(arg('games'));
+  const HOLE_COUNTS = fitHoleCounts(GAMES_FIT);
   const { omahaBetReadCard, omahaBetReadBeatsShare } = await import(
     resolve('src/engine/HorseOmahaBetRead.ts')
   );
@@ -269,6 +285,7 @@ async function fit() {
     }
     if (!Array.isArray(rows)) continue;
     for (const h of rows) {
+      if (!GAMES_FIT.includes(String(h.gv).toLowerCase())) continue;
       hands++;
       if (h.bomb === true || h.cc2 || (Array.isArray(h.rit) && h.rit.length)) continue;
       const board = (h.cc ?? []).map(omahaBetReadCard);
@@ -283,7 +300,7 @@ async function fit() {
       const shown = new Map();
       for (const [u, cs] of Object.entries(h.hc ?? {})) {
         const cards = (Array.isArray(cs) ? cs : []).map(omahaBetReadCard);
-        if ((cards.length === 4 || cards.length === 5) && cards.every(Boolean)) shown.set(u, cards);
+        if (HOLE_COUNTS.includes(cards.length) && cards.every(Boolean)) shown.set(u, cards);
       }
       const { decisions, pfRaises } = parsed;
       const wagered = (u, st) => decisions.some((d) => d.u === u && d.street === st && d.raise);
@@ -459,7 +476,7 @@ async function fit() {
     const wn = norm(weak) ?? base.map((_, i) => (i === nbins - 1 ? 1 : 0));
     return base.map((x, i) => (1 - f) * x + f * wn[i]);
   };
-  for (const v of ['plo4', 'plo5'])
+  for (const v of GAMES_FIT)
     for (const st of ['flop', 'turn', 'river']) {
       const top = corrected(
         st,
@@ -559,7 +576,7 @@ async function fit() {
   };
   const tables = {
     version: arg('version', 'v1'),
-    note: 'Measured by scripts/ops/omaha-facing-bet-range-fit.mjs from PLO4/PLO5 cash hand_history (shown cards only). Strength = share of holdings of his size that beat his hand on that street (0 = the nuts).',
+    note: `Measured by scripts/ops/omaha-facing-bet-range-fit.mjs from ${GAMES_FIT.map((g) => g.toUpperCase()).join('/')} cash hand_history (shown cards only). Strength = share of holdings of his size that beat his hand on that street (0 = the nuts).`,
     source: { from, to, handsRead: hands, handsUsed: used },
     binEdges: BIN_EDGES,
     weakEdge: WEAK_EDGE,
@@ -590,7 +607,7 @@ async function fit() {
             sizes[kk.slice(k.length + 1)] = { n: c.n, mean: +(c.s / c.n).toFixed(4) };
         o[k] = { n: r.n, rate: r.rate, sizes };
       };
-      for (const v of ['plo4', 'plo5']) {
+      for (const v of GAMES_FIT) {
         put(`${v}|turn|bet`, fire[`${v}|turn`]);
         put(`${v}|river|bet`, fire[`${v}|river`]);
         put(`${v}|river|check`, after[`${v}|river|check`]);
@@ -759,9 +776,16 @@ async function calibrate() {
  */
 async function fitChecker() {
   const { scoreOmahaHiPartial } = await import(resolve('src/engine/HorseEval.ts'));
-  const { PairSet, countHoldingsWithout } = await import(
-    resolve('src/engine/HorseOmahaFacingBetEv.ts')
-  );
+  const {
+    PairSet,
+    countHoldingsWithout: countWalk,
+    withSixCardCount,
+  } = await import(resolve('src/engine/HorseOmahaFacingBetEv.ts'));
+  // six-card holdings are counted on the engine's six-card counter (the same integers as the walk, faster)
+  const countHoldingsWithout = (m, n, bar) =>
+    n === 6 ? withSixCardCount(() => countWalk(m, n, bar)) : countWalk(m, n, bar);
+  const GAMES_FIT = fitGames(arg('games'));
+  const HOLE_COUNTS = fitHoleCounts(GAMES_FIT);
   const { omahaBetReadCard } = await import(resolve('src/engine/HorseOmahaBetRead.ts'));
   const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'];
   const DECK = [];
@@ -808,10 +832,11 @@ async function fitChecker() {
       const parsed = decisionsOf(h);
       if (!parsed) continue;
       const v = String(h.gv).toLowerCase();
+      if (!GAMES_FIT.includes(v)) continue;
       const shown = new Map();
       for (const [u, cs] of Object.entries(h.hc ?? {})) {
         const cards = (Array.isArray(cs) ? cs : []).map(omahaBetReadCard);
-        if ((cards.length === 4 || cards.length === 5) && cards.every(Boolean)) shown.set(u, cards);
+        if (HOLE_COUNTS.includes(cards.length) && cards.every(Boolean)) shown.set(u, cards);
       }
       const { decisions } = parsed;
       for (const st of ['flop', 'turn', 'river']) {
@@ -850,7 +875,7 @@ async function fitChecker() {
     return base.map((x, i) => (1 - f) * x + f * weak[i]);
   };
   const out = {};
-  for (const v of ['plo4', 'plo5'])
+  for (const v of GAMES_FIT)
     for (const st of ['flop', 'turn', 'river']) {
       const parts = ['2', '3+'].map((o) => cells.get(`${v}|${st}|${o}`)).filter(Boolean);
       const all = { hist: new Array(nbins).fill(0), shown: 0, bets: 0, lf: 0 };
@@ -892,6 +917,8 @@ else if (cmd === 'fit') await fit();
 else if (cmd === 'calibrate') await calibrate();
 else if (cmd === 'fit-checker') await fitChecker();
 else {
-  console.error('usage: pull --from --to --out | fit --in --out --version');
+  console.error(
+    'usage: pull --from --to --out [--games plo4,plo5] | fit --in --out --version [--games ...]'
+  );
   process.exit(2);
 }

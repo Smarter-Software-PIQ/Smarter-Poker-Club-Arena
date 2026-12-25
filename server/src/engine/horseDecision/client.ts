@@ -1,6 +1,8 @@
+import { detachPlain } from '../../lib/detachPlain.js';
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
 import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
+import { noteTournamentBreakMemorySwitchDelivered } from './tournamentBreakMemorySwitch.js';
 import {
   HorseRequestRetentionBudget,
   combineHorseRequestAllowanceMetrics,
@@ -140,6 +142,7 @@ import {
   type DeliveredSwitchConfigs,
   deliveredSwitchConfigsNote,
   ownPublicHistoryAsOfReadGate,
+  tournamentBreakKeepsMemoryGate,
   deliveredSwitchConfigsPrevious,
   horseDecisionReceiptRefusalForGates,
   omahaMathCoreGate,
@@ -154,6 +157,7 @@ import {
   plo6FacingBetIsPricedV2GateCandidates,
   plo6FacingBetIsLinePricedGateCandidates,
   plo6RiverFacingBetIsCompositionPricedGateCandidates,
+  plo6RiverFacingBetIsPricedOnShownHandsGateCandidates,
   omahaStrategyInPlo6GateCandidates,
   horseGovernorSnapshotIsValid,
   horseComputeMetadataIsValid,
@@ -960,13 +964,7 @@ export class LiveHorseDecisionWorkerClient {
     } catch (error) {
       return Promise.reject(error);
     }
-    return this.decideFastInternal(
-      structuredClone(snapshot),
-      signal,
-      options,
-      false,
-      snapshotMetrics
-    );
+    return this.decideFastInternal(detachPlain(snapshot), signal, options, false, snapshotMetrics);
   }
 
   /**
@@ -1594,7 +1592,7 @@ export class LiveHorseDecisionWorkerClient {
       this.requestRetention.reserve(request, prevalidatedMetrics);
       reserved = true;
       // The allowance owns detached data; later caller mutation cannot enlarge it.
-      if (!alreadyDetached) request = structuredClone(request);
+      if (!alreadyDetached) request = detachPlain(request);
     } catch (error) {
       if (reserved) this.requestRetention.release(request.requestId);
       return Promise.reject(markHorseDecisionRejection(error, 'enqueue_failed'));
@@ -1925,6 +1923,8 @@ export class LiveHorseDecisionWorkerClient {
       noteOmahaMathCoreSwitchDelivered(inForce);
       // determ21: the shared own-history read cache reads ownPublicHistoryIsAsOfItsRead from the same delivery.
       noteOwnPublicHistoryAsOfReadSwitchDelivered(ownPublicHistoryAsOfReadGate(inForce));
+      // seat37: the tournament snapshot builder reads aTournamentBreakKeepsTheHorsesMemory from the same delivery.
+      noteTournamentBreakMemorySwitchDelivered(tournamentBreakKeepsMemoryGate(inForce));
       return true;
     } catch {
       return false;
@@ -2584,6 +2584,11 @@ export class LiveHorseDecisionWorkerClient {
           previous
         ),
         plo6RiverFacingBetIsCompositionPricedGateCandidates(
+          active.request.opts,
+          this.deliveredSwitchConfigs.current,
+          previous
+        ),
+        plo6RiverFacingBetIsPricedOnShownHandsGateCandidates(
           active.request.opts,
           this.deliveredSwitchConfigs.current,
           previous

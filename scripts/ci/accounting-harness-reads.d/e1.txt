@@ -1,0 +1,7 @@
+scripts/ci/fixtures/backed-payout-scan/cases.sql
+scripts/ci/fixtures/existing-transfer-discharge/original-commission-proof-owners.json
+scripts/ci/fixtures/original-paid-custody/lease-dependencies.json
+scripts/ci/probes/horse-profile-authority/fixture.sql
+scripts/qualification/fixtures/spin-history-retention/capture-completed-start.sql
+supabase/migrations/20261102231943_retired_horses_and_the_lightning_pilot_retire.sql
+supabase/migrations/20261110005719_cash_and_tournament_eco_have_separate_original_records.sql

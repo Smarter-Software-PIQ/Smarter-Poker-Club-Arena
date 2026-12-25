@@ -221,7 +221,8 @@ describe("a leaving seat's cash-out does not hold the next deal", () => {
     vi.setSystemTime(new Date('2026-12-17T18:13:00Z'));
     vi.restoreAllMocks();
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(11000);
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -320,6 +321,269 @@ describe("a leaving seat's cash-out does not hold the next deal", () => {
     expect(engine.seatedPlayers).toBe(seatedBefore);
     expect(engine.hub.emitEvent).not.toHaveBeenCalled();
     expect(engine.hasSettlementInFlight()).toBe(false);
+  });
+
+  function continuingTable(lightning: boolean) {
+    const engine = cashTable('bounded');
+    engine.clusterLightningEnabled = lightning;
+    // Use the real table fault boundary for the rest deadline.
+    delete engine.tableTimeout;
+    engine.seatedPlayers.push({
+      ...STAYER,
+      user_id: 'third',
+      occupancy_id: 'third-chair',
+      stack: 300,
+      seat_number: 4,
+    });
+    engine.heldDepartures.set(LEAVER.occupancy_id, {
+      userId: LEAVER.user_id,
+      seatNumber: LEAVER.seat_number,
+    });
+    engine.confirmedHeldLeavePending.add(LEAVER.occupancy_id);
+    engine.nextHandNotBeforeMs = Date.now() + 1500;
+    engine.preparedLeavePending = null;
+    engine.canSkipRedundantPreDealLeaveSweep = () => false;
+    engine.acquireSeatBoundary = async () => () => {};
+    engine.runDeferredBankTheWinExits = async () => {};
+    engine.pendingAddOns = new Map();
+    engine.pendingAddOnSweepNeeded = false;
+    engine.ensurePreparedHandNumber = () => {};
+    engine.prefetchF06HandState = () => {};
+    engine.readNextHandInputs = async () => engine.seatedPlayers;
+    engine.isInCompletionPresentationHold = () => false;
+    engine.withStepBudget = (_name: string, _ms: number, task: Promise<unknown>) => task;
+    engine.isNextHandPaused = () => false;
+    return engine;
+  }
+
+  it.each([false, true])(
+    'gives the manifest the table lock first even with a slow exit (Lightning enabled %s)',
+    async (lightning) => {
+      const money = mockDatabase(SCENARIOS[1]);
+      const engine = continuingTable(lightning);
+      engine.startHeldDepartureCashout(LEAVER.user_id, LEAVER.occupancy_id);
+      let ready = false;
+      const prep = engine.prepareNextHand().then(() => {
+        ready = true;
+      });
+      await vi.advanceTimersByTimeAsync(120);
+      expect(money).toHaveLength(0);
+      expect(ready).toBe(true);
+      await prep;
+      expect(await engine.takePreparedLeavePending()).toEqual([]);
+      expect(engine.hasSettlementInFlight()).toBe(true);
+      expect(isDepartureCashoutInFlight(LEAVER.occupancy_id)).toBe(true);
+      await processLeavePending(TABLE, 'club');
+      expect(money).toHaveLength(0);
+      const players = engine.seatedPlayers.slice(1).map((p: PendingLeaveSeat) => ({
+        ...p,
+        seat_id: p.occupancy_id,
+        seat_joined_at: '2026-12-20T10:00:00Z',
+      }));
+      engine.preparedHandNumberValue = { n: 62952640 };
+      engine.getEngineLeaseAuthority = () => ({
+        verified: true,
+        generation: '70000000-0000-4000-8000-000000000009',
+      });
+      let answer!: (value: unknown) => void;
+      vi.mocked(supabase.rpc).mockImplementationOnce(
+        (() =>
+          new Promise((resolve) => {
+            answer = resolve;
+          })) as any
+      );
+      engine.prepareCashHandManifest(players);
+      await vi.advanceTimersByTimeAsync(110);
+      expect(money).toHaveLength(0);
+      answer({
+        data: { version: 1, manifest_id: '60000000-0000-4000-8000-000000000009' },
+        error: null,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(money).toHaveLength(1);
+      expect(engine.isCashoutOutcomeUnconfirmed(LEAVER.occupancy_id)).toBe(true);
+      await vi.advanceTimersByTimeAsync(5800);
+      expect(money).toHaveLength(1);
+      expect(engine.hasSettlementInFlight()).toBe(false);
+      expect(engine.seatedPlayers).toHaveLength(2);
+      expect(engine.hub.emitEvent).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([
+    [false, false, 313],
+    [false, true, 1490],
+    [true, true, 5001],
+    [true, false, 5001],
+  ] as const)(
+    'preserves one exit after settlement outlives the push (Lightning %s, held %s, elapsed %d)',
+    async (lightning, held, elapsed) => {
+      const money = mockDatabase({ ...SCENARIOS[0], latencyMs: 3986 });
+      const engine = continuingTable(lightning);
+      if (!held) {
+        engine.heldDepartures.clear();
+        engine.confirmedHeldLeavePending.clear();
+      }
+      // #62990841: the 5,563 ms rebuy outlasted the 5,250 ms push.
+      // A longer decision can use the entire rest before preparation starts.
+      await vi.advanceTimersByTimeAsync(elapsed);
+      const settlement = engine.readCashHandDepartures();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(money).toHaveLength(0);
+      expect((await settlement).departuresStillSettling).toBe(true);
+      expect(engine.canSkipRedundantPreDealLeaveSweep()).toBe(false);
+      await vi.advanceTimersByTimeAsync(Math.max(0, 1100 - elapsed));
+      await engine.prepareNextHand();
+      expect(await engine.takePreparedLeavePending()).toEqual([]);
+      expect(isDepartureCashoutInFlight(LEAVER.occupancy_id)).toBe(true);
+      await vi.advanceTimersByTimeAsync(220);
+      expect(money).toHaveLength(0);
+      engine.releaseManifestExits();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(money).toHaveLength(1);
+      await processLeavePending(TABLE, 'club');
+      await vi.advanceTimersByTimeAsync(3986);
+      expect(money).toHaveLength(1);
+      expect(engine.hasSettlementInFlight()).toBe(false);
+      expect(engine.seatedPlayers).toHaveLength(2);
+      expect(engine.hub.emitEvent).toHaveBeenCalledTimes(held ? 1 : 0);
+      expect(engine.heldDepartures.size).toBe(0);
+    }
+  );
+
+  it.each(['paused', 'idle', 'replaced', 'presettled', 'unknown mode'] as const)(
+    'keeps the ordinary settlement path when the next deal cannot own this exit (%s)',
+    async (reason) => {
+      const engine = continuingTable(false);
+      engine.heldDepartures.clear();
+      engine.confirmedHeldLeavePending.clear();
+      if (reason === 'paused') engine.isNextHandPaused = () => true;
+      if (reason === 'idle') engine.nextHandNotBeforeMs = null;
+      if (reason === 'replaced') engine.seatedPlayers[0].occupancy_id = 'replacement';
+      if (reason === 'presettled')
+        engine.heldDepartureCashouts.set(LEAVER.occupancy_id, Promise.resolve(true));
+      if (reason === 'unknown mode') engine.clusterLightningEnabled = null;
+      expect(engine.deferSettlementExitForDeal(LEAVER.user_id, LEAVER.occupancy_id)).toBe(false);
+      expect(engine.heldDepartures.size).toBe(0);
+      expect(engine.confirmedHeldLeavePending.size).toBe(0);
+    }
+  );
+
+  it('does not strand a late exit when the roster never reaches a manifest', async () => {
+    const money = mockDatabase(SCENARIOS[0]);
+    const engine = continuingTable(false);
+    await vi.advanceTimersByTimeAsync(5001);
+    const sweep = engine.takePreparedLeavePending();
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(money).toHaveLength(0);
+    expect(await sweep).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(money).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(engine.hasSettlementInFlight()).toBe(false);
+  });
+
+  it.each(['retired', 'replaced', 'withdrawn', 'clock'] as const)(
+    'does not send a queued departure after its authority changes (%s)',
+    async (reason) => {
+      const money = mockDatabase(SCENARIOS[0]);
+      const engine = continuingTable(false);
+      await engine.prepareNextHand();
+      if (reason === 'retired') engine.lifecycleCanMutate.mockReturnValue(false);
+      if (reason === 'replaced') engine.seatedPlayers[0].occupancy_id = 'new-chair';
+      if (reason === 'withdrawn') engine.seatedPlayers[0].leave_pending = false;
+      if (reason === 'clock') engine.leaveHeldByClock.set(LEAVER.user_id, LEAVER.occupancy_id);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(money).toHaveLength(0);
+      expect(engine.hasSettlementInFlight()).toBe(false);
+      expect(engine.hub.emitEvent).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['clock', 'lightning', 'failure'] as const)(
+    'the post-add-on sweep preserves a late %s outcome even without a manifest',
+    async (kind) => {
+      const scenario =
+        kind === 'clock'
+          ? SCENARIOS[4]
+          : kind === 'failure'
+            ? SCENARIOS[3]
+            : {
+                name: kind,
+                latencyMs: 450,
+                answer: () => ({ data: null, error: { message: 'LIGHTNING_HAND_IN_PROGRESS' } }),
+              };
+      const money = mockDatabase(scenario);
+      const engine = continuingTable(true);
+      expect(await engine.takePreparedLeavePending()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(money).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(money).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(scenario.latencyMs);
+      expect(engine.hasSettlementInFlight()).toBe(false);
+      expect(engine.hub.emitEvent).not.toHaveBeenCalled();
+      expect(engine.seatedPlayers).toHaveLength(3);
+      expect(engine.isCashoutOutcomeUnconfirmed(LEAVER.occupancy_id)).toBe(kind === 'failure');
+      expect(engine.lightningDeferredLeaves.has(LEAVER.user_id)).toBe(kind === 'lightning');
+      expect(engine.onLeaveRefusedAtSettlement).toHaveBeenCalledTimes(kind === 'clock' ? 1 : 0);
+    }
+  );
+
+  it('does not queue an anchor, an unknown cluster, a held leave, or the last opponent', () => {
+    const engine = continuingTable(true);
+    expect(engine.canPrioritizeCashManifest(LEAVER.user_id)).toBe(true);
+    engine.dealingHaltLock = true;
+    expect(engine.canPrioritizeCashManifest(LEAVER.user_id)).toBe(false);
+    engine.dealingHaltLock = false;
+    engine.clusterLightningEnabled = null;
+    expect(engine.canPrioritizeCashManifest(LEAVER.user_id)).toBe(false);
+    engine.clusterLightningEnabled = false;
+    engine.leaveHeldByClock.set(LEAVER.user_id, LEAVER.occupancy_id);
+    expect(engine.canPrioritizeCashManifest(LEAVER.user_id)).toBe(false);
+    engine.leaveHeldByClock.clear();
+    engine.seatedPlayers.pop();
+    expect(engine.canPrioritizeCashManifest(LEAVER.user_id)).toBe(false);
+  });
+
+  it('charges enumeration to the same wait when the known exit already started', async () => {
+    const money = mockDatabase(SCENARIOS[1]);
+    vi.mocked(supabase.from).mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            is: () =>
+              new Promise((resolve) =>
+                setTimeout(() => resolve({ data: [LEAVER], error: null }), 450)
+              ),
+          }),
+        }),
+      }),
+    } as any);
+    const engine = cashTable('bounded');
+    let released = false;
+    const sweep = processLeavePending(
+      TABLE,
+      'club',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [LEAVER],
+      engine.departureDealWait()
+    ).then(() => {
+      released = true;
+    });
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(released).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const byDeadline = released;
+    await vi.advanceTimersByTimeAsync(5800);
+    await sweep;
+    expect(money).toHaveLength(1);
+    expect(byDeadline).toBe(true);
   });
 
   it("the dealing loop's own sweep is bounded the same way", async () => {

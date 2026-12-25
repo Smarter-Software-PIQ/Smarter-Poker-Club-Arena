@@ -46,6 +46,7 @@ import { mergeMultiwayRiverStates } from '../HorseMultiwayRiverRead.js';
 import {
   HorseMind,
   type HorseMindSandbox,
+  type HorseMindStyleMaps,
   type OpponentStats,
   type ReadScope,
 } from '../HorseMind.js';
@@ -174,7 +175,19 @@ export function mergeSandboxIntoLiveMind(sandbox: HorseMindSandbox): void {
 export class HorseMindMirror {
   private readonly learnedHands = new Set<string>();
 
-  constructor(private readonly dedupeLimit = HORSE_MIND_MIRROR_DEDUPE) {}
+  constructor(
+    private readonly dedupeLimit = HORSE_MIND_MIRROR_DEDUPE,
+    /**
+     * styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloor.ts): `begin` hands the mirrored hand's learner run its
+     * own empty style maps (undefined: the floor already holds the hand, and nothing is filed, as before), and `end`
+     * files what the learner left there into the worker's FLOOR record. The worker's own style maps are untouched,
+     * so with the option off every read is exactly what it was. Absent: no style evidence is filed (as before).
+     */
+    private readonly styleEvidence?: {
+      begin(request: ObserveCompletedHandRequest): HorseMindStyleMaps | undefined;
+      end(request: ObserveCompletedHandRequest, learned: HorseMindStyleMaps): void;
+    }
+  ) {}
 
   /**
    * Learn one completed hand another shard owns. `observe` is the worker's
@@ -188,7 +201,10 @@ export class HorseMindMirror {
     const key = JSON.stringify([request.handKey, request.committedHandId ?? null]);
     if (this.learnedHands.has(key)) return 'duplicate';
     const sandbox = HorseMind.createSandbox();
+    const styleEvidence = this.styleEvidence?.begin(request);
+    if (styleEvidence) sandbox.styleMaps = styleEvidence;
     HorseMind.runInSandbox(sandbox, () => observe(request));
+    if (styleEvidence) this.styleEvidence!.end(request, styleEvidence);
     this.learnedHands.add(key);
     while (this.learnedHands.size > this.dedupeLimit)
       this.learnedHands.delete(this.learnedHands.values().next().value!);

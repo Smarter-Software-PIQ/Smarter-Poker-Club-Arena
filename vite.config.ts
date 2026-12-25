@@ -8,6 +8,7 @@ import { viteMediaIdentity } from './scripts/optimize-dist-media.mjs';
 import { runtimeInputPlugin } from './scripts/ci/client-runtime-inputs.mjs';
 import { nativeBundleRoots } from './scripts/native/bundle-roots.mjs';
 import { cssPreloadRetryPlugin } from './scripts/vite-css-preload-retry.mjs';
+import { sharedCssFirstPlugins } from './scripts/vite-shared-css-first.mjs';
 
 /**
  * NATIVE BUILD TARGET (2026-09-07, docs/changelog/2026-09-07-capacitor-shell.md)
@@ -132,6 +133,7 @@ export default defineConfig({
     react({ jsxImportSource: '@arena-display' }),
     sourceMapAssetIdentity(),
     cssPreloadRetryPlugin(),
+    ...sharedCssFirstPlugins(),
     oneImmer(),
     mediaIdentity.plugin,
     mttGalleryPreviews(),

@@ -14,7 +14,7 @@ Owner orders it rests on: no blanket rules; decisions from math, ranges, equity,
 - BRIDGE: his rate shrunk to people's measured rate f0 (people only, Nov 4-19 2026) by people's measured prior strength (first wagers 14.6, raises 41.6 pseudo-opportunities); non-value q = 1 - (1 - q0) f0 / rate, two-sided. ASSUMPTION: his wagers beyond people's rate are non-value (value arrives at people's rate); a high-rate player who is also nut-heavy breaks it, and is graded as its own cell (the value-honest newcomer at 80-100%).
 - PRICE: the frequency is the prior mean of his shown record inside the existing price (PLO `omahaFacingBetEvVerdict` through `omahaPeoplePriorShare`; NLH `holdemFacingBetPrice` on the river and the turn region equities after a checked flop), evaluated at his rate one posterior sd either side. Call when the EV at both edges is above zero, fold when both are below, else the decision stands. Never a bet or a raise.
 - NLH postflop decisions: `holdemManiacSampleGate`'s floors become the shrunk PFR / 3-bet width, `holdemCallDownNeedsStyleEvidence`'s withhold the weight n / (n + K). Preflop decisions are untouched (owner preflop range hold).
-- With `holdemFacingWagerIsPricedBothWays` (lane NLH2SIDE) also on: each runs on its own path; this option runs after it and decides only where its own band is decisive. The band is exported (`opponentWagerFrequencyPriorMeans`) for that price to read.
+- `holdemFacingWagerIsPricedBothWays` (lane NLH2SIDE), which this file once described as a sibling that could be on beside it, was never merged (#12661; graded once, Evidence NOT MET; `docs/audits/2026-12-18-closed-unmerged-horse-builds.md`): there is no such option to run with. The band stays exported (`opponentWagerFrequencyPriorMeans`); its reader on `main` is the PLO people prior (`HorseOmahaFacingBetPeoplePrior.ts`).
 
 ## Grade (v2)
 
@@ -65,3 +65,7 @@ Reading (not a bar): on real people hands the option mostly ADDS calls (133 of 1
 ## Replay
 
 - Replay: NOT RUN (the audited-decision replay was not part of this lane's pre-written bars; the lane replayed 2,756 real people-facing nodes held out in time instead, A5/A6 above; Evidence is NOT MET in every game)
+
+## Off Status
+
+- Off status: dead. Versions 1 and 2 were both graded NOT MET in every game.

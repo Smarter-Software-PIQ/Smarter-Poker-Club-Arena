@@ -94,3 +94,7 @@ Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed 
 ## Rollback
 
 Off (absent or false) is main: no line of the price runs, the all-in call price reads its own widths, nothing is written, nothing fires.
+
+## Off Status
+
+- Off status: dead. Its real-hand grade failed: -0.536 +/- 0.250 bb a change (n 249), 67 fixed and 116 newly wrong. Read the pooled priors; a successor reads the people table under a new name.

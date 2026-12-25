@@ -27,8 +27,10 @@ describe('promo play-through progress', () => {
   it('shows the actual fee target, locked principal, profit and percentage', () => {
     render(<PromoPlayThroughFigure summary={parsePromoPlayThrough(progress)} />);
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('62');
-    expect(screen.getByText('124.00 Of 200.00 In Fees')).toBeTruthy();
-    expect(screen.getByText('76.00 To Go · 50.00 Locked')).toBeTruthy();
+    expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
+    expect(screen.getByText('76.00 More Unlocks All 50.00')).toBeTruthy();
+    // The rule reads 4x; a chip amount never stands where the rule belongs (owner, 2026-12-24).
+    expect(screen.getByText('Your Free Chips (4x In Fees)')).toBeTruthy();
     expect(screen.getByText('Withdrawable Balance: 30.00')).toBeTruthy();
   });
   it('prints integrity review holds separately from the promo fee target', () => {
@@ -43,7 +45,7 @@ describe('promo play-through progress', () => {
     );
     expect(screen.getByText('12.00 Held For Source Review')).toBeTruthy();
     expect(screen.getByText('7.00 Agent Chips Held For Source Review')).toBeTruthy();
-    expect(screen.getByText('124.00 Of 200.00 In Fees')).toBeTruthy();
+    expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
   });
   it('shows expired principal awaiting return separately from fee progress', () => {
     render(
@@ -54,7 +56,7 @@ describe('promo play-through progress', () => {
     expect(
       screen.getByText('10.00 Expired Promo Awaiting Return To Its Original Fund')
     ).toBeTruthy();
-    expect(screen.getByText('124.00 Of 200.00 In Fees')).toBeTruthy();
+    expect(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees')).toBeTruthy();
     expect(parsePromoPlayThrough(progress).expired_locked).toBe(0);
     expect(() => parsePromoPlayThrough({ ...progress, expired_locked: null })).toThrow();
   });
@@ -183,12 +185,12 @@ it('keeps all explanations behind the tappable question mark and retains only th
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText('124.00 Of 200.00 In Fees'))
+      ?.contains(screen.getByText('Paid 124.00 Of 200.00 Chips In Fees'))
   ).toBe(true);
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText(/Promo Principal Unlocks After 4×/))
+      ?.contains(screen.getByText(/Each Quarter You Pay Unlocks A Quarter Of Them/))
   ).toBe(true);
   expect(
     Array.from(view.container.querySelector('section')!.children)

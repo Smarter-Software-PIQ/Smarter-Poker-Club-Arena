@@ -175,7 +175,7 @@ it('executes the maintained CLI with a physical configured-gh adapter and refuse
     ) => {
       writeFileSync(
         executable,
-        `#!${process.execPath}\nconst fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(dir, 'args.json'))},JSON.stringify(process.argv.slice(2)));process.stdout.write(${JSON.stringify(body)});process.exit(${exit});\n`
+        `#!${process.execPath}\nconst fs=process.getBuiltinModule('node:fs');fs.writeFileSync(${JSON.stringify(join(dir, 'args.json'))},JSON.stringify(process.argv.slice(2)));process.stdout.write(${JSON.stringify(body)});process.exit(${exit});\n`
       );
       chmodSync(executable, 0o700);
       return spawnSync(process.execPath, ['scripts/ci/read-publisher-jobs.mjs', ...args], {

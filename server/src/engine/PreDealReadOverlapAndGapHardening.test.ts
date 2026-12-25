@@ -74,6 +74,136 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('the current operator decision owns the next deal', () => {
+  const open = { data: { hold: null, close: null }, error: null };
+  const park = { data: { hold: { mode: 'park', reason: 'test' }, close: null }, error: null };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T12:47:22Z'));
+  });
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+  function begin() {
+    const e = makeEngine({ tournament: true });
+    e.nextHandNotBeforeMs = Date.now() + 1500;
+    e.startPreDealReadOverlap();
+    return e;
+  }
+  it.each([open, park])(
+    'a 2272 ms read yields to one fresh floor result inside the rest ($data.hold)',
+    async (decision) => {
+      const rpc = vi
+        .spyOn(supabase, 'rpc')
+        .mockImplementationOnce(
+          (() => new Promise((resolve) => setTimeout(() => resolve(open), 2272))) as any
+        )
+        .mockResolvedValue(decision as any);
+      const e = begin();
+      let paused: boolean | undefined;
+      const outcome = e.passOperatorFloorBoundary().then((held: boolean) => {
+        paused = held;
+      });
+      await vi.advanceTimersByTimeAsync(749);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(101);
+      expect(paused).toBe(Boolean(decision.data.hold));
+      await vi.advanceTimersByTimeAsync(1500);
+      await outcome;
+      expect(e.operatorFloorPaused).toBe(Boolean(decision.data.hold));
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+    }
+  );
+  it('an old open reply cannot let the dealer pass an unfinished operator command', async () => {
+    let answer!: (value: any) => void;
+    let command!: (value: any) => void;
+    vi.spyOn(supabase, 'rpc')
+      .mockImplementationOnce(
+        (() =>
+          new Promise((r) => {
+            answer = r;
+          })) as any
+      )
+      .mockImplementationOnce(
+        (() =>
+          new Promise((r) => {
+            command = r;
+          })) as any
+      );
+    const e = begin();
+    const pending = e.refreshOperatorFloor();
+    let passed = false;
+    const outcome = e.passOperatorFloorBoundary().then((held: boolean) => {
+      passed = !held;
+    });
+    answer(open);
+    await vi.advanceTimersByTimeAsync(1);
+    command(park);
+    await pending;
+    await outcome;
+    expect(passed).toBe(false);
+  });
+  it('keeps a failed fresh read closed when the delayed open arrives', async () => {
+    vi.spyOn(supabase, 'rpc')
+      .mockImplementationOnce((() => new Promise((r) => setTimeout(() => r(open), 2236))) as any)
+      .mockResolvedValueOnce({ data: null, error: { message: 'unknown' } } as any);
+    const e = begin();
+    const result = e.passOperatorFloorBoundary().then(
+      () => 'passed',
+      (err: Error) => err.message
+    );
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await result).toBe('operator_floor_state_unknown');
+    expect(e.operatorFloorPaused).toBe(true);
+  });
+  it.each(['idle', 'paused', 'expired', 'retired'] as const)(
+    'does not duplicate a slow %s read',
+    async (state) => {
+      const rpc = vi
+        .spyOn(supabase, 'rpc')
+        .mockImplementation((() => new Promise((r) => setTimeout(() => r(open), 2272))) as any);
+      const e = makeEngine({ tournament: true });
+      e.nextHandNotBeforeMs =
+        state === 'idle' ? null : Date.now() + (state === 'expired' ? 300 : 1500);
+      e.startPreDealReadOverlap();
+      if (state === 'paused') e.maintenancePaused = true;
+      if (state === 'retired') e.lifecycleCanMutate = () => false;
+      await vi.advanceTimersByTimeAsync(2300);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      await e.consumePreparedOperatorFloor();
+    }
+  );
+
+  it.each(['transport', 'incomplete'] as const)(
+    'fails closed immediately on a %s failure',
+    async (kind) => {
+      const rpc = vi.spyOn(supabase, 'rpc');
+      if (kind === 'transport') rpc.mockRejectedValueOnce(new Error('transport'));
+      else rpc.mockResolvedValueOnce({ data: { hold: null }, error: null } as any);
+      const e = begin();
+      await expect(e.passOperatorFloorBoundary()).rejects.toThrow('operator_floor_state_unknown');
+      expect(e.operatorFloorPaused).toBe(true);
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('bounds extra work across tables, even when every request stalls', async () => {
+    const rpc = vi
+      .spyOn(supabase, 'rpc')
+      .mockImplementation((() => new Promise((r) => setTimeout(() => r(open), 2250))) as any);
+    const a = begin(),
+      b = begin();
+    const both = Promise.all([a.passOperatorFloorBoundary(), b.passOperatorFloorBoundary()]);
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await both).toEqual([false, false]);
+  });
+});
+
 describe('incident 1e532243: pre-deal read overlap eliminates serial floor & seat-move RTTs', () => {
   it('consumes prepared refreshOperatorFloor and pendingSeatMoves without a second RPC on cash tables', async () => {
     const e = makeEngine({ tournament: false, cluster: true });

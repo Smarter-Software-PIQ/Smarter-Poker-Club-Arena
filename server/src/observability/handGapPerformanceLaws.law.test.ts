@@ -47,15 +47,21 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
       'fn_ca_operator_floor_state',
       'fn_ca_resolve_unbound_pending_addons',
       'fn_ca_process_hand_post_commit_obligations',
+      'fn_ca_hand_post_commit_with_f06_receipt',
       'fn_move_tournament_player',
     ]) {
       expect(EVENT_DB_HIGH_PRIORITY_RPCS.has(rpc), `${rpc} must stay high priority`).toBe(true);
     }
 
     const clientSrc = readServer('src/services/supabase/client.ts');
+    // 2026-12-18: admission goes through eventDbAdmissionPriority, which honors the
+    // ALS override first and only demotes a purchase into the event's change lane
+    // (purchases never ride ahead of table-waited lane calls or skip the fleet cap).
     expect(clientSrc).toContain(
-      'getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput)'
+      'eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride())'
     );
+    const bulkheadSrc = readServer('src/services/supabase/eventDatabaseBulkhead.ts');
+    expect(bulkheadSrc).toMatch(/override \?\? classifyEventDbPriority\(input\)/);
   });
 
   it('keeps TournamentManager boundary plan recovery, high-priority parked door reads, and batched multi-destination door prefetch wired', () => {
@@ -253,9 +259,9 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(procMemSrc).toContain('PROC_MAPS_READ_CHUNK_BYTES');
     expect(procMemSrc).not.toContain("readFileSync('/proc/self/maps'");
 
-    // 2. Persistent undici keep-alive Agent on Supabase fetch (30s/60s, 128 conns) preventing TIME_WAIT TLS churn.
-    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 30_000');
-    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 60_000');
+    // 2. Persistent undici keep-alive Agent on Supabase fetch (65s/90s, 128 conns) preventing TIME_WAIT TLS churn across 60s break/hour windows.
+    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000');
+    expect(supabaseClientSrc).toContain('SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000');
     expect(supabaseClientSrc).toContain('SUPABASE_MAX_CONNECTIONS = 128');
     expect(supabaseClientSrc).toContain('createSupabaseKeepAliveDispatcher');
     expect(supabaseClientSrc).toContain('resolveSupabaseKeepAliveDispatcher');
@@ -291,9 +297,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(tmSrc).toContain('prefetched?.roster');
     const prepFresh = sliceMethod(tmSrc, 'private async prepareFreshTableBalance(');
     expect(prepFresh).toContain('this.prefetchRosterOnNextBoardRead = true;');
-    expect(tmBaseSrc).toContain(
-      'this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2'
-    );
+    expect(tmBaseSrc).toContain('const withRoster = includeRoster || wantRosterPrefetch;');
     expect(prepFresh.indexOf('this.liveTournamentTableIdsWithPlayers()')).toBeLessThan(
       prepFresh.indexOf("from('tournament_players')")
     );

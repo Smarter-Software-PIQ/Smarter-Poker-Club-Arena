@@ -26,6 +26,7 @@ import {
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
@@ -43,6 +44,7 @@ import {
 } from '@playwright/test';
 import { CASH_SPECTATOR_ACTION, CASH_TABLE_CARD_SELECTOR } from './support/cashTableCandidates';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
+import { settledClubAddress } from './support/settledRoute';
 import { observeCashierFailure } from './support/cashierFailureDiagnostics';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import {
@@ -201,24 +203,27 @@ function readPremiumHeadingGeometry(element: Element) {
     ink.right <= box.right + 1 &&
     ink.top >= box.top - 1 &&
     ink.bottom <= box.bottom + 1;
-  // Illustrated events stack title, guarantee and meta above a live footer.
+  // Illustrated events place the guarantee, format and live controls below the picture.
   // A title using display:contents has no plaque box of its own.
   if (element.hasAttribute('data-mtt-artwork')) {
     const scene = element.querySelector<HTMLElement>('.mtt-scene')!;
     const frame = scene.getBoundingClientRect();
     const footer = element.nextElementSibling!;
     const foot = footer.getBoundingClientRect();
+    const panel = scene.querySelector('.lt-mtt-panel')!.getBoundingClientRect();
+    const photo = scene.querySelector(':scope > img')!.getBoundingClientRect();
     const meta = scene.querySelector('.mtt-scene-meta')!;
     const metaBox = meta.getBoundingClientRect();
     const notes = [...scene.querySelectorAll('.lt-noted,.lt-tagged,.lt-mtt-context > strong')];
     const width = frame.width - 4;
     const base =
       (title.textContent ?? '').length > 16
-        ? Math.min(30, Math.max(16, width * 0.055))
-        : Math.min(46, Math.max(19, width * 0.08));
-    const price = Math.min(29, Math.max(14, width * 0.052));
+        ? Math.min(34, Math.max(16, width * 0.055))
+        : Math.min(40, Math.max(19, width * 0.064));
+    const price = Math.min(32, Math.max(14, width * 0.052));
     const cost = footer.querySelector<HTMLElement>('[data-label="Buy-In"]');
-    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status', '.lt-fav'].map(
+    const star = footer.querySelector('.lt-fav')!.getBoundingClientRect();
+    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
       (selector) => footer.querySelector(selector)!.getBoundingClientRect()
     );
     return {
@@ -241,11 +246,18 @@ function readPremiumHeadingGeometry(element: Element) {
           title.scrollHeight <= title.clientHeight + 1,
         clearFrame:
           frame.width >= headBox.width - 4 &&
-          inside(iconBox, frame) &&
-          titleBox.top >= iconBox.bottom &&
-          [...fields, ...plateInk, ...glyphs(meta)].every((ink) => inside(ink, frame)) &&
+          inside(iconBox, panel) &&
+          inside(star, panel) &&
+          photo.bottom <= panel.top + 1 &&
+          fields.every((ink) => inside(ink, photo)) &&
+          [...plateInk, ...glyphs(meta)].every(
+            (ink) => inside(ink, panel) && ink.left >= iconBox.right && ink.right <= star.left + 1
+          ) &&
+          star.bottom <= foot.top + 1 &&
+          star.width >= 44 &&
+          star.height >= 44 &&
           metaBox.bottom <= foot.top &&
-          Math.abs(foot.bottom - frame.bottom) < 1 &&
+          Math.abs(foot.bottom - (frame.bottom - 2)) < 1 &&
           footer.getAttribute('data-id') === element.getAttribute('data-game-heading') &&
           ['::before', '::after'].every(
             (side) => getComputedStyle(footer, side).display === 'none'
@@ -257,20 +269,76 @@ function readPremiumHeadingGeometry(element: Element) {
               box.width > 0 &&
               box.height > 0 &&
               inside(box, foot) &&
-              (!i || box.left >= controls[i - 1].right)
+              box.left >= (i ? controls[i - 1].right : iconBox.right)
           ),
         clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
         clearNotes: notes.every((note) => {
           const box = note.getBoundingClientRect();
           return inside(box, frame) && box.top >= metaBox.bottom - 1 && box.bottom <= foot.top;
         }),
-        centeredPlate:
-          Math.abs(plateBox.left + plateBox.width / 2 - frame.left - frame.width / 2) < 1,
+        alignedPlate: Math.abs(plateBox.left - metaBox.left) < 1,
         fittedPlate:
           plateInk.length > 0 &&
           plateInk.every((ink) => inside(ink, plateBox)) &&
           plateBox.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 1 &&
           plateBox.bottom <= metaBox.top + 1,
+      },
+    };
+  }
+  if (element.hasAttribute('data-board-scene')) {
+    const row = element.nextElementSibling!;
+    const panel = row.getBoundingClientRect();
+    const favorite = row.querySelector('.lt-fav')!.getBoundingClientRect();
+    const stats = row.querySelector('[data-label="Status"]')!.getBoundingClientRect();
+    const base = !cash
+      ? titleBase
+      : element.getAttribute('data-cash-layout') === 'compact'
+        ? Math.min(38, Math.max(17, contentWidth * 0.047))
+        : Math.min(44, Math.max(20, contentWidth * 0.0565));
+    const position = element.getAttribute('data-kind') === 'mtt' ? 0.22 : 0.52;
+    return {
+      title: title.textContent,
+      titleSize,
+      titleBase: base,
+      fit,
+      guaranteeSize,
+      guaranteeBase,
+      lines: titleInk.length,
+      headingWidth: headBox.width,
+      headingHeight: headBox.height,
+      checks: {
+        independentSizes:
+          fit >= 0.5 &&
+          fit <= 1 &&
+          Math.abs(titleSize - base * fit) < 0.15 &&
+          guaranteeSize >= 11 &&
+          guaranteeSize <= 26 &&
+          Math.abs(guaranteeSize - guaranteeBase) < 0.15,
+        fittedTitle:
+          titleInk.length > 0 &&
+          titleInk.length <= (cash ? 1 : 2) &&
+          titleInk.every((ink) => inside(ink, titleBox)) &&
+          title.scrollWidth <= title.clientWidth + 1,
+        clearFrame:
+          fields.every((field) => inside(field, headBox) && field.bottom <= panel.top - 1) &&
+          inside(iconBox, panel) &&
+          iconBox.width > 0 &&
+          Math.abs(iconBox.height - iconBox.width) < 1 &&
+          Math.abs(iconBox.left + iconBox.width / 2 - panel.left - panel.width * 0.11) < 1,
+        clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom,
+        clearNotes: marks.every(
+          (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 0.5
+        ),
+        alignedPlate:
+          Math.abs(plateBox.left - panel.left - panel.width * position) <= 1 &&
+          Math.abs(plateBox.top - panel.top) <= 1 &&
+          plateBox.right <= favorite.left + 1 &&
+          plateBox.bottom <= stats.top + 1,
+        fittedPlate:
+          plateInk.length > 0 &&
+          plateInk.every((ink) => inside(ink, plateBox)) &&
+          inside(plateBox, panel) &&
+          iconBox.right < plateBox.left,
       },
     };
   }
@@ -311,7 +379,7 @@ function readPremiumHeadingGeometry(element: Element) {
         (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom + 1
       ),
       // The native plaque moves with the taller heading, not with card width.
-      centeredPlate:
+      alignedPlate:
         Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
           0.004 &&
         Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.height - 0.5645) <
@@ -332,10 +400,10 @@ async function readPremiumHeadingPaint(element: Element) {
   if (element.matches('.is-featured') && overlayDisplay !== 'none')
     throw new Error('A format rail is covering the featured red perimeter');
   const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
-  const chip = icon.matches('[data-chip-icon="true"]');
-  const crestArt = icon.querySelector<HTMLImageElement>(
-    'img.lt-rebuy-addon-art, img.lt-format-badge'
-  );
+  const board = element.hasAttribute('data-board-scene');
+  const chip = !board && icon.matches('[data-chip-icon="true"]');
+  const crestArt =
+    !board && icon.querySelector<HTMLImageElement>('img.lt-rebuy-addon-art, img.lt-format-badge');
   const ring = getComputedStyle(icon, '::before');
   const foreground = getComputedStyle(icon, '::after');
   // A chip suppresses its parent background. Its square ring and foreground
@@ -351,7 +419,8 @@ async function readPremiumHeadingPaint(element: Element) {
       ? foreground.backgroundImage
       : crestArt
         ? `url("${crestArt.currentSrc || crestArt.src}")`
-        : getComputedStyle(icon.querySelector('[data-atlas-width]') || icon).backgroundImage,
+        : getComputedStyle(board ? icon : icon.querySelector('[data-atlas-width]') || icon)
+            .backgroundImage,
     ...(chip ? [ring.backgroundImage] : []),
   ];
   const decoded = [];
@@ -1026,10 +1095,6 @@ test.describe('the mobile lobby chrome on production', () => {
     for (let i = 0; i < ids.length; i++) {
       if (i === 1) {
         await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-        await page
-          .getByRole('dialog', { name: 'Quick Join', exact: true })
-          .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-          .click();
       } else if (i > 1) {
         await actionBar.locator('[data-tabid^="lobby:"]').click();
       }
@@ -1283,17 +1348,13 @@ test.describe('the mobile lobby chrome on production', () => {
       await cash.getByRole('button', { name: /^Details:/ }).click();
       const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
       await expect(panel).toHaveCount(1);
-      // View is observation. Never press Join, a seat, a registration control,
-      // or a quick-join game tile anywhere in this journey.
+      // View is observation. Never press Join, a seat, or a registration control
+      // anywhere in this journey.
       await pressCashSpectatorAction(page, panel, cashId, testInfo);
       await expect(page).toHaveURL(/\/table\/[0-9a-f-]{36}(?:[?#]|$)/i, { timeout: 20_000 });
       const actionBar = page.locator('.table-tab-bar:visible').first();
       await expect(actionBar).toBeVisible({ timeout: 20_000 });
       await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-      await page
-        .getByRole('dialog', { name: 'Quick Join', exact: true })
-        .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-        .click();
       const lobby = page.locator('.multi-table-page__lobby-tab .club-home:visible');
       await expect(lobby).toBeVisible({ timeout: 30_000 });
       await openLobbyGameSection(lobby, 'MTT');
@@ -1463,6 +1524,28 @@ test.describe('the mobile lobby chrome on production', () => {
       }
     );
     const firstRead = await initialRead;
+    const membership = page.locator('.club-membership');
+    await expect(membership.locator('.lobby-player-wallet')).toBeVisible();
+    await expect(page.locator('.lobby-bbj')).toBeVisible();
+    await expect
+      .poll(() =>
+        membership.evaluate(async (card) => {
+          const wallet = card.querySelector('.lobby-player-wallet')!.getBoundingClientRect();
+          const jackpot = document.querySelector('.lobby-bbj')!;
+          for (const plate of [card, jackpot]) {
+            const url = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(plate).backgroundImage)?.[1];
+            if (!url) return false;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+          }
+          return (
+            wallet.bottom <= card.getBoundingClientRect().bottom + 1 &&
+            card.getBoundingClientRect().bottom <= jackpot.getBoundingClientRect().top
+          );
+        })
+      )
+      .toBe(true);
     const owner = await readLobbyPreferenceOwner(page);
     expect(await requestOwner(firstRead.request())).toBe(owner);
     const initial = (await favoritesRead(firstRead))!;
@@ -1489,7 +1572,7 @@ test.describe('the mobile lobby chrome on production', () => {
     const bodyInkOverflows = (elements: Element[]) =>
       elements.flatMap((row) => {
         const box = row.getBoundingClientRect();
-        const scene = row.previousElementSibling?.hasAttribute('data-mtt-artwork');
+        const scene = row.previousElementSibling?.matches('[data-mtt-artwork],[data-board-scene]');
         const insetTop = scene ? box.top + 2 : box.top + box.width * 0.003;
         const insetBottom = scene ? box.bottom - 2 : box.top + box.width * 0.102;
         return [
@@ -1597,7 +1680,7 @@ test.describe('the mobile lobby chrome on production', () => {
             clearFrame: true,
             clearRules: true,
             clearNotes: true,
-            centeredPlate: true,
+            alignedPlate: true,
             fittedPlate: true,
           },
         });
@@ -1612,15 +1695,24 @@ test.describe('the mobile lobby chrome on production', () => {
           clearFrame: true,
         });
       }
-      if (mode === 'cash') {
-        expect(paint.icon).toBe('lightning');
-        // Since #9440 (November 3) cash headings and rows wear the full-color
-        // emblems-v2 card artwork, no longer a grayscaled tournament card.
-        expect(paint.backgrounds[0]).toContain('chrome-arena-emblems-v2/card');
+      if (mode !== 'mtt') {
+        await expect(heading).toHaveAttribute('data-board-scene', /.+/);
+        expect(paint.decoded[0].width).toBeGreaterThan(paint.decoded[0].height);
+        expect(paint.backgrounds[1]).toContain(
+          {
+            cash: 'cash-bolt',
+            spins: 'spin-chip',
+            sng: 'sit-chip',
+            satellites: 'satellite-chip',
+          }[mode]
+        );
         expect(paint.filter).toBe('none');
         expect(
           await sampleRow.evaluate((e) => getComputedStyle(e, '::before').backgroundImage)
-        ).toContain('chrome-arena-emblems-v2/card');
+        ).toContain('linear-gradient');
+      }
+      if (mode === 'cash') {
+        expect(paint.icon).toBe('lightning');
         await expect
           .poll(() =>
             currentRows.evaluateAll((elements) =>
@@ -1639,17 +1731,17 @@ test.describe('the mobile lobby chrome on production', () => {
           )
           .toBe(true);
       }
-      if (mode === 'mtt' || mode === 'satellites') {
+      if (mode === 'mtt') {
         const files: Record<string, string> = {
+          bounty: 'game-card-icons/bounty-steel-target-v1.webp',
           pko: 'game-card-icons/progressive-ko-v1.webp',
-          mystery: 'game-card-icons/mystery-chest-v2.webp',
+          mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
           turbo: 'game-card-icons/turbo-wordmark-v1.webp',
           hyper: 'game-card-icons/hyper-turbo.png',
-          rebuy: 'game-card-icons/rebuy-addon-raised-chip-v1.png',
+          rebuy: 'game-card-icons/rebuy-addon-chip-stack-v1.webp',
         };
         expect(paint.backgrounds[1]).toContain(
-          files[paint.icon ?? ''] ??
-            (paint.symbol ? '/images/throwables/animated/rocket.webp' : 'chrome-arena-emblems-v2/')
+          files[paint.icon ?? ''] ?? 'chrome-arena-emblems-v2/'
         );
       }
       const readableCopy = await sampleRow.evaluate((row) =>
@@ -2136,6 +2228,7 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
+      await requireMembershipWindow(environment);
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',
@@ -2393,7 +2486,7 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       await expect(
         tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
       ).toHaveAttribute('aria-selected', 'true');
-      const exactUrl = page.url();
+      const exactUrl = await settledClubAddress(page);
       await page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Game Filters', exact: true });
       const seats = dialog.getByRole('slider', { name: 'Minimum Seats', exact: true });

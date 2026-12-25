@@ -18,6 +18,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import receipts from '../fixtures/diamond-wheel-v2-receipts.json';
 import { readWheelPending } from '../../src/utils/wheelPendingSpin';
 import { useLiveBonusGuard } from '../../src/hooks/useLiveBonusGuard';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
+/** The page's one automatic refresh, watched instead of taken. */
+const reloads = vi.fn();
+beforeEach(() => {
+  reloads.mockClear();
+  selfHealDoor.reload = reloads;
+});
 import { supabase } from '../../src/lib/supabase';
 const backend = vi.hoisted(() => ({
   state: vi.fn(),
@@ -68,6 +75,7 @@ vi.mock('../../src/services/SoundService', () => ({
 }));
 vi.mock('../../src/services/HapticService', () => ({ triggerHaptic: vi.fn() }));
 import DiamondWheelPage from '../../src/pages/DiamondWheelPage';
+import { clearAwardUnplayable, markAwardUnplayable } from '../../src/utils/diamondSpinsHold';
 
 const CLUB = 'd1000000-0000-4000-8000-000000000003';
 const sample = receipts.find((r) => r.kind === 'wheel' && r.value.outcome?.kind === 'chips')!.value;
@@ -260,7 +268,7 @@ describe('a receipt this browser cannot verify', () => {
       () => ({ data: { ok: true, contract_version: 2 }, error: null }),
     ],
   ])(
-    'when %s: three sends, then the saved spin waits and the player is let go',
+    'when %s: three sends, then the page refreshes itself once and the player is let go',
     async (_why, answer) => {
       spinAnswers(answer);
       await ready();
@@ -276,15 +284,19 @@ describe('a receipt this browser cannot verify', () => {
       // Stopped: no fourth send, however long the page stays open.
       await tick(120_000);
       expect(spinCalls()).toHaveLength(3);
-      // Money may have moved, so the saved spin is kept for the next visit...
+      // Money may have moved, so the saved spin is kept...
       expect(readWheelPending('player', CLUB)).toMatchObject({ commitId });
-      // ...the guard lets go, the wheel is read again, and the status says why.
+      // ...the page refreshes itself, once, to mend it (owner ruling
+      // 2026-12-22): a newer build replays the same saved spin...
+      expect(reloads).toHaveBeenCalledTimes(1);
+      // ...the guard lets go, the wheel is read again, and the page says what
+      // it is doing instead of telling the player to come back.
       expect(held()).toBe(false);
-      expect(backend.state.mock.calls.length).toBe(reads + 1);
-      expect(
-        screen.getByText('Your Last Spin Is Saved For The Next Time The Wheel Opens')
-      ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Spin Saved', exact: true })).toBeDisabled();
+      expect(backend.state.mock.calls.length).toBeGreaterThan(reads);
+      expect(screen.getAllByText('Resuming Your Last Spin').length).toBeGreaterThan(0);
+      expect(screen.getByText('Resuming Your Game')).toBeInTheDocument();
+      expect(screen.queryByText(/Next Time The Wheel Opens/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Resuming', exact: true })).toBeDisabled();
       // Nothing was dealt over it: a new wager would take its one saved place.
       expect(backend.commit).toHaveBeenCalledTimes(1);
     }
@@ -307,5 +319,76 @@ describe('a receipt this browser cannot verify', () => {
     expect(spinCalls()[3][1]).toMatchObject({ p_commit_id: commitId });
     expect(screen.getByRole('button', { name: 'Land Wheel' })).toBeEnabled();
     expect(backend.commit).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* A WON PRIZE IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22:
+   "just don't give them the option to not play, they have to play the game in
+   order to leave the page"). Until that day the wheel held only a spin in
+   flight: with a won game waiting it let the player walk away by the tabs, the
+   footer, Daily Bonus Rewards and the run summary's Not Now. */
+describe('the wheel holds a won game until it is played', () => {
+  const award = {
+    id: 'aa000000-0000-4000-8000-000000000001',
+    game: 'plinko' as const,
+    base_diamonds: 100,
+    boost_multiplier: 1,
+    entry_diamonds: 100,
+    won_order: 1,
+  };
+  const owing = { ...state, pending_awards: [award] };
+  const open = async (wheel: typeof owing) => {
+    backend.state.mockResolvedValue(wheel);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+  };
+
+  it('holds every exit while the game is unplayed, and prints none of its own', async () => {
+    await open(owing);
+    expect(held()).toBe(true);
+    expect(screen.getByText('Play Your Bonus Game Before Another Spin')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Prizes & More' }));
+    await tick(0);
+    expect(screen.queryByRole('button', { name: 'Daily Bonus Rewards' })).toBeNull();
+    // Holding never plays the game for the player (R1).
+    await tick(120_000);
+    expect(backend.navigate).not.toHaveBeenCalled();
+  });
+
+  it('Play Game is the one way on: the hold lets go for exactly that step', async () => {
+    const order: string[] = [];
+    vi.mocked(useLiveBonusGuard).mockReturnValue(() => order.push('release'));
+    backend.navigate.mockImplementation((to: string) => order.push(to));
+    await open(owing);
+    fireEvent.click(screen.getByRole('button', { name: 'Play Game' }));
+    await tick(0);
+    expect(order).toEqual(['release', `/clubs/club/plinko?wheelAward=${award.id}`]);
+    vi.mocked(useLiveBonusGuard).mockReturnValue(() => {});
+  });
+
+  it('never traps the player: it lets go through the maintenance break and says so', async () => {
+    await open({ ...owing, frozen: true });
+    expect(held()).toBe(false);
+    expect(screen.getByText('Paused For The Maintenance Break')).toBeInTheDocument();
+    expect(
+      screen.getByText('Your Game Is Saved And Opens By Itself As Soon As It Can Be Played.')
+    ).toBeInTheDocument();
+  });
+
+  it('never traps the player: it lets go when the game page found the game closed', async () => {
+    markAwardUnplayable(award.id);
+    try {
+      await open(owing);
+      expect(held()).toBe(false);
+      expect(screen.getByText('Your Game Cannot Be Played Right Now')).toBeInTheDocument();
+    } finally {
+      clearAwardUnplayable(award.id);
+    }
+  });
+
+  it('holds nothing when no prize is owed and nothing is in flight', async () => {
+    await open({ ...state, pending_awards: [] } as typeof owing);
+    expect(held()).toBe(false);
   });
 });

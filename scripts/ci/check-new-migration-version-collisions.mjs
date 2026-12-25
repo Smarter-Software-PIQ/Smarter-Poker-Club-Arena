@@ -252,6 +252,7 @@ function main() {
     const committedOrStaged = git([
       'diff',
       '--name-only',
+      '--no-renames',
       '--diff-filter=A',
       base,
       '--',

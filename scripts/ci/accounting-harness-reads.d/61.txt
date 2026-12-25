@@ -1,0 +1,10 @@
+scripts/ci/fixtures/original-paid-custody/purchase-prevention.sql
+scripts/dev/test-player-preferences-postgres.sh
+supabase/migrations/20260903172703_an_event_may_restart_every_week.sql
+supabase/migrations/20261002134346_a_house_mint_carries_its_reason_and_stranded_certification_p.sql
+supabase/migrations/20261027173138_player_page_filter_preferences_persist_per_account.sql
+supabase/migrations/20261107140005_the_house_pays_six_final_two_runners_up_their_own_heads.sql
+supabase/migrations/20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql
+tests/fixtures/messenger-private-accounting/payee-document-privacy-regression.sql
+tests/fixtures/satellite-value-awards/current-owners.json
+tests/fixtures/satellite-value-awards/ticket-routing-dependency.json

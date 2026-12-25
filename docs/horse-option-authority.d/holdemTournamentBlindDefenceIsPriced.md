@@ -114,3 +114,7 @@ Newly wrong, restricted view, 92: by the audit's own price the option's action i
 ## Rollback
 
 Off (absent or false) is main: no line of the price runs, the all-in call price reads its own widths, nothing is written, nothing fires.
+
+## Off Status
+
+- Off status: dead. Made 59 newly wrong and fixed 7 on the audited set; superseded by holdemTournamentBlindDefenceIsRobustlyPriced. Read the pooled priors; a successor reads the people table under a new name.

@@ -1,0 +1,10 @@
+scripts/ci/fixtures/hand-continuation/funded_addon_claim_qualification.py
+scripts/ci/fixtures/spin-cancellation-reporting/current-readers.json
+scripts/ci/test-weekly-accounting-maintenance-admission-postgres.py
+supabase/migrations/20261030045555_member_variant_statistics_include_tournament_fee_receipts.sql
+supabase/migrations/20261031211918_add_on_waits_for_last_late_entry_level.sql
+tests/fixtures/member-rakeback/regression.sql
+tests/fixtures/platform-admin-check/bootstrap.sql
+tests/fixtures/union-weekly-accounting/bootstrap.sql
+tests/fixtures/union-weekly-basis/captured-cascade-preimage.json
+tests/sql/fixtures/horse-observation-window/installed-rpc-preimage.sql

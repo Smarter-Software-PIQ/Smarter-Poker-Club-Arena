@@ -615,3 +615,46 @@
 .addon-console.addon-console.addon-console .addon-console__topup-btn:active {
   filter: brightness(1.12);
 }
+.addon-console.addon-console.addon-console .addon-console__promo-note {
+  margin: 0 0 6px;
+  color: var(--sd-ice);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* A SIDEWAYS PHONE (2026-12-24). Stacked, these cards are taller than a phone
+   on its side, and Decline / Accept opened at or below the bottom edge while the
+   add-on clock ran. Lying down, the readout sits beside its three rows. */
+@media (max-height: 480px) and (min-width: 600px) {
+  .addon-console__overlay {
+    padding-block: 8px;
+  }
+  .addon-console.addon-console.addon-console {
+    width: min(720px, 100%);
+    padding: 12px 16px 10px !important;
+  }
+  .addon-console.addon-console.addon-console .addon-console__canvas {
+    grid-template-areas:
+      'title title'
+      'sub sub'
+      'timer cost'
+      'timer chips'
+      'timer balance'
+      'presets presets'
+      'secondary primary';
+    gap: 5px 8px;
+  }
+  .addon-console.addon-console.addon-console .addon-console__title {
+    padding-top: 0;
+  }
+  .addon-console.addon-console.addon-console .addon-console__subtitle {
+    padding-bottom: 5px;
+  }
+  .addon-console.addon-console.addon-console .addon-console__row {
+    min-height: 40px;
+    padding-block: 3px;
+  }
+  .addon-console.addon-console.addon-console .addon-console__plate {
+    min-height: 46px;
+  }
+}

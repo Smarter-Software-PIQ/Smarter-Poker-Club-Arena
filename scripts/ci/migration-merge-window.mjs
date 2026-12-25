@@ -56,7 +56,9 @@ import {
   RELEASE_FREEZE_OVERRIDE_MIN_LENGTH,
 } from './release-freeze-admission.mjs';
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
+import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodies.mjs';
 
 export const MERGE_WINDOW_CONTEXT = 'Migration merge window';
 export const MERGE_WINDOW_OVERRIDE_LABEL = 'migration-outage-override';
@@ -159,14 +161,16 @@ export const RECENT_CLOSE_MINUTES = 15;
  * the last RECENT_CLOSE_MINUTES (a newer push may have cancelled the keeper
  * that was about to close it); otherwise 'none', and the run ends in seconds.
  */
-export function pushAction(nowMs, cadence) {
+export function pushAction(nowMs, cadence, bringsMigration = false) {
   const next = nextMergeWindow(nowMs, cadence);
   if (next !== null && next - nowMs <= KEEPER_HORIZON_MINUTES * MINUTE) return 'keep';
   const start = Math.floor(nowMs / MINUTE) * MINUTE;
   for (let t = start - RECENT_CLOSE_MINUTES * MINUTE; t < start; t += MINUTE) {
     if (mergeWindowOpen(t, cadence)) return 'sweep';
   }
-  return 'none';
+  // A migration that waits for no window can be mergeable now; the one that just
+  // landed may have redefined its function (2026-12-23).
+  return bringsMigration ? 'sweep' : 'none';
 }
 
 /** The written outage justification, when the label and a long enough body line are both present. */
@@ -177,10 +181,12 @@ export function outageOverride(labels, body) {
 }
 
 /**
- * The ordinary migrations among a pull request's files. `files` are
- * { path, changeType, sql } where sql is the head's text (undefined when it
- * could not be read). A file that cannot be read or classified counts as
- * ordinary: unknown is held.
+ * The engine-affecting ordinary migrations among a pull request's files.
+ * `files` are { path, changeType, sql } where sql is the head's text
+ * (undefined when it could not be read). A file that cannot be read or
+ * classified counts as engine-affecting (fail closed). Verified non-engine
+ * migrations (isNonEngineMigration) do not wait for engine cutovers
+ * (2026-12-22 owner direction).
  */
 export function ordinaryMigrations(files) {
   return (files ?? [])
@@ -188,9 +194,26 @@ export function ordinaryMigrations(files) {
     .filter((f) => {
       if (typeof f.sql !== 'string') return true;
       try {
-        return windowDeclaration(f.sql) !== 'daily-maintenance';
+        if (windowDeclaration(f.sql) === 'daily-maintenance') return false;
+        if (isNonEngineMigration(f.sql)) return false;
+        return true;
       } catch {
         return true;
+      }
+    })
+    .map((f) => f.path);
+}
+
+/** The verified non-engine migrations among a pull request's files. */
+export function nonEngineMigrations(files) {
+  return (files ?? [])
+    .filter((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED')
+    .filter((f) => {
+      if (typeof f.sql !== 'string') return false;
+      try {
+        return windowDeclaration(f.sql) !== 'daily-maintenance' && isNonEngineMigration(f.sql);
+      } catch {
+        return false;
       }
     })
     .map((f) => f.path);
@@ -204,6 +227,13 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   const ordinary = ordinaryMigrations(files);
   const controls = releaseControlChanges(files, lists);
   if (ordinary.length === 0 && controls.length === 0) {
+    const nonEngine = nonEngineMigrations(files);
+    if (nonEngine.length > 0) {
+      return {
+        state: 'success',
+        description: 'Non-engine migration(s): does not wait for engine cutover',
+      };
+    }
     return { state: 'success', description: 'No ordinary migration in this pull request' };
   }
   // A DRAFT IS NEVER OPENED (2026-11-27). GitHub refuses to merge a draft, so a
@@ -235,6 +265,130 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
         `. Open: gh workflow run migration-merge-window.yml -f mode=keep`
     ),
   };
+}
+
+/**
+ * ONE MIGRATION VERSION, ONE FILE (2026-12-18). Supabase keys
+ * schema_migrations on the 14-digit version, and the installer also treats two
+ * names that agree in their first 55 characters as one file, so the second
+ * file is silently never run. #13648 (Lightning crowd switch) and #13649 (Home
+ * Games round three) each hand-picked 20261218041000; each was green against
+ * the main it was built on, both merged in the 4:15 AM window on 2026-12-18,
+ * production recorded the Home Games file and the Lightning change never
+ * installed. Every per-pull-request check had passed, because the clash only
+ * exists between two open pull requests, or between a pull request and a main
+ * that moved after its checks ran. This status is the one check that sees every
+ * open pull request at merge time, so it holds:
+ *   - a pull request that adds a migration whose version or 55-character name
+ *     another file on main already has (main moved under it);
+ *   - the higher-numbered of two ready, active pull requests into main that add
+ *     migrations sharing a version or a 55-character name. The lower number
+ *     keeps the window; the other reissues with scripts/new-migration.mjs.
+ * The same file added by two pull requests (a stack) is one migration, not a
+ * clash. A draft or inactive pull request is not a contender (it is held
+ * anyway), so it never blocks a ready one; when it becomes ready, main or the
+ * ready one holds it instead.
+ */
+export const MIGRATION_NAME_PREFIX = 55;
+const MIGRATION_FILE = /^supabase\/migrations\/(\d{14})_([^/]+)\.sql$/;
+const ADDING = new Set(['ADDED', 'RENAMED', 'COPIED']);
+
+const identity = (path) => {
+  const m = MIGRATION_FILE.exec(path);
+  return m ? { path, file: path.slice('supabase/migrations/'.length), version: m[1], prefix: m[2].slice(0, MIGRATION_NAME_PREFIX) } : null;
+};
+
+/** The migrations a pull request adds (added, renamed or copied in), with version and 55-character name. */
+export function addedMigrations(files) {
+  return (files ?? []).filter((f) => ADDING.has(f.changeType)).map((f) => identity(f.path)).filter(Boolean);
+}
+
+/**
+ * Pull requests the window must hold for a migration identity clash:
+ * Map<number, description>. `prepared` are { pr, files } (every open pull
+ * request), `baseMigrations` the paths of main's migration files (undefined
+ * when they could not be read: then only pull requests are compared), and
+ * `subjects` the pull request numbers to judge (default: all).
+ */
+export function migrationIdentityHolds(prepared, { nowMs, baseMigrations, subjects = null }) {
+  const cut = (s) => (s.length <= 140 ? s : `${s.slice(0, 137)}...`);
+  const contender = ({ pr, files }) =>
+    pr.baseRefName === 'main' && !pr.isDraft && pullRequestActive(pr.updatedAt ?? null, nowMs) && Array.isArray(files);
+  const added = new Map();
+  for (const p of prepared) if (contender(p)) added.set(p.pr.number, addedMigrations(p.files));
+  const base = (baseMigrations ?? []).map(identity).filter(Boolean);
+  const holds = new Map();
+  for (const [number, mine] of added) {
+    if (subjects && !subjects.has(number)) continue;
+    let why = null;
+    for (const m of mine) {
+      const onMain = base.find((b) => b.file !== m.file && (b.version === m.version || b.prefix === m.prefix));
+      if (onMain) {
+        why = onMain.version === m.version
+          ? `Migration version ${m.version} is already ${onMain.file.slice(0, 50)} on main`
+          : `Migration ${m.version}'s name matches ${onMain.version} on main in 55 characters`;
+        break;
+      }
+      for (const [other, theirs] of added) {
+        if (other >= number) continue;
+        const twin = theirs.find((t) => t.file !== m.file && (t.version === m.version || t.prefix === m.prefix));
+        if (twin) {
+          why = twin.version === m.version
+            ? `Migration version ${m.version} is also used by #${other}`
+            : `Migration ${m.version}'s name matches #${other}'s ${twin.version} in 55 characters`;
+          break;
+        }
+      }
+      if (why) break;
+    }
+    if (why) holds.set(number, cut(`${why}: reissue it with node scripts/new-migration.mjs`));
+  }
+  return holds;
+}
+
+/**
+ * THE WINDOW DOES NOT OPEN FOR A MIGRATION THAT FAILS A LAW ON THE MERGE
+ * (2026-12-23). #14120 merged at 07:10 with a list function written against
+ * the day before's main. "Laws pass on the merge with current main" had named
+ * the conflict four minutes earlier, but nothing read it: the status is not
+ * required and auto-merge was armed. The installer refused the file on
+ * @replaces-md5, and the drain stops at a refusal, so other lanes' migrations
+ * waited behind it. Only a FAILURE holds: pending, error or no verdict say
+ * nothing about the merge. An outage override still opens.
+ */
+export const LAWS_ON_MERGE_CONTEXT = 'Laws pass on the merge with current main';
+export function failedLawHold({ pr, files }) {
+  if (!(files ?? []).some((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED')) return null;
+  const labels = (pr.labels?.nodes ?? []).map((l) => l.name);
+  if (outageOverride(labels, pr.body)) return null;
+  const contexts = pr.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
+  const laws = contexts.find((c) => c.context === LAWS_ON_MERGE_CONTEXT);
+  if (String(laws?.state).toUpperCase() !== 'FAILURE') return null;
+  return `Held, a law fails on the merge: ${laws.description ?? 'see that status'}`.slice(0, 140);
+}
+
+/**
+ * A MIGRATION NEVER REPLACES A FUNCTION BODY IT HAS NOT SEEN (2026-12-23):
+ * the same incident, seen from the other side. The rule and its reasons are in
+ * unseen-function-bodies.mjs. The hold is read with the pull request, so it is
+ * right within a minute of the merge that causes it, and a reading that fails
+ * holds. Null when nothing is held.
+ */
+export function readUnseenBodyHold(reader, main, { pr, files }) {
+  if (pr.baseRefName !== 'main' || pr.isDraft || !functionsOf(files).size) return null;
+  // Held already for as long as nobody touches it; an event brings it back here.
+  if (!pullRequestActive(pr.updatedAt ?? null, Date.now()) && ordinaryMigrations(files).length) return null;
+  try {
+    return unseenBodyHold({
+      files,
+      main: main(),
+      head: reader.head(pr.headRefOid),
+      text: reader.text,
+      retired: () => reader.retired(pr.headRefOid),
+    });
+  } catch (e) {
+    return `Could not compare its functions with main's: ${String(e?.message ?? e)}`.slice(0, 140);
+  }
 }
 
 // -- GitHub runner ------------------------------------------------------------
@@ -366,7 +520,7 @@ function allFiles(repo, pr) {
 }
 
 /** True once a pass has read every open pull request in full, so later passes may use the slim query. */
-export const sweepState = { fullPassDone: false };
+export const sweepState = { fullPassDone: false, peersRead: false };
 
 const textCache = new Map();
 function headText(repo, sha, path) {
@@ -418,6 +572,8 @@ export function publishOrder(prs) {
   return [...prs].sort((a, b) => Number(Boolean(a.isDraft)) - Number(Boolean(b.isDraft)) || ts(b) - ts(a) || b.number - a.number);
 }
 
+const bodies = {}; // one reader a repository, kept across a keeper's passes
+
 /** Reads every open pull request (or one) and its migration text: everything a verdict needs except the clock. */
 export function prepare({ repo, number = null }) {
   const slim = number === null && sweepState.fullPassDone;
@@ -437,7 +593,40 @@ export function prepare({ repo, number = null }) {
     prepared.push({ pr, files, error });
   }
   if (number === null) sweepState.fullPassDone = true;
+  const reader = (bodies[repo] ??= bodyReader({ gh, repo }));
+  let mainTree; // read once a pass, and only when a pull request defines a function
+  const main = () => (mainTree ??= reader.main());
+  for (const p of prepared) p.bodyHold = p.error ? null : readUnseenBodyHold(reader, main, p);
+  // Main's migration files, read once a pass (one tree call), for the
+  // identity clash hold. A failed read compares pull requests only: the
+  // per-pull-request collision check already compared each head with main.
+  try {
+    prepared.baseMigrations = readBaseMigrations(repo);
+  } catch {
+    prepared.baseMigrations = undefined;
+  }
+  // A pass over one pull request that adds a migration also needs every other
+  // open pull request's files, or two clashing heads could each be opened by
+  // their own keeper. Heads are cached, so only the first pass pays.
+  if (number !== null && prepared.some((p) => addedMigrations(p.files).length > 0)) {
+    prepared.peers = readPullRequests(repo, null, sweepState.peersRead).map((pr) => {
+      let files = null;
+      try {
+        files = allFiles(repo, pr);
+      } catch {
+        files = null;
+      }
+      return { pr, files };
+    });
+    sweepState.peersRead = true;
+  }
   return prepared;
+}
+
+function readBaseMigrations(repo) {
+  const tree = JSON.parse(gh(['api', `repos/${repo}/git/trees/main:supabase/migrations`]));
+  if (tree.truncated) throw new Error('main migration tree truncated');
+  return tree.tree.filter((t) => t.type === 'blob').map((t) => `supabase/migrations/${t.path}`);
 }
 
 /**
@@ -452,13 +641,22 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
   const resultByNumber = new Map();
   let stopped = null; // why the pass stopped writing early
   let unwritten = 0;
+  // Identity holds are judged once a pass, on the first verdict's clock (the
+  // clock is read once per verdict; activity is a seven-day threshold).
+  let holds = null;
+  const holdsAt = (nowMs) =>
+    (holds ??= migrationIdentityHolds(
+      prepared.peers ? [...prepared, ...prepared.peers.filter((q) => !byNumber.has(q.pr.number))] : prepared,
+      { nowMs, baseMigrations: prepared.baseMigrations, subjects: new Set(byNumber.keys()) }
+    ));
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
-    const { files, error } = byNumber.get(pr.number);
+    const { files, error, bodyHold } = byNumber.get(pr.number);
     let verdict;
     try {
       if (error) throw error;
+      const nowMs = now();
       verdict = mergeWindowVerdict({
-        nowMs: now(),
+        nowMs,
         cadence,
         baseRef: pr.baseRefName,
         files,
@@ -467,6 +665,14 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
         isDraft: Boolean(pr.isDraft),
         updatedAt: pr.updatedAt ?? null,
       });
+      // A clash is never opened, not by a window and not by an outage override:
+      // the second file would merge and never install.
+      const held = holdsAt(nowMs).get(pr.number);
+      if (held) verdict = { state: 'failure', description: held };
+      const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
+      if (lawHold) verdict = { state: 'failure', description: lawHold };
+      // Like a clash, not opened by an outage override either.
+      if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
     } catch (e) {
       verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
     }
@@ -518,6 +724,31 @@ export function sweep({ repo, number = null, nowMs, now = nowMs === undefined ? 
 /** A pass is clean when it read every pull request and wrote every status it changed. */
 export function passClean(results) {
   return Array.isArray(results) && results.every((r) => !r.writeFailed);
+}
+
+/**
+ * A RUN WITH NOTHING TO OPEN HOLDS NO RUNNER (2026-12-24). Every pull request
+ * event near a window held a runner until the window closed, whatever the pull
+ * request held. Measured over 2026-12-23/24: 64 of 96 such holds (1,105 of 1,601
+ * minutes) were pull requests with no migration or release control, or drafts,
+ * and at 16:20 UTC 19 of about 190 running jobs were waiting this way while 483
+ * jobs queued. The clock cannot change those verdicts:
+ *   - nothing held in the files: success at every minute. The files belong to
+ *     the head, and a new head is a new event;
+ *   - a draft: held at every minute, and marking it ready is an event. It is let
+ *     go only on a second read (`confirmed`), so a read taken just before
+ *     GitHub shows a pull request as ready cannot leave it held.
+ * Everything else stays held to the close as before, including a non-engine
+ * migration (a law or main can still hold it) and anything that could not be read.
+ * The keeper for all pull requests never asks this.
+ */
+export function nothingToOpen({ pr, files, error, bodyHold }, { confirmed = false, lists = controlLists() } = {}) {
+  if (error || bodyHold || !Array.isArray(files)) return false;
+  if (pr.isDraft) return confirmed;
+  return (
+    !files.some((f) => MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED') &&
+    releaseControlChanges(files, lists).length === 0
+  );
 }
 
 /**
@@ -574,6 +805,10 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
         passLimit.deadline = Infinity;
       }
     }
+    if (number !== null && clean && prepared.length > 0 && prepared.every((p) => nothingToOpen(p, { confirmed: tick !== null }))) {
+      log('Nothing here waits for the window; not holding a runner for it.');
+      return true;
+    }
     if (t >= closes && clean) {
       if (readAt >= closes) {
         log('Window closed; closing sweep done.');
@@ -599,6 +834,17 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
   }
 }
 
+/** Whether the push changed a migration; a push that cannot be read counts as one that did. */
+export function pushBringsMigration(repo, before, after) {
+  if (!/^[0-9a-f]{40}$/.test(before ?? '') || !/^[0-9a-f]{40}$/.test(after ?? '')) return true;
+  try {
+    const files = JSON.parse(gh(['api', `repos/${repo}/compare/${before}...${after}`])).files;
+    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename));
+  } catch {
+    return true;
+  }
+}
+
 async function main(argv) {
   const [mode, ...rest] = argv;
   const repo = process.env.GITHUB_REPOSITORY;
@@ -620,7 +866,8 @@ async function main(argv) {
     // on-cycle (2026-12-08): Stage completed after a cutover. Same decision as
     // a push: hold a window that is open or near, sweep one that just closed,
     // otherwise exit cleanly.
-    const action = pushAction(Date.now(), declaredCutoverCadence());
+    const brings = mode === 'on-push' && pushBringsMigration(repo, process.env.PUSH_BEFORE, process.env.PUSH_AFTER);
+    const action = pushAction(Date.now(), declaredCutoverCadence(), brings);
     console.log(`${mode === 'on-cycle' ? 'cycle' : 'push'}: ${action}`);
     if (action === 'none') return;
   } else {

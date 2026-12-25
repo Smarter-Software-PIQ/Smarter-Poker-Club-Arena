@@ -1,0 +1,11 @@
+scripts/ci/fixtures/chip-wallet-choice/fn_agent_wallet_send_core_20261004.sql
+scripts/ci/fixtures/original-paid-custody/opening.sql
+scripts/ci/fixtures/original-paid-custody/paid-purchase-authority.json
+scripts/ci/fixtures/retirement-original/current-f06-source-guard.sql
+scripts/ci/fixtures/weekly-linked-window-proof/kind-extension-cases.sql
+scripts/dev/fixtures/lightning-template-boundary.sql
+scripts/dev/test-lightning-private-discovery.sh
+supabase/migrations/20261106011202_tournaments_open_at_twenty_five_fifty.sql
+tests/fixtures/dual-eco/governance-bootstrap.sql
+tests/fixtures/weekly-close-scale/schema-tables.sql
+tests/sql/finalized-pool-freeze-arming-check.sql

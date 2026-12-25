@@ -9,6 +9,11 @@
 import { describe, expect, it } from 'vitest';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/settledCost.js';
+import {
   CALL_STACKS,
   NO_BOUNTY,
   callSpot,
@@ -60,12 +65,37 @@ describe('LAW: the opponent prize-equity price is bounded in cost where it appli
     const cost = measureRelativeCost(
       () => pass({ ...BASE, [OPT]: true }),
       () => pass(BASE),
-      { warmupRounds: 3, rounds: 15 }
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
     );
     const n = SPOTS.length * PASSES;
     console.info(
       `[opponent prize equity] ${n} decisions: on ${(cost.subjectMs / n).toFixed(2)} ms, off ${(cost.referenceMs / n).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
     );
+    console.info(
+      settledCostLine('aHoldemTournamentAllInIsPricedOnOpponentPrizeEquityIsFast', cost)
+    );
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThan(RATIO);
+  }, 300_000);
+
+  it('a real cost fails it: the option-off decisions made once more on the option\u2019s side', () => {
+    const pass = (opts: Record<string, unknown>) => {
+      for (let k = 0; k < PASSES; k++) for (const spot of SPOTS) decideSeeds(spot, 1, opts);
+    };
+    const cost = measureRelativeCost(
+      () => {
+        pass({ ...BASE, [OPT]: true });
+        pass(BASE);
+      },
+      () => {
+        pass(BASE);
+      },
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(
+      settledCostLine('aHoldemTournamentAllInIsPricedOnOpponentPrizeEquityIsFast, added cost', cost)
+    );
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(RATIO);
   }, 300_000);
 });

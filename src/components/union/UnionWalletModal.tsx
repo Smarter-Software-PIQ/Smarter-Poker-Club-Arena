@@ -37,7 +37,7 @@
  *                                   union bank -> Club Bank
  *   rake wallet                  -> refused here (no rake -> club route exists;
  *                                   the old code silently drew on the bank)
- *   diamonds                     -> refused here (a club has no diamond wallet)
+ *   diamonds                     -> not offered (issued only by the Mint, DR2)
  * A refused route is a sentence on screen, never a silent substitution.
  */
 
@@ -63,10 +63,11 @@ import {
 import {
   clubSendRoute,
   clubPullRoute,
+  unionSendSource,
   UNION_WALLET_COLUMN,
   type UnionSendKind,
 } from './unionWalletRoutes';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from '../wallet/CashierDialogFrame';
 import { WalletDesk, WalletDeskHeading, WalletDeskRow } from '../wallet/WalletDesk';
 import '../wallet/WalletDesk.css';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -88,6 +89,7 @@ import {
   type ClaimSource,
 } from '../../services/ownerWalletClaim';
 import OwnerWalletClaims from '../wallet/OwnerWalletClaims';
+import PromoPlayThroughHelp from '../wallet/PromoPlayThroughHelp';
 
 // Keep this union explicit at the UI boundary. Static release certification
 // verifies that the reserve wallet remains a first-class, read-only modal key.
@@ -113,7 +115,8 @@ export interface UnionWalletModalProps {
   unionId: string;
   walletKey: UnionWalletKey;
   walletLabel: string;
-  balance: number;
+  /** null when the opener could not read it. Never 0 for unread: a 0 refuses every send. */
+  balance: number | null;
   /** Called after a successful send so the dashboard can refresh balances. */
   onSent?: () => void;
   onMint?: () => void;
@@ -132,7 +135,10 @@ interface RosterRow {
   claimOnly?: boolean;
 }
 
-type SendKind = UnionSendKind;
+/** Diamonds are issued only by the Mint (DR2, 2026-09-07): fn_union_send_to_member
+    refuses that kind, so it is not offered here. */
+const SEND_KINDS = ['chips', 'promo'] as const satisfies readonly UnionSendKind[];
+type SendKind = (typeof SEND_KINDS)[number];
 type Mode = 'send' | 'pull' | 'ledger';
 
 const ROLE_ORDER: Record<string, number> = {
@@ -246,7 +252,10 @@ export function UnionWalletModal({
   const isMounted = useIsMounted();
   const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   useEffect(() => {
-    if (!isOpen) setOwnerClaimsAutoExpand(0);
+    if (!isOpen) {
+      setOwnerClaimsAutoExpand(0);
+      setSearch('');
+    }
   }, [isOpen]);
   const [mode, setMode] = useState<Mode>('send');
   /** The amount sheet over the desk: open for a send or a pull, else closed. */
@@ -300,6 +309,8 @@ export function UnionWalletModal({
   const [ledgerTotals, setLedgerTotals] = useState<LedgerTotals | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
+  /** An unread reserve is not an empty one. */
+  const [reserveState, setReserveState] = useState<'loading' | 'ready' | 'error'>('loading');
   /** Newest ledger request wins (launch audit D-06): a page still travelling
       for the previous wallet must not paint under the next wallet's eyebrow. */
   const ledgerSeq = useRef(0);
@@ -424,6 +435,8 @@ export function UnionWalletModal({
     ++ledgerSeq.current;
 
     if (readOnly) {
+      setReserveLedger([]);
+      setReserveState('loading');
       void supabase
         .from('union_wallet_transactions')
         .select('id, amount, direction, tx_type, notes, balance_after, created_at')
@@ -435,9 +448,11 @@ export function UnionWalletModal({
           if (!isCurrent()) return;
           if (error) {
             reportError(error, 'UnionWalletModal.reserve_ledger_load_failed');
-            setNotice({ ok: false, text: 'Could Not Load The Spin Reserve Ledger.' });
+            setReserveState('error');
+            return;
           }
           setReserveLedger((data as typeof reserveLedger) || []);
+          setReserveState('ready');
         });
       setRoster([]);
       setClubs([]);
@@ -672,21 +687,22 @@ export function UnionWalletModal({
    *    screen subtracted 250.5);
    *  - a member send is hundredths, spelled plainly (no exponent, no third
    *    decimal, which the RPC would otherwise take verbatim);
-   *  - a send never exceeds the wallet, so "Would Hold" is never negative.
+   *  - a send never exceeds the wallet it spends, so "Would Hold" is never
+   *    negative. Only the open wallet's figure is on this screen, so a send
+   *    that spends another wallet is left to the server's own check.
    */
+  const spendsOpenWallet = !target || unionSendSource(walletKey, kind, target.type) === walletKey;
   const amountRefusal = useMemo((): string | null => {
     const text = amount.trim();
     if (text === '' || !target || mode === 'ledger') return null;
     const amt = Number(text);
     if (!Number.isFinite(amt) || amt <= 0) return 'Enter An Amount Greater Than Zero.';
-    if (mode === 'send' && kind === 'diamonds') {
-      if (!WHOLE_AMOUNT.test(text)) return 'Diamonds Must Be A Whole Number.';
-    } else if (target.type === 'club' && (mode !== 'pull' || !ownUnion)) {
+    if (target.type === 'club' && (mode !== 'pull' || !ownUnion)) {
       if (!WHOLE_AMOUNT.test(text)) return 'Club Sends Move In Whole Chips.';
     } else if (!CENT_AMOUNT.test(text)) {
       return 'Enter An Amount In Whole Cents.';
     }
-    if (mode === 'send' && amt > liveBalance)
+    if (mode === 'send' && spendsOpenWallet && liveBalance !== null && amt > liveBalance)
       return `This Wallet Only Holds ${formatWalletChips(liveBalance)}.`;
     if (mode === 'pull' && target.type === 'club' && !ownUnion) {
       const held = clubBalances.get(target.data.id);
@@ -702,7 +718,7 @@ export function UnionWalletModal({
       }
     }
     return null;
-  }, [amount, target, mode, kind, liveBalance, clubBalances, walletKey, ownUnion]);
+  }, [amount, target, mode, spendsOpenWallet, liveBalance, clubBalances, walletKey, ownUnion]);
 
   const send = useCallback(async () => {
     const text = amount.trim();
@@ -776,7 +792,7 @@ export function UnionWalletModal({
       outcome.confirmed = text;
       if (isCurrentSend()) setNotice({ ok: true, text });
     };
-    const setLiveBalanceIfCurrent = (next: number | ((prev: number) => number)) => {
+    const setLiveBalanceIfCurrent = (next: number | ((prev: number | null) => number | null)) => {
       if (isCurrentSend()) setLiveBalance(next);
     };
     busyRef.current = true;
@@ -813,6 +829,7 @@ export function UnionWalletModal({
             error?: string;
             wallet_after?: number;
             destination?: string;
+            duplicate_suppressed?: boolean;
           };
           if (error) throw rpcFailure(error, status, 'Union Send Failed');
           if (!res.success) throw definitiveRefusal(res.error || 'Union Send Failed');
@@ -825,10 +842,19 @@ export function UnionWalletModal({
                 : res.destination === 'player_wallet'
                   ? ' Into Their Player Wallet'
                   : '';
-          succeed(
-            `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : kind === 'diamonds' ? 'Diamonds' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
-          );
-          if (res.wallet_after != null) setLiveBalanceIfCurrent(res.wallet_after);
+          if (res.duplicate_suppressed) {
+            /* SUCCESS WITH NOTHING MOVED (2026-12-22). The server answers an
+               identical send inside 20 seconds this way, under any op id. It
+               printed "Sent" and closed; it is a notice, and the sheet stays. */
+            outcome.queued = `Nothing Moved. An Identical Send To ${who} Was Recorded Seconds Ago. Wait Twenty Seconds To Send It Again.`;
+            if (isCurrentSend()) setNotice({ ok: false, text: outcome.queued });
+          } else {
+            succeed(
+              `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
+            );
+            if (res.wallet_after != null && spendsOpenWallet)
+              setLiveBalanceIfCurrent(res.wallet_after);
+          }
         } else {
           const r = clubSendRoute(walletKey, kind);
           if (r.kind === 'refused') throw new Error(r.reason);
@@ -847,8 +873,11 @@ export function UnionWalletModal({
             succeed(`Sent ${fmt(amt)} Promo Chips Into ${theClub(target.data.name)} Promo Wallet.`);
             // The wallet's figure after the send, from the row that moved it,
             // rather than a subtraction on this screen.
-            if (typeof sent?.promoAfter === 'number') setLiveBalanceIfCurrent(sent.promoAfter);
-            else setLiveBalanceIfCurrent((prev) => prev - amt);
+            if (!spendsOpenWallet) {
+              /* The union promo wallet moved, not the one on this desk. */
+            } else if (typeof sent?.promoAfter === 'number')
+              setLiveBalanceIfCurrent(sent.promoAfter);
+            else setLiveBalanceIfCurrent((prev) => (prev === null ? null : prev - amt));
           } else {
             const sent = (await unionApi.sendToClub(
               unionId,
@@ -858,9 +887,11 @@ export function UnionWalletModal({
               opId
             )) as { unionBalanceAfter?: number | null };
             succeed(`Sent ${fmt(amt)} Chips Into ${theClub(target.data.name)} Club Bank.`);
-            if (typeof sent?.unionBalanceAfter === 'number')
+            if (!spendsOpenWallet) {
+              /* The union bank moved, not the wallet on this desk. */
+            } else if (typeof sent?.unionBalanceAfter === 'number')
               setLiveBalanceIfCurrent(sent.unionBalanceAfter);
-            else setLiveBalanceIfCurrent((prev) => prev - amt);
+            else setLiveBalanceIfCurrent((prev) => (prev === null ? null : prev - amt));
           }
         }
       } else {
@@ -927,7 +958,7 @@ export function UnionWalletModal({
           );
           const after = isPromoPull ? cb.promo_after : cb.union_balance;
           if (typeof after === 'number') setLiveBalanceIfCurrent(after);
-          else setLiveBalanceIfCurrent((prev) => prev + amt);
+          else setLiveBalanceIfCurrent((prev) => (prev === null ? null : prev + amt));
         } else if (memberClaimDestination && ownUnion) {
           const { data, error, status } = await supabase.rpc('fn_owner_wallet_claim_back', {
             p_club_id: target.type === 'member' ? target.data.club_id : target.data.id,
@@ -1035,6 +1066,7 @@ export function UnionWalletModal({
     claimSource,
     memberClaimDestination,
     amountRefusal,
+    spendsOpenWallet,
     isMounted,
   ]);
 
@@ -1044,6 +1076,11 @@ export function UnionWalletModal({
   if (!isOpen) return null;
 
   const isPromo = walletKey === 'promo';
+  const balanceText = liveBalance === null ? 'Unavailable' : formatWalletChips(liveBalance);
+  const afterText = (delta: number) =>
+    liveBalance === null
+      ? ''
+      : ` This Wallet Would Hold ${formatWalletChips(chipCents(liveBalance + delta))} Afterwards.`;
   const sendDisabled =
     !target ||
     !(Number(amount) > 0) ||
@@ -1107,6 +1144,7 @@ export function UnionWalletModal({
     !loading &&
     !busy;
   const openSheet = (next: 'send' | 'pull') => {
+    if (next !== mode) setSearch('');
     setMode(next);
     setClaimSource('player_wallet');
     setNotice(null);
@@ -1146,16 +1184,20 @@ export function UnionWalletModal({
           !readOnly &&
           sheetOpen && (
             <div className="uwm-overlay" onClick={closeSheet}>
-              <div ref={sheetTrapRef} className="uwm-dialog" onClick={(e) => e.stopPropagation()}>
-                <SpadeConsole
+              <div
+                ref={sheetTrapRef}
+                className="uwm-dialog sc-held"
+                data-popup-chassis="none"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <CashierDialogFrame
+                  help="Move Chips Between This Union Wallet And The Selected Club Or Member. Check The Wallets And Amount First."
                   onClose={busy ? undefined : closeSheet}
                   className="uwm-console"
-                  family="riveted"
                   eyebrow={walletLabel}
-                  title={formatWalletChips(liveBalance)}
+                  title={balanceText}
                   pill={mode === 'pull' ? 'Pull Back' : 'Send Out'}
                   pillInk="blue"
-                  foot="plates"
                   plates={{
                     secondary: {
                       label: 'Back',
@@ -1259,9 +1301,24 @@ export function UnionWalletModal({
 
                   {mode === 'send' && (
                     <div className="uwm-field">
-                      <span className="uwm-label sc-ink--blue">Send</span>
+                      <span className="uwm-label sc-ink--blue">
+                        Send{' '}
+                        <PromoPlayThroughHelp label="Where Each Send Comes From">
+                          <p>
+                            {isPromo
+                              ? 'Chips Are Drawn From The Promo Wallet. A Player Receives Them As Cash.'
+                              : walletKey === 'rake'
+                                ? 'Chips Are Drawn From The Rake Wallet, To A Member Only.'
+                                : 'Chips Are Drawn From The Union Bank. A Club Receives Them In Its Club Bank.'}
+                          </p>
+                          <p>
+                            Promo Chips Are Drawn From The Union Promo Wallet. A Club Receives Them
+                            In Its Promo Wallet; A Player As Cash; An Agent In Their Promo Float.
+                          </p>
+                        </PromoPlayThroughHelp>
+                      </span>
                       <div className="uwm-kinds" role="group" aria-label="What To Send">
-                        {(['chips', 'diamonds', 'promo'] as SendKind[]).map((k) => (
+                        {SEND_KINDS.map((k) => (
                           <button
                             key={k}
                             type="button"
@@ -1271,20 +1328,9 @@ export function UnionWalletModal({
                             aria-pressed={kind === k}
                             onClick={() => setKind(k)}
                           >
-                            {k === 'chips' ? 'Chips' : k === 'diamonds' ? 'Diamonds' : 'Promo'}
+                            {k === 'chips' ? 'Chips' : 'Promo'}
                           </button>
                         ))}
-                      </div>
-                      <div className="uwm-blurb">
-                        {kind === 'promo'
-                          ? 'Promo Chips. A Club Receives Them In Its Promo Wallet; A Player As Cash; An Agent In Their Promo Float.'
-                          : kind === 'diamonds'
-                            ? 'Diamonds Go To A Member. A Club Has No Diamond Wallet.'
-                            : isPromo
-                              ? 'Chips Drawn From The Promo Wallet. A Player Receives Them As Cash.'
-                              : walletKey === 'rake'
-                                ? 'Chips Drawn From The Rake Wallet, To A Member Only.'
-                                : 'Chips Drawn From The Union Bank. A Club Receives Them In Its Club Bank.'}
                       </div>
                       {clubRefusal && target?.type === 'club' && (
                         <div className="uwm-blurb sc-ink--red">{clubRefusal}</div>
@@ -1318,10 +1364,10 @@ export function UnionWalletModal({
                         {mode === 'pull'
                           ? ownUnion
                             ? `Claim ${money(Number(amount))} From ${targetName} Into ${walletLabel}. Available Chips Are Collected Now. Any Remaining Amount Stays Due.`
-                            : `Pulling ${money(Number(amount))} From ${targetName}. This Wallet Would Hold ${formatWalletChips(chipCents(liveBalance + Number(amount)))} Afterwards.`
-                          : kind === 'diamonds'
-                            ? `Sending ${fmt(Number(amount))} Diamonds To ${targetName}.`
-                            : `Sending ${money(Number(amount))} To ${targetName}. This Wallet Would Hold ${formatWalletChips(chipCents(liveBalance - Number(amount)))} Afterwards.`}
+                            : `Pulling ${money(Number(amount))} From ${targetName}.${afterText(Number(amount))}`
+                          : spendsOpenWallet
+                            ? `Sending ${money(Number(amount))} To ${targetName}.${afterText(-Number(amount))}`
+                            : `Sending ${money(Number(amount))} To ${targetName} From The Union ${kind === 'promo' ? 'Promo Wallet' : 'Bank'}.`}
                       </div>
                     )}
                   </div>
@@ -1346,14 +1392,14 @@ export function UnionWalletModal({
                       }}
                     />
                   )}
-                </SpadeConsole>
+                </CashierDialogFrame>
               </div>
             </div>
           )
         }
         art={art}
         name={walletLabel}
-        line={`${formatWalletChips(liveBalance)} Chips`}
+        line={liveBalance === null ? 'Balance Unavailable' : `${balanceText} Chips`}
         onClose={requestClose}
         closeDisabled={busy}
         dockLine={dockLine}
@@ -1400,7 +1446,7 @@ export function UnionWalletModal({
         {/* The balance is printed in the identity row; this is the same figure
           in a polite live region, so a screen reader hears the wallet move. */}
         <span className="wdesk__live" aria-live="polite">
-          {walletLabel} Balance {formatWalletChips(liveBalance)}
+          {walletLabel} Balance {balanceText}
         </span>
 
         {/* Two guards on the outbound flow, both on readOnly: the spin reserve
@@ -1416,13 +1462,38 @@ export function UnionWalletModal({
 
         {readOnly && (
           <>
-            <WalletDeskHeading title="Reserve Ledger" meta={`${reserveLedger.length} Entries`} />
-            <p className="wdesk__empty">
-              The Capital Every Spin Bonus Pool Is Seeded From, And Every Spin Prize Is Paid Out Of.
-              It Is Not A Send Source: Add Funds With Fund Spin Reserve On The Wallet Tab.
-            </p>
+            <WalletDeskHeading
+              title="Reserve Ledger"
+              meta={
+                <>
+                  {reserveState === 'ready' ? `${reserveLedger.length} Entries ` : ''}
+                  <PromoPlayThroughHelp label="What The Spin Reserve Is">
+                    <p>
+                      The Capital Every Spin Bonus Pool Is Seeded From, And Every Spin Prize Is Paid
+                      Out Of. It Is Not A Send Source: Add Funds With Fund Spin Reserve On The
+                      Wallet Tab.
+                    </p>
+                  </PromoPlayThroughHelp>
+                </>
+              }
+            />
             <div className="wdesk__list">
-              {reserveLedger.length === 0 ? (
+              {reserveState === 'loading' ? (
+                <div className="wdesk__empty" role="status">
+                  Loading Ledger
+                </div>
+              ) : reserveState === 'error' ? (
+                <div className="wdesk__empty wdesk__empty--bad" role="alert">
+                  Could Not Load The Spin Reserve Ledger.{' '}
+                  <button
+                    type="button"
+                    className="wdesk__more"
+                    onClick={() => setDirectoryReload((value) => value + 1)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : reserveLedger.length === 0 ? (
                 <div className="wdesk__empty">
                   Nothing Has Moved Through This Wallet Yet. Seeding A Pool Or Funding The Reserve
                   Writes A Row Here.

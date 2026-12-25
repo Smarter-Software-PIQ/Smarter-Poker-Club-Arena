@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
@@ -58,17 +59,22 @@ class ProfileServiceClass {
    */
   async getProfile(userId: string): Promise<UserProfile | null> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        /* Public columns only (ruling 25): the balance, the login day and the
-           row clock (which the presence heartbeat stamps) are their owner's,
-           and this method takes any id. The owner reads theirs through
-           ownProfile() (src/lib/ownProfile.ts). */
-        .select(
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<Record<string, unknown>>(
+          userId,
           'id, username, display_name, avatar_url, bio, level, tier, login_streak, streak_days, total_hands_played, created_at'
-        )
-        .eq('id', userId)
-        .maybeSingle();
+        )) ??
+        (await supabase
+          .from('profiles')
+          /* Public columns only (ruling 25): the balance, the login day and the
+             row clock (which the presence heartbeat stamps) are their owner's,
+             and this method takes any id. The owner reads theirs through
+             ownProfile() (src/lib/ownProfile.ts). */
+          .select(
+            'id, username, display_name, avatar_url, bio, level, tier, login_streak, streak_days, total_hands_played, created_at'
+          )
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error || !data) return null;
 
@@ -161,6 +167,7 @@ class ProfileServiceClass {
     const { error } = await supabase.from('profiles').update(dbUpdates).eq('id', userId);
 
     if (!error) {
+      invalidateOwnProfileCache(userId);
       masterBus.emit('PROFILE_UPDATED', {
         userId,
         updates: updates as unknown as Record<string, unknown>,
@@ -211,6 +218,8 @@ class ProfileServiceClass {
 
       if (streakErr) {
         reportError(streakErr, 'ProfileService.updateStreak', { userId });
+      } else {
+        invalidateOwnProfileCache(userId);
       }
 
       masterBus.emit('PROFILE_UPDATED', {
@@ -279,11 +288,16 @@ class ProfileServiceClass {
    */
   async getTOSStatus(userId: string): Promise<'accepted' | 'not_accepted' | 'unknown'> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('club_arena_tos_accepted_at, club_arena_tos_revision')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<{
+          club_arena_tos_accepted_at?: string | null;
+          club_arena_tos_revision?: string | null;
+        }>(userId, 'club_arena_tos_accepted_at, club_arena_tos_revision')) ??
+        (await supabase
+          .from('profiles')
+          .select('club_arena_tos_accepted_at, club_arena_tos_revision')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportError(error, 'ProfileService.getTOSStatus', { userId });
@@ -291,9 +305,9 @@ class ProfileServiceClass {
       }
       // A missing profile row is not an error and not consent. It is a user we
       // have no acceptance on file for.
-      const { TERMS_REVISION } = await import('../components/legal/legalDates');
+      const { coversPublishedTerms } = await import('../components/legal/legalDates');
       const acceptedAt = data?.club_arena_tos_accepted_at;
-      return data?.club_arena_tos_revision === TERMS_REVISION &&
+      return coversPublishedTerms(data?.club_arena_tos_revision) &&
         typeof acceptedAt === 'string' &&
         Number.isFinite(Date.parse(acceptedAt))
         ? 'accepted'
@@ -347,6 +361,7 @@ class ProfileServiceClass {
       return false;
     }
 
+    invalidateOwnProfileCache(userId);
     masterBus.emit('PROFILE_UPDATED', {
       userId,
       updates: { tosAccepted: true } as unknown as Record<string, unknown>,

@@ -1,0 +1,75 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemCashWeakPairTurnCallIsPriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-22 cashtwo25: default off (read === true). No Limit Hold'em cash (table and Lightning), one board, the turn, two players live, not All-In-Or-Fold, no bomb pot: the Horse holds a weak pair (exactly one pair made with a hole card or a pocket pair, below the highest board card, nothing better) and faces the street's first bet or a raise of its own bet. A call the decision would make is priced: realization x equity x the pot after the call - the call, equity = the measured share of such wagers from each of six strength regions (by kind of wager, size, the bettor's flop line and the pot type, each cell pulled toward its parent with 20 pseudo wagers) x the Horse's exact equity against that region with the river dealt out, realization = the measured share of raw equity a weak pair's turn call turns into chips by strong draw and position. At or under 0 the call becomes a fold. It never turns a fold into a call and never touches a raise; every other hand, street, multiway pot, tournament and game passes through. No identity, no random draw. Off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_cash_weak_pair_turn_call_priced_seen",
+        "consumer": "HorseLogic.holdemCashWeakPairTurnCall (holdemCashWeakPairTurnCallIsPriced)",
+        "note": "a weak pair's turn call was priced; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_weak_pair_turn_call_kept_seen",
+        "consumer": "HorseLogic.holdemCashWeakPairTurnCall (holdemCashWeakPairTurnCallIsPriced)",
+        "note": "the price kept the call; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_weak_pair_turn_call_unpriced_seen",
+        "consumer": "HorseLogic.holdemCashWeakPairTurnCall (holdemCashWeakPairTurnCallIsPriced)",
+        "note": "stood down: the pot or the cards could not be priced; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_cash_weak_pair_turn_call_fold",
+        "consumer": "HorseLogic.holdemCashWeakPairTurnCall (holdemCashWeakPairTurnCallIsPriced)",
+        "note": "the price replaced the call with a fold",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_cash_weak_pair_turn_call_fold"]
+  },
+  "costLaw": "engine/aHoldemCashWeakPairTurnCallIsPriced.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["turn"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_cash_weak_pair_turn_call_is_priced",
+      "variant": "nlh",
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "holdemCashWeakPairTurnCallIsPriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemCashWeakPairTurnCall.ts": "the default-off price of a weak pair's call of a heads-up turn wager in NLH cash (cashtwo25, 2026-12-22, holdemCashWeakPairTurnCallIsPriced): the weak-pair definition, the measured range of the wager by size and line, the measured realization, call or fold",
+    "src/engine/HorseHoldemCashTurnWagerRanges.json": "the generated strength regions of heads-up turn wagers by kind, size, flop line and pot type and the realization of weak-pair calls in NLH cash (scripts/ops/holdem-cash-turn-wager-range-fit.mjs, the Horses' own play) the default-off holdemCashWeakPairTurnCallIsPriced reads; read only through HorseHoldemCashWeakPairTurnCall.ts"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemCashTurnWagerRanges.json": {
+      "options": ["holdemCashWeakPairTurnCallIsPriced"],
+      "whose": "horses",
+      "measures": "the strength region of the bettor's holding at heads-up turn first bets and raises in NLH cash by size, flop line and pot type (a Horse's own cards, both players Horses), and the chips weak-pair calls of such wagers realized against their raw equity",
+      "fitWindow": {
+        "from": "2026-12-04",
+        "to": "2026-12-22",
+        "recorded": "HorseHoldemCashTurnWagerRanges.json source.from / source.to"
+      },
+      "horseShare": 1,
+      "horseShareRecorded": "the fit counts a wager only when the bettor and the player facing it are Horses (their own cards); a person's wager is counted apart and never read",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|cashDefence|icm|tournament|horse)"],
+      "fit": "holdem-cash-turn-wager-ranges"
+    }
+  }
+}

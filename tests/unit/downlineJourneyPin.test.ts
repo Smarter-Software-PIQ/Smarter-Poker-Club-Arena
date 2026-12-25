@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -30,7 +31,8 @@ const controls = [
   'scripts/ci/publisher-job-identity.mjs',
 ];
 function fixture(inheritedEnv = process.env) {
-  const root = mkdtempSync(join(tmpdir(), 'downline-journey-'));
+  // Git reports the resolved path; macOS /tmp and /var/folders are symlinks.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'downline-journey-')));
   const env = {
     ...Object.fromEntries(Object.entries(inheritedEnv).filter(([key]) => !key.startsWith('GIT_'))),
     GIT_CONFIG_GLOBAL: '/dev/null',
@@ -343,6 +345,20 @@ describe('the exact downline journey is pinned at its own start', () => {
       const served = f.forward(path, old + '\n// later canonical helper\n');
       writeFileSync(join(f.root, path), old);
       expect(() => f.qualify(served)).toThrow('canonical harness differs');
+    }));
+
+  it('calls a harness file changed by a later release UNKNOWN, and an altered one refused', () =>
+    withFixture((f) => {
+      const path = 'tests/e2e/support/ensureClubMembership.ts';
+      const old = readFileSync(join(f.root, path), 'utf8');
+      const served = f.forward(path, old + '\n// later canonical helper\n');
+      // f.forward leaves HEAD where the job checked out; put its own file back.
+      writeFileSync(join(f.root, path), old);
+      expect(() => f.qualify(served)).toThrow(JourneyUnknown);
+      writeFileSync(join(f.root, path), old + '\n// altered on the runner\n');
+      expect(() => f.qualify(served)).toThrow('canonical harness differs');
+      expect(() => f.qualify(served)).not.toThrow(JourneyUnknown);
+      expect(() => f.qualify()).not.toThrow(JourneyUnknown);
     }));
 
   it('refuses a new higher-priority canonical import file even when every old named input is unchanged', () =>

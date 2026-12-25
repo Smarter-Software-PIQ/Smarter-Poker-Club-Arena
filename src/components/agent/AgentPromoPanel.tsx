@@ -1,3 +1,4 @@
+import { SEND_IS_FREE_CHIPS } from '../wallet/sendKind';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
 import { formatWalletChips } from '../../utils/format';
 /**
@@ -249,6 +250,8 @@ export default function AgentPromoPanel({
   useEffect(() => {
     if (manualOnly || !clubId || !userId || !isAgent) return;
     let active = true;
+    let hasSubscribedOnce = false;
+    let sawDisconnect = false;
     const scope = readScope;
     const channelKey = `agent-promo-${clubId}-${userId}`;
     const channel = masterBus
@@ -307,7 +310,17 @@ export default function AgentPromoPanel({
       )
       .subscribe((status: string, error?: Error) => {
         if (!active || scopeRef.current !== scope) return;
-        if (status === 'SUBSCRIBED') refreshDownline();
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          sawDisconnect = true;
+        }
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !hasSubscribedOnce && !sawDisconnect;
+          hasSubscribedOnce = true;
+          if (!isInitialCleanSubscribe) {
+            sawDisconnect = false;
+            refreshDownline();
+          }
+        }
         if (status === 'CHANNEL_ERROR' && error) reportError(error, 'AgentPromoPanel.Channel');
       });
     return () => {
@@ -645,6 +658,9 @@ export default function AgentPromoPanel({
                     boxSizing: 'border-box',
                   }}
                 />
+                <div data-testid="send-kind" style={{ fontSize: 12, color: FB.dim, marginTop: 6 }}>
+                  {SEND_IS_FREE_CHIPS}
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
                 {PRESETS.filter((p) => p <= promoBalance).map((p) => (

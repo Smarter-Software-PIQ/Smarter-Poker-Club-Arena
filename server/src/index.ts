@@ -10,9 +10,14 @@ import {
   stopLightningPoolVpipDoor,
 } from './services/LightningPoolVpipDoor.js';
 import {
+  startLightningTimeoutSitOutDoor,
+  stopLightningTimeoutSitOutDoor,
+} from './services/LightningTimeoutSitOutDoor.js';
+import {
   subscribePlayerSessionRevocations,
   subscribePlayerAccessRevocations,
 } from './services/PlayerSessionAccess.js';
+import { invalidateHttpAuthCacheForUser } from './http/auth.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -120,7 +125,11 @@ import {
 } from './services/OpponentHudStore.js';
 import { persistPlayerHudBeforeExit } from './services/playerHud/PlayerHudFormatStore.js';
 import { eventDatabaseBulkhead } from './services/supabase/eventDatabaseBulkhead.js';
-import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  serviceReadBulkhead,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
+import { stopF06LaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -192,12 +201,12 @@ const engineWs = new EngineWebSocketServer({
   // milliseconds; before this the engine waited up to 30s for the HTTP
   // heartbeat to go stale, burning a full action clock on a player who was
   // already gone (and giving reconnects a laggy, frozen-feeling re-entry).
-  onConnect: (tableId, userId, platform) => {
+  onConnect: (tableId, userId, platform, meta) => {
     // Socket admission proves transport life; foreground app presence clears explicit absence.
     gameServer.getTableEngine(tableId)?.heartbeat(userId, { transportOnly: true });
-    // Lightning Phase 8: the device class rides along for the matcher's
-    // per-platform Cluster limit (only a Lightning room records it).
-    gameServer.lightningRooms.connect(tableId, userId, platform ?? null);
+    // Lightning Phase 8: the device class and transport identity metadata ride
+    // along for per-platform limits and player-agnostic anti-collusion telemetry.
+    gameServer.lightningRooms.connect(tableId, userId, platform ?? null, meta);
   },
   // A PONG or RESYNC refreshes ordinary transport presence, never strikes.
   // Explicit app absence is cleared only by a foreground app heartbeat.
@@ -211,7 +220,7 @@ const engineWs = new EngineWebSocketServer({
   },
   onDisconnect: (tableId, userId) => {
     gameServer.getTableEngine(tableId)?.notifyTransportDisconnect(userId);
-    gameServer.lightningRooms.disconnect(tableId, userId);
+    gameServer.lightningRooms.disconnect(tableId, userId, { lastSocket: true });
   },
   // Lightning Phase 12: the client rendered its room's hand (hand_to_first_render).
   onRenderAck: (tableId, userId, handId, resumed) => {
@@ -273,6 +282,7 @@ if (gameServer.getRollingHandoff()) {
 }
 const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
   (userId) => {
+    invalidateHttpAuthCacheForUser(userId);
     void Promise.all([
       engineWs.revokePlayerSessions(userId),
       channelWs.revokePlayerSessions(userId),
@@ -287,8 +297,17 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
 );
 const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
   onClubAccessRevoked: (userId, clubId) => {
+    invalidateHttpAuthCacheForUser(userId);
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
+  },
+  onRecovered: (isCurrent) => {
+    engineWs.revalidateTableAccess?.(isCurrent);
+    channelWs.revalidateClubAccess?.(isCurrent);
+    void Promise.all([
+      engineWs.revalidatePlayerSessions(isCurrent),
+      channelWs.revalidatePlayerSessions(isCurrent),
+    ]).catch((error) => reportError(error, 'PlayerAccess.recovered_delivery_unknown'));
   },
 });
 
@@ -455,6 +474,13 @@ async function startLeaderOwnedServices(handoffTakeover = false): Promise<void> 
     (tableId) => gameServer.getTableEngine(tableId),
     (roomId, payload) => tableStateHub.emitEvent(roomId, payload)
   );
+  /* LIGHTNING CONNECTED-AFK AUTO-SIT-OUT (2026-12-21): consecutive forced
+     timeouts across Lightning hands sit the player out through their anchor
+     engine's ordinary sitOut door (preserving owed hands & blind-off). */
+  startLightningTimeoutSitOutDoor(
+    (tableId) => gameServer.getTableEngine(tableId),
+    (roomId, payload) => tableStateHub.emitEvent(roomId, payload)
+  );
   /* OPERATION STABLE HAND (Dan 2026-09-04): the floor planner's FIRST live
      order, and for now its only one. It stands a horse up when a human is on
      that table's waitlist, through the same hand-boundary-safe leaveTable()
@@ -486,6 +512,7 @@ function stopLeaderOwnedServices(): Promise<void> {
     ['HorseSessionRotator', () => horseSessionRotator?.stop()],
     ['LightningBankTheWin', stopLightningBankTheWin],
     ['LightningPoolVpipDoor', stopLightningPoolVpipDoor],
+    ['LightningTimeoutSitOutDoor', stopLightningTimeoutSitOutDoor],
     ['StableHandExecutor', () => stableHandExecutor?.stop()],
     ['HorseDiamondSpins', stopHorseDiamondSpins],
     ['HorseSelfTuner', stopHorseSelfTuner],
@@ -624,7 +651,10 @@ function scheduleFailedShutdownExit(error: unknown, kind: string): void {
   void recordEngineLifecycleLog({
     level: 'fatal',
     event: 'shutdown_failed',
-    message: causes.length > 0 ? `${describeError(error)} | causes: ${causes.join(' | ')}` : describeError(error),
+    message:
+      causes.length > 0
+        ? `${describeError(error)} | causes: ${causes.join(' | ')}`
+        : describeError(error),
     error,
     detail: { kind, causes },
   });
@@ -682,6 +712,7 @@ async function performShutdown(): Promise<void> {
   // A stopping engine's final writes are never parked behind an event's bound.
   eventDatabaseBulkhead.openForShutdown();
   backgroundDatabaseBulkhead.openForShutdown();
+  serviceReadBulkhead.openForShutdown();
 
   // One deadline owns the entire shutdown. The old 18-second pre-drain raced
   // a second 30-second timer that unconditionally exited 0 even when
@@ -689,6 +720,10 @@ async function performShutdown(): Promise<void> {
   // is deliberately fatal: a missed deadline exits 1 and lets the supervisor
   // recover; only the completed ownership-release path may exit 0.
   const hardDeadline = setTimeout(() => {
+    // Name where it stood: run 51256224468 missed this deadline and the row
+    // said only that it had, because the step times went to a lost stdout.
+    // In detail only: read-scoped-runtime-errors.py matches the message whole.
+    const last = gameServer.getLastShutdownStep();
     const error = new Error(
       `[GameServer] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms before ownership release`
     );
@@ -698,7 +733,7 @@ async function performShutdown(): Promise<void> {
       event: 'shutdown_deadline',
       message: error.message,
       error,
-      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS },
+      detail: { deadlineMs: SHUTDOWN_DEADLINE_MS, lastFinishedStep: last },
     });
     console.error(error.message);
     void flushEngineLifecycleLogs(500).finally(() => process.exit(1));
@@ -712,6 +747,7 @@ async function performShutdown(): Promise<void> {
     ? beginShutdownStep('leader startup', () => leaderStartOperation)
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
+    beginShutdownStep('f06 lane session', () => stopF06LaneSession()),
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),

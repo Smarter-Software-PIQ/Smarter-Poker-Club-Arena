@@ -32,7 +32,10 @@ DECLARE
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
     || E'  PERFORM public.fn_ca_require_second_factor();';
+  v_send_refusals_installed boolean;
+  v_empty_wallet_installed boolean;
   v_receipt_lookup_installed boolean;
+  v_cashier_portrait_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -335,6 +338,21 @@ BEGIN
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261211040315'
   ) INTO v_receipt_lookup_installed;
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261222035517'
+  ) INTO v_empty_wallet_installed;
+  SELECT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
+    WHERE version = '20261220223912') INTO v_send_refusals_installed;
+  IF v_send_refusals_installed AND NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261220223912'
+       AND name = 'record_final_cashier_send_refusals_and_block_late_payments'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = 'a0bc437a47bb045c5ff3d54694fda78e'
+  ) THEN
+    RAISE EXCEPTION 'cashier refusal migration history drift';
+  END IF;
   IF v_receipt_lookup_installed AND NOT EXISTS (
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261211040315'
@@ -344,6 +362,11 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'cashier receipt lookup migration history drift';
   END IF;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261220150019'
+  ) INTO v_cashier_portrait_installed;
 
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
@@ -528,9 +551,9 @@ BEGIN
     jsonb_build_object(
       'signature', 'public.fn_club_cashier_members(uuid)',
       'hash', '052a7ade475196368af0e465417f23eb',
-      -- 20261021172828 lets an agent fund their own player wallet; its exact
-      -- committed definition is the only accepted successor.
-      'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6'
+      -- 20261021172828 allows self-funding. 20261220150019 changes only the portrait.
+      'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
+      'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -613,6 +636,7 @@ BEGIN
       'signature', 'public.fn_cashier_player_wallet_send(uuid,uuid,numeric,text,text,uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', '9ac094a58e290dd0cc2ed34837b9eca0',
+      'send_refusal_hash', '497b942e39b5a63a0fbba70459a2e0bd',
       'hash', '2697ce061ec1b7436fc8ae825129d649',
       'promo_successor_version', '20261124004000',
       'promo_successor_hash', 'bba74bfb3be130aba9285997ab8b47ca',
@@ -762,7 +786,9 @@ BEGIN
     jsonb_build_object(
       -- 20261102201013 includes the agent wallet's ledger-only movements.
       'signature', 'public.fn_my_wallet_ledger(uuid,integer,integer)',
-      'hash', 'c9dc6280dd607a4e0d14878bdc8a3dc7'
+      'hash', 'c9dc6280dd607a4e0d14878bdc8a3dc7',
+      -- 20261222035517 reads a missing agents row as an empty wallet, not null.
+      'empty_wallet_successor_hash', 'c930df8963019bf6b9f015d3f96901a9'
     ),
     jsonb_build_object(
       'signature', 'public.fn_ca_chip_statement_page(text,uuid,jsonb,integer)',
@@ -893,9 +919,19 @@ BEGIN
     IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
     END IF;
+    IF v_cashier_portrait_installed AND v_item ? 'portrait_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'portrait_successor_hash');
+      v_item := v_item - 'replacement_hash';
+    END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'session_gate_successor_hash');
       v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_send_refusals_installed AND v_item ? 'send_refusal_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'send_refusal_hash');
+    END IF;
+    IF v_empty_wallet_installed AND v_item ? 'empty_wallet_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'empty_wallet_successor_hash');
     END IF;
     IF v_promo_op_lock_installed AND v_item ? 'op_lock_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');
@@ -1016,18 +1052,28 @@ BEGIN
     jsonb_build_object('signature', 'public.fn_cashier_operation_mutex_guard()',
       'hash', '57750a582bad567907f62a2460cfc8c1', 'service_execute', false),
     jsonb_build_object('signature', 'public.fn_cashier_operation_intent_guard()',
+      'send_refusal_hash', '796adfe7dd3e66666c072d3d1923a89c',
       'hash', '4441e55c7f8b750b93b513c6e18f3f24', 'service_execute', false),
     jsonb_build_object('signature', 'public.fn_cashier_exact_intent_begin(text,uuid,uuid,jsonb)',
       -- 20261012181905 preserves completed receipts and refuses unfinished
       -- requests outside their original launch accounting boundary.
       'hash', '424fc2b2ee2ec319ecbbb7f267515f27', 'service_execute', false),
     jsonb_build_object('signature', 'public.fn_cashier_exact_intent_finish(uuid,jsonb)',
+      'send_refusal_hash', 'f88115f75b9e70673cc9f432b7861ae6',
       'hash', 'cc05789c598b9b889a04f726b9b1e2ea', 'service_execute', false),
     jsonb_build_object('signature', 'public.fn_cashier_statement_downline(uuid,uuid)',
       'hash', 'bf72f0b13f26bf93b6a12aae579aa7d3', 'service_execute', false)
   );
+  IF v_send_refusals_installed THEN
+    v_private_contract := v_private_contract || jsonb_build_array(jsonb_build_object(
+      'signature', 'public.fn_cashier_refuse_send(uuid,uuid,jsonb)',
+      'hash', '78be106b6b447eb561a9783b9efb7b70', 'service_execute', false));
+  END IF;
   FOR v_item IN SELECT value FROM jsonb_array_elements(v_private_contract)
   LOOP
+    IF v_send_refusals_installed AND v_item ? 'send_refusal_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'send_refusal_hash');
+    END IF;
     IF v_item ->> 'promo_successor_version' = '20261124004000' AND v_promo_all_sources_installed THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'promo_successor_hash');
     END IF;
@@ -1378,7 +1424,10 @@ BEGIN
       RAISE EXCEPTION 'promo ledger conservation guard drift';
     END IF;
 
-    SELECT prosrc INTO v_promo_exit_source
+    -- Compared without whitespace: 20261224141921 kept this rule and only wrote
+    -- it with spaces, and a spaced copy of the refused list must not pass.
+    -- 20261224210848 (quarter unlocks) keeps the same rule.
+    SELECT regexp_replace(prosrc, '\s+', '', 'g') INTO v_promo_exit_source
       FROM pg_proc
      WHERE oid = to_regprocedure('public.fn_ca_promo_play_through_on_exit()');
     IF v_promo_exit_source IS NULL

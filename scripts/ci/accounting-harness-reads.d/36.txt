@@ -1,0 +1,11 @@
+scripts/ci/fixtures/agent-wallet/member-history-party-names.sql
+scripts/ci/fixtures/lightning-matcher-pass-source.sql
+scripts/ci/fixtures/tournament-abort/owner-closeout-nov3-additional.json
+scripts/ci/migration-concurrent-preamble.mjs
+scripts/ci/probes/bbj-bank-replay/funded/source/internal-ledger-native-fixture-0006/build/10-historical-schema.sql
+scripts/qualification/ci-admission-inputs.json
+scripts/qualification/hand-refusal-outcome/native.mjs
+tests/fixtures/cash-commission-sources/regression.sql
+tests/fixtures/cashier-statements/direction-totals-native.py
+tests/fixtures/ledger-invariant/suspense-regression.sql
+tests/fixtures/weekly-close-scale/preimage/fn_union_week_start.sql

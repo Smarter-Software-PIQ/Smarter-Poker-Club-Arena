@@ -24,6 +24,7 @@ const CASHIER_READS = [
   'fn_cashier_roster_sort_keys',
   'fn_cashier_history_feed',
   'fn_cashier_history_summary',
+  'fn_cashier_history_search_summary',
   'fn_cashier_history_totals',
   'fn_cashier_history_page',
 ];

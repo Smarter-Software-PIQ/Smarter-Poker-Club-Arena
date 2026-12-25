@@ -9,11 +9,10 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
+import { Suspense, type ReactNode } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { playerDisplayName } from '../../utils/playerDisplayName';
-import { compactChips } from '../../utils/format';
-import { enumToTitleCase } from '../../utils/titleCase';
 import { StatRow } from './StatRow';
 import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import { RANGES, type FullStats, type OverallStats, type HandEvidenceFilter } from './types';
@@ -21,6 +20,8 @@ import type { StatsMetricAvailabilityContract } from '../../services/statsContra
 
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
+const StatsGameMix = lazyWithRetry(() => import('./StatsGameMix'));
+const TrendPanel = lazyWithRetry(() => import('./StatsTrend'));
 const NemesisPanel = lazyWithRetry(() => import('../../components/stats/NemesisPanel'));
 const BenchmarkPanel = lazyWithRetry(() => import('../../components/stats/BenchmarkPanel'));
 const StatsShareCard = lazyWithRetry(() => import('../../components/stats/StatsShareCard'));
@@ -47,9 +48,15 @@ export interface OverviewTabProps {
   printDossier: () => void;
   openHandEvidence: (filter?: HandEvidenceFilter) => void;
   privacyPresentationMode?: boolean;
+  sessionPanel?: ReactNode;
+  onAnalysis?: () => void;
+  onMoreFigures?: () => void;
 }
 
 export default function OverviewTab({
+  sessionPanel,
+  onAnalysis,
+  onMoreFigures,
   scope = CHIP_STATS,
   clubId = null,
   clubLabel,
@@ -72,13 +79,47 @@ export default function OverviewTab({
 }: OverviewTabProps) {
   return (
     <div className="stats-workbench stats-readouts">
+      {full && !printing && (
+        <Suspense
+          fallback={
+            <div className="arena-case" role="status">
+              Loading Trends...
+            </div>
+          }
+        >
+          <TrendPanel
+            full={full}
+            scope={scope}
+            rangeLabel={rangeLabel}
+            sessionPanel={sessionPanel}
+            onAnalysis={onAnalysis}
+          />
+        </Suspense>
+      )}
+      {full && (full.variants.length > 0 || full.stakes.length > 1) && (
+        <Suspense
+          fallback={
+            <div className="arena-case" role="status">
+              Loading Game Results...
+            </div>
+          }
+        >
+          <StatsGameMix
+            full={full}
+            printing={printing}
+            openHandEvidence={openHandEvidence}
+            onMoreFigures={onMoreFigures}
+          />
+        </Suspense>
+      )}
+
       <section
         className="stats-workbench-surface stats-tendencies"
         aria-labelledby="tendencies-heading"
       >
         <div className="stats-section-lead">
           <div>
-            <h2 id="tendencies-heading">Core Tendencies</h2>
+            <h2 id="tendencies-heading">Performance Details</h2>
           </div>
           <span>{RANGES.find((r) => r.key === rangeKey)?.label ?? 'All'} Window</span>
         </div>
@@ -119,6 +160,7 @@ export default function OverviewTab({
             number here. */}
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={overall.locked}
             value={
               clubId && !metricAvailability.aggression_factor
                 ? NOT_YET_MEASURED
@@ -141,83 +183,6 @@ export default function OverviewTab({
           <StatRow label="Hands" value={overall.cash_hands.toLocaleString()} color="#c0e7ff" />
         </div>
       </section>
-      <div className="stats-ledger-grid">
-        {/* Per-variant breakdown */}
-        {(full?.variants?.length ?? 0) > 0 && (
-          <div
-            className="variant-table stats-workbench-surface"
-            role="region"
-            aria-label="Performance By Game"
-          >
-            <h3 className="variant-title">Game Mix</h3>
-            <div className="variant-row variant-head">
-              <span>Game</span>
-              <span>Hands</span>
-              <span>Won</span>
-              <span>Profit</span>
-              <span>BB/100 Hands</span>
-            </div>
-            {(full?.variants || []).map((v) => (
-              <button
-                type="button"
-                className="variant-row stats-evidence-row"
-                key={v.variant}
-                onClick={() => openHandEvidence({ variant: v.variant })}
-                aria-label={`Review ${enumToTitleCase(v.variant)} Hands`}
-              >
-                <span className="variant-name">{enumToTitleCase(v.variant)}</span>
-                <span>{v.hands.toLocaleString()}</span>
-                <span>{v.hands_won.toLocaleString()}</span>
-                <span className={v.profit >= 0 ? 'positive' : 'negative'}>
-                  {v.profit >= 0 ? '+' : ''}
-                  {compactChips(v.profit)}
-                </span>
-                <span className={v.bb100 >= 0 ? 'positive' : 'negative'}>{v.bb100.toFixed(1)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Per-stake breakdown: which game size is actually carrying (or
-            bleeding) the results, instead of one blended number. */}
-        {(full?.stakes?.length ?? 0) > 1 && (
-          <div
-            className="variant-table stats-workbench-surface"
-            role="region"
-            aria-label="Performance By Stake"
-          >
-            <h3 className="variant-title">Stake Ledger</h3>
-            <div className="variant-row variant-head">
-              <span>Stake</span>
-              <span>Hands</span>
-              <span>Won</span>
-              <span>Profit</span>
-              <span>BB/100 Hands</span>
-            </div>
-            {(full?.stakes || []).map((st) => (
-              <button
-                type="button"
-                className="variant-row stats-evidence-row"
-                key={`stake-${st.big_blind}`}
-                onClick={() => openHandEvidence({ bigBlind: st.big_blind })}
-                aria-label={`Review Hands At ${compactChips(st.big_blind)} Big Blind`}
-              >
-                <span className="variant-name">{compactChips(st.big_blind)} BB</span>
-                <span>{st.hands.toLocaleString()}</span>
-                <span>{st.hands_won.toLocaleString()}</span>
-                <span className={st.profit >= 0 ? 'positive' : 'negative'}>
-                  {st.profit >= 0 ? '+' : ''}
-                  {compactChips(st.profit)}
-                </span>
-                <span className={st.bb100 >= 0 ? 'positive' : 'negative'}>
-                  {st.bb100.toFixed(1)}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Hand-by-hand solver audit and persisted coaching live in World Hub's
           Personal Assistant Leak Finder (linked from Analysis -> What To Work On
           and Hand History -> Analyze), keeping this Overview strictly

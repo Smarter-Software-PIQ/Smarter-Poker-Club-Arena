@@ -13,8 +13,15 @@
  * fractions written from the formulas, not from the engine). Every decision test goes through HorseLogic.decide with
  * the production switch snapshot and the re-dealt production tournament request.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { HorseLogic, holdemDueHeadOfLastDecision, type HorseGameStateV2 } from './HorseLogic.js';
+import {
+  HorseLogic,
+  holdemDueHeadOfLastDecision,
+  holdemExactHeadOfLastDecision,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
@@ -65,9 +72,16 @@ import {
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/settledCost.js';
+import { KNOCKOUT_HEAD_OWNERS_OFF, liveFileHolding } from './testing/knockoutHeadSwitchStates.js';
 
 const OPT = 'holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool';
 const PRICED = 'holdemTournamentAllInCallIsPriced';
+const SUCCESSOR = 'holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole';
 const SHORT_BOUNTY = 'holdemTournamentShortStackAndBountyIsPriced';
 const PREDECESSOR = 'holdemTournamentAllInPriceCountsTheBounty';
 const COMMITTED_POOL = 'holdemTournamentBountyHeadIsPricedOnTheCommittedPool';
@@ -688,9 +702,19 @@ function dress(gs: HorseGameStateV2, event: Event): HorseGameStateV2 {
   return gs;
 }
 
-function run(spec: RaiseDefenceSpotSpec, event: Event, extra: Record<string, unknown>, seed = 1) {
+function run(
+  spec: RaiseDefenceSpotSpec,
+  event: Event,
+  extra: Record<string, unknown>,
+  seed = 1,
+  successorPool = false
+) {
   const built = buildRaiseDefenceSpot(spec);
   const gs = dress(built.gs, event);
+  // what the successor reads (the regular pool per final chip): the same event, 240.00 over the 60,000 chips in play
+  if (successorPool && gs.tournament)
+    (gs.tournament as unknown as Record<string, unknown>).finalPoolCentsPerChip =
+      24_000 / (40 * 15 * BB);
   HorseMind.reset();
   seedFastRandom(seed);
   seedHorseBetSizeRandom(seed ^ 0x5bd1e995);
@@ -705,6 +729,8 @@ function run(spec: RaiseDefenceSpotSpec, event: Event, extra: Record<string, unk
       {
         ...PROD,
         [PRICED]: true,
+        // the four head owners are stated by the law, never read from the live file (testing/knockoutHeadSwitchStates.ts)
+        ...KNOCKOUT_HEAD_OWNERS_OFF,
         ...extra,
         telemetry: true,
         observeMind: false,
@@ -962,6 +988,67 @@ describe('through HorseLogic.decide', () => {
     expect(poolPriced).toBeGreaterThan(0);
   }, 300_000);
 
+  it('the switch states are stated, never inherited: whatever the live switch file holds for the four head owners, every arm decides the same', () => {
+    const live = PROD;
+    const specs = SAMPLE.slice(0, 12).flatMap((cls) => [
+      loneJam(9, 15, comboOf(cls)),
+      rejam(9, 15, comboOf(cls)),
+      firstIn(10, 8, comboOf(cls)),
+    ]);
+    const arms: Record<string, unknown>[] = [
+      {},
+      { [OPT]: true },
+      { [SUCCESSOR]: true },
+      { [SUCCESSOR]: true, [OPT]: true },
+      { [PREDECESSOR]: true, [OPT]: true },
+      { [COMMITTED_POOL]: true, [OPT]: true },
+    ];
+    const read = () => specs.map((spec) => arms.map((extra) => run(spec, 'pko', extra, 1, true)));
+    try {
+      PROD = liveFileHolding(live, false);
+      const everyOwnerOff = read();
+      PROD = liveFileHolding(live, true);
+      const everyOwnerOn = read();
+      expect(everyOwnerOn).toEqual(everyOwnerOff);
+      // the arms are not idle: this option's own arm prices a head on these spots
+      expect(everyOwnerOff.some((byArm) => byArm[1].head !== null)).toBe(true);
+    } finally {
+      PROD = live;
+    }
+  }, 600_000);
+
+  it('with its successor on (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole, live since audit 297) this option is read as off: one owner of the head, and the price still counts the bounty', () => {
+    let counted = 0;
+    let headsPriced = 0;
+    for (const cls of SAMPLE)
+      for (const spec of [
+        loneJam(9, 15, comboOf(cls)),
+        rejam(9, 15, comboOf(cls)),
+        firstIn(10, 8, comboOf(cls)),
+      ]) {
+        const none = run(spec, 'pko', {}, 1, true);
+        const successor = run(spec, 'pko', { [SUCCESSOR]: true }, 1, true);
+        const both = run(spec, 'pko', { [SUCCESSOR]: true, [OPT]: true }, 1, true);
+        const exact = holdemExactHeadOfLastDecision();
+        // one owner: this option adds nothing to the successor's decision, writes no receipt and prices no head
+        expect([both.action, both.amount], cls).toEqual([successor.action, successor.amount]);
+        expect(both.fires, cls).toEqual(successor.fires);
+        expect(headFires(both.fires), cls).toEqual([]);
+        expect(both.head, cls).toBeNull();
+        if (exact) headsPriced++;
+        if (both.action === none.action) continue;
+        // the bounty still counts: the only change from no head at all is a fold given up for the head, at the
+        // successor's own price (the chips the call or jam loses are less than the head it wins)
+        counted++;
+        expect(none.action, cls).toBe('fold');
+        expect(exact?.changed, cls).toBe(true);
+        expect(exact!.headEv, cls).toBeGreaterThan(0);
+        expect(Math.min(exact!.chipEv, 0) + exact!.headEv, cls).toBeGreaterThan(0);
+      }
+    expect(headsPriced).toBeGreaterThan(0);
+    expect(counted).toBeGreaterThan(0);
+  }, 900_000);
+
   it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts: fastest of alternating rounds)', () => {
     const specs = SAMPLE.slice(0, 14).flatMap((cls) => [
       loneJam(9, 15, comboOf(cls)),
@@ -974,7 +1061,34 @@ describe('through HorseLogic.decide', () => {
     const cost = measureRelativeCost(runAll({ [OPT]: true }), runAll({}), {
       warmupRounds: 3,
       rounds: 15,
+      settle: SETTLE_NEAR_LIMIT,
     });
+    console.info(settledCostLine('aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.5);
+  }, 300_000);
+
+  it('a real cost fails it: the option-off decisions made once more on the option\u2019s side', () => {
+    const specs = SAMPLE.slice(0, 14).flatMap((cls) => [
+      loneJam(9, 15, comboOf(cls)),
+      rejam(9, 15, comboOf(cls)),
+      firstIn(10, 8, comboOf(cls)),
+    ]);
+    const all = (extra: Record<string, unknown>) => {
+      for (const spec of specs) run(spec, 'pko', extra);
+    };
+    const cost = measureRelativeCost(
+      () => {
+        all({ [OPT]: true });
+        all({});
+      },
+      () => all({}),
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(
+      settledCostLine('aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool, added cost', cost)
+    );
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(1.5);
   }, 300_000);
 });

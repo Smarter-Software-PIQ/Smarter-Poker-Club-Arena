@@ -328,6 +328,13 @@ export function extractFailureSummary(logText) {
 
     const isSignal =
       /^\[(?:apply|order|drain)\]\s+(?:REFUSED|UNKNOWN|ERROR|FATAL)\b/i.test(line) ||
+      // The applier prints the database's own WHERE, DETAIL and HINT under its
+      // error. WHERE names the function a statement was cancelled in. Runs
+      // 51031794014 and 51065985360 (2026-12-22) logged
+      // `[apply] WHERE: SQL function "fn_cash_lightning_dormant_demand" statement 1`
+      // and the report dropped it, so two refusals read only "statement
+      // timeout" and the file sat uninstalled for hours.
+      /^\[apply\]\s+(?:WHERE|DETAIL|HINT):\s+/.test(line) ||
       /^(?:psql:.*)?(?:FATAL|ERROR|DETAIL|HINT):\s+/.test(line) ||
       /^::error::/.test(line) ||
       /\b(?:transaction_timeout|statement_timeout|lock_timeout|25P04|57014|55P03|migration_adds_a_shared_write|hand_path_door_missing)\b/i.test(

@@ -139,18 +139,36 @@ export function WheelPrizeGallery({ segments }: { segments: WheelSegment[] }) {
   );
 }
 
+/**
+ * The lowest button from wheel contract 7. A 25 diamond spin cannot pay exactly 1.5x
+ * (37.5 cents), and 20 is the nearest price whose 0.5x and 1.5x are both whole cents.
+ */
+export const LOWEST_EVEN_ENTRY = 20;
+/** An amount chosen before contract 7, as contract 7 can take it: 25 is the 20 button. */
+export const evenEntry = (amount: number) =>
+  amount === 25
+    ? LOWEST_EVEN_ENTRY
+    : Number.isSafeInteger(amount) && amount % 2 === 1
+      ? Math.max(2, amount - 1)
+      : amount;
+
 export function WheelEntry({
   value,
   availableDiamonds,
+  step = 1,
   disabled,
   onChange,
 }: {
   value: number;
+  /** Diamonds an entry goes up by: 2 from wheel contract 7, where 1.5x is a whole cent. */
+  step?: number;
   availableDiamonds?: number;
   disabled: boolean;
   onChange: (value: number) => void;
 }) {
   const picker = useRef<HTMLDialogElement>(null);
+  const most =
+    availableDiamonds == null ? undefined : availableDiamonds - (availableDiamonds % step);
   return (
     <div className={styles.entry}>
       <span className={styles.srOnly} id="diamond-spin-range">
@@ -165,9 +183,9 @@ export function WheelEntry({
             autoFocus
             type="number"
             inputMode="numeric"
-            min={1}
-            max={availableDiamonds}
-            step={1}
+            min={step}
+            max={most}
+            step={step}
             value={Number.isNaN(value) ? '' : value}
             disabled={disabled}
             onChange={(e) => onChange(e.target.valueAsNumber)}
@@ -176,9 +194,9 @@ export function WheelEntry({
           <button
             type="button"
             className={styles.max}
-            disabled={disabled || !availableDiamonds}
+            disabled={disabled || !most}
             onClick={() => {
-              if (availableDiamonds) onChange(availableDiamonds);
+              if (most) onChange(most);
             }}
           >
             Max
@@ -189,7 +207,7 @@ export function WheelEntry({
         </form>
       </dialog>
       <div className={styles.presets}>
-        {[25, 100, 500, 1000, 2500].map((amount) => (
+        {[step === 2 ? LOWEST_EVEN_ENTRY : 25, 100, 500, 1000, 2500].map((amount) => (
           <button
             key={amount}
             type="button"

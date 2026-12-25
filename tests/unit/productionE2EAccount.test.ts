@@ -286,6 +286,7 @@ describe('post-deploy production account', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input).endsWith('/auth/v1/admin/users') && init?.method === 'POST') {
         const { user_metadata } = JSON.parse(String(init.body));
+        expect(user_metadata).not.toHaveProperty('signup_exact_alias');
         expect(user_metadata).not.toHaveProperty('poker_alias');
         expect(user_metadata).not.toHaveProperty('username');
         return Response.json({ id: USER_ID });
@@ -424,6 +425,12 @@ describe('post-deploy production account', () => {
             spectator ? { ca_certification_purpose: 'table-spectator' } : undefined
           );
           expect(metadata.user_metadata.ca_certification_purpose).toBeUndefined();
+          // handle_new_user truncates non-exact handles to 15 characters.
+          const { poker_alias, username, signup_exact_alias } = metadata.user_metadata;
+          expect(signup_exact_alias).toBe(true);
+          expect(poker_alias).toMatch(/^PostDeploy[0-9a-f]{10}$/);
+          expect(username).toBe(poker_alias);
+          expect(poker_alias).toBe('PostDeploy' + metadata.email.split('@')[0].slice(-10));
           return Response.json({ id: USER_ID });
         }
         if (url.includes('/rest/v1/rpc/fn_ca_stale_certification_accounts')) {
@@ -498,12 +505,20 @@ describe('post-deploy production account', () => {
       join(directory, 'club-arena-production-e2e-account.json'),
       JSON.stringify({ id: USER_ID, email, password: 'unused' })
     );
+    let payoutReads = 0;
+    let joins = 0;
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/auth/v1/token?grant_type=password')) {
         return Response.json({ access_token: 'temporary-user-token' });
       }
+      if (url.includes('/weekly_accounting_payout_pauses?')) {
+        expect(joins).toBe(0);
+        return Response.json(++payoutReads === 1 ? [{ phase: 'paying' }] : []);
+      }
       if (url.includes('/rest/v1/rpc/fn_join_club')) {
+        expect(payoutReads).toBe(2);
+        joins++;
         return Response.json({ club_id: 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' });
       }
       if (url.includes('/rest/v1/club_members?') && init?.method !== 'PATCH') {
@@ -538,8 +553,13 @@ describe('post-deploy production account', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
     await expect(
-      prepareProductionE2EStaffMembership({ environment: env, fetchImpl: fetchMock })
+      prepareProductionE2EStaffMembership({
+        environment: env,
+        fetchImpl: fetchMock,
+        wait: async () => {},
+      })
     ).resolves.toMatchObject({ role: 'admin', status: 'active', chip_balance: 0 });
+    expect(joins).toBe(1);
     const roleUpdate = fetchMock.mock.calls.find(
       ([input, init]) => String(input).includes('/club_members?') && init?.method === 'PATCH'
     );
@@ -566,6 +586,7 @@ describe('post-deploy production account', () => {
       if (url.includes('/auth/v1/token?grant_type=password')) {
         return Response.json({ access_token: 'temporary-user-token' });
       }
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rest/v1/rpc/fn_join_club')) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_club_id: SHARK });
         return Response.json({ club_id: SHARK });
@@ -652,6 +673,7 @@ describe('post-deploy production account', () => {
           { id: DEFAULT_E2E_TEMPLATE_CLUB_ID, union_id: null, status: 'active' },
         ]);
       if (url.includes('/auth/v1/token?')) return Response.json({ access_token: 'test-token' });
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rpc/fn_join_club')) {
         expect(JSON.parse(String(init?.body))).toEqual({ p_club_id: DEFAULT_E2E_TEMPLATE_CLUB_ID });
         return Response.json({ success: true });
@@ -1092,6 +1114,7 @@ describe('post-deploy production account', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/auth/v1/token')) return Response.json({ access_token: 'token' });
+      if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
       if (url.includes('/rpc/fn_join_club')) return Response.json({ ok: true });
       if (init?.method === 'PATCH') {
         patches += 1;
@@ -1113,6 +1136,72 @@ describe('post-deploy production account', () => {
       expect(patches).toBe(1);
     }
   });
+
+  it.each(['lock', 'exhausted', 'concurrent', 'refused', 'unknown', 'transport', 'denied'])(
+    'prepares a reserved public membership only after a proven join (%s)',
+    async (scenario) => {
+      const directory = mkdtempSync(join(tmpdir(), 'production-e2e-join-'));
+      const env = { ...environment(directory), E2E_CLUB_ID: DEFAULT_E2E_LIGHTNING_CLUB_ID };
+      writeFileSync(
+        join(directory, 'club-arena-production-e2e-account.json'),
+        JSON.stringify({
+          id: USER_ID,
+          email: 'ca-customization-cert-postdeploy-join@example.invalid',
+          password: 'unused',
+        })
+      );
+      const member = {
+        club_id: env.E2E_CLUB_ID,
+        user_id: USER_ID,
+        role: 'player',
+        status: 'pending',
+        chip_balance: 0,
+      };
+      const admin = { ...member, role: 'admin', status: 'active' };
+      let reads = 0;
+      let joins = 0;
+      let promotions = 0;
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/auth/v1/token')) return Response.json({ access_token: 'token' });
+        if (url.includes('/weekly_accounting_payout_pauses?')) return Response.json([]);
+        if (url.includes('/rpc/fn_join_club')) {
+          joins++;
+          if (scenario === 'transport') throw new Error('fetch failed');
+          if (scenario === 'denied') return Response.json({ success: false });
+          if (scenario === 'unknown') return new Response(null, { status: 503 });
+          if (scenario === 'refused') return Response.json({ code: '55000' }, { status: 500 });
+          if (scenario === 'lock' && joins === 2) return Response.json({ success: true });
+          return Response.json({ code: '55P03' }, { status: 500 });
+        }
+        if (init?.method === 'PATCH') {
+          promotions++;
+          return Response.json([admin]);
+        }
+        reads++;
+        return Response.json(
+          (scenario === 'concurrent' && reads > 1) ||
+            (scenario === 'lock' && joins === 2) ||
+            (scenario === 'denied' && joins)
+            ? [member]
+            : []
+        );
+      });
+      const wait = vi.fn(async () => {});
+      const run = prepareProductionE2EStaffMembership({
+        environment: env,
+        fetchImpl: fetchMock,
+        wait,
+      });
+      if (scenario === 'lock') await expect(run).resolves.toEqual(admin);
+      else await expect(run).rejects.toThrow();
+      expect(joins).toBe(scenario === 'exhausted' ? 5 : scenario === 'lock' ? 2 : 1);
+      expect(reads).toBe(
+        scenario === 'exhausted' ? 5 : scenario === 'lock' ? 3 : scenario === 'concurrent' ? 2 : 1
+      );
+      expect(promotions).toBe(scenario === 'lock' ? 1 : 0);
+    }
+  );
 
   it('refuses to overwrite an existing reserved membership', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'production-e2e-account-existing-staff-'));

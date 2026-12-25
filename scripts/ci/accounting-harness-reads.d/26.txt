@@ -1,0 +1,12 @@
+scripts/ci/fixtures/retirement-original/readonly-provenance-shapes.json
+scripts/ci/fixtures/satellite-qualifiers/current-money-ddl-guard-20260917.json
+scripts/ci/fixtures/satellite-refund-admitted-club/preimages.json
+scripts/ci/fixtures/tournament-abort/management-current-guards.json
+scripts/dev/qualify-final-atomic-receipt.py
+scripts/dev/spent-dss-operations/catalog.json
+scripts/dev/verify-tournament-reminders.mjs
+scripts/qualification/fixtures/spin-history-retention/capture-provider.sql
+scripts/qualification/spin-expiry-committed-refund.authority.json
+scripts/qualification/tournament-finish-storm/historical.mjs
+supabase/migrations/20261017170945_the_crash_snapshot_read_finds_its_one_row_in_a_cached_plan.sql
+supabase/migrations/20261026161532_unpaid_lightning_earnings_follow_the_original_funding_club.sql

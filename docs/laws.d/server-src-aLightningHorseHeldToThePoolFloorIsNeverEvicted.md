@@ -1,0 +1,3 @@
+# server/src/lightning/aLightningHorseHeldToThePoolFloorIsNeverEvicted.law.test.ts
+
+`LightningHorseVpipLedger` anchors its restart carry-over clock to ledger construction (`startedAt`) rather than the first dealt Lightning hand (so an engine booted hours before 16:30 CST Prime Time steers every opening Horse from hand 1), and `HorseLogic.lightningVpipFloorLimpOnlyInputs` carries `LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS` (3 hands on multi-orbit windows `>= 20`, matching `VPIP_LIMP_BUFFER_HANDS`) so a Horse steered by limp-only never calls raises and survives raised-pot clusters under `LightningPoolVpipJudge` (25% / 30 eligible hands / 10 grace).

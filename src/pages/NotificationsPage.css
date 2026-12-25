@@ -53,12 +53,21 @@
   color: white;
 }
 
+/* Three keys share one line on a phone; two and four keep two a line. */
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3),
+.arena-workspace .ca-notif__actions.arena-ops-keys > button:first-child:nth-last-child(3) ~ button {
+  flex: 1 1 30%;
+  min-width: 0;
+}
+
 /* The one lit primary of the action keys. */
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm,
 .arena-workspace .ca-notif__actions > .ca-notif__markall {
   color: white;
   background: linear-gradient(#1678ec, #064da9 52%, #082d60);
 }
 
+.arena-workspace .ca-notif__clearKeys > .ca-notif__clearConfirm::after,
 .arena-workspace .ca-notif__actions > .ca-notif__markall::after {
   border-image-source: var(--arena-active);
 }
@@ -440,6 +449,56 @@
   color: #74dfff;
 }
 
+/* Clear All: the question, then two chrome keys. */
+.arena-workspace .ca-notif__clearText {
+  margin: 0;
+  padding: 4px 6px;
+  color: #dce5ef;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.arena-workspace .ca-notif__clearKeys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.arena-workspace .ca-notif__timeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.arena-workspace .ca-notif__timeRow .ca-notif__time {
+  margin-top: 0;
+}
+
+.arena-workspace .ca-notif__statusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font:
+    700 10px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.03em;
+}
+
+.arena-workspace .ca-notif__statusPill--resolved {
+  background: rgba(31, 143, 85, 0.22);
+  border: 1px solid #1f8f55;
+  color: #8cf0b8;
+}
+
+.arena-workspace .ca-notif__statusPill--open {
+  background: rgba(198, 48, 63, 0.22);
+  border: 1px solid #c6303f;
+  color: #ff9ba6;
+}
+
 .arena-workspace .ca-notif__dot {
   position: absolute;
   top: 8px;
@@ -685,17 +744,6 @@
   flex-wrap: wrap;
 }
 
-.arena-workspace .ca-notif__mutedPill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: rgba(214, 232, 255, 0.78);
-  background: rgba(255, 255, 255, 0.1);
-}
-
 .arena-workspace .ca-notif__sheetEmpty {
   padding: 16px 8px;
   text-align: center;
@@ -737,4 +785,57 @@
 .arena-workspace .ca-notif__mutedTurnOn:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: 2px;
+}
+
+/* Repeated notifications fold behind their newest row (notificationRepeats.ts).
+   The key sits under that row, indented to the text column, in the arena
+   chrome-key style. */
+.arena-workspace .ca-notif__more {
+  display: flex;
+  justify-content: flex-start;
+  padding: 4px 16px 10px 84px;
+}
+.arena-workspace .ca-notif__more > button {
+  font-size: 12px;
+  min-height: 32px;
+}
+
+/* Turned Off manager: a snoozed row carries its end time under its name, and
+   the bell-only list has its own heading. */
+.arena-workspace .ca-notif__mutedRowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.arena-workspace .ca-notif__sheetSubTitle {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+/* ── The sheets' layer in <body> ────────────────────────────────────
+   renderAboveTheFooter portals both sheets out of the page so no ancestor
+   stacking context (AppLayout's isolated .casinoStage) can sink them under the
+   bottom nav. The layer keeps the page's classes for its variables and the
+   sheet rules, but none of the workspace's own box: no frame, background,
+   padding or column width. It sits above the footer (1000) and lets every
+   pointer through except on the sheet itself. */
+.arena-workspace.arena-workspace.ca-notif--layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  width: auto;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  pointer-events: none;
+}
+
+.ca-notif.ca-notif--layer.arena-workspace > * {
+  max-width: none;
+  margin: 0;
+  pointer-events: auto;
 }

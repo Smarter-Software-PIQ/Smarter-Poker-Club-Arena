@@ -3,6 +3,8 @@ import { engineChannelClient } from './EngineStateClient';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 import { invalidateTournamentStandingsCache } from './tournamentStandingsCache';
+import { invalidateTournamentHudSummaryCache } from './readTournamentHudSummary';
+import { createRafBatcher } from '../utils/rafBatch';
 
 type Listener = () => void;
 
@@ -54,11 +56,50 @@ interface ListenerRegistration {
 interface Feed {
   listeners: Set<ListenerRegistration>;
   timer: ReturnType<typeof setTimeout> | null;
+  queuedInCrossFeedBatch: boolean;
+  flushFeed: () => void;
   pendingEventTypes: Set<string>;
   pendingForceUrgent: boolean;
   stop: () => void;
 }
 const feeds = new Map<string, Feed>();
+const pendingCrossFeedFlushes = new Set<Feed>();
+let sharedCrossFeedTimer: ReturnType<typeof setTimeout> | null = null;
+const crossFeedRafBatcher = createRafBatcher(() => {
+  const batch = [...pendingCrossFeedFlushes];
+  pendingCrossFeedFlushes.clear();
+  for (const feed of batch) {
+    if (!feed.queuedInCrossFeedBatch) continue;
+    feed.queuedInCrossFeedBatch = false;
+    feed.flushFeed();
+  }
+});
+
+function enqueueCrossFeedStandingsFlush(feed: Feed): void {
+  if (feed.queuedInCrossFeedBatch) return;
+  feed.queuedInCrossFeedBatch = true;
+  pendingCrossFeedFlushes.add(feed);
+  if (sharedCrossFeedTimer !== null) return;
+  sharedCrossFeedTimer = setTimeout(() => {
+    sharedCrossFeedTimer = null;
+    crossFeedRafBatcher.schedule();
+    // Ensure deterministic completion within the 100ms coalescing SLA (including
+    // fake-timer unit harnesses advancing 100ms) while batching all feeds together.
+    crossFeedRafBatcher.flushNow();
+  }, 100);
+}
+
+function dequeueCrossFeedStandingsFlush(feed: Feed): void {
+  feed.queuedInCrossFeedBatch = false;
+  pendingCrossFeedFlushes.delete(feed);
+  if (pendingCrossFeedFlushes.size === 0) {
+    if (sharedCrossFeedTimer !== null) {
+      clearTimeout(sharedCrossFeedTimer);
+      sharedCrossFeedTimer = null;
+    }
+    crossFeedRafBatcher.cancel();
+  }
+}
 
 /** One engine subscription per tournament for all standings readers. The hand
  * owner emits only after its exact settlement is proved. Lifecycle events also
@@ -80,12 +121,66 @@ export function subscribeTournamentStandings(
     feed = {
       listeners: new Set(),
       timer: null,
+      queuedInCrossFeedBatch: false,
+      flushFeed: () => {},
       pendingEventTypes: new Set(),
       pendingForceUrgent: false,
       stop: () => {},
     };
     feeds.set(tournamentId, feed);
     const owned = feed;
+    owned.flushFeed = () => {
+      owned.timer = null;
+      if (feeds.get(tournamentId) !== owned) return;
+      invalidateTournamentStandingsCache(tournamentId);
+      invalidateTournamentHudSummaryCache(tournamentId);
+      const batchTypes = owned.pendingEventTypes;
+      const batchForceUrgent = owned.pendingForceUrgent;
+      owned.pendingEventTypes = new Set();
+      owned.pendingForceUrgent = false;
+      const invokeListenerSafely = (listener: Listener) => {
+        try {
+          listener();
+        } catch (error) {
+          reportError(error, 'tournamentStandingsUpdates.listener');
+        }
+      };
+      const now = Date.now();
+      for (const entry of [...owned.listeners]) {
+        if (entry.minIntervalMs <= 0) {
+          invokeListenerSafely(entry.listener);
+          continue;
+        }
+        let isUrgent = batchForceUrgent;
+        if (!isUrgent && entry.urgentEvents && batchTypes.size > 0) {
+          for (const t of batchTypes) {
+            if (entry.urgentEvents.has(t)) {
+              isUrgent = true;
+              break;
+            }
+          }
+        }
+        const elapsed = entry.lastNotifiedAt === null ? Infinity : now - entry.lastNotifiedAt;
+        if (isUrgent || elapsed >= entry.minIntervalMs) {
+          if (entry.trailingTimer) {
+            clearTimeout(entry.trailingTimer);
+            entry.trailingTimer = null;
+          }
+          entry.lastNotifiedAt = now;
+          invokeListenerSafely(entry.listener);
+        } else if (!entry.trailingTimer) {
+          entry.trailingTimer = setTimeout(
+            () => {
+              entry.trailingTimer = null;
+              if (!owned.listeners.has(entry)) return;
+              entry.lastNotifiedAt = Date.now();
+              invokeListenerSafely(entry.listener);
+            },
+            Math.max(1, entry.minIntervalMs - elapsed)
+          );
+        }
+      }
+    };
     const scheduleFlush = (event?: TournamentEvent | unknown, forceUrgent = false) => {
       if (feeds.get(tournamentId) !== owned) return;
       const eventType =
@@ -103,58 +198,9 @@ export function subscribeTournamentStandings(
       if (eventType) {
         owned.pendingEventTypes.add(eventType);
       }
-      if (owned.timer) return;
-      // A fixed trailing flush coalesces hands without starving a busy MTT.
-      owned.timer = setTimeout(() => {
-        owned.timer = null;
-        invalidateTournamentStandingsCache(tournamentId);
-        const batchTypes = owned.pendingEventTypes;
-        const batchForceUrgent = owned.pendingForceUrgent;
-        owned.pendingEventTypes = new Set();
-        owned.pendingForceUrgent = false;
-        const invokeListenerSafely = (listener: Listener) => {
-          try {
-            listener();
-          } catch (error) {
-            reportError(error, 'tournamentStandingsUpdates.listener');
-          }
-        };
-        const now = Date.now();
-        for (const entry of [...owned.listeners]) {
-          if (entry.minIntervalMs <= 0) {
-            invokeListenerSafely(entry.listener);
-            continue;
-          }
-          let isUrgent = batchForceUrgent;
-          if (!isUrgent && entry.urgentEvents && batchTypes.size > 0) {
-            for (const t of batchTypes) {
-              if (entry.urgentEvents.has(t)) {
-                isUrgent = true;
-                break;
-              }
-            }
-          }
-          const elapsed = entry.lastNotifiedAt === null ? Infinity : now - entry.lastNotifiedAt;
-          if (isUrgent || elapsed >= entry.minIntervalMs) {
-            if (entry.trailingTimer) {
-              clearTimeout(entry.trailingTimer);
-              entry.trailingTimer = null;
-            }
-            entry.lastNotifiedAt = now;
-            invokeListenerSafely(entry.listener);
-          } else if (!entry.trailingTimer) {
-            entry.trailingTimer = setTimeout(
-              () => {
-                entry.trailingTimer = null;
-                if (!owned.listeners.has(entry)) return;
-                entry.lastNotifiedAt = Date.now();
-                invokeListenerSafely(entry.listener);
-              },
-              Math.max(1, entry.minIntervalMs - elapsed)
-            );
-          }
-        }
-      }, 100);
+      if (owned.timer || owned.queuedInCrossFeedBatch) return;
+      // Coalesce across all active tournament feeds in one shared 100ms batch.
+      enqueueCrossFeedStandingsFlush(owned);
     };
     let stopEvents = () => {};
     const bind = () => {
@@ -227,6 +273,7 @@ export function subscribeTournamentStandings(
     owned.listeners.delete(registration);
     if (owned.listeners.size || feeds.get(tournamentId) !== owned) return;
     if (owned.timer) clearTimeout(owned.timer);
+    dequeueCrossFeedStandingsFlush(owned);
     feeds.delete(tournamentId);
     owned.stop();
   };

@@ -11,6 +11,10 @@ import {
 import type { PlayerHudTableRecord } from './services/playerHud/PlayerHudTable.js';
 import { secureRandomInt } from './engine/CryptoRandom.js';
 import type { TournamentAbortClosureMode } from './tournament/TournamentAbortBoundary.js';
+import {
+  registerInProcessTournamentWakeListener,
+  type InProcessTournamentWakeReason,
+} from './tournament/inProcessTournamentWakeBus.js';
 import { readDurableTerminalRequest } from './tournament/terminalDurableRequest.js';
 import {
   ORIGINAL_RECOVERY_OPERATION,
@@ -30,6 +34,7 @@ import {
 import {
   horseDecisionJournalHealth,
   horseDecisionJournalWorkerMemories,
+  horseJournalStoppedWriters,
 } from './services/HorseDecisionJournal.js';
 import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
@@ -49,6 +54,7 @@ import {
   nearbyMaintenanceWindows,
   MAINTENANCE_FREQUENCY,
 } from './maintenance/maintenanceSchedule.js';
+import { finishBreakHeldSignupChips } from './maintenance/finishBreakHeldSignupChips.js';
 import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
@@ -113,7 +119,10 @@ import {
   readPersistedTournamentFormatContract,
 } from './tournament/tournamentEntryCapacity.js';
 import { horseAdaptiveJournalWorker } from './services/HorseAdaptiveJournalWorker.js';
-import { bindToProcessRoot } from './services/supabase/dataActorContext.js';
+import {
+  bindCashCriticalDbScopeMethods,
+  bindToProcessRoot,
+} from './services/supabase/dataActorContext.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
@@ -121,7 +130,13 @@ import {
 import {
   backgroundDatabaseBulkhead,
   backgroundDbBulkheadPrometheusLines,
+  serviceDbBulkheadPrometheusLines,
+  serviceReadBulkhead,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  cashAndServiceDbPrometheusLines,
+} from './services/supabase/cashAndServiceDbMetrics.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -213,6 +228,7 @@ import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
   reconcileLightningPresence,
 } from './lightning/LightningPresenceReconciliation.js';
+import { reapOrphanedLightningSessions } from './services/LightningOrphanSessionDoor.js';
 import { createSupabaseLightningHandBackend } from './lightning/LightningHandBackend.js';
 import { lightningAnchorSeat } from './services/supabase/lightningAnchor.js';
 import type { LightningLease } from './lightning/LightningHandHost.js';
@@ -257,10 +273,15 @@ import {
   lightningFoldSessionToPrometheus,
 } from './services/lightningFoldSession.js';
 import {
-  startLightningLaneSession,
-  stopLightningLaneSession,
+  f06LaneSnapshot,
+  f06LaneToPrometheus,
   lightningLaneToPrometheus,
+  startF06LaneSession,
+  startLightningLaneSession,
+  stopF06LaneSession,
+  stopLightningLaneSession,
 } from './services/lightningLaneSession.js';
+import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
 import { handProjectionWakesToPrometheus } from './services/supabase/handProjection.js';
 import {
   wsAuthRefusalPrometheusLines,
@@ -268,6 +289,7 @@ import {
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
 import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
+import { failedTokenGuard } from './http/failedTokenGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -292,6 +314,7 @@ import {
   horseDecisionWorkerLastComputeMs,
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
+  horseJournalWritersStopped,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -405,7 +428,11 @@ import {
   type TournamentManagerWakeDatabaseState,
   type TournamentManagerWakeReceipt,
 } from './tournament/TournamentManagerWakeProtocol.js';
-import { isMaintenanceFrozen, setWeeklyPayoutFrozen } from './maintenance/freezeState.js';
+import {
+  isMaintenanceFrozen,
+  onMaintenanceThaw,
+  setWeeklyPayoutFrozen,
+} from './maintenance/freezeState.js';
 import { WeeklyPayoutPause } from './maintenance/WeeklyPayoutPause.js';
 import {
   createWeeklyPayoutPauseStore,
@@ -489,7 +516,6 @@ import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
 import {
   getSupabaseKeepAliveStats,
   supabase as rollingHandoffDatabase,
-  warmSupabaseKeepAlivePool,
 } from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
@@ -622,6 +648,17 @@ type DirectTableAdmission =
  * engine restart asks afresh. 2026-09-29.
  */
 const RETAINED_HAND_REFUSAL_RECHECK_MS = 10 * 60_000;
+/**
+ * The FIRST recheck after HAND_SUBMISSION_HANDOFF_STATE_CHANGED (2026-12-25).
+ * When a chair left under a refused hand, the resume door disposes that hand
+ * itself once it is two minutes old (hand_submission_dispose_refused_vacated).
+ * The engine first asks a few seconds after the refusal, so a ten-minute hold
+ * kept six seated players waiting eight minutes for a hand the door could
+ * already have closed (table 3517278a). It is asked once when that disposal is
+ * due; the same answer then means something else holds it, and the ten-minute
+ * clock above applies.
+ */
+const RETAINED_HAND_DISPOSAL_DUE_MS = 2 * 60_000 + 5_000;
 /**
  * `stage_resume` (multi-day, 2026-09-24): a BAGGED event whose next stage is
  * due. The manager claims the stage resume receipt, seats every entitlement,
@@ -2065,9 +2102,13 @@ export class GameServer {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
     const now = Date.now();
+    const recheckMs =
+      !previous && code === 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED'
+        ? RETAINED_HAND_DISPOSAL_DUE_MS
+        : RETAINED_HAND_REFUSAL_RECHECK_MS;
     holds.set(tableId, {
       code,
-      until: now + RETAINED_HAND_REFUSAL_RECHECK_MS,
+      until: now + recheckMs,
       heldSince: previous?.heldSince ?? now,
     });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
@@ -2076,7 +2117,8 @@ export class GameServer {
     reportError(
       new Error(
         `Retained hand refused this cash table's start: ${code}. The table is held, ` +
-          `not rebuilt, and asked again every ${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
+          `not rebuilt, asked again in ${Math.round(recheckMs / 1_000)} seconds, then every ` +
+          `${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
       ),
       'GameServer.retained_hand_refusal_holds_table',
       { tableId, code, previousCode: previous?.code ?? null }
@@ -4494,11 +4536,21 @@ export class GameServer {
   private externalShutdownOwnershipBarrier: (() => Promise<void>) | null = null;
   private startTime: number = Date.now();
 
+  private onCashTableWoken(tableId: string, clusterId?: string | null): void {
+    const engine = this.getTableEngine(tableId);
+    engine?.wakeWaitingForPlayers();
+    const rawClusterId = clusterId ?? engine?.getTableInfo()?.cluster_id;
+    const resolvedClusterId = typeof rawClusterId === 'string' ? rawClusterId.trim() : '';
+    if (resolvedClusterId.length > 0) {
+      this.lightningSupervisor.admit(resolvedClusterId);
+    }
+  }
+
   // Server-side services (replaces browser-based DealerPage services)
   private horseFleet = new HorseFleetManager({
     /* Where a horse sits reads the button of the hand being dealt (HorseSeatChoice). */
     buttonSeatOf: (tableId) => this.getTableEngine(tableId)?.getCurrentButtonSeat() ?? null,
-    wakeCashTable: (tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers(),
+    wakeCashTable: (tableId, clusterId) => this.onCashTableWoken(tableId, clusterId),
     seatArrivalOf: (tableId, userId, request) =>
       this.getTableEngine(tableId)?.noteSeatArrival(userId, request) ?? null,
   });
@@ -4547,6 +4599,8 @@ export class GameServer {
   });
   /** The one post-boot presence reconciliation pass (Phase 9 remediation). */
   private lightningPresenceReconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Unsubscribe handle for post-maintenance-thaw orphan Lightning session reaping. */
+  private unsubLightningOrphanThaw: (() => void) | null = null;
   private lightningHosting = new LightningHosting({
     registry: this.lightningRooms,
     backend: createSupabaseLightningHandBackend(),
@@ -4562,6 +4616,20 @@ export class GameServer {
     // Lightning Phase 10: auto-rebuy is asked for between hands only, at the
     // settled boundary; the database validates and moves every chip.
     autoRebuy: new LightningAutoRebuyExecutor(),
+    // Wave 4: surface player-agnostic IP/device overlap telemetry cleanly.
+    onCollusionConflict: (event) => {
+      reportError(
+        new Error(`Lightning hand collusion identity overlap (${event.conflicts.length} pair(s))`),
+        'LightningHosting.collusion_conflict',
+        {
+          clusterId: event.clusterId,
+          handId: event.handId,
+          instanceId: event.instanceId,
+          pairCount: event.conflicts.length,
+          pairs: event.conflicts,
+        }
+      );
+    },
   });
   /**
    * ENGINE-ONLY CHANGE FEED (2026-12-05). cash_cluster_events reaches this
@@ -4721,12 +4789,47 @@ export class GameServer {
     }
   }
 
+  public invalidateAndRefreshAllOperatorFloors(): Promise<PromiseSettledResult<void>[]> {
+    const seenEngines = new Set<ServerTableEngine>();
+    const refreshes: Promise<void>[] = [];
+    for (const engine of this.tableEngines?.values() ?? []) {
+      seenEngines.add(engine);
+      engine.invalidateOperatorFloorCache?.();
+      refreshes.push(engine.refreshOperatorFloor());
+    }
+    for (const tm of this.tournamentEngines?.values() ?? []) {
+      if (typeof tm.invalidateAndRefreshOperatorFloor === 'function') {
+        refreshes.push(
+          tm.invalidateAndRefreshOperatorFloor(seenEngines).then((results) => {
+            const rejected = results.find(
+              (r): r is PromiseRejectedResult => r.status === 'rejected'
+            );
+            if (rejected) throw rejected.reason;
+          })
+        );
+      } else {
+        const mockEngines = (tm as unknown as { tableEngines?: Map<string, ServerTableEngine> })
+          .tableEngines;
+        if (mockEngines) {
+          for (const engine of mockEngines.values()) {
+            engine.invalidateOperatorFloorCache?.();
+            if (!seenEngines.has(engine)) {
+              seenEngines.add(engine);
+              refreshes.push(engine.refreshOperatorFloor());
+            }
+          }
+        }
+      }
+    }
+    return Promise.allSettled(refreshes);
+  }
+
   async applyOperatorFloorCommand(command: OperatorCommand) {
     // Persisted state was committed first; each original dealer reads its own
     // hold and closes only after its settlement barrier. No second dealer.
-    const settled = await Promise.allSettled(
-      [...this.tableEngines.values()].map((engine) => engine.refreshOperatorFloor())
-    );
+    // Invalidates and refreshes BOTH registered cash/tournament tableEngines
+    // AND every TournamentManager's tableEngines (Prime-Time Phase 7, Item #5b).
+    const settled = await this.invalidateAndRefreshAllOperatorFloors();
     if (command.action === 'close_cash') {
       const { data, error } = await supabase
         .from('ca_operator_table_closes')
@@ -4909,6 +5012,12 @@ export class GameServer {
         reportError(error, 'GameServer.weekly_payout_state_unknown')
       );
     });
+    const wakeOperatorFloor = bindToProcessRoot(() => {
+      if (!this.running || generation !== this.weeklyPayoutGeneration) return;
+      void this.invalidateAndRefreshAllOperatorFloors().catch((error) =>
+        reportError(error, 'GameServer.operator_floor_notification_refresh_failed')
+      );
+    });
     const channel = supabase
       .channel(`weekly-payout-owned:${INSTANCE_ID}:${generation}`)
       .on(
@@ -4916,6 +5025,18 @@ export class GameServer {
         { event: '*', schema: 'public', table: 'weekly_accounting_payout_pauses' },
         wake
       );
+    if (typeof channel?.on === 'function') {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_operator_floor_hold' },
+        wakeOperatorFloor
+      );
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_engine_operator_commands' },
+        wakeOperatorFloor
+      );
+    }
     this.weeklyPayoutChannel = channel;
     channel.subscribe(
       bindToProcessRoot((status: string) => {
@@ -5173,6 +5294,15 @@ export class GameServer {
           reportError(error, 'GameServer.booked_level_release_failed');
         }
       }
+      // Signup chips this break refused are finished now, off the release path.
+      void finishBreakHeldSignupChips(
+        async () => {
+          const { data, error } = await supabase.rpc('fn_ca_finish_break_held_signup_chips');
+          if (error) throw new Error(error.message);
+          return data;
+        },
+        (error) => reportError(error, 'GameServer.break_held_signup_chips_failed')
+      );
     },
     thaw: bindToProcessRoot(async (request, signal) => {
       const release = await runMaintenanceThawV3(
@@ -5336,6 +5466,7 @@ export class GameServer {
     // Lightning's per-hand lane (matcher writer, dealing, settlement); until it
     // is ready those calls use PostgREST exactly as before.
     void startLightningLaneSession();
+    void startF06LaneSession();
     // E2E test mode — when set, MAINTENANCE_MODE still applies (no auto-spawn,
     // no recurring tournaments, no horse fleet) but a single table engine is
     // booted for this exact tableId so a tester can sit down and play hands
@@ -5732,7 +5863,7 @@ export class GameServer {
        * TABLE_DISCOVERY_INTERVAL, so tables the fleet creates late are adopted
        * on the next sweep rather than missed.
        */
-      onWakeCashTable((tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers());
+      onWakeCashTable((tableId, clusterId) => this.onCashTableWoken(tableId, clusterId));
       this.launchServerLifecycleJob(this.horseFleet.start(), 'GameServer.horse_fleet_start_failed');
 
       // Slice 6: the cluster lifecycle, beside the fleet, on the leader only.
@@ -5741,7 +5872,12 @@ export class GameServer {
       // controller, behind the same leader gate. Dark until a Cluster qualifies.
       this.lightningSupervisor.start();
       this.lightningOperatorEvents.start();
-      this.lightningOperatorEvents.start();
+      // Wave 3 audit hardening: reap orphaned pool sessions after every
+      // maintenance thaw in addition to post-boot recovery, never during freeze.
+      this.unsubLightningOrphanThaw?.();
+      this.unsubLightningOrphanThaw = onMaintenanceThaw(() => {
+        void reapOrphanedLightningSessions('maintenance_thaw');
+      });
       // Lightning Phase 9 remediation: a restart loses the registry's socket
       // counts, so a player who left BEFORE the restart would never be
       // reported disconnected and their open pool session would sit until
@@ -5760,9 +5896,14 @@ export class GameServer {
             scheduleLightningPresenceReconcile();
             return;
           }
-          void reconcileLightningPresence({
-            presenceSource: () => this.lightningPresenceReports(),
-            report: this.lightningPresenceReporter,
+          // Sequence orphan reaping BEFORE presence reconciliation so closed
+          // orphans are never needlessly stamped disconnected.
+          void reapOrphanedLightningSessions('engine_restart').finally(() => {
+            if (isMaintenanceFrozen()) return;
+            void reconcileLightningPresence({
+              presenceSource: () => this.lightningPresenceReports(),
+              report: this.lightningPresenceReporter,
+            });
           });
         }, LIGHTNING_PRESENCE_RECONCILE_DELAY_MS);
         (this.lightningPresenceReconcileTimer as { unref?: () => void }).unref?.();
@@ -5786,6 +5927,18 @@ export class GameServer {
           this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
         unstampedPoolSessions: (clusterId, playerIds) =>
           this.lightningRooms.unstampedPoolSessions(clusterId, playerIds),
+        // 2026-12-18: a player connected ONLY at their anchor (their client
+        // never opened the Lightning room) is on the five-minute away clock:
+        // after the anchor-only grace the parked anchor reports them
+        // disconnected through the same reporter, and the reaper's ordinary
+        // timeout does the rest. The registry keeps the clock.
+        observeAnchorOnly: (clusterId, playerId) =>
+          this.lightningRooms.observeAnchorOnlyPlayer(clusterId, playerId),
+        clearAnchorOnly: (clusterId, playerId, onlyIfNoLongerAnchorOnly) =>
+          this.lightningRooms.clearAnchorOnlyPlayer(clusterId, playerId, onlyIfNoLongerAnchorOnly),
+        restartAnchorOnlyClocks: () => this.lightningRooms.restartAnchorOnlyClocks(),
+        reportAnchorOnlyOverdue: (clusterId, playerId) =>
+          this.lightningRooms.reportAnchorOnlyPlayerOverdue(clusterId, playerId),
       });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)
@@ -5990,6 +6143,12 @@ export class GameServer {
     return teardown;
   }
 
+  /** The last teardown step that finished, for the deadline's own row (stdout goes with the container). */
+  private lastShutdownStep: { step: string; atMs: number } | null = null;
+  getLastShutdownStep(): { step: string; atMs: number } | null {
+    return this.lastShutdownStep;
+  }
+
   private async performStop(
     tournamentManagersAtFence: Array<[string, TournamentManager]>,
     externalOwnership?: Promise<ExternalShutdownOwnershipResult>
@@ -6008,6 +6167,7 @@ export class GameServer {
         `[GameServer] shutdown step ${step} took ${now - shutdownStepStartedAt}ms (${now - shutdownStartedAt}ms since shutdown began)`
       );
       shutdownStepStartedAt = now;
+      this.lastShutdownStep = { step, atMs: now - shutdownStartedAt };
     };
     type OwnedStopResult =
       | { service: string; status: 'fulfilled' }
@@ -6059,6 +6219,8 @@ export class GameServer {
               clearTimeout(this.lightningPresenceReconcileTimer);
               this.lightningPresenceReconcileTimer = null;
             }
+            this.unsubLightningOrphanThaw?.();
+            this.unsubLightningOrphanThaw = null;
             setLightningEngineInputDeviceSink(null);
             setLightningAnchorAbsenceSink(null);
             return this.lightningPresenceReporter.stop();
@@ -6237,6 +6399,21 @@ export class GameServer {
     if (this.tournamentCapacityWakeRecheckTimer) {
       clearTimeout(this.tournamentCapacityWakeRecheckTimer);
       this.tournamentCapacityWakeRecheckTimer = null;
+    }
+    this.tournamentManagerWakeChannelSubscribed = false;
+    this.tournamentManagerWakeInitialDrainCompleted = false;
+    if (this.unregisterInProcessWakeBus) {
+      this.unregisterInProcessWakeBus();
+      this.unregisterInProcessWakeBus = null;
+    }
+    if (this.pendingWakeAckBatches) {
+      for (const [, pendingBatch] of this.pendingWakeAckBatches) {
+        clearTimeout(pendingBatch.timer);
+        for (const waiter of pendingBatch.waiters) {
+          waiter.resolve({ ok: false, current: [] });
+        }
+      }
+      this.pendingWakeAckBatches.clear();
     }
     this.tournamentManagerWakeDrainRetryGeneration++;
     this.tournamentManagerWakeDrainRetryBackoffMs = 250;
@@ -6523,6 +6700,7 @@ export class GameServer {
     await stopLeaseHeartbeatSessions();
     await stopLightningFoldSession();
     await stopLightningLaneSession();
+    await stopF06LaneSession();
     markShutdownStep('leadership-release');
 
     // Phase 1.1 PR-5: no Supabase Realtime channels to clean up — engine
@@ -6998,6 +7176,9 @@ export class GameServer {
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
       backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      serviceDbBulkhead: serviceReadBulkhead.snapshot(),
+      cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
+      f06Lane: f06LaneSnapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7653,6 +7834,10 @@ export class GameServer {
       ...eventDbBulkheadPrometheusLines(),
       // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
       ...backgroundDbBulkheadPrometheusLines(),
+      // ── BOUNDED SERVICE READ DATABASE BULKHEAD (Phase 7) ─────────────
+      ...serviceDbBulkheadPrometheusLines(),
+      // ── CASH & SERVICE NON-BULKHEAD POSTGREST POOL SHARE (40/40) ─────
+      ...cashAndServiceDbPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
       ...(() => {
         let parked = 0;
@@ -7683,6 +7868,7 @@ export class GameServer {
       ...leaseHeartbeatSessionsToPrometheus(),
       ...lightningFoldSessionToPrometheus(),
       ...lightningLaneToPrometheus(),
+      ...f06LaneToPrometheus(),
       ...this.handOutboxMetrics.toPrometheus(),
       // ── IS ANYBODY ACTUALLY PLAYING? (2026-09-04) ────────────────────
       //
@@ -7739,6 +7925,8 @@ export class GameServer {
       ...wsTrustLimitPrometheusLines(),
       // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
       ...connectionFloodGuard.prometheusLines(),
+      // HTTP requests held back for a stream of refused tokens (2026-12-21, http/failedTokenGuard.ts).
+      ...failedTokenGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -7787,6 +7975,7 @@ export class GameServer {
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
+        horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
         horseDecisionWorkerRecoverableRequestErrors.set(worker.recoverableRequestErrors);
         horseDecisionWorkerActiveJobAgeMs.set(worker.activeJobAgeMs ?? 0);
@@ -8710,6 +8899,14 @@ export class GameServer {
    * One resume timer per tournament. A tournament is never resumed by another
    * tournament's timer, and never left with two pending.
    */
+  static readonly BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS = 4_000;
+  private tournamentBreakWarmupTimerMap?: Map<TournamentManager, NodeJS.Timeout>;
+
+  private tournamentBreakWarmupTimers(): Map<TournamentManager, NodeJS.Timeout> {
+    this.tournamentBreakWarmupTimerMap ??= new Map();
+    return this.tournamentBreakWarmupTimerMap;
+  }
+
   private scheduleTournamentBreakResume(
     tm: TournamentManager,
     countdownEndsAt: number,
@@ -8717,18 +8914,41 @@ export class GameServer {
     breakGeneration: number
   ): void {
     const timers = this.tournamentBreakResumeTimers();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
     const previous = timers.get(tm);
     if (previous) clearTimeout(previous);
-    const breakResumeTimer = setTimeout(
-      () => {
-        timers.delete(tm);
-        this.launchServerLifecycleJob(
-          this.resumeTournamentBreak(tm, generation, breakGeneration),
-          'GameServer.synchronized_break_resume_failed'
-        );
-      },
-      Math.max(0, countdownEndsAt - Date.now())
-    );
+    const previousWarmup = warmupTimers.get(tm);
+    if (previousWarmup) {
+      clearTimeout(previousWarmup);
+      warmupTimers.delete(tm);
+    }
+    const remainingMs = Math.max(0, countdownEndsAt - Date.now());
+    if (remainingMs > GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS) {
+      const warmupTimer = setTimeout(() => {
+        warmupTimers.delete(tm);
+        if (
+          !this.directAdmissionIsCurrent(generation) ||
+          this.synchronizedBreakGeneration !== breakGeneration
+        ) {
+          return;
+        }
+        void warmSupabaseKeepAlivePool().catch(() => {});
+      }, remainingMs - GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS);
+      warmupTimer.unref?.();
+      warmupTimers.set(tm, warmupTimer);
+    }
+    const breakResumeTimer = setTimeout(() => {
+      timers.delete(tm);
+      const pendingWarmup = warmupTimers.get(tm);
+      if (pendingWarmup) {
+        clearTimeout(pendingWarmup);
+        warmupTimers.delete(tm);
+      }
+      this.launchServerLifecycleJob(
+        this.resumeTournamentBreak(tm, generation, breakGeneration),
+        'GameServer.synchronized_break_resume_failed'
+      );
+    }, remainingMs);
     breakResumeTimer.unref?.();
     timers.set(tm, breakResumeTimer);
   }
@@ -8760,11 +8980,30 @@ export class GameServer {
   }
 
   /**
-   * Resume the tournaments named, all at once (2026-09-10): one still waiting
-   * on the maintenance thaw holds nobody, a failure is reported for that
-   * manager alone. Since 2026-10-25 this is handed exactly the tournaments
-   * whose own five minutes have run out; it never sweeps every engine,
-   * because another tournament may still be on its break.
+   * Deterministic inter-tournament stagger on synchronized hourly break thaw:
+   * for small break groups (<= 3 tournaments), all resume immediately; for
+   * larger peak bursts (>= 4 concurrent tournaments), spreads resumes by 25 ms
+   * each (capped at 150 ms) so table-0 DB reads from 10+ tournaments do not
+   * collide on the exact same millisecond.
+   */
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS = 4;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_STEP_MS = 25;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MAX_MS = 150;
+
+  static synchronizedBreakResumeDelayMs(index: number, total: number): number {
+    if (total < GameServer.SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS || index <= 0) return 0;
+    return Math.min(
+      GameServer.SYNCHRONIZED_BREAK_STAGGER_MAX_MS,
+      index * GameServer.SYNCHRONIZED_BREAK_STAGGER_STEP_MS
+    );
+  }
+
+  /**
+   * Resume the tournaments named (2026-09-10): one still waiting on the
+   * maintenance thaw holds nobody, a failure is reported for that manager
+   * alone. Since 2026-10-25 this is handed exactly the tournaments whose own
+   * five minutes have run out; it never sweeps every engine, because another
+   * tournament may still be on its break.
    */
   private async resumeSynchronizedBreak(
     breakEngines: TournamentManager[],
@@ -8772,8 +9011,13 @@ export class GameServer {
   ): Promise<void> {
     if (!this.directAdmissionIsCurrent(generation)) return;
     await Promise.all(
-      breakEngines.map(async (tm) => {
+      breakEngines.map(async (tm, index) => {
         try {
+          const staggerMs = GameServer.synchronizedBreakResumeDelayMs(index, breakEngines.length);
+          if (staggerMs > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, staggerMs));
+            if (!this.directAdmissionIsCurrent(generation)) return;
+          }
           await tm.resumeFromBreak();
         } catch (err: any) {
           reportError(err, 'GameServer.Failed_to_resume_tournament');
@@ -8861,6 +9105,9 @@ export class GameServer {
     const timers = this.tournamentBreakResumeTimers();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
+    for (const timer of warmupTimers.values()) clearTimeout(timer);
+    warmupTimers.clear();
   }
 
   /**
@@ -12693,7 +12940,111 @@ export class GameServer {
     this.bountyRecoveryDueTimer.unref?.();
   }
 
+  static readonly WAKE_ACK_COALESCE_MS = 250;
+  static readonly CAPACITY_WAKE_RECHECK_SUBSCRIBED_MS = 30_000;
+  private tournamentManagerWakeChannelSubscribed = false;
+  private tournamentManagerWakeInitialDrainCompleted = false;
+  private unregisterInProcessWakeBus: (() => void) | null = null;
+  private tournamentWakeDirtyEpochs?: Map<string, number>;
+  private tournamentWakeCleanEpochs?: Map<string, number>;
+  private tournamentWakeCleanAtMs?: Map<string, number>;
+  private pendingWakeAckBatches?: Map<
+    string,
+    {
+      merged: Map<number, number>;
+      waiters: Array<{
+        ids: number[];
+        resolve: (res: { ok: boolean; current: TournamentManagerWakeDatabaseState[] }) => void;
+      }>;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >;
+
+  private getWakeDirtyEpochs(): Map<string, number> {
+    return (this.tournamentWakeDirtyEpochs ??= new Map());
+  }
+
+  private getWakeCleanEpochs(): Map<string, number> {
+    return (this.tournamentWakeCleanEpochs ??= new Map());
+  }
+
+  private getWakeCleanAtMs(): Map<string, number> {
+    return (this.tournamentWakeCleanAtMs ??= new Map());
+  }
+
+  private getPendingWakeAckBatches() {
+    return (this.pendingWakeAckBatches ??= new Map());
+  }
+
+  private ensureInProcessTournamentWakeBus(): void {
+    if (this.unregisterInProcessWakeBus) return;
+    this.unregisterInProcessWakeBus = registerInProcessTournamentWakeListener(
+      (tournamentId, reason) => this.notifyInProcessTournamentWake(tournamentId, reason)
+    );
+  }
+
+  private markTournamentWakeFeedDirty(tournamentId: string): void {
+    if (!tournamentId) return;
+    const dirty = this.getWakeDirtyEpochs();
+    dirty.set(tournamentId, (dirty.get(tournamentId) ?? 0) + 1);
+  }
+
+  public captureTournamentWakeDirtyEpoch(tournamentId: string): number {
+    return this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+  }
+
+  public markTournamentWakeFeedCleanIfUnchanged(
+    tournamentId: string,
+    capturedDirtyEpoch?: number
+  ): void {
+    if (!tournamentId) return;
+    const currentEpoch = this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+    if (capturedDirtyEpoch !== undefined && capturedDirtyEpoch !== currentEpoch) return;
+    this.getWakeCleanEpochs().set(tournamentId, currentEpoch);
+    this.getWakeCleanAtMs().set(tournamentId, Date.now());
+  }
+
+  public isTournamentWakeFeedClean(tournamentId: string, maxAgeMs = 15_000): boolean {
+    if (
+      !this.tournamentManagerWakeChannelSubscribed ||
+      !this.tournamentManagerWakeInitialDrainCompleted
+    ) {
+      return false;
+    }
+    const dirtyEpoch = this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+    const cleanEpoch = this.getWakeCleanEpochs().get(tournamentId);
+    if (cleanEpoch === undefined || cleanEpoch !== dirtyEpoch) return false;
+    const cleanAt = this.getWakeCleanAtMs().get(tournamentId) ?? 0;
+    return Date.now() - cleanAt < maxAgeMs;
+  }
+
+  /**
+   * 0-ms in-process tournament wake delivery after a local engine RPC commits,
+   * eliminating Realtime WAL replication latency while marking the durable wake
+   * feed dirty so the next sweep consumes/acknowledges the persisted DB row.
+   */
+  public notifyInProcessTournamentWake(
+    tournamentId: string,
+    reason: InProcessTournamentWakeReason
+  ): void {
+    if (!tournamentId || !this.running) return;
+    this.markTournamentWakeFeedDirty(tournamentId);
+    const manager = this.tournamentEngines.get(tournamentId);
+    if (!manager || !manager.isRunning() || manager.isF06RecoveryOwner?.()) return;
+    if (wakeCommitsASeat(reason)) {
+      manager.showCommittedSeats?.();
+    }
+    manager.requestEliminationSweep(reason);
+    if (reason === 'late_registration') {
+      this.launchServerLifecycleJob(
+        this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager),
+        'GameServer.in_process_capacity_wake_failed'
+      );
+    }
+  }
+
   private startTournamentManagerWakeSubscription(): void {
+    this.ensureInProcessTournamentWakeBus();
     if (this.tournamentManagerWakeChannel) return;
     if (currentTournamentDataAuthority() !== null) {
       throw new Error('Tournament recovery subscriptions must start outside tournament authority');
@@ -12773,6 +13124,7 @@ export class GameServer {
       AsyncResource.bind((status: string) => {
         if (this.tournamentManagerWakeChannel !== channel) return;
         if (status === 'SUBSCRIBED') {
+          this.tournamentManagerWakeChannelSubscribed = true;
           tournamentManagerWakeRealtimeConnected.set(1);
           this.tournamentManagerWakeReconnectBackoffMs = 1_000;
           // Subscription comes first, drain second: an INSERT cannot disappear
@@ -12783,6 +13135,8 @@ export class GameServer {
             'GameServer.tournament_manager_wake_initial_drain_failed'
           );
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.tournamentManagerWakeChannelSubscribed = false;
+          this.tournamentManagerWakeInitialDrainCompleted = false;
           tournamentManagerWakeRealtimeConnected.set(0);
           reportError(
             new Error(`Tournament manager wake channel entered ${status}`),
@@ -12801,6 +13155,8 @@ export class GameServer {
           );
           this.scheduleTournamentManagerWakeSubscriptionReconnect();
         } else if (status === 'CLOSED') {
+          this.tournamentManagerWakeChannelSubscribed = false;
+          this.tournamentManagerWakeInitialDrainCompleted = false;
           tournamentManagerWakeRealtimeConnected.set(0);
           this.tournamentManagerWakeChannel = null;
           this.launchServerLifecycleJob(
@@ -12904,6 +13260,7 @@ export class GameServer {
     ) {
       return false;
     }
+    this.markTournamentWakeFeedDirty(tournamentId);
     let manager = this.tournamentEngines.get(tournamentId);
     if (manager?.isF06RecoveryOwner?.()) {
       // The durable request is also the continuation signal for this exact
@@ -12990,6 +13347,10 @@ export class GameServer {
   private scheduleTournamentCapacityWakeRecheck(): void {
     if (!this.running || this.tournamentCapacityWakeRecheckTimer) return;
     const lifecycle = this.lifecycleGeneration;
+    const recheckCadenceMs =
+      this.tournamentManagerWakeChannelSubscribed && this.tournamentManagerWakeInitialDrainCompleted
+        ? GameServer.CAPACITY_WAKE_RECHECK_SUBSCRIBED_MS
+        : GameServer.CAPACITY_WAKE_RECHECK_MS;
     this.tournamentCapacityWakeRecheckTimer = setTimeout(() => {
       this.tournamentCapacityWakeRecheckTimer = null;
       if (!this.running || this.lifecycleGeneration !== lifecycle) return;
@@ -12999,12 +13360,26 @@ export class GameServer {
         ),
         'GameServer.tournament_capacity_wake_recheck_failed'
       );
-    }, GameServer.CAPACITY_WAKE_RECHECK_MS);
+    }, recheckCadenceMs);
     this.tournamentCapacityWakeRecheckTimer.unref?.();
+  }
+
+  private anyActiveManagerCanAcceptCapacityWake(): boolean {
+    if (this.tournamentEngines.size === 0) return false;
+    for (const manager of this.tournamentEngines.values()) {
+      if (!manager || !manager.isRunning() || manager.isF06RecoveryOwner?.()) continue;
+      if (!this.tournamentManagersReadyForCapacityWake?.has(manager)) continue;
+      const canAccept = (
+        manager as unknown as { canAcceptLateRegistrationCapacityWake?: () => boolean }
+      ).canAcceptLateRegistrationCapacityWake;
+      if (typeof canAccept !== 'function' || canAccept.call(manager)) return true;
+    }
+    return false;
   }
 
   private async recheckTournamentCapacityWakes(): Promise<void> {
     if (this.tournamentCapacityWakeRecheckInFlight || isMaintenanceFrozen()) return;
+    if (!this.anyActiveManagerCanAcceptCapacityWake()) return;
     this.tournamentCapacityWakeRecheckInFlight = true;
     try {
       const lifecycle = this.lifecycleGeneration;
@@ -13065,55 +13440,115 @@ export class GameServer {
       exactIds.add(wake.id);
     }
 
-    const current: TournamentManagerWakeDatabaseState[] = [];
-    try {
-      for (const chunk of chunkTournamentManagerWakeReceipts(wakeReceipts)) {
-        const { data, error } = await supabase.rpc('fn_ack_tournament_manager_wakes', {
-          p_tournament_id: tournamentId,
-          p_wake_ids: chunk.map((wake) => wake.id),
-          p_wake_generations: chunk.map((wake) => wake.generation),
-        });
-        const result = (data ?? {}) as {
-          ok?: boolean;
-          reason?: string;
-          current_receipts?: unknown;
-        };
-        const rows = Array.isArray(result.current_receipts) ? result.current_receipts : [];
-        const parsed = rows
-          .map((value) => value as Record<string, unknown>)
-          .map((value) => ({
-            id: Number(value.id),
-            generation: Number(value.generation),
-            consumed: value.consumed === true,
-          }));
-        const expectedIds = new Set(chunk.map((wake) => wake.id));
-        const validContract =
-          parsed.length === chunk.length &&
-          parsed.every(
-            (wake) =>
-              Number.isSafeInteger(wake.id) &&
-              expectedIds.delete(wake.id) &&
-              Number.isSafeInteger(wake.generation) &&
-              wake.generation > 0
-          ) &&
-          expectedIds.size === 0;
-        if (!error && result.ok === true && validContract) {
-          current.push(...parsed);
-          continue;
+    const executeAckChunks = async (
+      receiptsToAck: TournamentManagerWakeReceipt[]
+    ): Promise<{ ok: boolean; current: TournamentManagerWakeDatabaseState[] }> => {
+      const current: TournamentManagerWakeDatabaseState[] = [];
+      try {
+        for (const chunk of chunkTournamentManagerWakeReceipts(receiptsToAck)) {
+          const { data, error } = await supabase.rpc('fn_ack_tournament_manager_wakes', {
+            p_tournament_id: tournamentId,
+            p_wake_ids: chunk.map((wake) => wake.id),
+            p_wake_generations: chunk.map((wake) => wake.generation),
+          });
+          const result = (data ?? {}) as {
+            ok?: boolean;
+            reason?: string;
+            current_receipts?: unknown;
+          };
+          const rows = Array.isArray(result.current_receipts) ? result.current_receipts : [];
+          const parsed = rows
+            .map((value) => value as Record<string, unknown>)
+            .map((value) => ({
+              id: Number(value.id),
+              generation: Number(value.generation),
+              consumed: value.consumed === true,
+            }));
+          const expectedIds = new Set(chunk.map((wake) => wake.id));
+          const validContract =
+            parsed.length === chunk.length &&
+            parsed.every(
+              (wake) =>
+                Number.isSafeInteger(wake.id) &&
+                expectedIds.delete(wake.id) &&
+                Number.isSafeInteger(wake.generation) &&
+                wake.generation > 0
+            ) &&
+            expectedIds.size === 0;
+          if (!error && result.ok === true && validContract) {
+            current.push(...parsed);
+            continue;
+          }
+          reportError(
+            new Error(
+              `[GameServer] exact tournament manager wake acknowledgement failed for ${tournamentId}: ${error?.message ?? result.reason ?? (validContract ? 'database refusal' : 'invalid acknowledgement contract')}`
+            ),
+            'GameServer.tournament_manager_wake_ack_failed'
+          );
+          return { ok: false, current };
         }
-        reportError(
-          new Error(
-            `[GameServer] exact tournament manager wake acknowledgement failed for ${tournamentId}: ${error?.message ?? result.reason ?? (validContract ? 'database refusal' : 'invalid acknowledgement contract')}`
-          ),
-          'GameServer.tournament_manager_wake_ack_failed'
-        );
+        return { ok: true, current };
+      } catch (err) {
+        reportError(err, 'GameServer.tournament_manager_wake_ack_threw');
         return { ok: false, current };
       }
-      return { ok: true, current };
-    } catch (err) {
-      reportError(err, 'GameServer.tournament_manager_wake_ack_threw');
-      return { ok: false, current };
+    };
+
+    if (
+      !this.tournamentManagerWakeChannelSubscribed ||
+      !this.tournamentManagerWakeInitialDrainCompleted
+    ) {
+      return await executeAckChunks(wakeReceipts);
     }
+
+    return await new Promise<{ ok: boolean; current: TournamentManagerWakeDatabaseState[] }>(
+      (resolve) => {
+        const batches = this.getPendingWakeAckBatches();
+        let batch = batches.get(tournamentId);
+        if (!batch) {
+          const timer = setTimeout(() => {
+            const active = batches.get(tournamentId);
+            batches.delete(tournamentId);
+            if (!active) return;
+            const mergedReceipts: TournamentManagerWakeReceipt[] = [...active.merged.entries()].map(
+              ([id, generation]) => ({ id, generation })
+            );
+            void executeAckChunks(mergedReceipts)
+              .then((outcome) => {
+                const byId = new Map(outcome.current.map((entry) => [entry.id, entry]));
+                for (const waiter of active.waiters) {
+                  const subset: TournamentManagerWakeDatabaseState[] = [];
+                  let allFound = outcome.ok;
+                  for (const id of waiter.ids) {
+                    const found = byId.get(id);
+                    if (found) subset.push(found);
+                    else allFound = false;
+                  }
+                  waiter.resolve({ ok: allFound, current: subset });
+                }
+              })
+              .catch((err) => {
+                reportError(err, 'GameServer.tournament_manager_wake_ack_batch_failed', {
+                  tournamentId,
+                });
+                for (const waiter of active.waiters) {
+                  waiter.resolve({ ok: false, current: [] });
+                }
+              });
+          }, GameServer.WAKE_ACK_COALESCE_MS);
+          (timer as { unref?: () => void }).unref?.();
+          batch = { merged: new Map(), waiters: [], timer };
+          batches.set(tournamentId, batch);
+        }
+        for (const wake of wakeReceipts) {
+          batch.merged.set(wake.id, Math.max(batch.merged.get(wake.id) ?? 0, wake.generation));
+        }
+        batch.waiters.push({
+          ids: wakeReceipts.map((wake) => wake.id),
+          resolve,
+        });
+      }
+    );
   }
 
   /**
@@ -13146,6 +13581,9 @@ export class GameServer {
         if (!drained) {
           this.scheduleTournamentManagerWakeDrainRetry();
           break;
+        }
+        if (this.tournamentManagerWakeChannelSubscribed) {
+          this.tournamentManagerWakeInitialDrainCompleted = true;
         }
         this.resetTournamentManagerWakeDrainRetry();
       }
@@ -13314,6 +13752,7 @@ export class GameServer {
           ? [...new Set(answer.settled_tournament_ids.map((id) => String(id)))].slice(0, 20)
           : [];
         for (const tournamentId of settledTournamentIds) {
+          this.markTournamentWakeFeedDirty(tournamentId);
           this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('bounty_settled');
         }
 
@@ -15789,7 +16228,11 @@ export class GameServer {
   private *lightningAnchorPresenceReports(): Iterable<PresenceTableReport> {
     for (const engine of this.tableEngines.values()) {
       try {
-        if (!engine.isRunning()) continue;
+        // A tournament table anchors no Cluster (its report always said
+        // clusterId null), and nobody is dealt into a pool on a report from
+        // outside it. Building one per tournament seat, several times a pass,
+        // cost the main thread most in the largest fields (2026-12-22).
+        if (engine.isTournament() || !engine.isRunning()) continue;
         yield engine.lightningPresenceReport();
       } catch (err) {
         reportError(err, 'GameServer.lightning_presence_report_failed');
@@ -16092,6 +16535,7 @@ export class GameServer {
       generation: lease.leaseGeneration,
       proofDeadlineMonotonicMs: lease.proofDeadlineMonotonicMs,
     });
+    bindCashCriticalDbScopeMethods(engine);
     engine.setHub(tableStateHub);
     this.wireDirectTableEngineRecovery(tableId, engine);
     this.tableEngines.set(tableId, engine);

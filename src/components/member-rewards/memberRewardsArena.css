@@ -1,0 +1,286 @@
+/* The Daily Member Rewards card as a page (/bonuses and /challenges), in
+   #SmarterDesign. Every rule sits under .arena-workspace.mr-arena, so the entry
+   dialog and the wallet's Earn panel keep memberRewards.css. Rims, glass and
+   inks are the workspace's own (ArenaWorkspace.css). */
+
+.arena-workspace.mr-arena {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin-inline: auto;
+}
+.arena-workspace .arena-workspace.mr-arena {
+  padding: 0;
+}
+.arena-workspace.mr-arena--state {
+  padding: 24px 12px;
+  color: #dce5ef;
+  text-align: center;
+}
+.arena-workspace.mr-arena .mr-arena__emblem {
+  position: relative;
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+}
+.arena-workspace.mr-arena .mr-arena__case > * {
+  position: relative;
+  z-index: 2;
+}
+.arena-workspace.mr-arena .mr-arena__case > .mr-art-pop {
+  position: fixed;
+  margin: auto;
+}
+.arena-workspace.mr-arena .mr-arena__meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 7px 0;
+}
+.arena-workspace.mr-arena .mr-arena__meters > [data-tone='live'] > dd {
+  color: #74dfff;
+}
+
+.arena-workspace.mr-arena .mr-arena__meters dt {
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.mr-arena .mr-arena__meters dd {
+  margin: 2px 0 0;
+  color: #f1f5fc;
+  font:
+    800 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  /* "Club Arena Check-In" stays on one line beside the medallion. */
+  .arena-workspace.mr-arena .arena-workspace-mast h1 {
+    font-size: 22px;
+  }
+}
+
+/* Words */
+.arena-workspace.mr-arena .mr-arena__case p {
+  margin: 6px 0;
+  color: #dce5ef;
+  font:
+    14px/1.4 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-caption {
+  color: #9fbacc;
+  font-size: 13px;
+}
+.arena-workspace.mr-arena h3 {
+  margin: 14px 0 6px;
+  padding: 0 3px 5px;
+  border-bottom: 1px solid #253e57;
+  color: #f1f5fc;
+  font:
+    800 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.mr-arena :is(.mr-hero, .mr-meters, .mr-calendar) small {
+  color: #9fbacc;
+  font:
+    700 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+/* The reward: a chrome readout with its painted art */
+.arena-workspace.mr-arena .mr-hero {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: var(--arena-tile);
+  box-shadow: none;
+}
+.arena-workspace.mr-arena .mr-hero strong {
+  margin: 3px 0;
+  color: #f1f5fc;
+  font:
+    800 24px/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.35px;
+  text-shadow: none;
+}
+.arena-workspace.mr-arena .mr-inspect {
+  flex: none;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Readout tiles */
+.arena-workspace.mr-arena .mr-meters {
+  gap: 4px;
+}
+.arena-workspace.mr-arena .mr-meters > div {
+  padding: 5px 2px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: var(--arena-tile);
+  text-align: center;
+}
+.arena-workspace.mr-arena .mr-meters b {
+  color: #f1f5fc;
+  font:
+    800 16px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keys: chrome, with the one primary lit */
+.arena-workspace.mr-arena
+  .mr-arena__case
+  :is(.mr-cta, .mr-link, .mr-choice button, .mr-error button, p button),
+.arena-workspace.mr-arena--state button {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(#152639, #06111e 65%);
+  box-shadow: none;
+  color: #dce5ef;
+  font:
+    700 14px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.arena-workspace.mr-arena .mr-arena__case :is(.mr-cta, .mr-link) {
+  display: block;
+  width: 100%;
+  margin: 7px 0;
+}
+.arena-workspace.mr-arena .mr-arena__case :is(button, a).mr-cta {
+  border-image-source: var(--arena-active);
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+  color: white;
+  font-size: 16px;
+}
+.arena-workspace.mr-arena .mr-choice {
+  gap: 4px;
+  min-width: 0;
+  margin: 8px 0;
+}
+.arena-workspace.mr-arena .mr-choice legend {
+  color: #9fbacc;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-choice button {
+  justify-content: center;
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-choice button[aria-pressed='true'] {
+  border-image-source: var(--arena-active);
+  background: #084397;
+  color: white;
+}
+
+/* Records: activities, collection and receipts on chrome rows */
+.arena-workspace.mr-arena .mr-arena__case :is(.mr-row, .mr-object, .mr-ledger article, .mr-task) {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 4px 0;
+  padding: 6px 10px !important;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+  color: #dce5ef;
+  font:
+    700 14px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-workspace.mr-arena .mr-arena__case :is(.mr-row, .mr-object) {
+  cursor: pointer;
+}
+.arena-workspace.mr-arena .mr-row b {
+  color: #74dfff;
+}
+.arena-workspace.mr-arena .mr-row:disabled b {
+  color: #c8ffd2;
+}
+.arena-workspace.mr-arena .mr-task textarea {
+  border: 1px solid #476079;
+  background: #040d17;
+  color: #f1f5fc;
+}
+
+/* Calendar: one chrome tile a day, today on the lit rim */
+.arena-workspace.mr-arena .mr-calendar {
+  gap: 4px;
+}
+.arena-workspace.mr-arena .mr-calendar > div {
+  padding: 4px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  border-radius: 0;
+  background: var(--arena-tile);
+}
+.arena-workspace.mr-arena .mr-calendar > .mr-now {
+  border-image-source: var(--arena-active);
+}
+.arena-workspace.mr-arena .mr-arena__case .mr-calendar > div > .mr-object {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px !important;
+}
+
+/* Doors */
+.arena-workspace.mr-arena .mr-links {
+  gap: 4px;
+}
+.arena-workspace.mr-arena .mr-links a {
+  color: #74dfff;
+}
+.arena-workspace.mr-arena .arena-switch > a {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  text-decoration: none;
+}
+.arena-workspace.mr-arena .mr-error {
+  padding: 8px 10px;
+  border: 1px solid #f02849;
+  border-radius: 0;
+  background: #040d17;
+}
+
+.arena-workspace.mr-arena :is(button, a):active {
+  filter: brightness(0.86);
+}
+.arena-workspace.mr-arena :focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.arena-workspace.mr-arena button:disabled {
+  cursor: default;
+}
+.arena-workspace.mr-arena :is(.mr-cta, .mr-link):disabled {
+  opacity: 0.5;
+}

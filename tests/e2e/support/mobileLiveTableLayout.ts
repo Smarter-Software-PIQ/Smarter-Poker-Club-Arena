@@ -1,3 +1,5 @@
+import { TOO_FEW_SEATED } from './cashTableThinned';
+import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { AVATAR_CROWN_TOP } from '../../../src/components/table/avatarCrownBounds';
 import {
@@ -165,7 +167,7 @@ export async function certifyMobileLiveTableLayout(
         );
       });
       if (options.requireAvatarGrowth) await waitForMobileAvatarGrowth(page);
-      const read = () => page.evaluate(readMobileTableLayout, AVATAR_CROWN_TOP);
+      const read = () => readLiveMobileTableLayout(page);
       await expect
         .poll(async () => (await read()).violations, {
           timeout: 10_000,
@@ -184,10 +186,7 @@ export async function certifyMobileLiveTableLayout(
           throw error;
         });
       const measured = await read();
-      expect(
-        measured.occupied,
-        'Mobile proof requires actual occupied seats'
-      ).toBeGreaterThanOrEqual(2);
+      expect(measured.occupied, TOO_FEW_SEATED).toBeGreaterThanOrEqual(2);
       console.log(`MOBILE_LIVE_TABLE_LAYOUT ${JSON.stringify(measured)}`);
       await attachMobileProof(
         testInfo,
@@ -433,8 +432,22 @@ export async function certifyMobileAwardJournal(page: Page, testInfo: TestInfo) 
   );
 }
 
+type Crowns = Readonly<Record<string, number>>;
+
+export async function readLiveMobileTableLayout(page: Page) {
+  const portraits = await livePortraitSources(page);
+  return page
+    .evaluate(readMobileTableLayout, [AVATAR_CROWN_TOP, portraits] satisfies [
+      Crowns,
+      typeof portraits,
+    ])
+    .finally(() => portraits.dispose());
+}
+
 /** Shared by production proof and the real-asset geometry regression. */
-export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) {
+export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) {
+  const crowns = Array.isArray(input) ? input[0] : input;
+  const portraitSource = Array.isArray(input) ? input[1] : undefined;
   const table = Array.from(document.querySelectorAll<HTMLElement>('.table-page')).find(
     (element) => element.getBoundingClientRect().width > 0
   );
@@ -1011,7 +1024,7 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
       canvas.height = nh;
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) return true;
-      context.drawImage(image, 0, 0);
+      context.drawImage(portraitSource ? portraitSource(image) : image, 0, 0);
       const pixels = context.getImageData(0, 0, nw, nh).data;
       let decodedTop = Infinity;
       for (let row = 0; row < nh; row++) {

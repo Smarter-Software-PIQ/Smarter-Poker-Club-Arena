@@ -9,7 +9,7 @@ import {
   roundedMinePrize,
   verifyChoiceRound,
   verifyChoiceRoundDetailed,
-} from '../../src/utils/diamondChoiceMath';
+} from '../helpers/choiceLaw/diamondChoiceMath';
 import fixtures from '../fixtures/diamond-spins/local-postgres-receipts.json';
 
 describe('Diamond choice games keep the edge once per round', () => {

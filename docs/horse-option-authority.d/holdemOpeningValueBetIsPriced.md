@@ -93,3 +93,7 @@ Fixing that needs his raise share facing a bet. No per-opponent counter of it ex
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the daily NLH cash audit decisions.csv; the lane harness rc.mjs result is recorded in Grades)
+
+## Off Status
+
+- Off status: dead. Its league lost heads-up: -12.4 +/- 4.8 bb/100 over 60,000 hands.

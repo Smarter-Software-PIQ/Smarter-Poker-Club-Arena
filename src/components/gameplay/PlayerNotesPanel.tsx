@@ -21,7 +21,9 @@ import {
   NOTE_COLORS,
   NOTE_TEXT_MAX,
   PLAYER_TAGS,
+  NOTES_LIMIT_MESSAGE,
   PlayerNoteRuleError,
+  isNotesLimit,
   playerNotesService,
 } from '../../services/PlayerNotesService';
 import {
@@ -127,7 +129,7 @@ export default function PlayerNotesPanel({
   /** Whether a row for this opponent existed when the editor opened. */
   const existingNoteRef = useRef(false);
   const accountRequestRef = useRef(0);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('playerNotes.search', '', 'global');
+  const [searchQuery, setSearchQuery] = useState('');
   const [librarySort, setLibrarySort] = usePlayerPreference<LibrarySort>(
     'playerNotes.librarySort',
     'updated',
@@ -442,6 +444,10 @@ export default function PlayerNotesPanel({
     } catch (error) {
       if (error instanceof PlayerNoteRuleError && error.code === 'too_long') {
         if (isCurrent()) toast.error(TOO_LONG_MESSAGE);
+        return;
+      }
+      if (isNotesLimit(error)) {
+        if (isCurrent()) toast.error(NOTES_LIMIT_MESSAGE);
         return;
       }
       reportError(error, 'PlayerNotesPanel.Save');

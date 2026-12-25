@@ -27,7 +27,8 @@
       "source": "ledger",
       "keys": [
         "style_raise_respect_changed_action_seen",
-        "style_raise_respect_receipt_picked_seen"
+        "style_raise_respect_receipt_picked_seen",
+        "style_raise_respect_seen"
       ],
       "prefixes": [],
       "unlessOn": []
@@ -47,7 +48,8 @@
       "source": "ledger",
       "keys": [
         "style_fold_rate_pre_repair_changed_action_seen",
-        "style_fold_rate_pre_repair_receipt_picked_seen"
+        "style_fold_rate_pre_repair_receipt_picked_seen",
+        "style_pre_repair_fold_rate_discounted_seen"
       ],
       "prefixes": [],
       "unlessOn": []
@@ -588,11 +590,19 @@
     },
     "holdemPremiumAggression": {
       "releaseDefault": "on",
-      "source": "not_applicable",
-      "keys": [],
+      "source": "ledger",
+      "keys": [
+        "holdem_premium_postflop_bet_priced_check",
+        "holdem_premium_postflop_bet_priced_kept_seen",
+        "holdem_premium_postflop_bet_unpriced_check",
+        "holdem_priced_all_in_answer_stands_over_premium_rule",
+        "holdem_priced_open_jam_stands_over_shove_discipline"
+      ],
       "prefixes": [],
-      "unlessOn": [],
-      "reason": "release default on: in shadow the acted decision runs it, so its receipts fire by design"
+      "unlessOn": [
+        "holdemPremiumPostflopBetIsPriced",
+        "holdemPricedAllInAnswerStandsOverUnpricedRules"
+      ]
     },
     "holdemDominatedFold": {
       "releaseDefault": "on",

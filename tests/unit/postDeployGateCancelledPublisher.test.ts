@@ -192,6 +192,29 @@ describe('read-only gateway inspection is not publication', () => {
   );
 });
 
+describe('a host identity rebind is not publication', () => {
+  it.each(['success', 'failure'])(
+    'preserves the actual %s result without certifying a client',
+    (conclusion) => {
+      const rebind = job('rebind-record-gateway-host', conclusion);
+      rebind.steps = [
+        {
+          name: 'Check or rebind the recorded origin identity on the established host',
+          status: 'completed',
+          conclusion,
+        },
+      ];
+      const result = runGate([
+        job('publish-needed', 'success', 8),
+        rebind,
+        job('publish-to-origin', 'skipped'),
+      ]);
+      expect(result.error === null).toBe(conclusion === 'success');
+      expect(result.output).not.toContain('should_run=true');
+    }
+  );
+});
+
 describe('gateway certification requires its real consumer proof and cleanup', () => {
   it.each([
     'Verify authenticated gateway record delivery',
@@ -367,5 +390,39 @@ describe('superseded preparation never certifies a release', () => {
     ])
       expect(runGate([...nested, extra], 'cancelled').error).not.toBeNull();
     expect(runGate(nested, 'success').error).not.toBeNull();
+  });
+});
+
+describe('a publisher that ended early for a newer proven one', () => {
+  const prep = (steps: object[]) => [
+    job('publish-needed', 'success', 8),
+    job('client-publication / admit', 'success', 5),
+    job('client-publication / Validate The Selected Client Publication Source', 'success', 3),
+    ...Array.from({ length: 16 }, (_, i) =>
+      job(`client-publication / client-tests (${i + 1})`, 'success', 5)
+    ),
+    { ...job('client-publication / build-and-store', 'success'), steps },
+    job('build-record-gateway', 'skipped'),
+    job('client-publication / production', 'skipped'),
+    job('production', 'skipped'),
+  ];
+  const ended = (conclusion: string) => ({
+    name: 'End early because a newer proven publication carries this commit',
+    status: 'completed',
+    conclusion,
+  });
+  it('has nothing to certify, on the proof of its own named step', () => {
+    const result = runGate(prep([ended('success')]), 'success');
+    expect(result.error).toBeNull();
+    expect(result.output).not.toContain('should_run=true');
+  });
+  it('still throws for a built bundle nobody published without that proof', () => {
+    for (const steps of [[], [ended('skipped')]])
+      expect(runGate(prep(steps), 'success').error).not.toBeNull();
+  });
+  it('still throws when a test failed beside it', () => {
+    const jobs = prep([ended('success')]);
+    jobs[5] = job('client-publication / client-tests (3)', 'failure', 5);
+    expect(runGate(jobs, 'success').error).not.toBeNull();
   });
 });

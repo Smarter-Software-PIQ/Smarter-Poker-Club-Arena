@@ -82,12 +82,17 @@ export async function verifyHeroCelebrations(
   expect(await celebrationCount()).toBe(0);
 
   // The fixture table is 1/2. Every hero win gets sound and seat particles;
-  // the confetti shower needs an award of 25 BB or more (Dan 2026-12-17).
-  for (const [label, winnerIds, pot, expected, canvases] of [
-    ['loss', [rivalId], 2, false, 0],
-    ['small chop', [rivalId, heroId], 2, true, 1],
-    ['sole win', [heroId], 2, true, 1],
-    ['25 BB win', [heroId], 50, true, 2],
+  // the confetti shower needs 25 BB or more of PROFIT, the award minus the
+  // hero's own chips in the hand (Dan 2026-12-17). Every pot below belongs to
+  // the same fixture hand, so the order matters: the just-short case runs
+  // before anything else can add to the hero's hand total, and the small wins
+  // run after the shower has played (it plays at most once per hand).
+  for (const [label, winnerIds, pot, invested, expected, canvases] of [
+    ['loss', [rivalId], 2, 1, false, 0],
+    ['50 BB pot with 26 BB of the hero inside', [heroId], 100, 52, true, 1],
+    ['50 BB pot with 25 BB of the hero inside', [heroId], 100, 50, true, 2],
+    ['small chop', [rivalId, heroId], 2, 1, true, 1],
+    ['sole win', [heroId], 2, 1, true, 1],
   ] as const) {
     await expect.poll(celebrationCount, { timeout: 6_000 }).toBe(0);
     const before = await audioCount();
@@ -99,6 +104,7 @@ export async function verifyHeroCelebrations(
       winners: winnerIds.map((user_id) => ({
         user_id,
         amount: pot / winnerIds.length,
+        invested,
         hand_name: 'Straight',
       })),
     });

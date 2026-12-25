@@ -46,6 +46,7 @@
  */
 
 import { supabase } from '../services/supabase.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import { reportError } from '../services/errorReporter.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { clusterMetrics } from './ClusterMetrics.js';
@@ -68,6 +69,9 @@ export const CLUSTER_TICK_MS = 5000;
  * still far quicker than a human notices.
  */
 export const CLUSTER_WAKE_DEBOUNCE_MS = 500;
+export const CLUSTER_WAKE_MIN_GAP_MS = 3_500;
+export const CLUSTER_WAKE_IDLE_MIN_GAP_MS = 5_000;
+export const CLUSTER_IDLE_ADAPTIVE_TICK_MAX_MS = 12_000;
 
 /**
  * How long a dormant, enabled, EMPTY game with no horse eligible may go
@@ -187,6 +191,25 @@ export interface ClusterTickSummary {
   actions: Array<{ game_id: string; actions: unknown[] }>;
 }
 
+/** Whether a single-game or batch cluster tick RPC reported any committed actions or planned moves. */
+function clusterTickMutated(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (tickReportsMovesPlanned(data)) return true;
+  const directActions = (data as { actions?: unknown }).actions;
+  if (Array.isArray(directActions) && directActions.length > 0) return true;
+  const results = (data as { results?: unknown }).results;
+  if (!Array.isArray(results)) return false;
+  for (const entry of results) {
+    if (!entry || typeof entry !== 'object') continue;
+    const result = (entry as { result?: unknown }).result;
+    if (!result || typeof result !== 'object') continue;
+    if (tickReportsMovesPlanned(result)) return true;
+    const entryActions = (result as { actions?: unknown }).actions;
+    if (Array.isArray(entryActions) && entryActions.length > 0) return true;
+  }
+  return false;
+}
+
 /** Signal each game the pass reported `moves_planned` for. Never throws. */
 function noteCommittedPlans(
   data: unknown,
@@ -236,6 +259,8 @@ export interface ClusterWakeOptions {
    * destination instead of assuming Main 1.
    */
   targetTableId?: string;
+  /** Internal re-wake flag when a wake arrived while a prior wake was in flight. */
+  fromWakeAgain?: boolean;
 }
 
 /**
@@ -259,7 +284,12 @@ export function wakeCluster(gameId: string, opts: ClusterWakeOptions = {}): void
 }
 
 export class ClusterController {
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private consecutiveIdlePasses = 0;
+  private readonly lastWakeCompletedByGame = new Map<
+    string,
+    { atMs: number; hadActions: boolean }
+  >();
   private running = false;
   /**
    * A cleared interval does not join a pass already inside its RPC, and a
@@ -368,6 +398,40 @@ export class ClusterController {
     }
   }
 
+  private nextAdaptiveTickIntervalMs(): number {
+    if (this.consecutiveIdlePasses <= 0) return CLUSTER_TICK_MS;
+    // Adaptive 5s..12s periodic cadence when consecutive passes have 0 actions
+    // and 0 deferred games (always <= 15s so ClusterControllerStalled 60s never trips).
+    return Math.min(
+      CLUSTER_IDLE_ADAPTIVE_TICK_MAX_MS,
+      CLUSTER_TICK_MS + this.consecutiveIdlePasses * 2_000
+    );
+  }
+
+  private scheduleNextPeriodicTick(generation: number): void {
+    if (!this.lifecycleIsCurrent(generation)) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const delayMs = this.nextAdaptiveTickIntervalMs();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (!this.lifecycleIsCurrent(generation)) return;
+      this.launchLifecycleJob(
+        generation,
+        async () => {
+          try {
+            await this.tick();
+          } finally {
+            this.scheduleNextPeriodicTick(generation);
+          }
+        },
+        'ClusterController.tick_error'
+      );
+    }, delayMs);
+  }
+
   start(): void {
     if (this.stopOperation) {
       console.warn('[ClusterController] Start refused while the prior generation is stopping');
@@ -375,11 +439,10 @@ export class ClusterController {
     }
     if (this.timer) return;
     this.running = true;
+    this.consecutiveIdlePasses = 0;
     const generation = ++this.lifecycleGeneration;
     activeController = this; // eslint-disable-line @typescript-eslint/no-this-alias -- module wake door
-    this.timer = setInterval(() => {
-      this.launchLifecycleJob(generation, () => this.tick(), 'ClusterController.tick_error');
-    }, CLUSTER_TICK_MS);
+    this.scheduleNextPeriodicTick(generation);
     console.log(`[ClusterController] Running - every ${CLUSTER_TICK_MS / 1000}s on the leader`);
   }
 
@@ -389,8 +452,10 @@ export class ClusterController {
     // Synchronous generation fence first; no old callback is admitted after it.
     this.running = false;
     this.lifecycleGeneration++;
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.consecutiveIdlePasses = 0;
+    this.lastWakeCompletedByGame.clear();
     for (const t of this.wakeTimers.values()) clearTimeout(t);
     this.wakeTimers.clear();
     this.wakeAgain.clear();
@@ -434,6 +499,9 @@ export class ClusterController {
     // A wake explicitly targeting a refused/parked destination (e.g. parked Main 2)
     // is skipped immediately without disturbing healthy sibling wakes.
     if (opts.targetTableId && isSeatMoveDestinationRefused(opts.targetTableId)) return;
+    if (opts.now) {
+      this.consecutiveIdlePasses = 0;
+    }
     const targetTableId = opts.targetTableId ?? null;
     if (this.wakeInFlight.has(gameId)) {
       this.wakeAgain.add(gameId);
@@ -460,33 +528,58 @@ export class ClusterController {
       this.wakeTimers.delete(gameId);
     }
     const generation = this.lifecycleGeneration;
+    const runWakeTick = () => {
+      if (!this.lifecycleIsCurrent(generation)) return;
+      this.wakeTimers.delete(gameId);
+      if (!opts.now && !opts.fromWakeAgain) {
+        const priorWake = this.lastWakeCompletedByGame.get(gameId);
+        if (priorWake) {
+          const minGapMs = priorWake.hadActions
+            ? CLUSTER_WAKE_MIN_GAP_MS
+            : CLUSTER_WAKE_IDLE_MIN_GAP_MS;
+          const gapRemainingMs = priorWake.atMs + minGapMs - Date.now();
+          if (gapRemainingMs > 0) {
+            const deferredHandle = setTimeout(() => {
+              if (!this.lifecycleIsCurrent(generation)) return;
+              this.wakeTimers.delete(gameId);
+              dispatchWakeJob();
+            }, gapRemainingMs);
+            this.wakeTimers.set(gameId, deferredHandle);
+            return;
+          }
+        }
+      }
+      dispatchWakeJob();
+    };
+    const dispatchWakeJob = () => {
+      this.wakeInFlight.add(gameId);
+      this.launchLifecycleJob(
+        generation,
+        async () => {
+          try {
+            await this.tickGame(gameId);
+          } finally {
+            this.wakeInFlight.delete(gameId);
+            const again = this.wakeAgain.delete(gameId);
+            const now = this.wakeAgainNow.delete(gameId);
+            const againTarget = this.wakeAgainTargetTable.get(gameId) ?? undefined;
+            this.wakeAgainTargetTable.delete(gameId);
+            if (again && this.lifecycleIsCurrent(generation)) {
+              this.wake(gameId, {
+                now,
+                fromWakeAgain: true,
+                ...(againTarget ? { targetTableId: againTarget } : {}),
+              });
+            }
+          }
+        },
+        'ClusterController.wake_tick_error',
+        { game_id: gameId }
+      );
+    };
     const handle = setTimeout(
       () => {
-        if (!this.lifecycleIsCurrent(generation)) return;
-        this.wakeTimers.delete(gameId);
-        this.wakeInFlight.add(gameId);
-        this.launchLifecycleJob(
-          generation,
-          async () => {
-            try {
-              await this.tickGame(gameId);
-            } finally {
-              this.wakeInFlight.delete(gameId);
-              const again = this.wakeAgain.delete(gameId);
-              const now = this.wakeAgainNow.delete(gameId);
-              const againTarget = this.wakeAgainTargetTable.get(gameId) ?? undefined;
-              this.wakeAgainTargetTable.delete(gameId);
-              if (again && this.lifecycleIsCurrent(generation)) {
-                this.wake(gameId, {
-                  now,
-                  ...(againTarget ? { targetTableId: againTarget } : {}),
-                });
-              }
-            }
-          },
-          'ClusterController.wake_tick_error',
-          { game_id: gameId }
-        );
+        runWakeTick();
       },
       opts.now ? 0 : CLUSTER_WAKE_DEBOUNCE_MS
     );
@@ -537,6 +630,16 @@ export class ClusterController {
       p_eligible_horses: eligible,
     });
     if (!this.lifecycleIsCurrent(generation)) return;
+    const hadWakeActions = !error && clusterTickMutated(data);
+    this.lastWakeCompletedByGame.set(gameId, {
+      atMs: Date.now(),
+      hadActions: hadWakeActions,
+    });
+    if (hadWakeActions) {
+      this.consecutiveIdlePasses = 0;
+      invalidatePloLightningPostHumanDemandCache(supabase);
+      if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+    }
     const postResultTables =
       typeof (data as { tables?: unknown } | null | undefined)?.tables === 'number' &&
       Number.isFinite((data as { tables: number }).tables)
@@ -667,7 +770,9 @@ export class ClusterController {
         // could actually sit at are sent; the SQL reads a missing key as 0.
         const eligible: Record<string, number> = {};
         for (const [tableId, n] of this.deps.eligibleCounts()) {
-          if (n > 0 && !isSeatMoveDestinationRefused(tableId)) eligible[tableId] = n;
+          if (Number.isFinite(n) && n > 0 && !isSeatMoveDestinationRefused(tableId)) {
+            eligible[tableId] = n;
+          }
         }
 
         summary.rpcs++;
@@ -675,6 +780,19 @@ export class ClusterController {
           p_eligible: eligible,
         });
         if (!passIsCurrent()) return summary;
+        const passMutated = !error && clusterTickMutated(data);
+        if (passMutated) {
+          this.consecutiveIdlePasses = 0;
+          invalidatePloLightningPostHumanDemandCache(supabase);
+          if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+        } else if (
+          !error &&
+          Number((data as Partial<ClusterTickAllResult> | null)?.deferred ?? 0) === 0
+        ) {
+          this.consecutiveIdlePasses = Math.min(8, this.consecutiveIdlePasses + 1);
+        } else {
+          this.consecutiveIdlePasses = 0;
+        }
         // Every plan this current pass committed reaches its game's feeders
         // now, before the per-game follow-up below awaits anything
         // (seatBoundarySignals). A fenced pass signals nothing; its committed

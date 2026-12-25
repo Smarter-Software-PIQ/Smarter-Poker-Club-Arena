@@ -6,7 +6,18 @@ import {
   type PaidWheelBatch,
   type PendingWheelBatch,
 } from '../services/WheelBatchService';
-import GameLifetimeAverages from '../components/games/GameLifetimeAverages';
+import GameStanding from '../components/games/GameStanding';
+import UnplayedGameNotice from '../components/games/UnplayedGameNotice';
+import { useSelfHeal, HEAL_RELOAD_AFTER } from '../hooks/useSelfHeal';
+import {
+  mustPlayHold,
+  awardUnplayable,
+  PLAY_TO_CONTINUE,
+  RESUMING_TITLE,
+  RESUMING_DETAIL,
+  UNREACHABLE_DETAIL,
+  SAVED_DETAIL,
+} from '../utils/diamondSpinsHold';
 import { diamondGameTitle } from '../utils/diamondGameTitles';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
 import BonusReplayLibrary from '../components/games/BonusReplayLibrary';
@@ -31,7 +42,12 @@ import {
   type WheelRunSummaryData,
 } from '../components/wheel/WheelRunPanels';
 import { SpadeConsole } from '../components/console/SpadeConsole';
-import { WheelCabinet, WheelEntry, WheelPrizeGallery } from '../components/wheel/WheelCabinet';
+import {
+  WheelCabinet,
+  WheelEntry,
+  evenEntry,
+  WheelPrizeGallery,
+} from '../components/wheel/WheelCabinet';
 import { validSpinAmount } from '../utils/bonusGameBudget';
 import { useMeasuredWidth } from '../hooks/useMeasuredWidth';
 import DiamondWheelService, {
@@ -64,6 +80,7 @@ import { tallyWheelRun, wheelRunSoFar, type WheelRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { preloadDiamondGame } from '../utils/diamondGamePreload';
 import { reportError } from '../utils/errorReporter';
+import { ceilingLabel } from '../utils/sealedGame';
 import { triggerHaptic } from '../services/HapticService';
 import FloorFeed from '../components/games/FloorFeed';
 import { useGameFloor } from '../hooks/useGameFloor';
@@ -89,7 +106,7 @@ function prizeLabel(seg: WheelSpinResult['outcome']): string {
 
 function outcomeHeadline(result: WheelSpinResult): string {
   const o = result.secondary?.outcome ?? result.outcome;
-  if (o.kind === 'nothing') return 'No Prize This Spin';
+  if (o.kind === 'nothing' || o.amount === 0) return 'No Prize This Spin';
   return result.welcome ? `Welcome Spin: You Won ${prizeLabel(o)}` : `You Won ${prizeLabel(o)}`;
 }
 
@@ -113,7 +130,7 @@ const MAX_CLIENT_SEED = 64;
 function hasVariableEntry(
   version: WheelState['contract_version']
 ): version is WheelContractVersion {
-  return version === 2 || version === 3 || version === 4 || version === 5 || version === 6;
+  return version !== undefined && version >= 2;
 }
 
 /**
@@ -161,7 +178,6 @@ const AUTO_PAUSE_MS = 1200;
  * again. The saved spin is sent again the next time the wheel opens.
  */
 const RECEIPT_TRIES = 3;
-const SPIN_SAVED = 'Your Last Spin Is Saved For The Next Time The Wheel Opens';
 
 export default function DiamondWheelPage() {
   const { clubId: routeClubId } = useParams();
@@ -225,6 +241,15 @@ export default function DiamondWheelPage() {
   const [loadTry, setLoadTry] = useState(0);
   const [prepareFailures, setPrepareFailures] = useState(0);
   const [bonusFailures, setBonusFailures] = useState(0);
+  // A read of the wheel that a finished action needed and did not get (after a
+  // prize claim, a refused close, a stopped receipt). The page reads again by
+  // itself on the same schedule; nobody is told to reload for a balance.
+  const [stateFailures, setStateFailures] = useState(0);
+  // Opening the next saved prize of a paid run failed before the server
+  // answered. The page opens it again by itself.
+  const [batchPlayFailures, setBatchPlayFailures] = useState(0);
+  // A paid run the server still holds could not be read back. Read again.
+  const [resumeFailures, setResumeFailures] = useState(0);
   /* The face on the rim. It lags the offer by one spin on purpose: after the
      welcome spin lands, the prize it landed on stays under the pointer until
      the next spin starts, and only then does the paid table come round. */
@@ -259,6 +284,7 @@ export default function DiamondWheelPage() {
   const [lastResult, setLastResult] = useState<WheelSpinResult | null>(null);
   const [spinKey, setSpinKey] = useState(0);
   const [history, setHistory] = useState<WheelSpinResult[]>([]);
+  const [unreadSpins, setUnreadSpins] = useState(0);
   const [verdict, setVerdict] = useState<WheelFairnessVerdict | null>(null);
   const [verifying, setVerifying] = useState(false);
   /**
@@ -363,8 +389,15 @@ export default function DiamondWheelPage() {
            wheel_free_spins and a merge; that table has not been written to
            since the welcome spin moved onto the real wheel, so the second read
            was a round trip for an empty array on every load. */
-        const spins = await DiamondWheelService.history(uuid, 25);
-        if (live() && scopeRef.current === scope) setHistory(spins);
+        let unread = 0;
+        const spins = await DiamondWheelService.history(uuid, 25, (error) => {
+          unread += 1;
+          reportError(error, 'DiamondWheelPage.historyRow');
+        });
+        if (live() && scopeRef.current === scope) {
+          setHistory(spins);
+          setUnreadSpins(unread);
+        }
       } catch (err) {
         reportError(err, 'DiamondWheelPage.history');
       }
@@ -604,6 +637,13 @@ export default function DiamondWheelPage() {
     freshCommit,
   ]);
 
+  // Contract 7 takes even entries. An amount remembered from before it is moved
+  // once, when the wheel says so: 25 to the 20 button, never up to a dearer one.
+  const entryStep = state?.entry_step ?? 1;
+  useEffect(() => {
+    if (entryStep === 2) setEntryDiamonds(evenEntry);
+  }, [entryStep]);
+
   const segments: WheelSegment[] = state?.segments ?? [];
   const welcomeSegments: WheelSegment[] = welcome?.segments ?? [];
   /* The odds follow the offer; the rim follows the last spin (see `face`). */
@@ -639,7 +679,7 @@ export default function DiamondWheelPage() {
     // Receipt recovery must work even if the host has since closed. A saved spin
     // whose receipt would not verify holds the wheel until its next visit: a new
     // wager would take the one place that spin is saved.
-    if (recovery) return recoveryStopped ? SPIN_SAVED : null;
+    if (recovery) return recoveryStopped ? 'Resuming Your Last Spin' : null;
     if (runBusy) return runBusy === 'begin' ? 'Setting Up Your Run' : 'Closing Your Run';
     /* The server accepts a run's spins while its games wait unplayed (R18); a
        run that is open at the server but not here is the player's to resume
@@ -652,6 +692,7 @@ export default function DiamondWheelPage() {
       return 'Pick Your Diamond Card Before Another Spin';
     if (preparationError) return preparationError;
     if (!validSpinAmount(price)) return 'Choose A Positive Whole Number Of Diamonds';
+    if (price % (state.entry_step ?? 1) !== 0) return 'Choose An Even Number Of Diamonds';
     // ref-read-in-memo: quotedEntry is written with setState(next) in the same tick, and state and price are deps
     if (quoting || (hasVariableEntry(state.contract_version) && quotedEntry.current !== price))
       return 'Checking Your Spin';
@@ -737,7 +778,12 @@ export default function DiamondWheelPage() {
             paidBatch.current = null;
             setBatchOffer(null);
           }
-        } else toast.error(closed.error || 'The Run Could Not Be Closed');
+        } else {
+          // An answer, not a lost one: say it, and read the wheel again so the
+          // run on screen is the run the server holds.
+          toast.error(closed.error || 'The Run Could Not Be Closed');
+          setStateFailures((count) => Math.max(count, 1));
+        }
       } catch (err) {
         reportError(err, 'DiamondWheelPage.runEnd');
         if (live() && scopeRef.current === scope) {
@@ -836,11 +882,12 @@ export default function DiamondWheelPage() {
       for (const receipt of batch.receipts.slice(0, request.presented))
         run = tallyWheelRun(run, receipt, prizeLabel);
       setAutoRun(run);
+      setResumeFailures(0);
     } catch (error) {
       reportError(error, 'DiamondWheelPage.resumePaidRun');
-      if (live() && scopeRef.current === scope) {
-        toast.error(error instanceof Error ? error.message : 'Your Paid Run Could Not Be Loaded');
-      }
+      // The run is the server's and it is still open: the page reads it back
+      // again by itself instead of leaving the player with a toast.
+      if (live() && scopeRef.current === scope) setResumeFailures((count) => count + 1);
     } finally {
       if (live() && scopeRef.current === scope) {
         runBusyRef.current = false;
@@ -856,7 +903,6 @@ export default function DiamondWheelPage() {
     spinning,
     recovery,
     freeMode,
-    toast,
     live,
   ]);
 
@@ -1042,10 +1088,10 @@ export default function DiamondWheelPage() {
             setSettleAttempts((count) => count + 1);
             if (!resend) toast.error('The Spin Is Not Confirmed Yet. Recovering Its Receipt');
           } else {
-            toast.info(SPIN_SAVED);
-            void loadState(clubUuid).catch((error) =>
-              reportError(error, 'DiamondWheelPage.receiptHeld')
-            );
+            // Nothing more is sent from this document. The page mends it by
+            // itself (useSelfHeal below): it refreshes once, which brings a
+            // newer build and replays the saved spin against its own ticket.
+            setStateFailures((count) => Math.max(count, 1));
           }
         } else {
           // No answer at all. The saved request stays; useAutoSettle resends it.
@@ -1086,18 +1132,24 @@ export default function DiamondWheelPage() {
   const openBonus = useCallback(
     (award: WheelBonusAward) => {
       const awardId = encodeURIComponent(award.id);
+      // Playing the game is the one way on from a held wheel, so the hold lets
+      // go for exactly this step; the game page holds from its first paint.
+      const go = (to: string) => {
+        releaseHold.current?.();
+        navigate(to);
+      };
       switch (award.game) {
         case 'plinko':
-          navigate(`/clubs/${routeClubId}/plinko?wheelAward=${awardId}`);
+          go(`/clubs/${routeClubId}/plinko?wheelAward=${awardId}`);
           break;
         case 'crash':
-          navigate(`/clubs/${routeClubId}/crash?wheelAward=${awardId}`);
+          go(`/clubs/${routeClubId}/crash?wheelAward=${awardId}`);
           break;
         case 'crossing':
-          navigate(`/clubs/${routeClubId}/crossing?wheelAward=${awardId}`);
+          go(`/clubs/${routeClubId}/crossing?wheelAward=${awardId}`);
           break;
         case 'mines':
-          navigate(`/clubs/${routeClubId}/mines?wheelAward=${awardId}`);
+          go(`/clubs/${routeClubId}/mines?wheelAward=${awardId}`);
           break;
         default: {
           // A game this build cannot route: a newer server-side game or a
@@ -1153,29 +1205,123 @@ export default function DiamondWheelPage() {
       setBatchOffer(null);
       if (card && (!game || (card.won_order ?? 0) <= (game.won_order ?? 0))) setCardAward(card);
       else if (game) openBonus(game);
+      setBatchPlayFailures(0);
     } catch (error) {
       reportError(error, 'DiamondWheelPage.playBatchPrize');
-      if (live() && scopeRef.current === scope)
-        toast.error(
-          error instanceof Error ? error.message : 'Your Saved Prize Could Not Be Opened'
-        );
+      // The prize is saved at the server. The page opens it again by itself.
+      if (live() && scopeRef.current === scope) setBatchPlayFailures((count) => count + 1);
     } finally {
       if (live() && scopeRef.current === scope) {
         runBusyRef.current = false;
         setRunBusy(false);
       }
     }
-  }, [clubUuid, spinning, pending, loadState, live, openBonus, toast]);
+  }, [clubUuid, spinning, pending, loadState, live, openBonus]);
 
-  // Money in flight holds the page. A saved spin the page has stopped sending
-  // does not: it waits for the next visit, and the player is free to go.
-  const releaseNavigation = useLiveBonusGuard(
-    spinning ||
+  // The reads above that a finished action still owes, on the page's schedule.
+  useAutoSettle(stateFailures > 0 && Boolean(clubUuid) && !loading, stateFailures, async () => {
+    if (!clubUuid) return true;
+    try {
+      await loadState(clubUuid);
+      if (live()) setStateFailures(0);
+    } catch (error) {
+      reportError(error, 'DiamondWheelPage.reread');
+      // A receipt or a pick the page stopped sending stays owed until the
+      // refresh below has run; a plain read that fails is simply read again.
+      if (live()) setStateFailures((count) => count + 1);
+    }
+    return true;
+  });
+  const playNextBatchPrizeRef = useRef(playNextBatchPrize);
+  playNextBatchPrizeRef.current = playNextBatchPrize;
+  useAutoSettle(batchPlayFailures > 0, batchPlayFailures, async () => {
+    if (runBusyRef.current) return false;
+    // The run was put away meanwhile: nothing is left to open or to resume.
+    if (!paidRequest.current) {
+      setBatchPlayFailures(0);
+      return true;
+    }
+    await playNextBatchPrizeRef.current();
+    return true;
+  });
+  const resumeRunRef = useRef(resumeRun);
+  resumeRunRef.current = resumeRun;
+  useAutoSettle(resumeFailures > 0, resumeFailures, async () => {
+    if (runBusyRef.current) return false;
+    // The server closed the run meanwhile: there is nothing to read back.
+    if (!state?.auto_run) {
+      setResumeFailures(0);
+      return true;
+    }
+    await resumeRunRef.current();
+    return true;
+  });
+
+  // A WON PRIZE IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22:
+  // "just don't give them the option to not play, they have to play the game
+  // in order to leave the page"). The server's own list says what is owed: a
+  // bonus game not yet played, or three cards not yet picked. While one is,
+  // the wheel holds its exits and Play Game is the way on. It lets go when the
+  // prize cannot be played right now (the maintenance break, or a game its own
+  // page found closed), and when the page has refreshed itself and still
+  // cannot reach the wheel: a player is never trapped on a game that cannot
+  // start. Money in flight holds as it always did.
+  const owedGame = state?.pending_awards?.[0] ?? null;
+  const owedCard = state?.pending_cards?.[0] ?? cardAward;
+  const prizeOwed = Boolean(owedGame || owedCard);
+  const prizePaused =
+    prizeOwed && (Boolean(state?.frozen) || (!owedCard && awardUnplayable(owedGame?.id)));
+  const releaseHold = useRef<(() => void) | undefined>(undefined);
+  const heal = useSelfHeal(
+    `wheel:${routeClubId ?? ''}`,
+    Math.max(
+      loadFailures,
+      prepareFailures,
+      bonusFailures,
+      settleAttempts,
+      closeFailures,
+      stateFailures,
+      batchPlayFailures,
+      resumeFailures,
+      recoveryStopped || cardHeld ? HEAL_RELOAD_AFTER : 0
+    ),
+    () => releaseHold.current?.()
+  );
+  const holding = mustPlayHold({
+    inFlight:
+      spinning ||
       Boolean(pending) ||
       (Boolean(recovery) && !recoveryStopped) ||
       (Boolean(cardSending) && !cardHeld),
-    () => toast.error('Wait For Your Spin To Finish.')
+    owed: prizeOwed,
+    cannotPlay: prizePaused,
+    unreachable: heal.unreachable,
+  });
+  const releaseNavigation = useLiveBonusGuard(holding, () =>
+    toast.error(prizeOwed ? PLAY_TO_CONTINUE : 'Wait For Your Spin To Finish.')
   );
+  releaseHold.current = releaseNavigation;
+  // What the wheel says while it looks after itself, laid over the wheel.
+  const standing =
+    spinning || pending
+      ? null
+      : heal.unreachable
+        ? {
+            tone: 'paused' as const,
+            title: 'Cannot Be Reached Right Now',
+            detail: UNREACHABLE_DETAIL,
+          }
+        : prizePaused
+          ? {
+              tone: 'paused' as const,
+              title: state?.frozen
+                ? 'Paused For The Maintenance Break'
+                : 'Your Game Cannot Be Played Right Now',
+              detail: SAVED_DETAIL,
+            }
+          : recovering || recoveryStopped || cardHeld || heal.resuming
+            ? { tone: 'resuming' as const, title: RESUMING_TITLE, detail: RESUMING_DETAIL }
+            : null;
 
   const handleLanded = useCallback(() => {
     if (!pending) return;
@@ -1452,9 +1598,16 @@ export default function DiamondWheelPage() {
     await loadDailyBonus(clubUuid);
     return true;
   });
-  // Games paused by the platform come back by themselves after the break.
+  // Games paused by the platform come back by themselves after the break, and
+  // so does a prize whose own game was closed, and a wheel the page could not
+  // reach: each is read again until it can be played.
   useStandingRefresh(
-    Boolean(state?.frozen) && !spinning && !pending && !recovery && !preparing && !loading,
+    (Boolean(state?.frozen) || prizePaused || heal.unreachable) &&
+      !spinning &&
+      !pending &&
+      (!recovery || recoveryStopped) &&
+      !preparing &&
+      !loading,
     () => {
       if (clubUuid && !busyRef.current && !preparingRef.current) void prepareNextSpin(clubUuid);
     }
@@ -1486,7 +1639,9 @@ export default function DiamondWheelPage() {
   if (loadError || !state) {
     return (
       <div className={`${styles.page} ${styles.fullscreenPage}`}>
-        <LoadingState message={loadError || 'Reconnecting To The Wheel'} />
+        <LoadingState
+          message={heal.unreachable ? UNREACHABLE_DETAIL : loadError || 'Reconnecting To The Wheel'}
+        />
       </div>
     );
   }
@@ -1497,7 +1652,7 @@ export default function DiamondWheelPage() {
     spinning || (recovery && !recovering)
       ? 'Spinning'
       : recoveryStopped
-        ? 'Spin Saved'
+        ? 'Resuming'
         : recovering
           ? 'Recovering Spin'
           : dailyBonusMode && !spinning
@@ -1598,6 +1753,9 @@ export default function DiamondWheelPage() {
             <p role="status">Recovering Your Previous Spin.</p>
           ) : lastResult && !spinning ? (
             <p role="status">{outcomeHeadline(lastResult)}</p>
+          ) : state.headline_cents && !spinning ? (
+            // Printed only while the server would seal every game at it right now.
+            <p data-headline="">{`Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}`}</p>
           ) : null
         }
         setup={
@@ -1614,9 +1772,12 @@ export default function DiamondWheelPage() {
                   try {
                     const paid = await DiamondWheelService.claimChipPrize(clubUuid, claim.key);
                     toast.success(`${paid} Chips Credited To Your Club Balance`);
-                    await loadState(clubUuid).catch(() =>
-                      toast.error('Reload Diamond Spins To Refresh Your Balance')
-                    );
+                    // The prize is paid. A balance read that fails is read
+                    // again by the page; nobody is told to reload for it.
+                    await loadState(clubUuid).catch((error) => {
+                      reportError(error, 'DiamondWheelPage.claimReread');
+                      setStateFailures((count) => Math.max(count, 1));
+                    });
                   } catch (error) {
                     toast.error(
                       error instanceof Error ? error.message : 'Your Prize Is Still Reserved'
@@ -1710,6 +1871,7 @@ export default function DiamondWheelPage() {
             <WheelEntry
               value={freeMode ? 100 : entryDiamonds}
               availableDiamonds={freeMode ? undefined : player?.spendable}
+              step={entryStep}
               disabled={freeMode || spinning || running || Boolean(recovery)}
               onChange={(amount) => {
                 setEntryDiamonds(amount);
@@ -1746,6 +1908,9 @@ export default function DiamondWheelPage() {
         }
       >
         <div className={wheelStyles.stage} ref={stageRef}>
+          {standing && <GameStanding {...standing} />}
+          {/* Laid over the wheel, so the cabinet under it keeps its one screen. */}
+          <UnplayedGameNotice clubId={clubUuid} floating />
           <WheelExperience
             receipt={pending}
             segments={rim}
@@ -1789,7 +1954,7 @@ export default function DiamondWheelPage() {
             onClose={() => setBatchOffer(null)}
             eyebrow={diamondGameTitle(batchOffer.game, batchOffer.boost_multiplier)}
             plates={{
-              secondary: { label: 'Not Now', onClick: () => setBatchOffer(null) },
+              secondary: { label: 'Keep Spinning', onClick: () => setBatchOffer(null) },
               primary: {
                 label: 'Play Next Saved Game',
                 onClick: () => void playNextBatchPrize(),
@@ -1820,16 +1985,18 @@ export default function DiamondWheelPage() {
         className={wheelStyles.details}
         size="large"
       >
-        <GameLifetimeAverages clubId={clubUuid} />
-        <DiamondSpinsTabs clubId={routeClubId ?? ''} />
-        <button
-          type="button"
-          className={styles.back}
-          disabled={spinning || Boolean(recovery)}
-          onClick={() => navigate('/bonuses')}
-        >
-          Daily Bonus Rewards
-        </button>
+        {/* No exit is printed while a prize is owed or a spin is in flight. */}
+        {!holding && <DiamondSpinsTabs clubId={routeClubId ?? ''} />}
+        {!holding && (
+          <button
+            type="button"
+            className={styles.back}
+            disabled={spinning || Boolean(recovery)}
+            onClick={() => navigate('/bonuses')}
+          >
+            Daily Bonus Rewards
+          </button>
+        )}
         {lastResult && !spinning ? (
           <div className={styles.readout} role="status">
             <span className="sc-label sc-ink--blue">
@@ -1856,13 +2023,7 @@ export default function DiamondWheelPage() {
                     ? 'One Claimed Bonus Spin. 100 Diamond Value, No Diamonds Taken From You.'
                     : welcomeMode
                       ? `Your Welcome Spin, On The Club. A ${price.toLocaleString()} Diamond Spin On The Same Wheel, At No Cost To You, Once.`
-                      : `Spin ${price.toLocaleString()} Diamonds.${hasVariableEntry(state.contract_version) ? ' Every Spin Wins A Prize.' : ' Explore The Prizes Below.'}${welcomeNote}`}
-          </p>
-        )}
-        {(state.contract_version === 5 || state.contract_version === 6) && !freeMode && (
-          <p className="sc-copy">
-            Each Paid Spin Has A 25% Chance Of A Bonus Game, Including Super Games. Games Can Arrive
-            Back To Back Or After Longer Gaps. There Is No Every-Fourth-Spin Guarantee.
+                      : `Spin ${price.toLocaleString()} Diamonds.${hasVariableEntry(state.contract_version) ? ` Every Spin Wins A Prize.${state.headline_cents ? ` Bonus Games Pay Up To ${ceilingLabel(state.headline_cents)}.` : ''}` : ' Explore The Prizes Below.'}${welcomeNote}`}
           </p>
         )}
         <div>
@@ -1959,6 +2120,7 @@ export default function DiamondWheelPage() {
         </SpadeConsole>
 
         <FloorFeed
+          bigWins={state.contract_version === 7}
           wins={floor?.wins ?? []}
           game="wheel"
           eyebrow="The Floor"
@@ -1969,7 +2131,15 @@ export default function DiamondWheelPage() {
         {clubUuid && <BonusReplayLibrary clubId={clubUuid} />}
 
         <SpadeConsole eyebrow="Your Spins" title="History" foot="foot">
-          {history.length === 0 ? (
+          {unreadSpins > 0 ? (
+            <p className="sc-copy sc-copy--center sc-ink--muted">
+              {unreadSpins === 1
+                ? 'One Spin Could Not Be Shown And Has Been Reported.'
+                : `${unreadSpins} Spins Could Not Be Shown And Have Been Reported.`}{' '}
+              What It Paid Is In Your Wallet.
+            </p>
+          ) : null}
+          {history.length === 0 && unreadSpins === 0 ? (
             <p className="sc-copy sc-copy--center sc-ink--muted">No Spins Yet.</p>
           ) : (
             <div className={`${styles.rows} ${styles.rowsCompact}`}>

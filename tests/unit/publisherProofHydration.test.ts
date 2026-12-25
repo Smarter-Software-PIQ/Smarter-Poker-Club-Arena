@@ -161,7 +161,7 @@ it('reads one physical receipt ZIP without extracting archive paths and refuses 
     const executable = join(directory, 'gh');
     writeFileSync(
       executable,
-      `#!${process.execPath}\nconst fs=require('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, 'args.json'))},JSON.stringify(process.argv.slice(2)));process.stdout.write(fs.readFileSync(${JSON.stringify(archive)}));\n`
+      `#!${process.execPath}\nconst fs=process.getBuiltinModule('node:fs');fs.writeFileSync(${JSON.stringify(join(directory, 'args.json'))},JSON.stringify(process.argv.slice(2)));process.stdout.write(fs.readFileSync(${JSON.stringify(archive)}));\n`
     );
     chmodSync(executable, 0o700);
     process.env.PATH = `${directory}:${originalPath}`;

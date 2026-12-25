@@ -44,17 +44,28 @@ WITH k AS (
          2200 AS showdown_read_max_ms, 1500 AS winning_cards_extra_ms,
          2000 AS all_in_showdown_extra_ms, 900 AS pot_award_stagger_ms,
          1500 AS next_hand_rest_ms, 250 AS engine_between_hands_budget_ms,
-         5000 AS rebuy_pause_max_ms, 30000 AS rit_reveal_max_ms
+         5000 AS rebuy_pause_max_ms, 30000 AS rit_reveal_max_ms, 60000 AS rule_hold_max_ms
 ),
 h AS (
-  SELECT hh.id, hh.table_id, hh.tournament_id, hh.tournament_id IS NOT NULL AS tournament,
-         hh.ended_at, hh.actions, hh.players, hh.pots, hh.rit_boards,
-         CASE WHEN jsonb_typeof(hh.showdown) = 'array' THEN hh.showdown ELSE '[]'::jsonb END AS shown,
-         lead(hh.started_at) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_start,
-         lead(hh.cadence) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_cadence
-  FROM hand_history hh
-  WHERE hh.started_at > now() - interval '60 minutes' -- the window to grade
-    AND NOT EXISTS (SELECT 1 FROM lightning_hand lh WHERE lh.hand_history_id = hh.id)
+  SELECT hh_pair.id, hh_pair.table_id, hh_pair.tournament_id, hh_pair.tournament_id IS NOT NULL AS tournament,
+         GREATEST(hh_pair.ended_at, COALESCE(br.last_break_ended_at, hh_pair.ended_at)) AS ended_at,
+         hh_pair.actions, hh_pair.players, hh_pair.pots, hh_pair.rit_boards,
+         CASE WHEN jsonb_typeof(hh_pair.showdown) = 'array' THEN hh_pair.showdown ELSE '[]'::jsonb END AS shown,
+         hh_pair.next_start,
+         hh_pair.next_cadence
+  FROM (
+    SELECT hh.*,
+           lead(hh.started_at) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_start,
+           lead(hh.cadence) OVER (PARTITION BY hh.table_id ORDER BY hh.started_at) AS next_cadence
+    FROM hand_history hh
+    WHERE hh.started_at > now() - interval '60 minutes' -- the window to grade
+      AND NOT EXISTS (SELECT 1 FROM lightning_hand lh WHERE lh.hand_history_id = hh.id)
+  ) hh_pair
+  LEFT JOIN public.ca_tournament_break_resumptions br
+    ON br.tournament_id = hh_pair.tournament_id
+   AND br.last_break_ended_at > hh_pair.ended_at
+   AND br.last_break_ended_at <= hh_pair.next_start
+   AND br.last_break_ended_at <= hh_pair.ended_at + interval '15 minutes'
 ),
 s AS (
   SELECT h.*, extract(epoch FROM h.next_start - h.ended_at) * 1000 AS gap_ms,
@@ -76,6 +87,15 @@ s AS (
                        WHERE coalesce((aw->>'amount')::numeric, 0) > 0)) AS award_groups,
          EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) pl
                  WHERE coalesce((pl->>'stack')::numeric, 1) = 0) AS someone_busted,
+         CASE WHEN jsonb_typeof(h.next_cadence) = 'object'
+                   AND h.next_cadence->>'rule_hold_kind' IN ('addon_break', 'scheduled_break', 'hand_for_hand', 'final_table_redraw')
+                   AND coalesce(h.next_cadence->>'rule_hold_ms', '') ~ '^[0-9]+(\.[0-9]+)?$'
+              THEN (h.next_cadence->>'rule_hold_ms')::numeric
+              WHEN jsonb_typeof(h.next_cadence) = 'object'
+                   AND h.next_cadence->>'rule_hold_kind' = 'mystery_bounty_hold'
+                   AND coalesce(h.next_cadence->>'rule_hold_ms', '') ~ '^[0-9]+(\.[0-9]+)?$'
+              THEN least(15000::numeric, (h.next_cadence->>'rule_hold_ms')::numeric)
+              ELSE 0 END AS rule_hold_ms,
          (jsonb_typeof(h.next_cadence) = 'object'
           AND (h.next_cadence->>'hold_ms') ~ '^\d+(\.\d+)?$'
           AND (h.next_cadence->>'rest_ms') ~ '^\d+(\.\d+)?$'
@@ -88,6 +108,10 @@ s AS (
   FROM h
   WHERE h.next_start IS NOT NULL AND h.next_start > h.ended_at
     AND h.next_start - h.ended_at < interval '60 seconds'
+    AND NOT EXISTS (SELECT 1 FROM engine_maintenance_break_log b
+                     WHERE b.break_started_at < h.next_start
+                       AND b.break_started_at > h.ended_at - interval '30 minutes'
+                       AND (b.break_ended_at IS NULL OR b.break_ended_at > h.ended_at))
 ),
 shaped AS (
   SELECT s.*,
@@ -122,7 +146,9 @@ shaped AS (
                CASE WHEN NOT s.tournament AND s.someone_busted AND s.has_cadence
                     THEN least(k.rebuy_pause_max_ms, greatest(0, (s.next_cadence->>'rebuy_pause_ms')::numeric))
                     ELSE 0 END)
-    END AS owed_ms,
+    END
+    + CASE WHEN NOT s.tournament THEN 0
+           ELSE least(k.rule_hold_max_ms, greatest(0, coalesce(s.rule_hold_ms, 0))) END AS owed_ms,
     k.engine_between_hands_budget_ms AS budget_ms
   FROM s CROSS JOIN k
 )

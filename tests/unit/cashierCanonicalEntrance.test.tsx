@@ -149,7 +149,13 @@ beforeEach(() => {
       columns = value;
       return q;
     };
+    let statuses: string[] | undefined;
+    q.in = (key: string, values: string[]) => {
+      if (key === 'status') statuses = values;
+      return q;
+    };
     q.eq = (key: string, value: string) => {
+      if (key === 'status') statuses = [value];
       if (key === 'club_id' && table === 'club_members') fixture.reads.push(value);
       return q;
     };
@@ -172,7 +178,7 @@ beforeEach(() => {
           table === 'club_members' && columns.includes('clubs:club_id')
             ? [{ club_id: fixture.club, role: fixture.role, chip_balance: 250, clubs: club }]
             : table === 'tournament_tickets'
-              ? fixture.tickets
+              ? fixture.tickets.filter((t) => !statuses || statuses.includes(String(t.status)))
               : [],
         error: null,
         count: table === 'tournament_tickets' ? fixture.tickets.length : 0,
@@ -420,6 +426,33 @@ describe('one mounted club cashier', () => {
     } finally {
       queue.mockRestore();
     }
+  });
+
+  it('keeps roster filters, wallet access and return to players on the primary controls', async () => {
+    fixture.role = 'owner';
+    mount('/clubs/' + fixture.club + '/cashier');
+    const actions = within(await screen.findByRole('group', { name: 'Wallet Actions' }));
+    const players = actions.getByRole('button', { name: 'Players' });
+    const balances = actions.getByRole('button', { name: 'Wallet Balances' });
+    expect(players).toHaveAttribute('aria-pressed', 'true');
+    expect(balances).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(balances);
+    expect(balances).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('region', { name: 'My Wallets' })).toHaveLength(1);
+    fireEvent.click(balances);
+    const filters = screen.getByRole('button', { name: 'Filters' });
+    const sorts = document.getElementById(filters.getAttribute('aria-controls')!);
+    expect(sorts).toHaveAttribute('hidden');
+    fireEvent.click(filters);
+    expect(sorts).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('combobox', { name: 'Filter Roster By Role' })).toBeVisible();
+    fireEvent.click(actions.getByRole('button', { name: 'History' }));
+    expect(players).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(players);
+    expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
   });
 
   it('keeps one reconciliation action and one receipt reader while switching cashier tabs', async () => {

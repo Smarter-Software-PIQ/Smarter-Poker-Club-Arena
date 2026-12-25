@@ -1,0 +1,14 @@
+scripts/ci/fixtures/final-two-unsettled-bounty-preimage.sql
+scripts/ci/fixtures/lightning-original-funding-owner-native.py
+scripts/ci/fixtures/roster-tournament-fee-window/authority.json
+scripts/ci/fixtures/tournament-abort/original-refund-before-owner-deletion.sql
+scripts/ci/mtt_isolation_results.py
+scripts/qualification/fixtures/spin-history-retention/provider-check.sql
+scripts/qualification/spin-expiry-business-races.py
+scripts/qualification/spin-expiry-business-state.sql
+supabase/migrations/20260922194123_diamond_wheel_v4_draws_a_different_prize_every_time_and_diam.sql
+supabase/migrations/20260927050525_bbj_facts_use_a_covering_contribution_index.sql
+supabase/migrations/20261013151435_hand_history_pruning_yields_before_maintenance_thaw.sql
+tests/fixtures/credit-invoice-generation/regression.sql
+tests/fixtures/member-rakeback/bootstrap.sql
+tests/fixtures/union-ops-financial-admin/bootstrap.sql

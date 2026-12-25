@@ -187,6 +187,8 @@ function isShallow() {
   }
 }
 
+let deepened = false;
+
 for (const entry of pinned) {
   const sha = String(entry?.sha ?? '').trim();
   if (!sha) continue;
@@ -218,13 +220,18 @@ for (const entry of pinned) {
   // had never left main. Every agent working from a shallow checkout - which is
   // most of them, and CI - would hit this.
   //
-  // So: deepen once, and re-ask. A guard that cries wolf gets switched off,
-  // which is how you lose the work for real.
+  // So: deepen once per invocation, and re-ask. Running `git fetch --deepen 250`
+  // inside the loop without a guard caused N separate network fetches on fresh
+  // shallow worktrees when multiple pinned commits sat beyond the shallow cut.
   if (isShallow()) {
-    try {
-      execSync('git fetch --quiet --deepen 250 origin', { stdio: 'ignore' });
-    } catch {
-      /* offline or no remote: fall through, we will classify as unverifiable */
+    if (!deepened) {
+      deepened = true;
+      try {
+        execSync('git fetch --quiet --deepen 250 origin', { stdio: 'ignore' });
+      } catch {
+        /* offline or no remote: fall through, we will classify as unverifiable */
+      }
+      _recent = null;
     }
     try {
       execSync(`git merge-base --is-ancestor ${sha} HEAD`, { stdio: 'ignore' });

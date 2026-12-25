@@ -27,6 +27,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
+import { wagerGroups } from './wagerGroups';
 import { buildSeatScene } from './buildScene.mjs';
 import type { SeatScene } from './scene';
 
@@ -92,10 +93,16 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.addInitScript((s) => {
+  await traceLongTasks(page);
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
+  // The offline document has no scripts until the bundle below. Bind one
+  // scene to this document only. Init scripts accumulate across cold mounts
+  // and their relative order cannot select the newest chair reliably.
+  await page.evaluate((s) => {
     (window as unknown as { __SEAT_SCENE: unknown }).__SEAT_SCENE = s;
+    const w = window as unknown as { __toasts: string[] };
     // Every toast ever shown: they leave the DOM after four seconds.
-    (window as unknown as { __toasts: string[] }).__toasts = [];
+    w.__toasts = [];
     new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.addedNodes)
@@ -109,7 +116,6 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
               );
     }).observe(document, { childList: true, subtree: true });
   }, scene);
-  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ content: bundle.js });
   await page.locator('.seat').first().waitFor();
   await page.evaluate(async () => {
@@ -118,9 +124,95 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
       Array.from(document.images).map((img) => img.decode().catch(() => undefined))
     );
   });
-  await settle(page);
+  await settle(page, 8000, errors);
   return errors;
 }
+
+/* LONG TASKS ARE NAMED, NOT GUESSED (2026-12-17). On a loaded WebKit runner
+   the table's own placement pass held this page's main thread long enough
+   that settle() could not run its passes (see the budget note in settle).
+   A page that busy cannot answer an evaluate, so the page reports each long
+   callback itself, as it ends, on the console: which kind of callback, how
+   long, and the first characters of its source (the bundle is not minified,
+   so that names the function). A settle that fails, or a page that stops
+   answering, prints the most recent ones. */
+const LONG_TASK_MS = 200;
+const longTasks = new WeakMap<Page, string[]>();
+async function traceLongTasks(page: Page) {
+  if (longTasks.has(page)) return;
+  const seen: string[] = [];
+  longTasks.set(page, seen);
+  page.on('console', (message) => {
+    const text = message.text();
+    if (text.startsWith('[long-task] ')) seen.push(text.slice(12));
+    if (seen.length > 200) seen.splice(0, seen.length - 200);
+  });
+  await page.addInitScript((limit) => {
+    const w = window as unknown as { __longTaskTrace?: boolean };
+    if (w.__longTaskTrace) return;
+    w.__longTaskTrace = true;
+    const name = (fn: unknown) =>
+      typeof fn === 'function'
+        ? (fn.name || String(fn)).replace(/\s+/g, ' ').slice(0, 90)
+        : String(fn).slice(0, 40);
+    const timed =
+      <A extends unknown[]>(kind: string, fn: (...args: A) => unknown) =>
+      (...args: A) => {
+        const start = performance.now();
+        try {
+          return fn(...args);
+        } finally {
+          const ms = performance.now() - start;
+          if (ms >= limit)
+            console.log(
+              `[long-task] ${kind} ${Math.round(ms)}ms at ${Math.round(start)}: ${name(fn)}`
+            );
+        }
+      };
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf(timed('frame', cb));
+    const timeout = window.setTimeout.bind(window) as (...a: unknown[]) => number;
+    (window as unknown as { setTimeout: unknown }).setTimeout = (cb: unknown, ...rest: unknown[]) =>
+      timeout(typeof cb === 'function' ? timed('timer', cb as () => unknown) : cb, ...rest);
+    /* Frames themselves: the table lays out, and sizes its portraits, in
+       animation frames. A page that is idle but gets no frames looks exactly
+       like a scene that never settles (CI, 2026-12-17: portraits never sized
+       in 20 s with no long task at all), so a stall of frames is reported
+       too, with the page's visibility, when it starts and when it ends. */
+    let lastFrame = performance.now();
+    let stalled = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (stalled)
+        console.log(
+          `[long-task] frames resumed after ${Math.round(now - lastFrame)}ms (visibility ${document.visibilityState})`
+        );
+      stalled = 0;
+      lastFrame = now;
+      raf(tick);
+    };
+    raf(tick);
+    setInterval(() => {
+      const gap = performance.now() - lastFrame;
+      if (gap > 1000 && !stalled) {
+        stalled = gap;
+        console.log(
+          `[long-task] no frame for ${Math.round(gap)}ms at ${Math.round(lastFrame)} (visibility ${document.visibilityState}, focus ${document.hasFocus()})`
+        );
+      }
+    }, 500);
+    for (const key of ['ResizeObserver', 'MutationObserver'] as const) {
+      const Base = window[key] as unknown as new (cb: (...a: unknown[]) => unknown) => object;
+      if (!Base) continue;
+      (window as unknown as Record<string, unknown>)[key] = class extends Base {
+        constructor(cb: (...a: unknown[]) => unknown) {
+          super(timed(key, cb));
+        }
+      };
+    }
+  }, LONG_TASK_MS);
+}
+const recentLongTasks = (page: Page) => (longTasks.get(page) ?? []).slice(-12);
 
 /**
  * Wait until the scene has stopped moving: every finite animation (a deal, a
@@ -132,10 +224,21 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
  */
 /** How long portraits may take to receive their size before motion is judged. */
 const SETTLE_PORTRAIT_BUDGET_MS = 20_000;
+/** A settle pass is two frames plus, while an entrance runs, a 50 ms wait. */
+const SETTLE_PASS_EXPECTED_MS = 250;
+/** The most stall time the motion deadline may move by: three times the
+ * longest measured pass on a loaded WebKit runner (6.8 s, 2026-12-17), so a
+ * mount that meets several placement passes still gets its 8 s of running
+ * time, and a page that stalls without end still fails. */
+const SETTLE_STALL_CREDIT_MS = 20_000;
+/** Beyond the portrait wait, the motion budget and the stall credit: the
+ * passes that finish a quiet run. Two passes of the slowest measured
+ * placement pass (6.8 s) fit in 20 s with room. */
+const SETTLE_ANSWER_MS = SETTLE_PORTRAIT_BUDGET_MS + SETTLE_STALL_CREDIT_MS + 20_000;
 
-export async function settle(page: Page, budgetMs = 8000) {
-  const settled: true | string = await page.evaluate(
-    async ([budget, PORTRAIT_BUDGET_MS]) => {
+export async function settle(page: Page, budgetMs = 8000, pageErrors: string[] = []) {
+  const answer = page.evaluate(
+    async ([budget, PORTRAIT_BUDGET_MS, SETTLE_PASS_EXPECTED, SETTLE_STALL_CREDIT]) => {
       // A frame, or 50 ms where a background page throttles its frames.
       const frame = () =>
         Promise.race([
@@ -205,8 +308,40 @@ export async function settle(page: Page, budgetMs = 8000) {
         return JSON.stringify({
           portraitsNeverSized: unsizedPortraits(),
           withinMs: PORTRAIT_BUDGET_MS,
+          /* Every portrait, the hero's included: the table sizes no opponent
+             until every portrait, the hero's anchor first, is decoded and
+             read (opponentAvatarLayout `prepare`). CI showed all opponents
+             unsized at once with the page idle (2026-12-18), so name each
+             image's state rather than guess which one held the rest. */
+          portraits: Array.from(
+            document.querySelectorAll<HTMLImageElement>('.seat__avatar-img'),
+            (image) => ({
+              seat: image.closest<HTMLElement>('.seat')?.dataset.seatNum,
+              hero: !!image.closest('.seat--hero, .seat-wrapper--hero'),
+              src: (image.currentSrc || image.src).replace(/^.*\/avatars\//, ''),
+              complete: image.complete,
+              natural: image.naturalWidth,
+              loading: image.loading,
+              scale: image
+                .closest<HTMLElement>('.seat__avatar')
+                ?.style.getPropertyValue('--sp-opponent-art-scale'),
+            })
+          ).slice(0, 10),
         });
-      const deadline = performance.now() + budget;
+      let deadline = performance.now() + budget;
+      /* TIME THE PAGE COULD NOT RUN IS NOT TIME THE SCENE SPENT MOVING
+         (2026-12-17). The table lays itself out in animation frames, and on a
+         loaded WebKit runner one placement pass held the page for 4.6 to 6.8
+         s (CSS Beat general shard 9 on b25c92b2: "no frame for 6690ms",
+         "frame 5208ms ... place()"). A scene whose layout pass was still
+         running at 8 s lands a few pixels later and was failed as moving. A
+         settle pass is two frames and needs about 33 to 100 ms, 150 ms with
+         the 50 ms animation wait; whatever a pass takes beyond
+         SETTLE_PASS_EXPECTED_MS is a stall, and the deadline moves by it, up
+         to SETTLE_STALL_CREDIT_MS in all. A scene that keeps moving while
+         the page runs still fails at the 8 s of running time, and a page that
+         stalls past the credit fails naming the stalls. */
+      let stallCreditMs = 0;
       let last = '';
       let quiet = 0;
       /* Why the last quiet run was broken, taken INSIDE the loop. The report
@@ -221,11 +356,38 @@ export async function settle(page: Page, budgetMs = 8000) {
       let shifted: string[] = [];
       const resets = { boxes: 0, animations: 0, portraits: 0, nodesReplaced: 0 };
       let unsizedSeen = 0;
-      while (performance.now() < deadline) {
+      /* THE BUDGET BOUNDS MOTION, NOT OBSERVATION (2026-12-17). A settled
+         verdict needs three passes (one to read, two quiet). The loop used to
+         stop at the deadline whatever the last pass saw, so a page too busy
+         to run three passes in 8 s was reported as "not settled" with nothing
+         moving: resets all zero, moving and shifted empty (CSS Beat general
+         shard 9, WebKit, run of 7f72a09a). The busy page was the table's own
+         placement pass: on the small-desktop nine-seat all-in scene one
+         useProtectedCardLayout pass measured 600 to 900 ms in Chromium on a
+         two-core box and 4.7 to 6.6 s at 8x CPU throttle, almost all of it in
+         the opponent-ring search (jointOpponentShifts, opponentAvatarLayout).
+         WebKit with four workers on a two-core runner stretches it further,
+         and two such passes inside the window leave fewer than three settle
+         passes. So the deadline now decides only a scene that is MOVING when
+         it is reached: if the last pass saw a box change, a running entrance
+         or an unsized portrait, it fails with that evidence. If the last pass
+         saw nothing move, the quiet run is completing and the loop takes the
+         at most two passes it still needs; any motion in them fails at once.
+         No time is added to the budget, and passes / longestPassMs in the
+         report say how busy the page was. */
+      let passes = 0;
+      let longestPassMs = 0;
+      const started = performance.now();
+      for (;;) {
+        const passStart = performance.now();
         const running = finite();
         for (const a of running) blockers.add(describe(a));
         if (running.length) await new Promise((r) => setTimeout(r, 50));
-        await frame();
+        // Layout runs in requestAnimationFrame. Six fallback timers in a
+        // throttled tab used to certify a quiet scene with zero placements.
+        // Require a real frame per sample. SETTLE_ANSWER_MS still bounds
+        // a page whose frames never resume.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         await frame();
         const now = snapshot();
         const nowEls = els();
@@ -250,22 +412,71 @@ export async function settle(page: Page, budgetMs = 8000) {
         }
         if (animating) resets.animations++;
         if (unsized) resets.portraits++;
+        // The first pass has nothing to compare with: it is not motion.
+        const moved = (last !== '' && now !== last) || animating || unsized > 0;
         quiet = now === last && !animating && !unsized ? quiet + 1 : 0;
         last = now;
         lastEls = nowEls;
+        passes++;
+        const passMs = performance.now() - passStart;
+        longestPassMs = Math.max(longestPassMs, passMs);
+        const credit = Math.min(
+          Math.max(0, passMs - SETTLE_PASS_EXPECTED),
+          SETTLE_STALL_CREDIT - stallCreditMs
+        );
+        stallCreditMs += credit;
+        deadline += credit;
         if (quiet >= 2) return true;
+        if (moved && performance.now() >= deadline) break;
       }
       const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
       return JSON.stringify({
+        verdict: 'still moving at the deadline',
         moving: moving.slice(0, 6),
         shifted,
         resets,
         unsizedSeen,
         unsizedPortraits: unsizedPortraits(),
+        passes,
+        longestPassMs: Math.round(longestPassMs),
+        elapsedMs: Math.round(performance.now() - started),
+        stallCreditMs: Math.round(stallCreditMs),
       });
     },
-    [budgetMs, SETTLE_PORTRAIT_BUDGET_MS] as const
+    [budgetMs, SETTLE_PORTRAIT_BUDGET_MS, SETTLE_PASS_EXPECTED_MS, SETTLE_STALL_CREDIT_MS] as const
   );
+  /* A page whose main thread never comes back cannot answer the evaluate, and
+     the case used to end on the 180 s test timeout naming nothing (CSS Beat
+     general shard 9, 2026-12-17, first attempt). The evaluate itself needs at
+     most the portrait wait, the motion budget and the two passes that finish
+     a quiet run; anything past SETTLE_ANSWER_MS is a page that stopped
+     answering, and is reported as that, with its long tasks. */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<string>((done) => {
+    timer = setTimeout(
+      () =>
+        done(
+          JSON.stringify({
+            verdict: `the page did not answer within ${SETTLE_ANSWER_MS} ms`,
+            longTasks: recentLongTasks(page),
+            pageErrors: pageErrors.slice(-3),
+          })
+        ),
+      SETTLE_ANSWER_MS + budgetMs
+    );
+  });
+  const raw: true | string = await Promise.race([answer, silent]).finally(() =>
+    clearTimeout(timer)
+  );
+  const settled =
+    raw === true || raw.includes('"longTasks"')
+      ? raw
+      : JSON.stringify({
+          ...JSON.parse(raw),
+          longTasks: recentLongTasks(page),
+          // A scene that threw never finishes laying out: say so.
+          pageErrors: pageErrors.slice(-3),
+        });
   expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
 }
 
@@ -472,176 +683,232 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      all in here, one at a time; a wager already clear of plates, actions and post-its must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
-  for (const vp of [
-    { label: 'small desktop', width: 1024, height: 768 },
-    DESKTOP,
-    { label: 'wide desktop', width: 1440, height: 900 },
-  ])
-    for (const seats of [6, 9] as const)
-      test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, on any chair`, async ({
-        page,
-      }) => {
-        test.setTimeout(180_000);
-        const measure = (chair: number) =>
-          page.evaluate((seatNumber) => {
-            const seat = document.querySelector<HTMLElement>(`[data-seat-num="${seatNumber}"]`)!;
-            const marker = seat.querySelector<HTMLElement>('.seat__note-marker');
-            const group = seat.querySelector<HTMLElement>('.seat__wager-group')!;
-            const wager =
-              getComputedStyle(group).display !== 'contents'
-                ? group
-                : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
-            const w = wager.getBoundingClientRect();
-            // A plain wager may now slide only if its actual inherited
-            // rectangle would cover a player readout or board.
-            const delta = (axis: string) => {
-              const key = '--bet-offset-' + axis;
-              return (
-                parseFloat(getComputedStyle(wager).getPropertyValue(key)) -
-                parseFloat(getComputedStyle(wager.parentElement!).getPropertyValue(key))
-              );
-            };
-            const x = w.left - delta('x'),
-              y = w.top - delta('y');
-            const obstructed = Array.from(
-              document.querySelectorAll(
-                '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
-              )
-            ).some((el) => {
-              const r = el.getBoundingClientRect();
-              return (
-                r.width &&
-                r.height &&
-                x < r.right + 1.5 &&
-                x + w.width > r.left - 1.5 &&
-                y < r.bottom + 1.5 &&
-                y + w.height > r.top - 1.5
-              );
-            });
-            let covered = 0;
-            const under = new Set<string>();
-            let markerBox: number[] = [];
-            if (marker) {
-              const g = marker.getBoundingClientRect();
-              markerBox = [g.left, g.top, g.width, g.height].map((n) => Math.round(n * 10) / 10);
-              for (let p = 1; p < 6; p++)
-                for (let q = 1; q < 6; q++) {
-                  const hit = document.elementFromPoint(
-                    g.left + (g.width * p) / 6,
-                    g.top + (g.height * q) / 6
-                  );
-                  if (!hit || !marker.contains(hit)) {
-                    covered++;
-                    under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+  /* ONE OF THESE AT A TIME (2026-12-18). The original cases mounted the live
+     table ten or sixteen times, and every mount runs the table's full
+     placement pass (seconds in WebKit). Sharded by test under fullyParallel,
+     all six landed in one shard and four started in the same second on a
+     four-worker, two-core runner; the WebKit pages then went 5 to 14 s
+     without a single frame while no script task ran longer than 250 ms
+     (CSS Beat general shard 9, runs of 2026-12-18: "no frame for 8343ms",
+     portraits never sized, test timeouts), and unrelated cases in the same
+     shard timed out with them. Run in order inside one worker per browser,
+     the heavy cases no longer starve each other or the shard. Every case
+     still runs, and a failure is retried on its own. */
+  test.describe(() => {
+    test.describe.configure({ mode: 'default' });
+    for (const vp of [
+      { label: 'small desktop', width: 1024, height: 768 },
+      DESKTOP,
+      { label: 'wide desktop', width: 1440, height: 900 },
+    ])
+      for (const { seats, chairs } of wagerGroups)
+        test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, chairs ${chairs.join(', ')}`, async ({
+          page,
+        }) => {
+          test.setTimeout(180_000);
+          const measure = (chair: number) =>
+            page.evaluate((seatNumber) => {
+              const seat = document.querySelector<HTMLElement>(`[data-seat-num="${seatNumber}"]`)!;
+              const marker = seat.querySelector<HTMLElement>('.seat__note-marker');
+              const group = seat.querySelector<HTMLElement>('.seat__wager-group')!;
+              const wager =
+                getComputedStyle(group).display !== 'contents'
+                  ? group
+                  : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
+              const w = wager.getBoundingClientRect();
+              // A plain wager may now slide only if its actual inherited
+              // rectangle would cover a player readout or board.
+              const delta = (axis: string) => {
+                const key = '--bet-offset-' + axis;
+                return (
+                  parseFloat(getComputedStyle(wager).getPropertyValue(key)) -
+                  parseFloat(getComputedStyle(wager.parentElement!).getPropertyValue(key))
+                );
+              };
+              const x = w.left - delta('x'),
+                y = w.top - delta('y');
+              const blockers = Array.from(
+                document.querySelectorAll(
+                  '.seat__info,.seat__position-badge,.seat__cards .seat__card,.seat__action,.community-area'
+                )
+              ).filter((el) => {
+                const r = el.getBoundingClientRect();
+                return (
+                  r.width &&
+                  r.height &&
+                  x < r.right + 1.5 &&
+                  x + w.width > r.left - 1.5 &&
+                  y < r.bottom + 1.5 &&
+                  y + w.height > r.top - 1.5
+                );
+              });
+              const obstructed = blockers.length > 0;
+              // What the unslid wager would touch, and by how much, for the report.
+              const blockedBy = blockers.map((el) => {
+                const r = el.getBoundingClientRect();
+                const overlapX = Math.min(x + w.width, r.right) - Math.max(x, r.left);
+                const overlapY = Math.min(y + w.height, r.bottom) - Math.max(y, r.top);
+                return `${String(el.className).split(' ')[0]} in ${
+                  el.closest<HTMLElement>('.seat')?.dataset.seatNum ?? 'board'
+                } [${[r.left, r.top, r.width, r.height].map((n) => n.toFixed(1))}] overlap ${overlapX.toFixed(2)} x ${overlapY.toFixed(2)}`;
+              });
+              let covered = 0;
+              const under = new Set<string>();
+              let markerBox: number[] = [];
+              if (marker) {
+                const g = marker.getBoundingClientRect();
+                markerBox = [g.left, g.top, g.width, g.height].map((n) => Math.round(n * 10) / 10);
+                for (let p = 1; p < 6; p++)
+                  for (let q = 1; q < 6; q++) {
+                    const hit = document.elementFromPoint(
+                      g.left + (g.width * p) / 6,
+                      g.top + (g.height * q) / 6
+                    );
+                    if (!hit || !marker.contains(hit)) {
+                      covered++;
+                      under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+                    }
                   }
-                }
-            }
-            const others = Array.from(
-              document.querySelectorAll(
-                '.seat__info, .seat__position-badge, .seat__action, .seat__cards .seat__card'
-              )
-            ).filter((el) => {
-              const o = el.getBoundingClientRect();
-              return (
-                o.width > 0 &&
-                w.left < o.right &&
-                o.left < w.right &&
-                w.top < o.bottom &&
-                o.top < w.bottom
-              );
-            }).length;
-            return {
-              covered,
-              under: [...under],
-              markerBox,
-              allMarkers: Array.from(document.querySelectorAll('.seat__note-marker'), (m) => {
-                const r = m.getBoundingClientRect();
-                return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10);
-              }),
-              allIn: seat.classList.contains('seat--all_in'),
-              puck: !!seat.querySelector('.seat__allin-puck'),
-              box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
-              // Firefox rounds transformed edges separately. Compare the exact
-              // layout size and transform scale, independent of translation.
-              size: [
-                getComputedStyle(wager).width,
-                getComputedStyle(wager).height,
-                ...Array.from(
-                  new DOMMatrix(
-                    getComputedStyle(wager).transform === 'none'
-                      ? undefined
-                      : getComputedStyle(wager).transform
-                  ).toFloat64Array()
-                ).slice(0, 12),
-              ],
-              obstructed,
-              slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
-              others,
-            };
-          }, chair);
-        let slides = 0;
-        for (let aggressor = 1; aggressor < seats; aggressor++) {
-          const chair = aggressor + 1;
-          const who = `${vp.label} ${seats}-max chair ${chair}`;
-          // The same shove with no note on anybody: where the geometry rests it.
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: {}, aggressorAllIn: true, aggressor },
-            vp
-          );
-          const plain = await measure(chair);
-          expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
-          expect(plain.slid, `${who}: only a blocked wager moves`).toBe(plain.obstructed);
-          expect(
-            plain.others,
-            `${who}: no wager over a plate, action or card even without notes`
-          ).toBe(0);
-
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-            vp
-          );
-          const noted = await measure(chair);
-          expect(
-            noted.covered,
-            `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
-          ).toBe(0);
-          if (noted.slid) {
-            slides++;
-            // It made room without landing on a plate, a tag or a card.
-            expect(noted.others, `${who}: the slid wager rests on another box`).toBeLessThanOrEqual(
-              plain.others
+              }
+              const others = Array.from(
+                document.querySelectorAll(
+                  '.seat__info, .seat__position-badge, .seat__action, .seat__cards .seat__card'
+                )
+              ).filter((el) => {
+                const o = el.getBoundingClientRect();
+                return (
+                  o.width > 0 &&
+                  w.left < o.right &&
+                  o.left < w.right &&
+                  w.top < o.bottom &&
+                  o.top < w.bottom
+                );
+              }).length;
+              return {
+                covered,
+                under: [...under],
+                markerBox,
+                allMarkers: Array.from(document.querySelectorAll('.seat__note-marker'), (m) => {
+                  const r = m.getBoundingClientRect();
+                  return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10);
+                }),
+                allIn: seat.classList.contains('seat--all_in'),
+                puck: !!seat.querySelector('.seat__allin-puck'),
+                box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+                // Firefox rounds transformed edges separately. Compare the exact
+                // layout size and transform scale, independent of translation.
+                size: [
+                  getComputedStyle(wager).width,
+                  getComputedStyle(wager).height,
+                  ...Array.from(
+                    new DOMMatrix(
+                      getComputedStyle(wager).transform === 'none'
+                        ? undefined
+                        : getComputedStyle(wager).transform
+                    ).toFloat64Array()
+                  ).slice(0, 12),
+                ],
+                obstructed,
+                blockedBy,
+                unslid: [x, y, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+                slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
+                others,
+              };
+            }, chair);
+          let slides = 0;
+          for (const chair of chairs) {
+            const aggressor = chair - 1;
+            const who = `${vp.label} ${seats}-max chair ${chair}`;
+            // The same shove with no note on anybody: where the geometry rests it.
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: {}, aggressorAllIn: true, aggressor },
+              vp
             );
-            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-          } else if (noted.box.join() !== plain.box.join()) {
-            /* The table's own allocator counts every post-it as an obstacle,
+            const plain = await measure(chair);
+            expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
+            expect(
+              plain.slid,
+              `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)})`
+            ).toBe(plain.obstructed);
+            expect(
+              plain.others,
+              `${who}: no wager over a plate, action or card even without notes`
+            ).toBe(0);
+
+            // Compare on the SAME mounted table. A fresh document can have a
+            // different nameplate height and independently clear the wager
+            // (WebKit 156518262277: one plate required a 2.3px slide).
+            expect(plain.allMarkers).toHaveLength(0);
+            const seat = await page.locator(`[data-seat-num="${chair}"]`).elementHandle();
+            await page.evaluate((notes) => {
+              (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+            }, NOTES);
+            await rerender(page);
+            await expect(noteButton(page, chair)).toBeVisible();
+            await settle(page);
+            // A second placement must not put a retained child back on the
+            // note after its parent flex row has already cleared it.
+            await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+            await settle(page);
+            const noted = await measure(chair);
+            expect(await seat.evaluate((node) => node.isConnected), who).toBe(true);
+            expect(noted.allMarkers, who).toHaveLength(seats - 1);
+            expect(noted.allIn && noted.puck, who).toBe(true);
+            expect(noted.size, who).toEqual(plain.size);
+            expect(noted.others, who).toBe(0);
+            expect(
+              noted.covered,
+              `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
+            ).toBe(0);
+            if (noted.slid) {
+              slides++;
+            } else if (
+              plain.slid &&
+              !noted.obstructed &&
+              noted.box.join() === plain.unslid.join()
+            ) {
+              // A neighboring nameplate can move clear on the note layout
+              // (WebKit, chair 9). Only accept the exact inherited position
+              // after the original, independently proven obstruction is gone.
+              expect(noted.unslid, who).toEqual(plain.unslid);
+            } else if (noted.box.join() !== plain.box.join()) {
+              /* The table's own allocator counts every post-it as an obstacle,
                so it may rest a wager elsewhere before the slide is needed
                (WebKit, 1024px six-max top chair, 2026-12-03). That is allowed
                only to make room for a post-it: where it rested without the
                notes it would have touched one. Same size, on nothing new. */
-            const [x, y, w, h] = plain.box;
-            const touched = noted.allMarkers.filter(
-              ([mx, my, mw, mh]) =>
-                x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3
+              const [x, y, w, h] = plain.box;
+              const touched = noted.allMarkers.filter(
+                ([mx, my, mw, mh]) =>
+                  x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3
+              );
+              expect(
+                touched.length,
+                `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
+              ).toBeGreaterThan(0);
+            }
+
+            // Keep the independent cold-start collision proof as well.
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
+            await mount(
+              page,
+              { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+              vp
             );
-            expect(
-              touched.length,
-              `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
-            ).toBeGreaterThan(0);
-            expect(noted.size, `${who}: the wager changed size`).toEqual(plain.size);
-            expect(
-              noted.others,
-              `${who}: the moved wager rests on another box`
-            ).toBeLessThanOrEqual(plain.others);
+            const cold = await measure(chair);
+            expect(cold.allMarkers, who).toHaveLength(seats - 1);
+            expect(cold.allIn && cold.puck, who).toBe(true);
+            expect(cold.covered, who).toBe(0);
+            expect(cold.others, who).toBe(0);
+            expect(cold.size, who).toEqual(plain.size);
           }
-        }
-        // The full-ring desktop is where the old layout failed (chairs 3 and 8).
-        if (seats === 9 && vp.width >= 1024)
-          expect(slides, 'the mid-side chairs needed the slide').toBeGreaterThanOrEqual(2);
-      });
+          // The full-ring desktop is where the old layout failed (chairs 3 and 8).
+          if (seats === 9 && vp.width >= 1024)
+            expect(slides, 'each full-ring side needs the slide').toBeGreaterThanOrEqual(1);
+        });
+  });
 
   for (const vp of [...PHONES, DESKTOP])
     test(`${vp.label}: the note preview opens on the post-it, stays where it is put, and never covers the action bar`, async ({

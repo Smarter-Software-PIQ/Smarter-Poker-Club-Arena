@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/agy6dfcd138/feat/search-and-live-wallet-phase2 (2026-12-21): realtimeAuthFreshness refreshes expiring JWTs synchronously-gated inside subscribeRealtime before root channel joins, and walletLiveSync provides monotonic walletMutationEpoch, cross-tab BroadcastChannel sync, and 0-RTT profile-account wallet_snapshot application for root MasterBus, walletCache, and ProfileAccountSync.",
+  "modules": ["src/lib/realtimeAuthFreshness.ts", "src/lib/walletLiveSync.ts"]
+}

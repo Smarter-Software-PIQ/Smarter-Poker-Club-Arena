@@ -8,6 +8,7 @@
  * declarations for the hooks each layer calls on the layer below.
  */
 
+import { lightningDealPresentationMs as dealPresentationMs } from '../lightning/LightningDealPresentation.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   accumulateBoard,
@@ -167,6 +168,8 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
         // so the client can immediately reset visual state (clear last action
         // badges, clear community cards, trigger the deal animation) without
         // waiting for the snapshot to arrive and diff-detect.
+        // The client deals on this frame; see unshownDealMs.
+        this.dealShownAtMs = Date.now() + dealPresentationMs(players.length);
         this.hub?.emitEvent(
           this.tableId,
           handStartedFrame({
@@ -1284,6 +1287,9 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
           const capturedShowdownResults = [...this.currentHandShowdownResults];
           const capturedPotSize = this.currentHandPotSize;
           const capturedPotAwards = this.buildPotAwardGroups();
+          // Each player's own chips in the hand, set above at WINNERS (net of
+          // a returned uncalled bet). Copied now: the next hand clears it.
+          const capturedContributions = new Map(this.currentHandContributions);
           const liveState = this.handController?.getState?.() as unknown as
             | {
                 communityCards?: Array<{ rank?: string; suit?: string }>;
@@ -1368,6 +1374,7 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
               capturedShowdownResults,
               capturedWinnersByBoard,
               capturedPotAwards,
+              capturedContributions,
             })
           );
 

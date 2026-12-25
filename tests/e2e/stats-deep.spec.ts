@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Request } from '@playwright/test';
+import { FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS } from './helpers/financial-readonly-guard';
 import { mountStatsPaneBeforeDebounce } from './support/statsClock';
 import { recordNonVerdict } from './support/nonVerdict';
 import { expectStatsPanelLayout, expectStatsTabLabelsFit } from './support/statsPanelLayout';
@@ -124,6 +125,7 @@ test.describe('Player Stats production experience', () => {
     const reads: Array<{ limit: number; search: string | null }> = [];
     const warmupReads: Array<{ limit: number; search: string | null }> = [];
     const blockedWrites: string[] = [];
+    const shellReads = new Set<string>(FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS);
     const pendingRest = new Set<Request>();
     const started = (request: Request) => {
       if (new URL(request.url()).pathname.includes('/rest/v1/')) pendingRest.add(request);
@@ -156,6 +158,28 @@ test.describe('Player Stats production experience', () => {
         // ledger, independently of the search debounce under test. Keep this
         // fixture's change input stable; retain the exact request sequence below.
         await route.fulfill({ json: { pulse: 'isolated-pagination-unchanged' } });
+      } else if (
+        rpc === 'ca_player_rake_stats_calendar' ||
+        rpc === 'ca_player_rake_stats_calendar_by_club'
+      ) {
+        // The parent can refresh its own read-only calendar during a timed
+        // ledger mount. Keep both calendar scopes inside the isolated fixture.
+        expect(request.method()).toBe('POST');
+        expect(request.postDataJSON().p_user).toBeNull();
+        await route.fulfill({
+          json: {
+            hands: 0,
+            raked_hands: 0,
+            rake_paid: 0,
+            rake_per_100: 0,
+            rake_in_bb: 0,
+            bb_per_100: 0,
+            avg_rake_per_raked_hand: 0,
+            first_hand_at: null,
+            last_hand_at: null,
+            days: request.postDataJSON().p_days,
+          },
+        });
       } else if (rpc === 'fn_agent_downline_rake') {
         const body = request.postDataJSON();
         expect(body.p_club_id).toBe(syntheticClub);
@@ -195,9 +219,15 @@ test.describe('Player Stats production experience', () => {
             top_earner: null,
           },
         });
-      } else if (armed && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      } else if (
+        armed &&
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) &&
+        !shellReads.has(new URL(request.url()).pathname)
+      ) {
         // During the bounded component interaction, no unknown RPC or REST
         // mutation may escape to the production database. Never log payloads.
+        // The header re-reads the profile and balance on its own clock; those
+        // reviewed reads are POSTs only because they are RPCs (2026-12-24).
         blockedWrites.push(rpc || request.method());
         await route.abort('blockedbyclient');
       } else {
@@ -215,6 +245,7 @@ test.describe('Player Stats production experience', () => {
       const rake = page.getByRole('tab', { name: 'Rake', exact: true });
       const panel = page.getByRole('region', { name: 'Downline Rake Ledger' });
       await expect(overview).toBeVisible();
+      await page.getByRole('button', { name: 'More', exact: true }).click();
       await expect(rake).toBeVisible();
       // Resolve the real lazy chunks and auth-backed RPC transport while time
       // runs normally. A cold import can finish after runFor has returned; its
@@ -383,6 +414,14 @@ test.describe('Player Stats production experience', () => {
       await page.setViewportSize({ width, height: 900 });
       await expectStatsTabLabelsFit(navigation);
     }
+    const disclosure = page.getByRole('button', { name: 'More', exact: true });
+    await expect(disclosure).toHaveAttribute('aria-controls', 'stats-sections');
+    await disclosure.click();
+    await expect(page.getByRole('button', { name: 'Less', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    await expectStatsTabLabelsFit(navigation);
     for (const tabName of [
       'Performance',
       'Positions',

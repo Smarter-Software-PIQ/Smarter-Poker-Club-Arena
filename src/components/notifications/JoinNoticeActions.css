@@ -18,7 +18,7 @@
 }
 
 .arena-workspace .ca-join-notice__status[data-tone='pending'] {
-  color: #ffe98a;
+  color: #9ae5ff;
 }
 
 .arena-workspace .ca-join-notice__status[data-tone='success'] {

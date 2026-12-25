@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { invalidateOwnProfileCache } from './ownProfile';
 import type { InterfaceTheme } from '../stores/useSettingsStore';
 import { createMutationId } from './mutationId';
 
@@ -102,5 +103,6 @@ export async function persistAccountSettings(
   accountWriteTails.set(userId, tail);
   const error = await task;
   if (accountWriteTails.get(userId) === tail) accountWriteTails.delete(userId);
+  if (!error) invalidateOwnProfileCache(userId);
   return error ? { ok: false, error } : { ok: true };
 }

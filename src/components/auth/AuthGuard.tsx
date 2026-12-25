@@ -93,7 +93,6 @@ function hydrateStoreFromSession(session: {
     username: email?.split('@')[0] || 'Player',
     display_name: user_metadata?.display_name || null,
     full_name: user_metadata?.full_name || null,
-    avatar_url: user_metadata?.avatar_url || null,
   });
 }
 
@@ -111,7 +110,6 @@ function hydrateStoreFromLocalStorage(): void {
       id: session.userId,
       username: session.username || 'Player',
       display_name: null,
-      avatar_url: null,
     });
   }
 }

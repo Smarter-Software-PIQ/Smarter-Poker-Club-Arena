@@ -52,6 +52,10 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'channel health monitor, not a data read',
   },
+  'src/hooks/useEntryFreeze.ts': {
+    count: 1,
+    why: 'one-second entry freeze countdown display clock while frozen; no network read',
+  },
   'src/lib/diamondJackpotFeed.ts': {
     count: 1,
     why: 'already a 60 s safety read beside its channel, no fast cadence to drop',
@@ -67,8 +71,8 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     why: '20 s occupancy read and 90 s lobby net; tables and tournaments are not published (the waitlist count poll moved to src/lib/gameWaitlistWatch.ts, on the shared rule)',
   },
   'src/pages/MultiTablePage.tsx': {
-    count: 2,
-    why: 'one-second clock and the quick-join spin read; tables and tournaments are not published (the active-turn clock moved to src/lib/multiTableClock.ts)',
+    count: 1,
+    why: 'one-second clock (the active-turn clock moved to src/lib/multiTableClock.ts)',
   },
   'src/pages/TablePage.tsx': {
     count: 14,

@@ -155,6 +155,7 @@ jobs:
     outputs:
       src: ${{ steps.f.outputs.src }}
       server: ${{ steps.f.outputs.server }}
+      engine: ${{ steps.f.outputs.engine }}
       tests: ${{ steps.f.outputs.tests }}
       phase4: ${{ steps.f.outputs.phase4 }}
       fixture: ${{ steps.f.outputs.fixture }}
@@ -167,13 +168,13 @@ jobs:
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
-          # blob:none keeps every one of the 7,223 commits and drops the blobs of old
-          # revisions. Measured 2026-09-13, three runs each: 33-35s / 531MB against
-          # 36-43s / 766MB, for identical ancestry. Nothing in this repo's workflows
-          # reads a historical file version - they ask merge-base, rev-list, log and
-          # cat-file -e, which are all commit-graph work - so those blobs were paid
-          # for on every run and never read.
-          filter: blob:none
+          # COMMITS ONLY (2026-12-24). Every heavy job waits for this one, and this
+          # one waited 33 to 60 seconds for GitHub to work out the trees of the
+          # whole history (filter: blob:none). merge-base, rev-list and cat-file -e
+          # are commit-graph questions, and the one diff here fetches the two trees
+          # it compares. Measured on this repository, twice each way: fetch
+          # 2 s against 52 to 59 s, with the same merge base and the same files.
+          filter: tree:0
           # Classify Git paths without hydrating the full artwork/source tree.
           # Cone mode also retains root package and Playwright configuration files.
           sparse-checkout: |
@@ -645,6 +646,21 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: node scripts/ci/run-docs-readers.mjs
+
+      # A CHANGE TO THE GRADED CODE OF AN OPTION IS NAMED EARLY (2026-12-24). The
+      # law that a grade is not older than its code runs in the client unit
+      # suite, late, and says only "the graded source changed". #14042 added one
+      # line to a graded file of an option switched ON that night and learned it
+      # from a red shard hours into a merge train. This step recomputes the same
+      # hash in seconds and, where this change touches graded code that no
+      # longer matches, names the option, whether it is live, and the author's
+      # choices. It fails only where that law will. scripts/ci/graded-code-touch.mjs;
+      # tests/unit/gradedCodeTouch.test.ts.
+      - name: A change to the graded code of an option is named early
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/ci/graded-code-touch.mjs
 
       - name: UI selection proves presentation boundaries and retains unknown readers
         run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
@@ -4272,6 +4288,12 @@ jobs:
     # reports red, never skipped-as-green. See ci-supersede.yml and
     # tests/superseded-ci-stops-at-the-push.law.test.ts.
     #
+    # NO ANSWER IS NOT "NO" (2026-12-25). A pull request runs main's copy of this
+    # file with its own branch's classifier. A branch cut before `engine` existed
+    # publishes it empty, and empty matched neither this job nor the readers below:
+    # both were skipped and the required check failed on every such branch. An
+    # empty `engine` beside `server == 'true'` runs the shards, as it did before.
+    #
     # `schedule` runs it unconditionally - see the note on the unit job.
     if: >-
       !cancelled() &&
@@ -4279,7 +4301,9 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' ||
-         needs.changes.outputs.server == 'true')))
+         needs.changes.outputs.engine == 'true' ||
+         (needs.changes.outputs.engine != 'false' &&
+          needs.changes.outputs.server == 'true'))))
     name: Server Engine shard ${{ matrix.shard }}/8
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
@@ -4384,6 +4408,14 @@ jobs:
         working-directory: .
         run: python3 -B scripts/ci/test-a-promo-player-lightning-hand-settles-postgres.py
 
+      # Two hands at once in one Lightning instance, or one player held by one
+      # game twice, is a double deal; an ordinary evening on one host table is
+      # not (20261219003146). Red on the installed body, green after.
+      - name: A double deal is found inside Lightning and an ordinary evening is silent
+        if: matrix.shard == 2
+        working-directory: .
+        run: python3 -B scripts/ci/test-double-deal-detector-postgres.py
+
       # BLOCKING. Named explicitly so it is obvious in the job log which
       # regressions are being defended, and so deleting them is a visible diff.
       # PHASE 2 (2026-09-02): the restart gate's pins ride the named regression
@@ -4437,6 +4469,102 @@ jobs:
       - name: All-in action panel must never be pointer-events:none
         working-directory: .
         run: node scripts/ci/check-allin-pointer-events.mjs
+
+  # A CHANGE OUTSIDE server/ RUNS THE ENGINE TESTS THAT READ IT (2026-12-24).
+  #
+  # A migration, a scripts/ci harness or a workflow admits the accounting job and
+  # used to buy all eight engine shards as well, although an engine test can
+  # notice such a file only by opening it. This job runs exactly those tests, and
+  # the PostgreSQL drivers that shard 2 runs over the migrations. The set is
+  # derived from the test files, and every full run proves it complete
+  # (server/src/testing/repositoryReaders.ts, everyRepositoryReaderIsKnown.ts).
+  # It runs when the shards do not, never beside them, and the required
+  # Server Engine check below refuses unless one of the two passed.
+  server_repository_readers:
+    needs: changes
+    # Fails closed like the shards: an undetermined diff runs the shards instead.
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.head_current != 'false' &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.server == 'true' &&
+      needs.changes.outputs.engine == 'false'
+    name: Engine tests that read the repository ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Some of these tests read a file as an older commit had it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Restore node_modules
+        id: nm-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Install Dependencies
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        working-directory: server
+        run: npm ci
+
+      # The same drivers as server_shards, shard 2, which install migrations on
+      # this runner's PostgreSQL. Kept equal by
+      # tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts.
+      - name: Every migration driver of the engine shards
+        if: matrix.shard == 1
+        # The same settings the drivers have there; without TMPDIR four of them refuse to start.
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-hourly-cash-caps-postgres.py
+          python3 -B scripts/ci/test-a-called-name-keeps-its-place-postgres.py
+          python3 -B scripts/ci/test-demand-hold-launch-health-postgres.py
+          python3 -B scripts/ci/test-an-owed-main-starts-before-an-extra-table-postgres.py
+          python3 -B scripts/ci/test-a-promo-player-lightning-hand-settles-postgres.py
+          python3 -B scripts/ci/test-double-deal-detector-postgres.py
+          node scripts/ci/check-allin-pointer-events.mjs
+          cd server
+          python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
+
+      # Alone first, as shard 2 runs them: both measure a native database.
+      - name: The two native qualifications, before competing workloads
+        if: matrix.shard == 2
+        working-directory: server
+        run: |
+          npm test -- src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- src/engine/RetainedHistoricalCheckpointQualification.test.ts
+
+      - name: Every engine test that reads the repository outside server/
+        working-directory: server
+        env:
+          SERVER_TEST_SCOPE: repository-readers
+          SERVER_TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          [[ "$SERVER_TEST_SHARD" =~ ^[12]$ ]]
+          # Timing laws first and alone, then the rest, as the shards do.
+          export SERVER_TIMING_LAWS=alone
+          npm test -- --shard="$SERVER_TEST_SHARD/2" --passWithNoTests
+          export SERVER_TIMING_LAWS=apart
+          npm test -- --shard="$SERVER_TEST_SHARD/2" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # Preserve the required check name. A cancelled/failed matrix, or an
   # unexplained skip, must never satisfy branch protection through one shard.
@@ -4519,6 +4647,7 @@ jobs:
       [
         changes,
         server_shards,
+        server_repository_readers,
         accounting_postgres,
         native_qualification_image,
         server_dockerfile_smoke,
@@ -4531,12 +4660,23 @@ jobs:
       - name: Every shard and real PostgreSQL accounting passed
         env:
           MATRIX_RESULT: ${{ needs.server_shards.result }}
+          READERS_RESULT: ${{ needs.server_repository_readers.result }}
+          ENGINE_CHANGED: ${{ needs.changes.outputs.engine }}
           ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}
           DIFF_RESULT: ${{ needs.changes.result }}
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
         run: |
+          # A diff that changes nothing under server/ runs the engine tests that
+          # read it instead of the shards. Only a checked diff that says so, and
+          # a passing run of those tests, may stand in for the skipped shards.
+          if [ "$MATRIX_RESULT" = skipped ] && [ "$DIFF_RESULT" = success ] &&
+            [ "$SERVER_CHANGED" = true ] && [ "$ENGINE_CHANGED" = false ] && [ "$HEAD_CURRENT" != false ]; then
+            MATRIX_RESULT="$READERS_RESULT"
+            [ "$MATRIX_RESULT" != skipped ] || { echo "::error::The engine tests that read this diff were unexpectedly skipped."; exit 1; }
+            echo "Nothing under server/ changed; the engine tests that read the repository answered: $MATRIX_RESULT."
+          fi
           for dependency in "server:$MATRIX_RESULT" "accounting:$ACCOUNTING_RESULT"; do
             suite="${dependency%%:*}"
             result="${dependency#*:}"
@@ -4736,7 +4876,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5220,7 +5361,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5414,15 +5556,18 @@ jobs:
       - name: Reserve disk for browser checks
         # This browser-only job does not invoke the separate Android build.
         # The paid VM had 369 GiB free while measuring/removing this unused
-        # 12 GiB SDK cost 98 seconds. Skip that work only with >=100 GiB proven
+        # 12 GiB SDK cost 98 seconds. Skip that work only with >=40 GiB proven
         # free; smaller or unparseable capacity keeps the existing cleanup.
+        # It was 100 GiB until 2026-12-24. The standard hosted runner starts
+        # with 85 GiB free, so the skip never applied after the paid VM was
+        # retired and all 20 browser jobs paid a median 81 s each.
         # A failed capacity command remains a visible failure.
         run: |
           set -euo pipefail
           df -h /
           FREE_KB=$(df -Pk / | awk 'NR == 2 { print $4 }')
-          if [[ "$FREE_KB" =~ ^[0-9]+$ ]] && (( 10#$FREE_KB >= 100 * 1024 * 1024 )); then
-            echo 'At least 100 GiB is free; browser checks need no SDK cleanup.'
+          if [[ "$FREE_KB" =~ ^[0-9]+$ ]] && (( 10#$FREE_KB >= 40 * 1024 * 1024 )); then
+            echo 'At least 40 GiB is free; browser checks need no SDK cleanup.'
           else
             if [ -d /usr/local/lib/android/sdk ]; then
               sudo rm -rf -- /usr/local/lib/android/sdk
@@ -5437,7 +5582,8 @@ jobs:
           # Main may advance while queued; this disposable PR build never
           # qualifies as a publishable current-main artifact.
           fetch-depth: 0
-          filter: blob:none
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5772,7 +5918,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -5869,6 +6015,16 @@ jobs:
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium
+
+      # The same build, watched frame by frame while the engine moves the
+      # player's seat: the old felt gives way to the whole new one, once, in a
+      # tournament and a must-move game, whichever answer lands first
+      # (2026-12-22, TheRake). Answered in the browser.
+      - name: Moved seat never flashes gate
+        if: matrix.partition == 'general' && matrix.shard == 2
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
 
       # if: always() because the preview is now started outside the step that
       # uses it, so nothing else will reap it - and an orphaned --strictPort

@@ -65,7 +65,8 @@ replay() {
   ( cd $ROOT/server && TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid \
       EQUITY_GOVERNOR=off NODE_ENV=test exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts \
       --job $job --switch $sw --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
-      --betread-boots $R/boots.json --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
+      --betread-boots $R/boots.json --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json --platform-rows \
+      $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz --push-fold-charts $R/push-fold-charts.json.gz" ) --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
   local pid=$!
   # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
   while kill -0 $pid 2>/dev/null; do
@@ -88,7 +89,7 @@ mkdir -p $R/tmp $R/out
 
 # A. the base replay: production as it is
 if [ ! -s $R/out/base.jsonl ]; then
-  ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out job-people.json )
+  ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out job-people.json )
   say "base replay start"
   replay $R/job-people.json $R/switch-live.json "" $R/out/base.jsonl $R/out/base.log
   say "base replay $(grep '^done' $R/out/base.log | cut -c1-60)"
@@ -114,24 +115,34 @@ json.dump({'option':sys.argv[1],'actedSource':sys.argv[2],'actedNodes':int(sys.a
       *" $OPT "*)
         case "$OPT" in omaha*|plo*) VAR=plo4,plo5,plo6 ;; holdem*) VAR=nlh ;; *) VAR="" ;; esac
         case "$OPT" in *Tournament*) TONLY=--tournaments-only ;; *) TONLY="" ;; esac
-        N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
+        N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out $D/replay/job.json \
               --variants "$VAR" $TONLY | sed -n 's/^job hands [0-9]* nodes \([0-9]*\)$/\1/p' )
         SRC="$SRC, every decision of its games replayed" ;;
       *) st 0 no "no acted receipt is declared for the option ($SRC)"; say "$OPT: no acted receipt ($SRC)"; continue ;;
     esac
   else
   [ "$KEYS" != - ] || KEYS=""; [ "$PREF" != - ] || PREF=""
-  N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
+  N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --records ext/records.jsonl.gz --out $D/replay/job.json \
         --base out/base.jsonl --keys "$KEYS" --prefixes "$PREF" | sed -n 's/^acted nodes \([0-9]*\)$/\1/p' )
   fi
   if [ "${N:-0}" -eq 0 ]; then st 0 no "its acted receipt fired on no decision in the window"; say "$OPT: acted on 0 decisions"; rm -f $D/replay/job.json; continue; fi
   if [ "$MAXN" -gt 0 ] && [ "$N" -gt "$MAXN" ]; then st $N no "acted on $N decisions, above --max-nodes $MAXN: not replayed"; say "$OPT: $N acted decisions > max"; rm -f $D/replay/job.json; continue; fi
-  python3 - $R/switch-live.json $D/replay/switch-rows.json "$OPT" <<'PY'
+  # the ON options $OPT is declared to pre-empt (docs/horse-option-preemption.json) are off in the base arm too and
+  # back on in `fallback` (production without $OPT) and `on` (production): dead24, 2026-12-21
+  python3 - $R/switch-live.json $D/replay/switch-rows.json "$OPT" $ROOT/docs/horse-option-preemption.json $D/replay/preempted.json <<'PY'
 import json, sys
-rows = [r for r in json.load(open(sys.argv[1])) if r['option'] != sys.argv[3]] + [{'option': sys.argv[3], 'state': 'off'}]
+live_rows = json.load(open(sys.argv[1])); opt = sys.argv[3]
+live = {r['option']: r['state'] for r in live_rows}
+rec = json.load(open(sys.argv[4]))
+pre = sorted({e['then'] for e in rec.get('preemptions', []) if e.get('first') == opt and live.get(e.get('then')) in ('on', 'on_shadow')})
+off = {opt, *pre}
+rows = [r for r in live_rows if r['option'] not in off] + [{'option': o, 'state': 'off'} for o in sorted(off)]
 json.dump(sorted(rows, key=lambda r: r['option']), open(sys.argv[2], 'w'))
+json.dump(pre, open(sys.argv[5], 'w'))
 PY
-  if replay $D/replay/job.json $D/replay/switch-rows.json "on=$OPT" $D/replay/out/people-onoff.jsonl $D/replay/out/node.log; then
+  PRE=$(python3 -c "import json,sys;print('+'.join(json.load(open(sys.argv[1]))))" $D/replay/preempted.json)
+  if [ -n "$PRE" ]; then ARMS="on=$OPT+$PRE,fallback=$PRE"; else ARMS="on=$OPT"; fi
+  if replay $D/replay/job.json $D/replay/switch-rows.json "$ARMS" $D/replay/out/people-onoff.jsonl $D/replay/out/node.log; then
     ln -sfn $B/full $D/full
     st $N yes "-"; say "$OPT: acted on $N decisions, replayed"
   else

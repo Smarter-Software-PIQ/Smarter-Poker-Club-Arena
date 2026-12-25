@@ -444,7 +444,9 @@ describe('no workflow runs a timing law by name among other files', () => {
     }
   });
 
-  it('both sharded gates are the only places a workflow starts the whole server project', () => {
+  // The second ci.yml pair is server_repository_readers (2026-12-24): the tests
+  // that read files outside server/, in the same two halves.
+  it('the sharded gates are the only places a workflow starts the server project', () => {
     const directory = join(ROOT, '.github/workflows');
     const whole: string[] = [];
     for (const name of readdirSync(directory).filter((n) => /\.ya?ml$/.test(n))) {
@@ -455,6 +457,8 @@ describe('no workflow runs a timing law by name among other files', () => {
     }
     expect(whole.sort()).toEqual([
       'ci.yml: export SERVER_TIMING_LAWS=alone',
+      'ci.yml: export SERVER_TIMING_LAWS=alone',
+      'ci.yml: export SERVER_TIMING_LAWS=apart',
       'ci.yml: export SERVER_TIMING_LAWS=apart',
       'engine-release-prequalification.yml: export SERVER_TIMING_LAWS=alone',
       'engine-release-prequalification.yml: export SERVER_TIMING_LAWS=apart',
@@ -521,6 +525,20 @@ describe('the pre-push hook measures the timing laws alone', () => {
       'apart run src/a.test.ts --passWithNoTests',
     ]);
     expect(result.left).toEqual([]);
+  });
+
+  it('a selection that already carries --passWithNoTests is not given it twice (Vitest refuses a repeated flag)', () => {
+    const script = [
+      'n=0; for a in "$@"; do [ "$a" = --passWithNoTests ] && n=$((n+1)); done',
+      'if [ "$n" -gt 1 ]; then echo \'Error: Expected a single value for option "--passWithNoTests"\'; exit 1; fi',
+      'echo " Test Files  2 passed (2)"',
+    ].join('\n');
+    const result = runWrapper(script, ['related', '--run', 'src/x.ts', '--passWithNoTests']);
+    expect(result.status).toBe(0);
+    expect(result.calls).toEqual([
+      'alone related --run src/x.ts --passWithNoTests',
+      'apart related --run src/x.ts --passWithNoTests',
+    ]);
   });
 
   it('a selection with no timing law runs once more, unchanged, and keeps its verdict', () => {

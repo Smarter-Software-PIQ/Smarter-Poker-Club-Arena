@@ -1,0 +1,6 @@
+scripts/ci/fixtures/referral-milestones/live-before.sql
+scripts/ci/probes/horse-commitment-audit/selection-setup.sql
+scripts/ci/test-cashier-conservation-cutoff-statistics-postgres.py
+supabase/migrations/20260925204249_lightning_phase_5_remediation_the_halt_is_a_standing_bar.sql
+tests/fixtures/cash-participant-funding/bootstrap.sql
+tests/fixtures/original-unchanged-stack/seed-original.sql

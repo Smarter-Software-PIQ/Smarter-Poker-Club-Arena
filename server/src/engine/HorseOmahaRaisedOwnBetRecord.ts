@@ -121,6 +121,8 @@ export function omahaRaisedOwnBetSpotOf(
   raiserSeat: number;
   raiserId: string | null;
   band: OmahaRaisedOwnBetBand;
+  /** the Horse's own first wager over the pot before it */
+  frac: number;
   board: OmahaRaisedOwnBetBoard;
   game: 'plo4' | 'plo5';
 } | null {
@@ -169,6 +171,7 @@ export function omahaRaisedOwnBetSpotOf(
     raiserSeat: w[1]!.seat,
     raiserId: raiser?.user_id ?? null,
     band: omahaRaisedOwnBetBandOf(w[0]!.amount / potAtStreet),
+    frac: w[0]!.amount / potAtStreet,
     board: bd,
     game: variant,
   };

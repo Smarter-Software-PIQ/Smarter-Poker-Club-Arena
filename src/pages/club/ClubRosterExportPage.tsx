@@ -688,6 +688,7 @@ export default function ClubRosterExportPage() {
 
       <ArenaWorkspaceHeader
         area="members"
+        layout="player-management"
         title="Roster Export"
         context={
           routeClub && !/^[0-9a-f]{8}-/i.test(routeClub)

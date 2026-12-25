@@ -20,10 +20,19 @@ import { describe, expect, it } from 'vitest';
 // function too.
 //
 // This law runs on every pull request (Client Unit Tests) and refuses the
-// shape before merge: for every fn_lightning_* function whose LATEST
+// shape before merge (CREATE FUNCTION as well as CREATE OR REPLACE since
+// 2026-12-18: #13646 created fn_lightning_prime_time_check with a horse read
+// through plain CREATE FUNCTION, unseen here, and readiness read false): for every fn_lightning_* function whose LATEST
 // definition in supabase/migrations reads horse identity, a readiness
 // recognition naming that exact signature must exist at the same or a later
 // version. A definition that drops the horse read needs nothing.
+//
+// A PATCH IS A DEFINITION TOO (2026-12-24, row 463404). 20261223142320 (#14159)
+// put a horse read into fn_lightning_integrity_scan by editing its installed
+// text and running EXECUTE, with no CREATE FUNCTION to find, so this law passed
+// and readiness went false again. A DO block that takes a function's text by its
+// signature, runs EXECUTE and mentions horse identity now counts as a
+// definition that reads it.
 
 const root = resolve(__dirname, '../..');
 const dir = resolve(root, 'supabase/migrations');
@@ -39,7 +48,7 @@ type Definition = { file: string; readsHorse: boolean };
 function latestDefinitions(): Map<string, Definition> {
   const latest = new Map<string, Definition>();
   const create =
-    /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.(fn_lightning_[a-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?\bAS\s+(\$[A-Za-z_]*\$)/gi;
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.(fn_lightning_[a-z0-9_]+)\s*\(([^)]*)\)[\s\S]*?\bAS\s+(\$[A-Za-z_]*\$)/gi;
   for (const file of files) {
     const sql = readFileSync(resolve(dir, file), 'utf8');
     for (const m of sql.matchAll(create)) {
@@ -50,6 +59,21 @@ function latestDefinitions(): Map<string, Definition> {
       if (end < 0) continue;
       const body = stripComments(sql.slice(start, end));
       latest.set(name, { file, readsHorse: HORSE.test(body) });
+    }
+    for (const [, , block] of sql.matchAll(/\bDO\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi)) {
+      // A block that only tests for a horse read (`~ 'is_horse'`) does not add one.
+      const code = stripComments(block)
+        .replace(/~\*?\s*'[^']*'/g, '')
+        .replace(/RAISE\s+EXCEPTION\s+'(?:[^']|'')*'/gi, '');
+      if (
+        !/pg_get_functiondef/i.test(code) ||
+        !/\bEXECUTE\s+(?!')\w/i.test(code) ||
+        !HORSE.test(code)
+      )
+        continue;
+      if (code.includes('fn_lightning_rollout_readiness')) continue;
+      for (const m of code.matchAll(/'public\.(fn_lightning_[a-z0-9_]+)\(/g))
+        latest.set(m[1], { file, readsHorse: true });
     }
     for (const m of sql.matchAll(
       /DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?public\.(fn_lightning_[a-z0-9_]+)/gi
@@ -80,6 +104,7 @@ describe('a horse-reading Lightning function is recognised by readiness (row 371
     const names = horseReaders.map(([name]) => name);
     expect(names).toContain('fn_lightning_auto_rebuy');
     expect(names).toContain('fn_lightning_horse_admit_paced');
+    expect(names, 'a function patched through EXECUTE').toContain('fn_lightning_integrity_scan');
   });
 
   it('every latest horse-reading definition has a readiness recognition at or after it', () => {

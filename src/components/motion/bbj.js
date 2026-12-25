@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import bold from './bbj-black.json';
 import text from './bbj-label.json';
-export async function create(input, assets) {
+export async function create(input, assets, surface) {
   const heavy = new FontLoader().parse(bold),
     small = new FontLoader().parse(text);
   const pi = Math.PI,
@@ -18,6 +18,7 @@ export async function create(input, assets) {
   const w = 1080,
     h = 1920;
   const r = new T.WebGLRenderer({
+    ...(surface ? { canvas: surface } : {}),
     antialias: true,
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
@@ -49,7 +50,7 @@ export async function create(input, assets) {
     spark = lit(0xfafdff, 3.6),
     cobalt = lit(0x0066ff, 1.6);
   function texture(W, H, paint) {
-    let c = document.createElement('canvas');
+    let c = surface ? new OffscreenCanvas(W, H) : document.createElement('canvas');
     c.width = W;
     c.height = H;
     paint(c.getContext('2d'), W, H);

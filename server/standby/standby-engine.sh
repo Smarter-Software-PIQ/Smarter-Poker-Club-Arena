@@ -481,6 +481,95 @@ cmd_restore() {
   fi
 }
 
+# A COPIED LIGHTNING GAME HAS NO POOL (2026-12-18, run 50398928236). The seed
+# carries a Lightning game and its horses' seats but not its pool: the pool is
+# in *_session tables, which seed-extract.py never copies, and its hands and
+# reservations stay in production. A game copied in 'lightning' therefore has
+# seats nobody entered: the engine deals no pool hand for them, and
+# check_lightning_eviction_invariants reads each one as stranded and refuses a
+# healthy build. Such a game starts the copy where production puts a game whose
+# pool has closed (fn_cash_cluster_commit_must_move): must_move, the next epoch,
+# and the halt Lightning placed on its tables lifted. The engine under test then
+# takes it to Lightning through its own conversion, which enters the pool.
+# A game that does have an open pool session is left exactly as copied.
+settle_copied_lightning_games() {
+  psql_db -XqAt <<'SQL_SETTLE_COPIED_LIGHTNING'
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $settle$
+DECLARE
+  g record;
+  v_games integer := 0;
+BEGIN
+  IF to_regclass('public.lightning_pool_session') IS NOT NULL THEN
+    PERFORM set_config('ca.epoch_reason', 'standby_copy_has_no_pool', true);
+    FOR g IN
+      SELECT c.id FROM public.cash_games c
+       WHERE c.cluster_mode = 'lightning'
+         AND NOT EXISTS (SELECT 1 FROM public.lightning_pool_session ps
+                          WHERE ps.cluster_id = c.id AND ps.exited_at IS NULL)
+       ORDER BY c.id
+    LOOP
+      UPDATE public.cash_games
+         SET cluster_mode = 'must_move', cluster_epoch = cluster_epoch + 1
+       WHERE id = g.id;
+      UPDATE public.tables
+         SET dealing_halted_at = NULL, dealing_halted_reason = NULL, dealing_halt_observed_at = NULL
+       WHERE cluster_id = g.id
+         AND dealing_halted_reason IN ('lightning', 'lightning_pending_on');
+      v_games := v_games + 1;
+    END LOOP;
+  END IF;
+  PERFORM set_config('standby.settled_lightning_games', v_games::text, true);
+END
+$settle$;
+SELECT current_setting('standby.settled_lightning_games');
+COMMIT;
+SQL_SETTLE_COPIED_LIGHTNING
+}
+
+# A COPIED TABLE WAS NEVER OBSERVED (2026-12-18). Production records each table's
+# club, union and privacy the moment the row is written
+# (union_pnl_original_inventory on public.tables), and Lightning settlement reads
+# that record, never today's row, to prove which books a hand belongs to
+# (fn_lightning_original_pnl_proof). The seed loads tables with their triggers
+# suspended and never copies the record itself, so every Lightning hand dealt on
+# the copy was refused with original_lightning_game_scope_unproven and voided.
+# Each copied cash table gets the 'baseline' observation the record already
+# defines for a row that existed before it was watched, built by the same
+# projection the trigger uses. Later changes are recorded by the trigger itself.
+observe_copied_cash_tables() {
+  psql_db -XqAt <<'SQL_OBSERVE_COPIED_TABLES'
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+DO $observe$
+DECLARE
+  v_tables integer := 0;
+BEGIN
+  IF to_regclass('public.union_pnl_inventory_events') IS NOT NULL THEN
+    WITH frame AS MATERIALIZED (
+      SELECT f.observed_at, f.transaction_id FROM public.fn_union_pnl_original_frame() f
+    )
+    INSERT INTO public.union_pnl_inventory_events
+      (source_name, row_id, observed_at, transaction_id, operation, before_row, after_row)
+    SELECT 'tables', t.id, frame.observed_at, frame.transaction_id, 'baseline', NULL,
+           public.fn_union_pnl_inventory_project('tables', to_jsonb(t))
+      FROM public.tables t CROSS JOIN frame
+     WHERE t.tournament_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.union_pnl_inventory_events e
+                        WHERE e.source_name = 'tables' AND e.row_id = t.id);
+    GET DIAGNOSTICS v_tables = ROW_COUNT;
+  END IF;
+  PERFORM set_config('standby.observed_cash_tables', v_tables::text, true);
+END
+$observe$;
+SELECT current_setting('standby.observed_cash_tables');
+COMMIT;
+SQL_OBSERVE_COPIED_TABLES
+}
+
 cmd_seed() {
   local dir="$1"; [ -f "$dir/manifest.json" ] || die "missing seed bundle $dir"
   assert_isolated || return 1
@@ -567,6 +656,14 @@ SQL
                WHERE t.cluster_id IS NOT NULL AND c.id IS NULL)
     THEN RAISE EXCEPTION 'standby cash cluster parent missing'; END IF;
   END \$\$;" || return 1
+  local observed_tables
+  observed_tables=$(observe_copied_cash_tables) \
+    || { log "seed: copied cash tables could not be observed"; return 1; }
+  log "seed: ${observed_tables:-0} copied cash table(s) given their baseline observation"
+  local settled_lightning
+  settled_lightning=$(settle_copied_lightning_games) \
+    || { log "seed: copied Lightning games could not be settled"; return 1; }
+  log "seed: ${settled_lightning:-0} copied Lightning game(s) returned to must_move (their pool is not copied)"
   local tables horses seats
   tables=$(psql_db -Atc "select count(*) from public.tables") || return 1
   horses=$(psql_db -Atc "select count(*) from public.profiles where is_horse") || return 1
@@ -2637,16 +2734,87 @@ sys.exit(0 if isinstance(d,dict) and d.get("status")=="fail" else 1)' 2>/dev/nul
     return 1
   fi
 }
+# THE EXTRA ATTEMPT STOPS THE ENGINE INSIDE A BREAK (2026-12-23, run
+# 51256224468, 7feb7325b919). Production and trial_swap stop a serving engine
+# only after its break has parked every hand. The extra attempt sent SIGTERM to
+# an engine that was still dealing: it missed its 40 second shutdown deadline,
+# wrote a fatal shutdown_deadline row, and check_engine_lifecycle_logs refused
+# the build with lifecycle_fatal_events:1 after both directions had passed.
+# In the forward direction that engine is the candidate itself, so the extra
+# attempt could not end in a certificate (also runs 50733889950, 50563381566).
+# A break that cannot be proved changes nothing: the engine is stopped as
+# before and the lifecycle check still decides.
+stop_rehearsal_engine_inside_a_break() {
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if ! request_break >/dev/null; then
+    log "certify: the rehearsal engine refused a break before the extra attempt; stopping it without one"
+  elif ! capture_frozen_seats "$(( $(date +%s) + 600 ))" drained; then
+    log "certify: the rehearsal engine did not park every hand before the extra attempt; stopping it anyway: ${FROZEN_SEATS_REJECTION:-null}"
+  fi
+  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+}
 rehearse_once_more_with_a_new_witness() {  # direction, from, to, trial stdout file
   local direction="$1" from="$2" to="$3" out="$4"
   rehearsal_only_lost_its_witness "$(cat "$out")" || return 1
   log "certify: the $direction swap (${from:0:12} -> ${to:0:12}) passed, but the witness player's seat left its table, which is not evidence about the build; rehearsing the $direction once more with a new witness (the only extra attempt)"
   log "certify: database connections of the $direction attempt whose witness left: ${SWAP_PEAK_DB_CONNECTIONS:-null}"
-  # The engine now serving is stopped the way a release stops it (SIGTERM, hands
-  # parked at a boundary); certified_player_swap then boots $from, waits for it
+  # The engine now serving is stopped the way a release stops it (inside a
+  # break, hands parked); certified_player_swap then boots $from, waits for it
   # to deal and picks a new witness.
-  docker stop -t 60 "$CONTAINER" >/dev/null 2>&1 || true
+  stop_rehearsal_engine_inside_a_break
   certified_player_swap "$from" "$to" >"$out"
+}
+
+# A REHEARSAL THAT MET THE ENGINE'S OWN ROUTINE BREAK IS NOT A FAILED BUILD
+# (2026-12-18, run 50415063175, 75d6c3a9eaf). The forward swap asked for its
+# "Deployment Recovery" break at 01:00:00Z while the rehearsal engine was in
+# its own routine 7 PM CST break (announced 00:58Z, phase last_hand), and the
+# seat capture refused on that routine row. standby-trials.sh now waits out a
+# routine break before asking (wait_clear_of_routine_break); if one is still
+# met, the trial names it exactly: the capture failed and the row it rejected
+# is the routine break ("Scheduled Engine Maintenance"), never the trial's own.
+# That direction is rehearsed ONE more time once the routine break is over.
+# Any other cause, a database connection breach, or a second failure of any
+# kind refuses the build exactly as before.
+rehearsal_collided_with_routine_break() {  # trial stdout
+  local detail
+  detail=$(rehearsal_failure_detail any "$1") || return 1
+  printf '%s' "$detail" | python3 -c 'import json,sys
+d = json.load(sys.stdin)
+o = d.get("rejectedSeatObservation")
+o = o.get("observation") if isinstance(o, dict) else None
+ok = (d.get("cause") == "frozen_seat_capture_failed" and isinstance(o, dict)
+      and o.get("reason") == "Scheduled Engine Maintenance"
+      and o.get("frozen") is True and o.get("evidenceKind") == "active"
+      and o.get("phase") in ("announced", "last_hand", "counting_down"))
+sys.exit(0 if ok else 1)' 2>/dev/null || return 1
+  if printf '%s' "${SWAP_PEAK_DB_CONNECTIONS:-null}" | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except ValueError: d=None
+sys.exit(0 if isinstance(d,dict) and d.get("status")=="fail" else 1)' 2>/dev/null; then
+    return 1
+  fi
+}
+rehearse_once_more_after_the_routine_break() {  # direction, from, to, trial stdout file
+  local direction="$1" from="$2" to="$3" out="$4"
+  log "certify: the $direction swap (${from:0:12} -> ${to:0:12}) met the rehearsal engine's own routine maintenance break, which is not evidence about the build; rehearsing the $direction once more after that break (the only extra attempt)"
+  log "certify: rejected observation of the $direction attempt: $(rehearsal_failure_detail "$direction" "$(cat "$out")")"
+  # The trial stopped before it stopped anything: $from still serves, inside
+  # the routine break. Let that break end, then stop $from the way a release
+  # stops it; certified_player_swap boots it again and picks a new witness.
+  stop_rehearsal_engine_inside_a_break
+  certified_player_swap "$from" "$to" >"$out"
+}
+# One extra attempt per direction at most, for whichever of the two causes
+# that say nothing about the build the first attempt names.
+rehearse_once_more() {  # direction, from, to, trial stdout file
+  if rehearsal_only_lost_its_witness "$(cat "$4")"; then
+    rehearse_once_more_with_a_new_witness "$@"
+  elif rehearsal_collided_with_routine_break "$(cat "$4")"; then
+    rehearse_once_more_after_the_routine_break "$@"
+  else
+    return 1
+  fi
 }
 
 # The engine still running after a failed swap is the one that hung: on
@@ -3740,13 +3908,15 @@ cmd_certify() {
         local swap_out rb_t0 fw_t0; swap_out=$(mktemp) || return 1
         # A WITNESS WHOSE SEAT LEFT IS NOT A FAILED BUILD (2026-12-07): each
         # direction gets exactly one more rehearsal, and only for that cause
-        # (rehearse_once_more_with_a_new_witness). Everything below reads the
-        # attempt that passed.
+        # (rehearse_once_more_with_a_new_witness) or for a meeting with the
+        # rehearsal engine's own routine break (2026-12-18,
+        # rehearse_once_more_after_the_routine_break). Never both, never a
+        # loop. Everything below reads the attempt that passed.
         local rollback_ok=false forward_ok=false
         rb_t0=$(date +%s)
         if certified_player_swap "$sha" "$serving" >"$swap_out"; then
           rollback_ok=true
-        elif rehearse_once_more_with_a_new_witness rollback "$sha" "$serving" "$swap_out"; then
+        elif rehearse_once_more rollback "$sha" "$serving" "$swap_out"; then
           rollback_ok=true
         fi
         if [ "$rollback_ok" = true ]; then
@@ -3759,7 +3929,7 @@ cmd_certify() {
           fw_t0=$(date +%s)
           if certified_player_swap "$serving" "$sha" >"$swap_out"; then
             forward_ok=true
-          elif rehearse_once_more_with_a_new_witness forward "$serving" "$sha" "$swap_out"; then
+          elif rehearse_once_more forward "$serving" "$sha" "$swap_out"; then
             forward_ok=true
           fi
           if [ "$forward_ok" = true ]; then

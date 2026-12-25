@@ -101,6 +101,7 @@ const F06_LIFECYCLE_RPCS = new Set([
 ]);
 const HAND_COMMIT_RPCS = new Set([
   'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_hand_post_commit_with_f06_receipt',
   'record_hand_history',
   'insert_hole_cards',
   'save_hand_state_snapshot',
@@ -246,8 +247,16 @@ export const SEAT_OPERATION_NEAR_TIMEOUT_MS = 10000;
 export const HAND_PATH_SLOW_P95_MS = 1000;
 
 export const SEAT_OPERATION_BUCKETS_MS = [
-  100, 250, 500, 1000, 2000, SEAT_OPERATION_P95_BOUND_MS, 5000, SEAT_OPERATION_NEAR_TIMEOUT_MS,
-  20000, 30000,
+  100,
+  250,
+  500,
+  1000,
+  2000,
+  SEAT_OPERATION_P95_BOUND_MS,
+  5000,
+  SEAT_OPERATION_NEAR_TIMEOUT_MS,
+  20000,
+  30000,
 ];
 
 /** The seat operation a Supabase fetch target performs, or null. */
@@ -582,6 +591,15 @@ export const equityGovernorSamplerLateMs: Gauge = alwaysOnRegistry.gauge(
 export const horseDecisionWorkerReady: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_ready',
   '1 only while the sole live HorseLogic worker is READY; 0 while starting, stopping, stopped, or failed.'
+);
+/**
+ * Horse decision journal writers (one per shard) that are not capturing now. From the 2026-12-24
+ * 22:00Z release all four were paused or failed and nothing said so: the state was only in
+ * /health, which nothing scrapes. Read by HorseBrainJournalStopped in alert-rules.yml.
+ */
+export const horseJournalWritersStopped: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_journal_writers_stopped',
+  'Horse decision journal writers that are not capturing (paused, failed or starting); 0 when every shard captures or no journal is configured.'
 );
 export const horseDecisionWorkerQueueDepth: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_queue_depth',
@@ -996,12 +1014,14 @@ export const horseDecisionFallbacksTotal: Counter = alwaysOnRegistry.counter(
  * writer sheds past its per-minute and open-write ceilings, sheds while it rests after a failed write, and loses the
  * row of a write that failed. Until now each was a field of the /health tally that nothing scraped, so on December
  * 16 the 100-a-minute ceiling silently shed about 4,470 hands between 8 and 10 PM (65% and 77% kept) and it was
- * found two days later by hand. Label cause = per_minute | in_flight | resting | write_failed. Read by the alert
- * HorseBrainDecisionRecordsLost in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
+ * found two days later by hand. Since 2026-12-18 a ceiling or a rest HOLDS the hand (written late), so the label is
+ * cause = write_failed (the database refused the row) | overflow (memory hold and disk spill both full) |
+ * spill_failed (a paged-out segment could not be read back). Read by the alerts HorseBrainDecisionRecordsLost and
+ * HorseBrainDecisionRecordsDropped in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
  */
 export const horseDecisionRecordsLostTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_decision_records_lost_total',
-  'Hands whose Horse decision record was not written (label: cause=per_minute|in_flight|resting|write_failed)'
+  'Hands whose Horse decision record was lost (label: cause=write_failed|overflow|spill_failed)'
 );
 export const horseSeatUnactableTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_seat_unactable_total',
@@ -1317,7 +1337,7 @@ for (const reason of FINISH_REFUSAL_REASONS) {
  */
 export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
   'poker_tournament_addon_break_unserved_total',
-  'Horses selected for the add-on that the 60-second add-on break closed on before their purchase was made'
+  'Horses selected for the add-on that the add-on break closed on before their purchase was made'
 );
 tournamentAddOnBreakUnservedTotal.inc(0);
 
@@ -1642,6 +1662,11 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'sit_out_eviction',
   'nit_boundary',
   'dealing',
+  'deal_allocate',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'deal_manifest',
   'waiting_for_players',
   'parked_for_pause',
   'tournament_move_pause',
@@ -1713,6 +1738,56 @@ export function refreshNextHandGapGauges(snapshot: {
     nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
     nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
     nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
+
+/**
+ * PER-STAGE NEXT-HAND CADENCE HISTOGRAM (2026-12-21).
+ *
+ * Exports bounded per-stage durations and an over-budget counter whenever a
+ * non-excluded dealt hand triggers a `[NextHandStart.cadence]` or 2s breach
+ * line, so Grafana surfaces exact stage regressions within minutes of cutover.
+ */
+export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
+  'load_next_hand_inputs',
+  'deal_allocate',
+  'deal_manifest',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'tournament_move_pause',
+  'recover_busted_horses',
+  'stand_up_busted_players',
+  'pending_addons',
+  'leave_pending',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'await_post_hand_tasks',
+  'sit_out_eviction',
+  'allocate_hand_number',
+  'refresh_blinds',
+]);
+
+export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(
+  'poker_next_hand_cadence_over_budget_total',
+  'Count of non-excluded dealt hands exceeding the 250 ms next-hand cadence budget, by mode=cash|tournament'
+);
+export const nextHandCadenceStageMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_cadence_stage_ms',
+  'Per-stage duration (ms) for over-budget dealt hands, bounded by mode=cash|tournament and stage',
+  [25, 50, 100, 150, 250, 500, 1000, 2000, 5000]
+);
+
+export function observeNextHandCadenceBreach(sample: {
+  mode: NextHandGapMetricMode;
+  stages: Readonly<Record<string, number>>;
+}): void {
+  const mode = sample.mode;
+  nextHandCadenceOverBudgetTotal.inc(1, { mode });
+  for (const [stage, ms] of Object.entries(sample.stages)) {
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    const boundedStage = NEXT_HAND_CADENCE_TRACKED_STAGES.has(stage) ? stage : 'other';
+    nextHandCadenceStageMs.observe(ms, { mode, stage: boundedStage });
   }
 }
 

@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import {
+  awaitMembershipWindow,
   awaitPlatformThaw,
   describeThaw,
   freezeBudgetMs,
@@ -205,6 +206,14 @@ async function serviceRequest<T>(
   }
 
   throw new Error(`Supabase service request ${method} ${path} exhausted its retry window.`);
+}
+
+export async function requireMembershipWindow(
+  environment: CustomizationCertificationEnvironment
+): Promise<void> {
+  await awaitMembershipWindow((path: string, signal: AbortSignal) =>
+    serviceRequest(environment, path, { signal })
+  );
 }
 
 export async function readServiceRows<T>(

@@ -1,0 +1,4 @@
+scripts/dev/fixtures/departure-credit-function.sql
+scripts/qualification/fixtures/class4-hand-outcome-evidence.preimage.sql
+supabase/migrations/20261010083333_choice_losses_keep_half_the_last_prize_and_games_show_lifeti.sql
+tests/fixtures/union-weekly-basis/page-evidence-regression.sql

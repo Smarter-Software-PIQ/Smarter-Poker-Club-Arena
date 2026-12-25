@@ -1,0 +1,1760 @@
+.club-offers-list > :is(a, button, div) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid #335478;
+  background: transparent;
+  text-align: left;
+  color: white;
+  padding: 10px 24px 10px 3px;
+  text-decoration: none;
+  font:
+    700 17px/1.25 'Roboto Condensed',
+    sans-serif;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+.club-offers-list > :is(a, button)::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border: solid #94dcff;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.club-offers-list > :last-child {
+  border-bottom: 0;
+}
+.club-offers-list small {
+  display: block;
+  color: #b5e6ff;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+  margin-top: 3px;
+}
+.club-offers-list :is(a, button):active {
+  filter: brightness(1.25);
+}
+
+.club-offers-list > :is(button, a) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.club-offers-list > :is(button, a):focus-visible {
+  outline: 2px solid #8adcff;
+}
+
+.club-offers-list > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.club-offers-list > .club-offers-retry {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 3px;
+  color: #9fbacc;
+  font:
+    500 13px/1.3 Inter,
+    sans-serif;
+}
+.club-offers-retry button {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #74dfff;
+  font: inherit;
+  cursor: pointer;
+}
+.club-offers-list > .club-offers-friends {
+  padding-right: 3px;
+}
+.club-offers-friends h3,
+.club-offers-owner h3 {
+  margin: 0 0 4px;
+  color: #9fbacc;
+  font:
+    700 14px/1.3 'Roboto Condensed',
+    sans-serif;
+}
+.club-offers-friends ul,
+.club-offers-owner ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.club-offers-friends li,
+.club-offers-owner li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  color: #f1f5fc;
+  font:
+    500 14px/1.35 Inter,
+    sans-serif;
+}
+.club-offers-friends li > span:first-child {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.club-offers-friends li > span:last-child,
+.club-offers-owner li > span:last-child {
+  text-align: right;
+  color: #9fbacc;
+}
+.club-offers-friends li:is([data-state='paid'], [data-state='earned']) > span:last-child {
+  color: #74dfff;
+}
+.club-offers-owner > * {
+  position: relative;
+  z-index: 2;
+}
+.club-offers-owner dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 7px 0;
+}
+.club-offers-owner dt {
+  color: #9fbacc;
+  font:
+    700 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.club-offers-owner dd {
+  overflow-wrap: anywhere;
+  margin: 2px 0 0;
+  color: #f1f5fc;
+  font:
+    800 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.club-offers-owner label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+  color: #dce5ef;
+  font:
+    500 14px/1.3 Inter,
+    sans-serif;
+}
+.club-offers-owner input {
+  box-sizing: border-box;
+  width: 120px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid #476079;
+  border-radius: 0;
+  background: #040d17;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+  text-align: right;
+}
+.club-offers-owner input:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.club-offers-owner p {
+  margin: 6px 0;
+  color: #9fbacc;
+  font:
+    500 14px/1.35 Inter,
+    sans-serif;
+}
+.arena-workspace .arena-switch > .club-offers-owner__save {
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.arena-workspace .arena-switch > .club-offers-owner__save::after {
+  border-image-source: var(--arena-active);
+}
+
+/* PROMO CARDS (Dan, 2026-12-22): every offer is a card built like the lobby's
+   tournament and cash game cards - painted banner, title, then one navy panel
+   with the icon, the line and the action pill - "NOT JUST A BASIC LISTED CLICK
+   AND BROWSE, IT NEEDS TO ENTICE ACTION". The art is the promotion-only
+   library in src/lib/promoArt.ts.
+
+   NOTHING SITS ON THE PAINTING (Dan, the same day: "MAKE SURE IMAGES AREN'T
+   OVERLAPPING OTHER IMAGES"). The title has its own bar under the banner, and
+   on the slim card the art keeps the right of the bar while the title keeps
+   the left, so no word or icon ever covers the chips, tickets or cards. */
+.club-offers-list .promo-card {
+  display: grid;
+  grid-template-columns: clamp(52px, 15vw, 84px) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'art art art'
+    'name name name'
+    'icon text go';
+  align-items: center;
+  column-gap: 12px;
+  margin: 10px 0 0;
+  padding: 0 12px 10px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(#001025, #001025) padding-box,
+    linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c) border-box;
+  overflow: hidden;
+}
+.club-offers-list .promo-card:last-child {
+  border-bottom: 2px solid transparent;
+}
+.club-offers-list .promo-card {
+  width: 100%;
+  box-sizing: border-box;
+  color: #fff;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.club-offers-list .promo-card:focus-visible {
+  outline: 2px solid #8adcff;
+}
+.club-offers-list .promo-card:active {
+  filter: brightness(1.25);
+}
+.club-offers-list .promo-card:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* ONE PROMO TO A ROW (Dan, 2026-12-22, replacing the two-up grid): "DO THEM
+   LIKE THE TOURNAMENTS, ONE ROW, LARGE IMAGE". Every offer is the full-width
+   lead card: painting, title bar, then the panel. */
+.club-offers-list > .promo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0;
+  border: 0;
+}
+.club-offers-list > .promo-grid:empty {
+  display: none;
+}
+.club-offers-list .promo-grid .promo-card {
+  margin: 0;
+}
+.promo-card__banner {
+  grid-area: art;
+  display: block;
+  width: calc(100% + 22px);
+  max-width: none;
+  height: auto;
+  aspect-ratio: 5 / 2;
+  margin: 0 -12px 0 -10px;
+  object-fit: cover;
+  object-position: center;
+}
+.promo-card__name {
+  grid-area: name;
+  margin: 0 -12px 0 -10px;
+  padding: 8px 14px;
+  border-top: 1px solid #669bdb;
+  border-bottom: 1px solid #48baff;
+  background: linear-gradient(145deg, #091727, #030b14 74%);
+  color: #fff;
+  font:
+    italic 900 clamp(20px, 5.4vw, 34px) / 1.05 Arial,
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 4px #000;
+  overflow-wrap: anywhere;
+}
+.club-offers-list .promo-card--strip {
+  position: relative;
+}
+.promo-card--strip .promo-card__banner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40%;
+  height: 60px;
+  margin: 0;
+  aspect-ratio: auto;
+  border-left: 1px solid #669bdb;
+}
+.promo-card--strip .promo-card__name {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 60px;
+  padding: 0 calc(40% + 14px) 0 14px;
+  border-top: 0;
+  font-size: clamp(15px, 4.2vw, 22px);
+  overflow: hidden;
+}
+.promo-card__icon {
+  grid-area: icon;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  margin-top: 10px;
+  object-fit: contain;
+}
+.club-offers-list .promo-card small {
+  grid-area: text;
+  margin-top: 10px;
+  color: #f9fcff;
+  font:
+    700 clamp(13px, 3.4vw, 15px) / 1.35 Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+.promo-card__live {
+  display: block;
+  margin-bottom: 3px;
+  color: #74dfff;
+  font-variant-numeric: tabular-nums;
+}
+.club-offers-list .promo-card::after {
+  content: attr(data-action);
+  grid-area: go;
+  justify-self: end;
+  position: static;
+  width: auto;
+  height: auto;
+  min-height: 32px;
+  margin-top: 10px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #2185ff;
+  border-radius: 40px;
+  background: linear-gradient(#075eda, #00227d);
+  color: #f0f8ff;
+  font:
+    italic 800 clamp(13px, 3.4vw, 16px) / 1 Arial,
+    sans-serif;
+  text-shadow: 0 1px 6px #2789d6;
+  white-space: nowrap;
+  transform: none;
+}
+
+/* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
+.club-offers-list .micro-task-card .promo-card__icon {
+  object-fit: cover;
+}
+
+/* MICRO TASKS: the card opens its own steps, link and answer box beneath it. */
+.club-offers-list > .promo-task,
+.promo-grid .promo-task {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.promo-task form {
+  padding: 10px 4px;
+}
+.promo-task p,
+.promo-task label {
+  display: block;
+  margin: 0 0 8px;
+  color: #dce5ef;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.promo-task .arena-switch > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.promo-task input,
+.promo-engine :is(select, textarea),
+.club-offers-owner.promo-engine .promo-engine__wide {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #476079;
+  border-radius: 0;
+  background: #040d17;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+  text-align: left;
+}
+.promo-task input,
+.promo-engine textarea {
+  width: 100%;
+  margin-top: 4px;
+}
+.promo-task input:focus-visible,
+.promo-engine :is(select, textarea):focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* THE PROMO ENGINE: the operator's panel, in the page's own chrome. */
+.promo-engine .promo-engine__wide {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+.promo-engine input[type='datetime-local'] {
+  width: 210px;
+}
+.promo-engine .promo-engine__steps {
+  display: block;
+}
+.promo-engine__templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.promo-engine__templates button,
+.promo-engine__art button {
+  padding: 0;
+  border: 1px solid #476079;
+  background: #001025;
+  color: #f1f5fc;
+  cursor: pointer;
+}
+.promo-engine__templates img,
+.promo-engine__art img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+}
+.promo-engine__templates span {
+  display: block;
+  padding: 8px;
+  font:
+    italic 800 14px/1.15 Arial,
+    sans-serif;
+  text-align: left;
+}
+.promo-engine__art {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+.promo-engine__art[data-kind='icon'] {
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+}
+.promo-engine__art[data-kind='icon'] img {
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.promo-engine__art legend {
+  margin-bottom: 4px;
+  color: #dce5ef;
+  font:
+    500 14px/1.3 Inter,
+    sans-serif;
+}
+.promo-engine__art button[aria-pressed='true'] {
+  border-color: #48baff;
+  box-shadow: 0 0 0 2px #2185ff;
+}
+.promo-engine :is(.promo-engine__templates, .promo-engine__art) button:focus-visible {
+  outline: 2px solid #9ae5ff;
+}
+.promo-engine .promo-engine__days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.promo-engine .promo-engine__list li {
+  display: block;
+  padding: 10px 0;
+  border-bottom: 1px solid #335478;
+}
+.promo-engine .promo-engine__list li > span:last-child:not(:first-child) {
+  margin-top: 6px;
+}
+.promo-engine .promo-engine__list li > span:first-child {
+  text-align: left;
+  color: #9fbacc;
+}
+.promo-engine__list b {
+  color: #f1f5fc;
+}
+.promo-engine__list small {
+  display: block;
+  color: #9fbacc;
+  overflow-wrap: anywhere;
+}
+
+/* On offer, just not pressable yet: never greyed out. */
+.club-offers-list .promo-card--ahead:disabled {
+  opacity: 1;
+}
+
+/* AN OPENED CARD: its standing and every term, one to a line. */
+.promo-card__details {
+  margin: 0;
+  padding: 10px 14px 12px;
+  list-style: none;
+  border: 1px solid #335478;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: #001025;
+}
+.promo-card__details li {
+  padding: 5px 0;
+  border-bottom: 1px solid #1c3350;
+  color: #f1f5fc;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.promo-card__details li:last-child {
+  border-bottom: 0;
+}
+
+/* THE HOST'S SWITCH for the first deposit bonus. */
+.club-offers-owner.promo-deposit-setup input {
+  width: 190px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   KINGS CLUB SORTABLE & FILTERABLE MICRO TASKS MENU + IN-PLACE OFFER MODAL
+   Zero horizontal overflow at 390x844; full-width cards + compact list mode.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.club-offers-list > .micro-tasks-menu {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 0 4px;
+  border-bottom: 0;
+  overflow-x: clip;
+}
+
+.micro-tasks-menu__header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.micro-tasks-menu__subline {
+  margin: 0;
+  color: #b5e6ff;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-tasks-menu__top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-tasks-status-tabs,
+.micro-tasks-view-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.micro-tasks-status-tabs button,
+.micro-tasks-view-toggle button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #335478;
+  border-radius: 8px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-tasks-status-tabs button[aria-selected='true'],
+.micro-tasks-view-toggle button[aria-checked='true'] {
+  border-color: #48baff;
+  background: linear-gradient(#0b63dc, #052c7a);
+  color: #fff;
+}
+
+.micro-tasks-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 0 8px;
+  margin-bottom: 6px;
+}
+
+.micro-tasks-category-pills button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid #335478;
+  border-radius: 999px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.micro-tasks-category-pills button b {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(116, 223, 255, 0.14);
+  color: #8ee3ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-tasks-category-pills button[aria-selected='true'] {
+  border-color: #48baff;
+  background: linear-gradient(#1272eb, #07388c);
+  color: #fff;
+}
+
+.micro-tasks-category-pills button[aria-selected='true'] b {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.micro-tasks-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+}
+
+.micro-tasks-control--search {
+  grid-column: 1 / -1;
+}
+
+.micro-tasks-control {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.micro-tasks-control__label {
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Roboto Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.micro-tasks-control input,
+.micro-tasks-control select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #3c5b7d;
+  border-radius: 8px;
+  background: #040d17;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    600 14px/1.2 Inter,
+    sans-serif;
+}
+
+.micro-tasks-control :is(input, select):focus-visible {
+  outline: 2px solid #8adcff;
+  outline-offset: 1px;
+}
+
+.micro-tasks-control--reset {
+  grid-column: 1 / -1;
+}
+
+.micro-tasks-reset-btn {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #48baff;
+  border-radius: 8px;
+  background: rgba(14, 116, 144, 0.22);
+  color: #e0f2fe;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-tasks-list--cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Upgraded v3 Micro Task Card: single-line title overlaid on hero image, player rating pill,
+   and task description below the image. */
+.micro-task-card-v3 {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(#001025, #001025) padding-box,
+    linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c) border-box;
+  color: #fff;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.micro-task-card-v3:focus-visible {
+  outline: 2px solid #8adcff;
+}
+
+.micro-task-card-v3:active {
+  filter: brightness(1.12);
+}
+
+.micro-task-card__hero {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  background: #06101f;
+  overflow: hidden;
+}
+
+.micro-task-card__banner {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.micro-task-card__rating {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid rgba(134, 218, 255, 0.72);
+  border-radius: 999px;
+  background: rgba(3, 11, 22, 0.86);
+  color: #f0f9ff;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.micro-task-card__rating-star {
+  color: #86daff;
+  font-size: 13px;
+}
+
+.micro-task-card__rating small {
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.micro-task-card__hero-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(2, 8, 18, 0) 32%,
+    rgba(2, 8, 18, 0.74) 72%,
+    rgba(2, 8, 18, 0.94) 100%
+  );
+}
+
+/* Strictly one single line — never wraps onto two stacked lines. */
+.micro-task-card__title {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  color: #fff;
+  font:
+    italic 900 clamp(17px, 4.6vw, 26px) / 1.12 Arial,
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.micro-task-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid #48baff;
+  background: linear-gradient(145deg, #091727, #030b14 74%);
+}
+
+.micro-task-card__desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #e2edf8;
+  font:
+    500 13px/1.38 Inter,
+    sans-serif;
+}
+
+.micro-task-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.micro-task-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  color: #b5cbe0;
+  font:
+    700 12px/1.25 Inter,
+    sans-serif;
+}
+
+.micro-task-card__diamonds {
+  color: #74dfff;
+  font:
+    800 13px/1.2 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.micro-task-card__go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid #2185ff;
+  border-radius: 40px;
+  background: linear-gradient(#075eda, #00227d);
+  color: #f0f8ff;
+  font:
+    italic 800 13px/1 Arial,
+    sans-serif;
+  text-shadow: 0 1px 6px #2789d6;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.micro-tasks-list--compact,
+.micro-tasks-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.micro-task-card__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.micro-task-card__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font:
+    700 11px/1.3 Inter,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.micro-task-card__badge--matched {
+  border: 1px solid #2dd4bf;
+  background: rgba(20, 184, 166, 0.18);
+  color: #99f6e4;
+}
+
+.micro-task-card__badge--milestones {
+  border: 1px solid #60a5fa;
+  background: rgba(37, 99, 235, 0.22);
+  color: #bfdbfe;
+}
+
+.micro-task-compact-row,
+.micro-task-history-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #335478;
+  border-radius: 10px;
+  background: #031124;
+  color: #fff;
+  text-align: left;
+}
+
+.micro-task-compact-row {
+  cursor: pointer;
+}
+
+.micro-task-compact-row:focus-visible {
+  outline: 2px solid #8adcff;
+}
+
+.micro-task-compact-row__thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.micro-task-compact-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.micro-task-compact-row__title {
+  color: #fff;
+  font:
+    700 14px/1.25 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.micro-task-compact-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #9fbacc;
+  font:
+    500 12px/1.3 Inter,
+    sans-serif;
+}
+
+.micro-task-compact-row__cta,
+.micro-task-history-row__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.micro-task-compact-row__payout {
+  color: #74dfff;
+  font:
+    800 13px/1.2 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.micro-task-compact-row__go,
+.micro-task-history-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #2185ff;
+  border-radius: 999px;
+  background: linear-gradient(#075eda, #00227d);
+  color: #f0f8ff;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.micro-task-history-btn--claim {
+  border-color: #74dfff;
+  background: rgba(116, 223, 255, 0.18);
+  color: #74dfff;
+}
+
+.micro-tasks-empty,
+.micro-tasks-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #294666;
+  border-radius: 10px;
+  background: #041020;
+  color: #b5e6ff;
+  font:
+    500 13px/1.4 Inter,
+    sans-serif;
+}
+
+.micro-tasks-empty button,
+.micro-tasks-more button,
+.micro-task-modal__cta,
+.micro-task-modal__close {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #3c7ee0;
+  border-radius: 8px;
+  background: linear-gradient(#0b63dc, #052c7a);
+  color: #fff;
+  font:
+    700 13px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-tasks-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.micro-task-toast {
+  position: sticky;
+  top: 8px;
+  z-index: 30;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid #2dd4bf;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #063b3a, #041d2e);
+  color: #ccfbf1;
+  font:
+    800 14px/1.3 Inter,
+    sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.micro-task-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 10px;
+  box-sizing: border-box;
+  background: rgba(1, 7, 16, 0.82);
+}
+
+.micro-task-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 680px;
+  max-height: 90dvh;
+  box-sizing: border-box;
+  border: 1px solid #48baff;
+  border-radius: 14px;
+  background: #030e1d;
+  color: #fff;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+
+.micro-task-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #244568;
+  background: #061830;
+}
+
+.micro-task-modal__titles {
+  min-width: 0;
+}
+
+.micro-task-modal__titles h3 {
+  margin: 0;
+  color: #fff;
+  font:
+    800 16px/1.25 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.micro-task-modal__titles p {
+  margin: 4px 0 0;
+  color: #8ee3ff;
+  font:
+    600 12px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__guarantee {
+  padding: 8px 14px;
+  border-bottom: 1px solid #1c3654;
+  background: rgba(14, 116, 144, 0.18);
+  color: #bae6fd;
+  font:
+    600 12px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #1c3654;
+  background: rgba(12, 42, 82, 0.38);
+  color: #e0f2fe;
+  font:
+    700 12px/1.3 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__rating-stars {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.micro-task-modal__star {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid rgba(134, 218, 255, 0.45);
+  border-radius: 8px;
+  background: #041122;
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.micro-task-modal__star--on {
+  border-color: #86daff;
+  background: rgba(56, 189, 248, 0.22);
+  color: #86daff;
+}
+
+.micro-task-modal__milestones {
+  padding: 10px 14px;
+  border-bottom: 1px solid #1c3654;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.micro-task-modal__milestones h4 {
+  margin: 0 0 6px;
+  color: #dce5ef;
+  font:
+    700 12px/1.2 'Roboto Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+
+.micro-task-modal__milestones ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.micro-task-modal__milestones li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font:
+    500 12px/1.35 Inter,
+    sans-serif;
+  color: #f1f5fc;
+}
+
+.micro-task-modal__milestones li b {
+  color: #74dfff;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-task-modal__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.micro-task-modal__notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 14px;
+  color: #dce5ef;
+  font:
+    500 14px/1.45 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__notice p {
+  margin: 0;
+}
+
+.micro-task-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid #244568;
+  background: #061830;
+  font:
+    600 12px/1.3 Inter,
+    sans-serif;
+  color: #bae6fd;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v4 ENHANCEMENTS: Quick-Filter Pills, Device Pills, Save/Bookmark Button,
+   Fast Credit Badge, Modal Hero + Paid Milestones, Streak Pill, Referral Card,
+   In-Progress ETA/Countdown, Post-Credit Toast
+   ═══════════════════════════════════════════════════════════════════════════ */
+.micro-tasks-menu__subline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-tasks-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid #74dfff;
+  border-radius: 999px;
+  background: rgba(116, 223, 255, 0.16);
+  color: #74dfff;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.micro-tasks-streak-pill small {
+  color: #9fbacc;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.micro-tasks-streak-pill__today {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.micro-tasks-quick-filters,
+.micro-tasks-device-pills {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+
+.micro-tasks-quick-filters button,
+.micro-tasks-device-pills button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #335478;
+  border-radius: 999px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.micro-tasks-quick-filters button[aria-pressed='true'],
+.micro-tasks-device-pills button[aria-pressed='true'] {
+  border-color: #48baff;
+  background: linear-gradient(#1272eb, #07388c);
+  color: #fff;
+}
+
+.micro-tasks-quick-filters button b {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(116, 223, 255, 0.18);
+  color: #8ee3ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-task-card__save {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(134, 218, 255, 0.72);
+  border-radius: 999px;
+  background: rgba(3, 11, 22, 0.86);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.micro-task-card__save--saved {
+  border-color: #74dfff;
+  background: rgba(116, 223, 255, 0.25);
+  color: #74dfff;
+}
+
+.micro-task-card__save--compact {
+  position: static;
+  width: 30px;
+  height: 30px;
+}
+
+.micro-task-compact-row__cta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-task-card__rating-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.micro-task-card__badge--fast-credit {
+  border: 1px solid #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.micro-task-history-row__eta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: #93c5fd;
+  font:
+    600 11px/1.3 Inter,
+    sans-serif;
+}
+
+.micro-task-history-row__countdown {
+  color: #74dfff;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-tasks-referral-card {
+  padding: 12px 14px;
+  margin-bottom: 6px;
+  border: 1px solid #3c7ee0;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #071d38, #030d1c);
+  color: #f1f5fc;
+}
+
+.micro-tasks-referral-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.micro-tasks-referral-card__head h4 {
+  margin: 0;
+  color: #8ee3ff;
+  font:
+    800 14px/1.2 Inter,
+    sans-serif;
+}
+
+.micro-tasks-referral-card__head span {
+  color: #cbd5e1;
+  font:
+    600 12px/1.2 Inter,
+    sans-serif;
+}
+
+.micro-tasks-referral-card__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.micro-tasks-referral-card__stats dt {
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Roboto Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+
+.micro-tasks-referral-card__stats dd {
+  margin: 2px 0 0;
+  color: #fff;
+  font:
+    800 18px/1.15 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-task-post-credit-toast {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid #34d399;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #052e2b, #041a2b);
+  color: #ecfdf5;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-post-credit-toast__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.micro-task-post-credit-toast__head strong {
+  display: block;
+  color: #a7f3d0;
+  font-size: 14px;
+}
+
+.micro-task-post-credit-toast__head span {
+  display: block;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.micro-task-post-credit-toast__dismiss {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #476079;
+  border-radius: 8px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-task-post-credit-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-task-post-credit-toast__next {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #34d399;
+  border-radius: 8px;
+  background: linear-gradient(#059669, #065f46);
+  color: #fff;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-task-modal__hero {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  background: #06101f;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.micro-task-modal__banner {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.micro-task-modal__hero .micro-task-modal__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+}
+
+.micro-task-modal__hero-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(2, 8, 18, 0) 30%, rgba(2, 8, 18, 0.92) 100%);
+}
+
+.micro-task-modal__title {
+  margin: 0;
+  width: 100%;
+  color: #fff;
+  font:
+    italic 900 18px/1.15 Arial,
+    sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.micro-task-modal__tracking-tip {
+  padding: 7px 14px;
+  border-bottom: 1px solid #1c3654;
+  background: rgba(116, 223, 255, 0.12);
+  color: #74dfff;
+  font:
+    600 12px/1.35 Inter,
+    sans-serif;
+}
+
+.micro-task-modal__rating-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.micro-task-milestone__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-task-milestone__paid {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid #34d399;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  font:
+    700 11px/1 Inter,
+    sans-serif;
+}
+
+.micro-task-milestone--paid .micro-task-milestone__label > span:last-child {
+  color: #a7f3d0;
+}
+
+.micro-task-card__badge--boosted {
+  border: 1px solid #74dfff;
+  background: rgba(116, 223, 255, 0.2);
+  color: #74dfff;
+}
+
+.micro-task-card__badge--ending {
+  border: 1px solid #f87171;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.micro-task-card__badge--installed {
+  border: 1px solid #94a3b8;
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+}
+
+.micro-tasks-empty__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.micro-tasks-resume-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid #3c7ee0;
+  border-radius: 10px;
+  background: rgba(11, 99, 220, 0.18);
+  color: #dbeafe;
+  font:
+    600 13px/1.3 Inter,
+    sans-serif;
+}
+
+.micro-tasks-resume-banner__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.micro-tasks-resume-banner__text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #93c5fd;
+}
+
+.micro-tasks-resume-banner__cta {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #3c7ee0;
+  border-radius: 8px;
+  background: linear-gradient(#0b63dc, #052c7a);
+  color: #fff;
+  font:
+    700 13px/1 Inter,
+    sans-serif;
+}
+
+.micro-task-history-row__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.micro-task-history-row__progress-track {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #1c3654;
+}
+
+.micro-task-history-row__progress-fill {
+  display: block;
+  height: 100%;
+  background: #34d399;
+}
+
+.micro-task-modal__eligibility {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 14px;
+  list-style: none;
+}
+
+.micro-task-modal__eligibility li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid #2dd4bf;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.14);
+  color: #99f6e4;
+  font:
+    700 11px/1.3 Inter,
+    sans-serif;
+}
+
+/* ── Promo Results: one block of readouts for each promo. ──────────────── */
+.club-offers-owner .promo-result + .promo-result {
+  margin-top: 14px;
+}
+.promo-engine .promo-engine__list b.promo-card__live {
+  color: #74dfff;
+}
+/* One line for each player who asked: the words, then a small key. */
+.promo-engine .promo-asks li {
+  display: flex;
+  align-items: center;
+}
+.promo-engine .promo-asks li > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.promo-engine .promo-asks li > span:last-child:not(:first-child) {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.promo-engine .promo-asks .arena-switch > button {
+  padding: 6px 14px;
+}

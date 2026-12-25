@@ -448,29 +448,46 @@ describe('the Payouts tab keeps every figure, word, region and control', () => {
       {
         "controls": [
           "button|Refresh",
+          "button|Verified Breakdown",
           "button|Approve Cashout (disabled)",
           "button|Reject (disabled)",
           "button|Send To Notice Board",
+          "button|Union/Admin Rescue Escalate",
+          "button|Verified Breakdown",
           "button|Approve Cashout (disabled)",
           "button|Reject (disabled)",
           "button|Send To Notice Board",
+          "button|Union/Admin Rescue Escalate",
+          "button|Verified Breakdown",
         ],
         "money": {
           "figures": [
             "3",
             "8h Ago",
+            "Waiting Over 24 Hours",
             "18,400.50",
             "8h Ago",
+            "Waiting Over 24 Hours",
             "1,234,567",
             "8h Ago",
+            "Waiting Over 24 Hours",
             "250.25",
           ],
-          "hooks": [],
+          "hooks": [
+            "data-testid=acp-sla-badge-Fractional",
+            "data-testid=acp-verify-toggle-Fractional",
+            "data-testid=acp-rescue-escalate-Fractional",
+            "data-testid=acp-sla-badge-Whole",
+            "data-testid=acp-verify-toggle-Whole",
+            "data-testid=acp-rescue-escalate-Whole",
+            "data-testid=acp-sla-badge-Escalated",
+            "data-testid=acp-verify-toggle-Escalated",
+          ],
         },
         "regions": [
           "h2||",
         ],
-        "text": "Agent Desk Pending Cashouts 3 Refresh Fractional 8h Ago 18,400.50 Chips Note For Agent Please send tonight Approve Cashout Reject Send To Notice Board Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Whole 8h Ago 1,234,567 Chips Approve Cashout Reject Send To Notice Board Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Escalated 8h Ago 250.25 Chips Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.",
+        "text": "Agent Desk Pending Cashouts 3 Refresh Fractional 8h Ago Waiting Over 24 Hours 18,400.50 Chips Note For Agent Please send tonight Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Whole 8h Ago Waiting Over 24 Hours 1,234,567 Chips Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Escalated 8h Ago Waiting Over 24 Hours 250.25 Chips Verified Breakdown Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.",
       }
     `);
   });

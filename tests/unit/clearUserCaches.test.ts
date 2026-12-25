@@ -22,6 +22,7 @@ import {
   UNRESOLVED_MONEY_JOURNAL_PREFIXES,
   CASHIER_WALLET_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
 } from '@/utils/clearUserCaches';
 import { SWR_CACHE_PREFIXES } from '@/utils/staleCacheReaper';
 import { STORAGE_KEYS } from '@/lib/storage';
@@ -97,6 +98,7 @@ describe('clearUserCaches', () => {
       `${UNION_WALLET_RECOVERY_PREFIX}:user-a:union-a:chips:sig`,
       `${CASHIER_WALLET_RECOVERY_PREFIX}:user-a:club-a:action:digest`,
       `${DIAMOND_TRANSFER_RECOVERY_PREFIX}user-a`,
+      `${CHIP_MINT_RECOVERY_PREFIX}:user-a:club-a:100`,
     ];
     for (const key of journals) localStorage.setItem(key, '{"operationId":"kept"}');
     localStorage.setItem(`${CLUB_HOME_CACHE_PREFIX}v2_club-a`, '{}');
@@ -112,6 +114,7 @@ describe('clearUserCaches', () => {
       CASHIER_WALLET_RECOVERY_PREFIX,
       UNION_WALLET_RECOVERY_PREFIX,
       DIAMOND_TRANSFER_RECOVERY_PREFIX,
+      CHIP_MINT_RECOVERY_PREFIX,
     ]);
   });
 

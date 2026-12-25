@@ -1038,7 +1038,7 @@
 .seat__stack {
   font-size: 1rem;
   font-weight: 700;
-  color: var(--stack-healthy, #f3f4f6);
+  color: var(--stack-healthy, #ffffff);
   font-family: var(--sp-amount-font);
   font-variant-numeric: tabular-nums;
   display: block;
@@ -1051,6 +1051,9 @@
   overflow-x: clip;
   overflow-y: visible;
   line-height: 1.3;
+  /* A click switches chips / BB (Dan 2026-12-25, useHoldToSwitchChipDisplay). */
+  cursor: pointer;
+  user-select: none;
   transition:
     color 0.4s ease,
     transform 0.2s ease;
@@ -1065,22 +1068,27 @@
   overflow-wrap: normal;
 }
 
-/* Stack depth color coding — BB-based thresholds */
+/* Stack depth classes — all white globally (owner direction 2026-12-18) */
 .seat__stack--normal {
-  color: var(--stack-normal, #3fb950);
+  color: var(--stack-normal, #ffffff);
 }
 
 .seat__stack--warning {
-  color: var(--stack-warning, #f59e0b);
+  color: var(--stack-warning, #ffffff);
 }
 
 .seat__stack--danger {
-  color: var(--stack-danger, #f97316);
+  color: var(--stack-danger, #ffffff);
 }
 
 .seat__stack--critical {
-  color: var(--stack-critical, #ef4444);
+  color: var(--stack-critical, #ffffff);
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
+}
+
+/* Tournament top 10% chip stack highlight (cash games never set this class) */
+.seat__stack--top-ten {
+  color: var(--stack-top-ten, #60a5fa);
 }
 
 @keyframes stackCriticalPulse {
@@ -1847,7 +1855,7 @@
 }
 
 .seat--all_in .seat__stack {
-  color: #f87171;
+  color: var(--stack-healthy, #ffffff);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -3235,8 +3243,18 @@
    beat the seats' cards wait for the deal (SeatSlot `dealPending`), so they
    arrive with it instead of showing first and blinking out. The beat is held
    to its own length by TablePage, never longer. */
+/* `animation: none` is load-bearing: a card mounting while pending would
+   otherwise run its own arrival (heroCardDeal), whose keyframes beat this
+   opacity and flash the face mid-deal. Lifting the class starts that arrival
+   fresh, so the card rises in when the deal is done. */
 .seat__cards--deal-pending .seat__card {
   opacity: 0;
+  animation: none;
+}
+
+/* Nothing in the hero's row can be seen, peeked at, or read out until then. */
+.seat__cards--hero.seat__cards--deal-pending {
+  visibility: hidden;
 }
 
 .seat__cards--dealing .seat__card {

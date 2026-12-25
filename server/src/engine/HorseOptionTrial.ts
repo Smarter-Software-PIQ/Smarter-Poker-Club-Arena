@@ -84,13 +84,18 @@ export type OptionTrialSide = 'ip' | 'oop';
  * Options that can never be in a trial: the main thread's response validation reads their value from the switch
  * configuration it delivered (responseValidation.ts), or a main-thread reader decides on them (the opponent HUD
  * store, run-it-twice, the math core's worker-failure doors), or the worker's observer read view takes them from the
- * switch alone (readViewOpts: styleLongShownMemory, holdemProfileCompletenessCap). Neither sees a trial, so an ON-arm decision would be
+ * switch alone (readViewOpts: styleLongShownMemory, holdemProfileCompletenessCap, styleEvidenceIsTheSameOnEveryWorker,
+ * observerEntryReadsTheFloorRecordWindowed, preflopRaiseReadsTheFloorRecordWindowed,
+ * horseHoldsOneMemoryOfAnOpponent), or the main thread marks the request on it (aTournamentBreakKeepsTheHorsesMemory,
+ * the tournament snapshot builder). Neither sees a trial, so an ON-arm decision would be
  * refused or misread. Kept equal to the names those readers use by optionTrialRefusedNamesAreComplete.law.test.ts,
  * and to the database's own list (the migration).
  */
 export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
+  'aTournamentBreakKeepsTheHorsesMemory',
   'holdemOopReraiseRangeHoldsVsReraise',
   'holdemProfileCompletenessCap',
+  'horseHoldsOneMemoryOfAnOpponent',
   'horseRunItTwiceIsPriced',
   'omahaBigBetCallsArePriced',
   'omahaBluffIsPricedAgainstTheTarget',
@@ -103,6 +108,7 @@ export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
   'omahaMathCorePlo5Turn',
   'omahaMathCorePreflop',
   'omahaMultiwayIsPricedInTournaments',
+  'observerEntryReadsTheFloorRecordWindowed',
   'omahaOopReraiseRangeHoldsVsReraise',
   'omahaOpponentLifetimeHud',
   'omahaPricedInLightning',
@@ -110,10 +116,14 @@ export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
   'omahaSlowplayMixInLightning',
   'omahaStrategyInPlo6',
   'omahaTurnRiverRaiseIsPriced',
+  'ownPublicHistoryIsAsOfItsRead',
   'plo6FacingBetIsLinePriced',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
   'plo6RiverFacingBetIsCompositionPriced',
+  'plo6RiverFacingBetIsPricedOnShownHands',
+  'preflopRaiseReadsTheFloorRecordWindowed',
+  'styleEvidenceIsTheSameOnEveryWorker',
   'styleLongShownMemory',
 ]);
 

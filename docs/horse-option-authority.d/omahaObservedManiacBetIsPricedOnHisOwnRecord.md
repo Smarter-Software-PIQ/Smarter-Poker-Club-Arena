@@ -63,3 +63,7 @@ The graded build fired day counters only. The per-hand rule receipt `omaha_obser
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm on vs off; replayed 2734 of 3891
 
 The three rows read 0 changed: the audited node replay installs no lifetime HUD packet, so the bettor's record is thin there and the option cannot act. They are recorded as the repository scores them and prove nothing about the option beyond "no change without a record". Its grade is the memory-on real-node replay in the Grade table.
+
+## Off Status
+
+- Off status: needs a test. New bars, written and hashed before any forward hand is read, that price the folds it turns into calls without cards nobody showed. The forward job maniac21/job/forward.sh has been held since 2026-12-22: its bars B2 and B10 price those folds on the person's own cards, which a Horse audit may use only when they were shown. The first grade failed B2a, B2b and B10.

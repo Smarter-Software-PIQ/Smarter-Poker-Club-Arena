@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-17T05:22:35.196Z",
-  "auditMax": 295,
+  "asOfUtc": "2026-12-25T02:09:31.233Z",
+  "auditMax": 298,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -98,6 +98,11 @@
       "auditId": 282,
       "changedAt": "2026-12-08T15:22:37.586Z"
     },
+    "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": {
+      "state": "on",
+      "auditId": 297,
+      "changedAt": "2026-12-24T06:24:04.020Z"
+    },
     "holdemTurnBluffIsPricedOnPeople": {
       "state": "on",
       "auditId": 224,
@@ -129,9 +134,9 @@
       "changedAt": "2026-11-15T23:32:39.459Z"
     },
     "lightningVpipFloorLimpOnly": {
-      "state": "off",
-      "auditId": 160,
-      "changedAt": "2026-11-20T16:00:15.506Z"
+      "state": "on",
+      "auditId": 296,
+      "changedAt": "2026-12-19T15:13:12.948Z"
     },
     "omahaAcesFoldReraisesWhenCommitted": {
       "state": "on",
@@ -487,6 +492,11 @@
       "state": "on",
       "auditId": 51,
       "changedAt": "2026-11-16T02:55:24.020Z"
+    },
+    "ownPublicHistoryIsAsOfItsRead": {
+      "state": "shadow",
+      "auditId": 298,
+      "changedAt": "2026-12-25T02:09:29.557Z"
     },
     "styleBigBetHonesty": {
       "state": "on",

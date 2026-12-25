@@ -746,6 +746,9 @@ export const REFUSING_GUARDS = [
   // not-installable and passed on the static half.
   'fn_cash_rake_provenance_law_guard',
   'fn_ca_function_calls_must_resolve',
+  // Refuses a function that raises SQLSTATE 40001 (20261219000256): a verdict
+  // on the file. PostgREST reruns that code without limit.
+  'fn_ca_refuse_postgrest_rerun',
 ];
 
 /**

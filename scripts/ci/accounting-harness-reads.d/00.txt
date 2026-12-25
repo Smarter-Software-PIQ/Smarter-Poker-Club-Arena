@@ -1,0 +1,12 @@
+scripts/ci/contract-index-recovery.mjs
+scripts/ci/fixtures/fixed-limit-policy/fn_guard_retired_club_mutation.sql
+scripts/ci/fixtures/hand-continuation/current-read-dependencies.json
+scripts/ci/fixtures/midway-weekly/production-creation-contract.json
+scripts/ci/probes/production-alert-core/notification/provider-roles-check.sql
+scripts/qualification/direct-operational-source-intake.sql
+supabase/migrations/20260930235000_a_retry_gets_its_first_receipt.sql
+supabase/migrations/20261019171753_a_busy_commission_key_never_holds_the_cash_queue.sql
+supabase/migrations/20261019180622_owner_fee_capture_resumes_in_its_original_close.sql
+tests/fixtures/messenger-inbox-equipment/fixtures.sql
+tests/fixtures/routed-accounting/preimage.sql
+tests/sql/run-diamond-club-commerce-admission.py

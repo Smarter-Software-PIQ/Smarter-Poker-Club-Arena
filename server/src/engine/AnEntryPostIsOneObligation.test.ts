@@ -398,3 +398,14 @@ describe('a funded arrival enters without using the sit-out control', () => {
     expect(engine.postingBBToEnter.has(NEW)).toBe(true);
   });
 });
+
+it('a stale entry post cannot bill a moved seat or displace a real missed blind', () => {
+  const { engine, rows } = table({ heroHold: 'moved' });
+  engine.postingBBToEnter.add(NEW);
+  expect(engine.entryChargeSeats(rows)).toEqual({ deadBlinds: [], bbOnlyPosts: [] });
+  engine.returningFromSitout.add(NEW);
+  expect(engine.entryChargeSeats(rows)).toEqual({
+    deadBlinds: [{ seat: HERO_SEAT }],
+    bbOnlyPosts: [],
+  });
+});

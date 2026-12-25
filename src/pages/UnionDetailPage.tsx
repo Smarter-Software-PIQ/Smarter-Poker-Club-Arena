@@ -22,6 +22,7 @@ import { getTournamentEntryCapacity } from '../utils/tournamentPresentation';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import { titleCase } from '../utils/titleCase';
 import { useUnionRouteId } from '../hooks/useUnionRouteId';
 import { getLocalStorage, setLocalStorage } from '../lib/storage';
@@ -190,6 +191,7 @@ function statementMoney(value: number | null): string {
 }
 
 export default function UnionDetailPage() {
+  useReturnToPlace();
   /* /unions/<slug> in the URL, a UUID in every query (useUnionRouteId). */
   const { unionId, unionRef, resolutionStatus, retryResolution } = useUnionRouteId();
   const { user } = useAuthUser();

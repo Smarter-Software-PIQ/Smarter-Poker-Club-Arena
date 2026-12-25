@@ -27,6 +27,11 @@
  * ENTITLEMENT is decided by the engine. `playerHudRenders` is presentation only: it reads the access the
  * engine sent and nothing else.
  */
+import {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+  PLAYER_HUD_TABLE_READS_PER_MINUTE,
+} from '../../../server/src/shared/playerHudRequestBudget';
 import { hudSeatBoxFor, hudSeatBoxIdsFrom } from './hudSeatBox';
 import { __resetHudStreamHiddenForTests } from './hudStreamerHide';
 import {
@@ -53,6 +58,23 @@ export interface PlayerHudDeps {
 export const PLAYER_HUD_TIMEOUT_MS = 8_000;
 /** Two table reads for one table are never closer together than this. */
 export const PLAYER_HUD_MIN_REQUEST_GAP_MS = 3_000;
+/**
+ * THE ENGINE'S BUDGET IS PER VIEWER, NOT PER TABLE (2026-12-20). The engine counts every HUD request of
+ * one caller together, 60 in 60 s across its three routes (server/src/handlers/playerHud.ts,
+ * PLAYER_HUD_RATE_LIMIT_MAX). The gap above is per table: four tables (MultiTablePage MAX_TABLES) of quick
+ * hands could each ask every 3 s, 80 a minute, and the engine then answered 429 to all four and to the popup
+ * the viewer tapped. So the automatic table reads of every table together stop at
+ * PLAYER_HUD_TABLE_READS_PER_MINUTE requests in any minute, counting the popup and own-numbers reads too;
+ * the next one waits for a free slot (it is still ONE trailing read per table). The rest of the engine's 60
+ * is left for the viewer's own taps. A 429 means the engine's minute is spent: nothing automatic is asked
+ * again until it is over. The numbers live once, in server/src/shared/playerHudRequestBudget.ts, and the
+ * engine computes its cap from them (2026-12-21); tests/client-request-pace.law.test.ts pins that.
+ */
+export {
+  PLAYER_HUD_BUDGET_WINDOW_MS,
+  PLAYER_HUD_ENGINE_REQUESTS_PER_MINUTE,
+  PLAYER_HUD_TABLE_READS_PER_MINUTE,
+};
 /** After a table read answers 404, that table is not asked again for this long, doubling to the ceiling. */
 export const PLAYER_HUD_UNAVAILABLE_FIRST_BACKOFF_MS = 60_000;
 export const PLAYER_HUD_UNAVAILABLE_BACKOFF_MS = 10 * 60_000;
@@ -206,6 +228,19 @@ export const PLAYER_HUD_NO_TABLE_403 = [
 /** Between Lightning hands the pool answers 404 with this transient phrase: never back off the pool session. */
 export const PLAYER_HUD_TABLE_NOT_READY_404 = 'Table Not Ready';
 
+/** Start instants of every HUD request of this page inside the budget window, oldest first. */
+let hudStarts: number[] = [];
+/** The engine answered 429: its minute is spent until this instant. */
+let hudRefusedUntil = 0;
+
+/** How long an automatic table read must wait for the viewer's shared budget (0: it may start). */
+export function playerHudTableBudgetWaitMs(now: number = Date.now()): number {
+  hudStarts = hudStarts.filter((at) => now - at < PLAYER_HUD_BUDGET_WINDOW_MS);
+  const over = hudStarts.length - PLAYER_HUD_TABLE_READS_PER_MINUTE;
+  const slot = over >= 0 ? hudStarts[over] + PLAYER_HUD_BUDGET_WINDOW_MS - now : 0;
+  return Math.max(0, slot, hudRefusedUntil - now);
+}
+
 /** A 400 is the engine refusing the body (in practice a plate choice it will not serve). */
 type PostResult<T> = PlayerHudResult<T> | { status: 'refused' };
 
@@ -213,7 +248,9 @@ async function post<T>(
   path: string,
   body: Record<string, unknown>,
   accept: (value: unknown) => value is T,
-  deps: PlayerHudDeps
+  deps: PlayerHudDeps,
+  /** The caller already took this request's slot of the shared budget (the table store does, on asking). */
+  counted = false
 ): Promise<PostResult<T>> {
   const doFetch = deps.fetchImpl ?? fetch;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -222,6 +259,8 @@ async function post<T>(
     if (!token) return { status: 'unavailable' };
     const controller = new AbortController();
     timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? PLAYER_HUD_TIMEOUT_MS);
+    const clock = deps.now ?? Date.now;
+    if (!counted) hudStarts.push(clock());
     const response = await doFetch(`${deps.baseUrl ?? engineBaseUrl()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -243,6 +282,11 @@ async function post<T>(
         : { status: 'unknown' };
     }
     if (response.status === 400) return { status: 'refused' };
+    if (response.status === 429) {
+      // The engine names no wait; its window is one minute from the first request it counted.
+      hudRefusedUntil = clock() + PLAYER_HUD_BUDGET_WINDOW_MS;
+      return { status: 'unknown' };
+    }
     if (!response.ok) return { status: 'unknown' };
     const parsed: unknown = await response.json().catch(() => null);
     return accept(parsed) ? { status: 'ok', packet: parsed } : { status: 'unknown' };
@@ -258,6 +302,8 @@ export interface PlayerHudTableRequest {
   plate?: string[];
   /** Called once when the engine refuses the plate choice (400), before the retry with the default. */
   onPlateRefused?: () => void;
+  /** The table store took the shared budget's slot for this read when it decided to ask. */
+  counted?: boolean;
 }
 
 export async function fetchPlayerHudTable(
@@ -272,7 +318,8 @@ export async function fetchPlayerHudTable(
     '/hud/table',
     plate ? { tableId, plate } : { tableId },
     isPlayerHudTablePacket,
-    deps
+    deps,
+    request.counted === true
   );
   if (result.status === 'refused' && plate) {
     // A stale or refused choice never costs the viewer the HUD: forget it and ask once for the default.
@@ -436,7 +483,10 @@ export function requestPlayerHudTable(viewerId: string | null, tableId: string |
       publish(entry, { status: 'unavailable', packet: null });
     return;
   }
-  const wait = entry.lastStartedAt + PLAYER_HUD_MIN_REQUEST_GAP_MS - now();
+  const wait = Math.max(
+    entry.lastStartedAt + PLAYER_HUD_MIN_REQUEST_GAP_MS - now(),
+    playerHudTableBudgetWaitMs(now())
+  );
   if (entry.inFlight || wait > 0) {
     if (entry.trailing === null) {
       entry.trailing = setTimeout(
@@ -451,6 +501,8 @@ export function requestPlayerHudTable(viewerId: string | null, tableId: string |
   }
   entry.inFlight = true;
   entry.lastStartedAt = now();
+  // Taken here, not when the request leaves: four tables asking in the same instant must see each other.
+  hudStarts.push(entry.lastStartedAt);
   if (entry.state.status === 'idle') publish(entry, { status: 'loading', packet: null });
   // The plate choice needs the table's game, which the first packet names; until then, the default.
   const known = entry.state.packet;
@@ -459,6 +511,7 @@ export function requestPlayerHudTable(viewerId: string | null, tableId: string |
   const seatBox = hudSeatBoxFor(viewerId);
   const plate = known ? playerHudTablePlate(viewerId, known.family, known.format) : undefined;
   void fetchPlayerHudTable(tableId, storeDeps, {
+    counted: true,
     plate,
     onPlateRefused: () => {
       // The seat box's six are not the viewer's saved choice: an engine that refuses them (one released before
@@ -835,6 +888,8 @@ export function __resetPlayerHudForTests(deps: PlayerHudDeps = {}): void {
   players.clear();
   own.clear();
   backOff.clear();
+  hudStarts = [];
+  hudRefusedUntil = 0;
   storeDeps = deps;
   __resetHudStreamHiddenForTests();
   prefsViewer = null;

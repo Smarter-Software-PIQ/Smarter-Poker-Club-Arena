@@ -86,6 +86,12 @@ it('reads the visible waiting-for-button paint instead of reporting a missing si
       '<div class="table-page"><div class="table-surface"><div data-seat-num="3" data-player-id="horse"><div data-testid="seat-waiting-button-badge">Waiting For The Button To Pass</div></div></div></div>';
     installHorseSeatPaints('button-fixture');
     expect(window.__readHorseSeatPaint?.()?.seats[0].badge).toBe('waiting-for-button');
+    for (const badge of ['joining', 'buying-in']) {
+      document
+        .querySelector('[data-testid]')!
+        .setAttribute('data-testid', 'seat-' + badge + '-badge');
+      expect(window.__readHorseSeatPaint?.()?.seats[0].badge).toBe(badge);
+    }
   } finally {
     window.__horseSeatPaints?.();
     document.body.innerHTML = '';
@@ -313,4 +319,42 @@ it('retains the same cash Horse journal in the successful mobile proof and inlin
   expect(uploader).toContain('name: mobile-live-table-proof');
   expect(uploader).toContain('test-results/live-table-realtime/**/mobile-live-table-*');
   expect(file![1]).toMatch(/^mobile-live-table-[^/]+\.json$/);
+});
+
+it('distinguishes a funded arrival from a true sit-out across disconnect changes', () => {
+  const wire = seatAuthority([
+    {
+      at: 0,
+      socketId: 1,
+      direction: 'received',
+      message: {
+        type: 'SNAPSHOT',
+        seq: 1,
+        state: {
+          hand_number: 1,
+          waiting_for_bb_user_ids: [],
+          players: [{ user_id: 'horse', seat: 3, is_sitting_out: true, stack: 100 }],
+          disconnect_states: { horse: { state: 'SAT_OUT' } },
+        },
+      },
+    },
+    {
+      at: 3000,
+      socketId: 1,
+      direction: 'received',
+      message: {
+        type: 'DELTA',
+        prev: 1,
+        seq: 2,
+        patch: [{ op: 'replace', path: '/disconnect_states/horse/state', value: 'CONNECTED' }],
+      },
+    },
+  ]);
+  expect(wire.map((s) => s.seats[0].badge)).toEqual(['sitting-out', 'joining']);
+  const first = paint(100, true, 'sitting-out');
+  expect(inspect([first, paint(3100, true, 'joining')], wire).violations).toEqual([]);
+  for (const wrong of ['sitting-out', null] as const)
+    expect(inspect([first, paint(3100, true, wrong)], wire).violations).toContain(
+      'horse/3: badge mismatch'
+    );
 });

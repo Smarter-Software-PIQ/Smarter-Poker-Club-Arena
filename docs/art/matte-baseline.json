@@ -60,7 +60,47 @@
     "public/assets/diamond-spins/mines-chrome-hazard-v2.webp": {
       "pct": 0.5,
       "reason": "Inspected the original transparent 384px hazard and the detector removal mask. Its 324 of 70,278 opaque pixels (0.461%) are precisely the six projecting spike tips; removing them clips the pointed chrome silhouette, not an exterior matte. Below the cleaner 0.5% write floor; rounded gate reading recorded without changing the artwork."
+    },
+    "public/assets/promotions/promo-banner-afternoon-free-buy-v1.webp": {
+      "pct": 0.5,
+      "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-banner-first-deposit-v1.webp": {
+      "pct": 1.9,
+      "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-banner-midway-free-buy-v1.webp": {
+      "pct": 0.5,
+      "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-banner-morning-free-buy-v1.webp": {
+      "pct": 3.2,
+      "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-header-hero-v1.webp": {
+      "pct": 0.9,
+      "reason": "Opaque 2:1 promotion banner (Nano Banana render, 2026-12-22), no alpha channel in the art and no frame to carry a matte: the reading is bright painted sky, mist, vault light or chrome at the picture edge. Looked at the full banner on the contact sheet and on the rendered card at 390 px."
+    },
+    "public/assets/promotions/promo-icon-bad-beat-jackpot-v1.webp": {
+      "pct": 0.6,
+      "reason": "Promotion icon cut out of a pure BLACK render background on 2026-12-22 (flood fill from the corners), so a white matte cannot be present: the reading is the silver edge and highlights of the object itself. Looked at the cutout composited on the navy card panel."
+    },
+    "public/assets/promotions/promo-icon-daily-bonus-v1.webp": {
+      "pct": 0.6,
+      "reason": "Promotion icon cut out of a pure BLACK render background on 2026-12-22 (flood fill from the corners), so a white matte cannot be present: the reading is the silver edge and highlights of the object itself. Looked at the cutout composited on the navy card panel."
+    },
+    "public/assets/promotions/promo-icon-free-buy-ticket-v1.webp": {
+      "pct": 5.9,
+      "reason": "Promotion icon cut out of a pure BLACK render background on 2026-12-22 (flood fill from the corners), so a white matte cannot be present: the reading is the silver edge and highlights of the object itself. Looked at the cutout composited on the navy card panel."
+    },
+    "public/assets/promotions/promo-banner-achievements-v1.webp": {
+      "pct": 0.7,
+      "reason": "Opaque 2:1 painted banner from the approved World Hub set, no alpha and no frame to carry a matte. Cleaned a copy and mapped every pixel it cut on 2026-12-24: all of them are the lit ceiling above the star and one ceiling reflection in the window."
+    },
+    "public/assets/promotions/promo-banner-micro-tasks-v1.webp": {
+      "pct": 1.2,
+      "reason": "Opaque 2:1 painted banner from the approved World Hub set, no alpha and no frame to carry a matte. Cleaned a copy and mapped every pixel it cut on 2026-12-24: all of them are the sheen on the near leather rail of the table."
     }
   },
-  "generated": "2026-09-21"
+  "generated": "2026-12-24"
 }

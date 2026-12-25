@@ -106,7 +106,9 @@ describe('compact lobby selection is a pre-commit detail step', () => {
   });
   it('makes the whole row selectable without invoking a purchase action', () => {
     const { list, onSelect, writers } = mount();
-    fireEvent.click(within(list).getByText(game.stakesLabel!));
+    const stakes = within(list).getByText(`${game.stakesLabel} Stakes`);
+    expect(stakes.closest('td')?.getAttribute('data-label')).toBe('Stakes');
+    fireEvent.click(stakes);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(game);
     for (const writer of Object.values(writers)) expect(writer).not.toHaveBeenCalled();
   });
@@ -131,7 +133,7 @@ const eventRow = {
 } as LobbyTournamentRow;
 
 describe('favorites are reachable in the mobile board', () => {
-  it('uses the actual rocket target art for a bounty card, without changing its identity', () => {
+  it('uses the steel target art for a bounty card', () => {
     const entry = tournamentEntry({ ...eventRow, is_bounty: true }, 'mtt');
     render(
       <MemoryRouter>
@@ -153,10 +155,11 @@ describe('favorites are reachable in the mobile board', () => {
     const icons = screen.getAllByRole('img', { name: 'Bounty Tournament' });
     expect(icons.length).toBeGreaterThan(0);
     for (const icon of icons) {
-      expect(icon.getAttribute('data-lobby-symbol')).toBe('target');
-      expect(
-        icon.querySelector('[data-lobby-art="target"] [data-atlas-width]')?.getAttribute('style')
-      ).toContain('rocket.webp');
+      expect(icon.getAttribute('data-lobby-symbol')).toBe('bounty');
+      expect(icon.querySelector('img')?.getAttribute('src')).toContain(
+        'game-card-icons/bounty-steel-target-v1.webp'
+      );
+      expect(icon.querySelector('.lt-format-caption')).toHaveTextContent(/^Bounty$/);
       expect(icon.getAttribute('data-tournament-icon')).toBe('bounty');
     }
   });

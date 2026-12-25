@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/plo-lead26/plo6mem31. Migration 20261225070342_the_lifetime_store_keeps_a_six_card_omaha_family widens opponent_hud_profiles_family_check and fn_opponent_hud_profiles_read / _recent / _upsert to the plo6 family and creates fn_opponent_hud_hands_page_v3 and fn_opponent_hud_store_families (service_role only; expand step: fn_opponent_hud_hands_page and _v2 are unchanged); PROMISED, NOT INSTALLED until merged and applied through apply-merged-migration.",
+  "functions": ["fn_opponent_hud_hands_page_v3", "fn_opponent_hud_store_families"]
+}

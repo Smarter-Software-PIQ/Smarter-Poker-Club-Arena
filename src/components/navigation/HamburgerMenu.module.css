@@ -39,6 +39,16 @@
   isolation: isolate;
 }
 
+/* The drawer is a scrolling flex column: a child left free to shrink is
+   squeezed down to its min-height and its content is cut off. It happened to
+   the utility rail (CLOSE hanging over the first row) and again on
+   2026-12-17 to the Sign Up For VIP plate (its price pill and second line
+   clipped live). Nothing in the drawer shrinks; the drawer scrolls instead.
+   Pinned by tests/no-drawer-row-is-squeezed.law.test.ts. */
+.drawer > * {
+  flex-shrink: 0;
+}
+
 .drawer::before {
   content: '';
   position: fixed;
@@ -58,6 +68,58 @@
       transparent 5px
     );
   mix-blend-mode: screen;
+}
+
+.watchTutorial {
+  width: calc(100% - 22px);
+  min-height: 64px;
+  margin: 6px auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 5px 14px;
+  border: 1px solid #499bf6;
+  border-radius: 10px;
+  background: linear-gradient(170deg, #1054ad, #072658 62%, #051930);
+  box-shadow:
+    inset 0 1px 2px #a8edff7a,
+    0 3px 8px #0008;
+  text-align: left;
+  color: #f1f5fc;
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.searchEverywhere {
+  border-color: #5b8fc4;
+  background: #06172e;
+  box-shadow: none;
+}
+.watchTutorial small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 530;
+  color: #bfe4ff;
+}
+.watchTutorial b {
+  font-size: 24px;
+  margin-left: auto;
+  color: #acebff;
+}
+.watchTutorial svg {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.watchTutorial span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.watchTutorial:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
 }
 
 .drawerOpen {

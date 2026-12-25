@@ -12,6 +12,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { serverNow } from '../utils/serverClock';
 import { reportError } from '../utils/errorReporter';
+import { createRafBatcher } from '../utils/rafBatch';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -68,6 +69,8 @@ export interface AddOnPeriodState {
    */
   endsAtMs: number | null;
   timeRemaining: number;
+  /** True when this add-on belongs to a Free Buy / freeroll event. */
+  isFreeBuy?: boolean;
 }
 
 export interface RebuyData {
@@ -143,6 +146,8 @@ export function useTableTournament(options?: {
     active: false,
     timeRemaining: 0,
   });
+  const latestBreakRef = useRef<TournamentBreakState>(tournamentBreak);
+  latestBreakRef.current = tournamentBreak;
   // A live event or newer read invalidates older in-flight row responses.
   // Each tournament/mount owns its callbacks, including a rapid A -> B -> A.
   const ownerRef = useRef({ id: tournamentId, revision: 0, active: true });
@@ -150,13 +155,68 @@ export function useTableTournament(options?: {
     ownerRef.current = { id: tournamentId, revision: 0, active: true };
   }
   const owner = ownerRef.current;
+  const pendingBreakUpdatesRef = useRef<Array<React.SetStateAction<TournamentBreakState>>>([]);
+  const breakBatcherRef = useRef<ReturnType<typeof createRafBatcher> | null>(null);
+  if (!breakBatcherRef.current) {
+    breakBatcherRef.current = createRafBatcher(() => {
+      const liveOwner = ownerRef.current;
+      if (!liveOwner.active || pendingBreakUpdatesRef.current.length === 0) {
+        pendingBreakUpdatesRef.current = [];
+        return;
+      }
+      const updates = pendingBreakUpdatesRef.current;
+      pendingBreakUpdatesRef.current = [];
+      writeTournamentBreak((prev) => {
+        const next = updates.reduce<TournamentBreakState>(
+          (acc, patch) =>
+            typeof patch === 'function'
+              ? (patch as (prevState: TournamentBreakState) => TournamentBreakState)(acc)
+              : patch,
+          prev
+        );
+        latestBreakRef.current = next;
+        return next;
+      });
+    });
+  }
   const setTournamentBreak = useCallback<
     React.Dispatch<React.SetStateAction<TournamentBreakState>>
   >((update) => {
     const liveOwner = ownerRef.current;
     if (!liveOwner.active) return;
     liveOwner.revision += 1;
-    writeTournamentBreak(update);
+    const prev = latestBreakRef.current;
+    const isLifecycleTransition =
+      typeof update === 'function' ||
+      update.active !== prev.active ||
+      (update.phase ?? null) !== (prev.phase ?? null) ||
+      (update.breakEndsAtMs ?? null) !== (prev.breakEndsAtMs ?? null);
+    if (isLifecycleTransition) {
+      const queued = pendingBreakUpdatesRef.current;
+      pendingBreakUpdatesRef.current = [];
+      breakBatcherRef.current?.cancel();
+      writeTournamentBreak((cur) => {
+        const base =
+          queued.length === 0
+            ? cur
+            : queued.reduce<TournamentBreakState>(
+                (acc, patch) =>
+                  typeof patch === 'function'
+                    ? (patch as (prevState: TournamentBreakState) => TournamentBreakState)(acc)
+                    : patch,
+                cur
+              );
+        const next =
+          typeof update === 'function'
+            ? (update as (prevState: TournamentBreakState) => TournamentBreakState)(base)
+            : update;
+        latestBreakRef.current = next;
+        return next;
+      });
+      return;
+    }
+    pendingBreakUpdatesRef.current.push(update);
+    breakBatcherRef.current?.schedule();
   }, []);
   const refreshTournamentBreak = useCallback(async () => {
     if (!tournamentId || !owner.active || ownerRef.current !== owner) return;
@@ -174,25 +234,34 @@ export function useTableTournament(options?: {
       }
       // Missing/incomplete data is unknown, never permission to clear a break.
       if (!data || data.id !== tournamentId || typeof data.on_break !== 'boolean') return;
+      pendingBreakUpdatesRef.current = [];
+      breakBatcherRef.current?.cancel();
       if (!data.on_break) {
-        writeTournamentBreak({
+        const next: TournamentBreakState = {
           active: false,
           timeRemaining: 0,
           phase: 'counting_down',
           breakEndsAtMs: null,
-        });
+        };
+        latestBreakRef.current = next;
+        writeTournamentBreak(next);
         return;
       }
       const endsAt = data.break_ends_at == null ? null : Date.parse(data.break_ends_at);
       if (endsAt !== null && !Number.isFinite(endsAt)) return;
-      writeTournamentBreak((previous) => ({
-        ...previous,
-        active: true,
-        phase: endsAt === null ? 'last_hand' : 'counting_down',
-        breakEndsAtMs: endsAt,
-        timeRemaining: endsAt === null ? 0 : Math.max(0, Math.ceil((endsAt - serverNow()) / 1000)),
-        level: typeof data.current_level === 'number' ? data.current_level : previous.level,
-      }));
+      writeTournamentBreak((previous) => {
+        const next: TournamentBreakState = {
+          ...previous,
+          active: true,
+          phase: endsAt === null ? 'last_hand' : 'counting_down',
+          breakEndsAtMs: endsAt,
+          timeRemaining:
+            endsAt === null ? 0 : Math.max(0, Math.ceil((endsAt - serverNow()) / 1000)),
+          level: typeof data.current_level === 'number' ? data.current_level : previous.level,
+        };
+        latestBreakRef.current = next;
+        return next;
+      });
     } catch (error) {
       if (owner.active && ownerRef.current === owner && revision === owner.revision)
         reportError(error, 'useTableTournament.break_recovery_unreadable', { tournamentId });
@@ -200,11 +269,17 @@ export function useTableTournament(options?: {
   }, [tournamentId, owner]);
   useEffect(() => {
     owner.active = true;
-    writeTournamentBreak({ active: false, timeRemaining: 0 });
+    pendingBreakUpdatesRef.current = [];
+    breakBatcherRef.current?.cancel();
+    const initial: TournamentBreakState = { active: false, timeRemaining: 0 };
+    latestBreakRef.current = initial;
+    writeTournamentBreak(initial);
     void refreshTournamentBreak();
     return () => {
       owner.active = false;
       owner.revision += 1;
+      pendingBreakUpdatesRef.current = [];
+      breakBatcherRef.current?.cancel();
     };
   }, [owner, refreshTournamentBreak]);
   // One read at the announced boundary covers a lost end broadcast even

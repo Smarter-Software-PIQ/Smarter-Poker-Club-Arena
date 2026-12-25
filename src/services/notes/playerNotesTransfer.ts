@@ -37,7 +37,13 @@
 import { supabase } from '../../lib/supabase';
 import { downloadBlob } from '../../utils/downloadCsv';
 import { reportError } from '../../utils/errorReporter';
-import { NOTE_COLORS, NOTE_TEXT_MAX, PLAYER_TAGS, playerNotesService } from '../PlayerNotesService';
+import {
+  NOTE_COLORS,
+  NOTE_TEXT_MAX,
+  PLAYER_TAGS,
+  isNotesLimit,
+  playerNotesService,
+} from '../PlayerNotesService';
 import { readNameIndex } from './playerNotesLibrary';
 
 export const NOTES_FILE_FORMAT = 'smarter-poker-player-notes';
@@ -259,6 +265,8 @@ export interface ImportSummary {
   tooLong: number;
   /** Rows whose write the database refused. */
   failed: number;
+  /** New notes past the free allowance. Rows for a player already noted still merge. */
+  overLimit: number;
 }
 
 /**
@@ -277,6 +285,7 @@ export async function importNotes(
     missingPlayer: 0,
     tooLong: 0,
     failed: 0,
+    overLimit: 0,
   };
   const ids = parsed.rows.map((row) => row.targetUserId);
   const living = new Set<string>();
@@ -324,6 +333,10 @@ export async function importNotes(
       if (outcome.action === 'create') summary.created += 1;
       else summary.merged += 1;
     } catch (error) {
+      if (isNotesLimit(error)) {
+        summary.overLimit += 1;
+        continue;
+      }
       // Reported once per import: the first refusal names the cause.
       if (summary.failed === 0) reportError(error, 'playerNotesTransfer.write');
       summary.failed += 1;
@@ -339,5 +352,9 @@ export function describeImport(summary: ImportSummary): string {
   const parts = [`${written.toLocaleString()} ${written === 1 ? 'Note' : 'Notes'} Imported`];
   if (summary.unchanged > 0) parts.push(`${summary.unchanged.toLocaleString()} Already Up To Date`);
   if (skipped > 0) parts.push(`${skipped.toLocaleString()} Skipped`);
-  return `${parts.join(', ')}.`;
+  const limit =
+    summary.overLimit > 0
+      ? ` ${summary.overLimit.toLocaleString()} Not Added: 25 Notes Are Free, Unlimited With VIP.`
+      : '';
+  return `${parts.join(', ')}.${limit}`;
 }

@@ -30,6 +30,7 @@ import type { InTabLobbyNav } from '../../context/InTabLobbyContext';
 import styles from './GlobalHeader.module.css';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { leaveForHub } from '../../lib/openExternal';
+import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 
 const BASE = MEDIA_BASE;
 
@@ -331,6 +332,9 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
    * Not a router-scoped back that stops at the app boundary.
    */
   const handleBackClick = () => {
+    // The step back may leave Club Arena altogether, which no router guard can
+    // refuse, so a page holding work is asked before it is taken.
+    if (!mayLeaveCurrentPage()) return;
     if (inTabHub) {
       inTabHub.goBack();
       return;
@@ -340,6 +344,10 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
   const navigateToHub = useCallback(
     (path: string) => {
+      // A page holding work (a Diamond Spins game that is owed or in flight,
+      // an operator's unsaved draft) is asked first: leaving for the hub
+      // replaces the whole document, which no router guard can refuse.
+      if (!mayLeaveCurrentPage()) return;
       // In a "+" tab the destination opens IN THE TAB (Dan 2026-09-04). Only
       // if the container declines - it is not a lobby tab on screen - does
       // this fall through to the full navigation it always did.

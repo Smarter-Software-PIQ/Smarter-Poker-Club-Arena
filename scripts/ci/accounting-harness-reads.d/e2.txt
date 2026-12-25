@@ -1,0 +1,10 @@
+scripts/ci/fixtures/player-period-current-readers.json
+scripts/ci/horse-booking-cap-native.py
+scripts/dev/test-member-record-live-postgres.sh
+scripts/ops/build-certification-player-index-concurrently.sql
+scripts/qualification/daily-metrics-health/native.mjs
+server/scripts/privateRecordGatewayPostgres.mts
+supabase/migrations/20260909175000_v31_control_receipts_use_exact_json_types.sql
+supabase/migrations/20261022044423_bounty_mtts_rebuy_until_registration_closes.sql
+tests/fixtures/ledger-invariant/regression.sql
+tests/sql/diamond-midway-chip-backstop.sql

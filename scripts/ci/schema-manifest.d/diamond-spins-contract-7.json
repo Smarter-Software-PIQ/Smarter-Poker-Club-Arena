@@ -1,0 +1,43 @@
+{
+  "_owner": "feat/diamond-spins-contract-7",
+  "tables": [
+    "diamond_sealed_awards",
+    "diamond_sealed_spins",
+    "diamond_sealed_tiers",
+    "diamond_spin_pool",
+    "diamond_spin_returns_daily"
+  ],
+  "functions": [
+    "fn_diamond_player_payload",
+    "fn_diamond_sealed_extra",
+    "fn_diamond_sealed_game_value",
+    "fn_diamond_sealed_immutable",
+    "fn_diamond_sealed_ladder",
+    "fn_diamond_sealed_live",
+    "fn_diamond_sealed_play",
+    "fn_diamond_sealed_quote",
+    "fn_diamond_sealed_roll",
+    "fn_diamond_sealed_room",
+    "fn_diamond_sealed_slices",
+    "fn_diamond_sealed_state",
+    "fn_diamond_sealed_tables_guard",
+    "fn_diamond_sealed_tier",
+    "fn_diamond_sealed_wheel_draw",
+    "fn_diamond_sealed_worst_return",
+    "fn_diamond_spin_book_of",
+    "fn_diamond_spin_pool_available",
+    "fn_diamond_spin_pool_post",
+    "fn_diamond_spin_proof",
+    "fn_diamond_spin_returns",
+    "fn_diamond_spin_returns_collect",
+    "fn_diamond_spin_returns_post",
+    "fn_diamond_spin_returns_track",
+    "fn_diamond_spins_set_horse_cap",
+    "fn_diamond_strip_odds",
+    "fn_wheel_spin_v7",
+    "fn_wheel_spin_v7_core"
+  ],
+  "columns": {
+    "wheel_configs": ["horse_daily_chip_cap"]
+  }
+}

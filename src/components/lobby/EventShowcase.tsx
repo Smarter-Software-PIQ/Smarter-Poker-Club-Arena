@@ -4,6 +4,8 @@ import { avatarService } from '../../services/AvatarService';
 import { reportError } from '../../utils/errorReporter';
 import type { ArenaGameCardActions, ArenaGameCardData } from './game-cards/arenaGameCardTypes';
 import type { LobbyEntry } from './lobbyEntries';
+import { getDefaultPokerAvatarUrl, handleAvatarImageError } from '../../utils/avatarGenerator';
+import { pokerSpinScene } from './pokerSpinScene';
 import './EventShowcase.css';
 
 function Occupants({ entry }: { entry: LobbyEntry }) {
@@ -43,13 +45,11 @@ function Occupants({ entry }: { entry: LobbyEntry }) {
     <div className="es-people" aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <span key={i}>
-          <svg viewBox="0 0 40 40" fill="currentColor">
-            <circle cx="20" cy="15" r="7" />
-            <path d="M6 36a14 13 0 0128 0Z" />
-          </svg>
-          {show && photos[i] && (
-            <img src={photos[i]} alt="" onError={(e) => e.currentTarget.removeAttribute('src')} />
-          )}
+          <img
+            src={(show && photos[i]) || getDefaultPokerAvatarUrl()}
+            alt=""
+            onError={handleAvatarImageError}
+          />
         </span>
       ))}
       {open && <b>+</b>}
@@ -120,14 +120,14 @@ export function EventShowcase({
       .trim() || entry.gameLabel;
   return (
     <article className="glp__arena-card es" aria-label={entry.name}>
-      <div className="es-banner">
+      <div className="es-banner" data-board-scene={spin ? pokerSpinScene(entry) : undefined}>
         <div>
           <h2>
             {satellite ? (
               'Satellites'
             ) : spin ? (
               <>
-                Diamond
+                Poker
                 <br />
                 Spins
               </>
@@ -160,7 +160,7 @@ export function EventShowcase({
         )}
         <div className="es-line">
           <h3>{title}</h3>
-          <Occupants entry={entry} />
+          <Occupants key={entry.id} entry={entry} />
           <div className="es-count">
             {entry.kind === 'mtt' ? entry.players : data.registered}
             <small>{entry.kind === 'mtt' ? 'Entries' : 'Seated'}</small>

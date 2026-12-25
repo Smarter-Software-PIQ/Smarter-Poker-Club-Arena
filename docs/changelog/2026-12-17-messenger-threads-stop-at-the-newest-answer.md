@@ -46,3 +46,24 @@ weekly statements), 0 differing rows; 14.0 s -> 3.0 s in total, long threads
 `tests/messenger-threads-stop-at-the-newest-answer.law.test.ts` refuses a later
 definition that brings back a materialized all-messages visibility set, drops the
 newest-first preview, or loses the unreachable-invoice gate.
+
+## Second pass (2026-12-18, `20261218043137`)
+Measured in production after `20261218001243` installed at 04:24 UTC: the poll
+went from p50 2,394 ms / p95 5,662 ms with 8 s timeouts to p50 348 ms / p95
+783 ms with none. Two plan shapes still paid for every message of a long thread:
+the preview's ORDER BY ... LIMIT 1 lateral computed its visibility column for
+every row before the sort (2.5 s on a 584-message thread), and the recipient
+check's visibility qual was pushed down onto the thread's message scan (956 ms
+to find that no row was delivered to the viewer). Every question now selects its
+candidate rows with plain SQL and walks them, calling the visibility functions
+only inside the walk and returning at the first answer. Probe against the live
+body: 435 pairs, 0 differing rows, 13.8 s -> 1.26 s in total, worst pair
+1,912 ms -> 183 ms. The law now refuses a visibility call in a WHERE or CASE WHEN
+and pins both walks.
+
+## Why it broke (both passes)
+A cheap filter and an expensive function call were written in one query, leaving
+the order of work to the planner. Postgres pushes a qual down to the scan of the
+table it names and computes select-list expressions before a sort, so the
+function ran for every message whatever the other filters or the LIMIT said.
+Short threads hid it; accounting threads only grow.

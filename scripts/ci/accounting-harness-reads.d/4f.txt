@@ -1,0 +1,9 @@
+scripts/ci/fixtures/settlement-attribution/qualify-atomic-coverage.py
+scripts/ci/fixtures/settlement-attribution/qualify-first-attempt-index.py
+scripts/qualification/fixtures/cash-native-pgcron/pg_cron-heap-tables.patch
+supabase/migrations/20261002210559_post_reset_welcome_certification_cleanup.sql
+supabase/migrations/20261012154646_horse_history_retention_bounds_each_compaction_batch.sql
+supabase/migrations/20261017040017_double_diamonds_is_retired_from_the_wheel_bonus_games.sql
+supabase/migrations/20261027150929_horse_public_history_context_cover.sql
+supabase/migrations/20261029083417_retention_discovery_commits_bounded_chunks_within_its_budget.sql
+tests/sql/run-diamond-cash-custody.py

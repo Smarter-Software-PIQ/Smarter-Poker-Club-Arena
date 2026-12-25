@@ -248,11 +248,11 @@ export const EVENT_DB_DECREASE_INTERVAL_MS = 1_000;
 /** Time without slow/congested answers after which a throttled event steps its
  * concurrency bound back up (+2 slots per window), preventing quiet or late-stage
  * tournaments from remaining pinned below maxPerEvent for hours. */
-export const EVENT_DB_HEALTHY_RECOVERY_MS = 30_000;
+export const EVENT_DB_HEALTHY_RECOVERY_MS = 5_000;
 /** Idle window with zero in-flight, cooling, or parked calls and zero recent
  * slow/congested answers after which a throttled event resets straight to its
  * full ceiling (e.g. tournament breaks or completed events). */
-export const EVENT_DB_IDLE_RESET_MS = 120_000;
+export const EVENT_DB_IDLE_RESET_MS = 30_000;
 /** First pause after a congested answer; doubles per consecutive one. */
 export const EVENT_DB_BACKOFF_BASE_MS = 100;
 /** Longest pause. Bounded so a recovered lane is found again within two seconds. */
@@ -394,16 +394,118 @@ export type EventDbPriority = 'high' | 'midhand' | 'normal';
 /**
  * Concurrency sub-lane within the event bulkhead (2026-12-14):
  *  - `general`: ordinary hand-path and read/sweep calls bounded by event/global limits
- *  - `serialized_rebuy`: `process_tournament_rebuy`, which serializes inside Postgres
- *    per tournament and is additionally bounded by EVENT_DB_REBUY_MAX_IN_FLIGHT and
- *    ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT so a rebuy storm never saturates hand slots.
+ *  - `serialized_rebuy`: every RPC whose Postgres body takes the event's change
+ *    lane R(id) (see EVENT_DB_SERIALIZED_REBUY_RPCS), which serializes inside
+ *    Postgres per tournament and is additionally bounded by
+ *    EVENT_DB_REBUY_MAX_IN_FLIGHT and ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT so a
+ *    storm of them never saturates hand slots.
  */
 export type EventDbConcurrencyLane = 'general' | 'serialized_rebuy';
 
-/** RPCs whose Postgres execution serializes per tournament on the rebuy lane. */
+/**
+ * EVERY CALL THAT TAKES THE EVENT'S CHANGE LANE WAITS FOR IT HERE, NOT IN THE
+ * DATABASE (2026-12-18).
+ *
+ * In Postgres one event's rebuys, re-entries, add-ons, seat moves, busts,
+ * bounty claims and collections, entry close, bounty sweep and break steps all
+ * take the same key, `ca:tournament-rebuy-lane:v1:<event>` exclusively
+ * (`fn_ca_share_tournament_lane_for_rebuy` / `_for_tables`), so the database
+ * runs them one at a time whatever the engine sends. Until this date only
+ * `process_tournament_rebuy` was bounded here. The others went out as general
+ * (the move even as `high`), and once a call in transit stopped counting
+ * against the pool (#13500, #13508, #13527: up to 48 calls of one event on the
+ * wire) they queued inside Postgres instead. Each waiter there holds a pool
+ * connection and an open transaction for as long as it waits, and the one
+ * holding the lane holds T(id) shared, the event row and its named tables, so
+ * the event's terminal authorities (T(id) exclusive) and the hands queued
+ * behind them waited on the whole line. Being slow there also counted as
+ * congestion for the event, halving its hand-path bound, which a slow call in
+ * this lane does not. On
+ * 2026-12-17 the Nightly 35K's 100 tables waited 959 s for T(id) and 845 s for
+ * R(id) between 7 and 10 PM Chicago, against 260 s and 261 s the night before
+ * with the same field, and its fold hands over budget went from 364 to 1,294.
+ *
+ * The database runs these calls one at a time whatever arrives, so bounding
+ * them to the lane's width (three, eight while an add-on break holds the
+ * field) takes no work away from it: the queue they formed moves from
+ * Postgres, where it held connections and stalled hands, to here, where it
+ * holds nothing. Inside the lane a call a table is waiting on (a seat move, a
+ * bust or break step in a `high` scope) is served before purchases, answers
+ * only to its own event's lane and not to the fleet's purchase bound, and
+ * takes no non-high hand-path headroom, as it took none before.
+ *
+ * The set is the database's own: `an-events-change-lane-call-waits-in-the-engine.law.test.ts`
+ * (tests/) derives, from the schema snapshot and every later migration,
+ * each function that reaches the change lane, and fails when the engine calls
+ * one that is not listed here.
+ */
 export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
   'process_tournament_rebuy',
+  'fn_process_tournament_horse_addons_batch',
+  'fn_move_tournament_player',
+  'fn_move_tournament_players_batch',
+  'fn_eliminate_tournament_player_atomic',
+  'fn_claim_tournament_bounty_elimination',
+  'fn_collect_bounty',
+  'fn_close_tournament_entry_window',
+  'fn_sweep_pending_tournament_bounties',
+  'fn_f06_begin_break',
+  'fn_f06_request_park',
+  'fn_collect_bounty_obligation',
+  'fn_seat_late_registrant',
+  'fn_register_horse_for_tournament',
+  'fn_register_horse_for_tournament_to_target',
+  'fn_seat_horse_in_seat_first_game',
+  'fn_execute_tournament_terminal_request',
+  'fn_execute_capped_satellite_terminal_request',
+  'fn_settle_satellite_qualifiers',
+  'fn_settle_satellite_tournament',
 ]);
+
+/**
+ * Purchases and entries in the change lane (2026-12-18). They are what the
+ * fleet-wide lane bound exists for, so they never ride a `high` scope past it:
+ * inside the lane only a call a table is waiting on (a move, a bust, a break
+ * step) may be `high`.
+ */
+export const EVENT_DB_LANE_PURCHASE_RPCS: ReadonlySet<string> = new Set([
+  'process_tournament_rebuy',
+  'fn_process_tournament_horse_addons_batch',
+  'fn_register_horse_for_tournament',
+  'fn_register_horse_for_tournament_to_target',
+  'fn_seat_horse_in_seat_first_game',
+]);
+
+/** The priority one event-scoped request is admitted with. */
+export function eventDbAdmissionPriority(
+  input: string | URL | Request,
+  override: EventDbPriority | undefined
+): EventDbPriority {
+  const requested = override ?? classifyEventDbPriority(input);
+  if (requested !== 'high') return requested;
+  const rpcName = eventDbRpcName(input);
+  return rpcName !== null && EVENT_DB_LANE_PURCHASE_RPCS.has(rpcName) ? 'normal' : requested;
+}
+
+function eventDbRpcName(input: string | URL | Request): string | null {
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof Request !== 'undefined' && input instanceof Request
+          ? input.url
+          : String(input);
+  let pathname: string;
+  try {
+    pathname = new URL(raw, 'https://localhost').pathname;
+  } catch {
+    return null;
+  }
+  const prefix = '/rest/v1/rpc/';
+  if (!pathname.startsWith(prefix)) return null;
+  return pathname.slice(prefix.length).replace(/\/+$/, '');
+}
 
 const eventDbPriorityOverride = new AsyncLocalStorage<EventDbPriority>();
 
@@ -412,8 +514,14 @@ const eventDbPriorityOverride = new AsyncLocalStorage<EventDbPriority>();
  * under an explicit bulkhead priority override so its table/seat SELECTs jump
  * ahead of background sweep/rebuy traffic in the same tournament bulkhead.
  */
-export function runWithEventDbPriority<T>(priority: EventDbPriority, fn: () => T): T {
-  return eventDbPriorityOverride.run(priority, fn);
+export function runWithEventDbPriority<T>(
+  priority: EventDbPriority,
+  fn: () => PromiseLike<T>
+): Promise<T> {
+  // PostgREST builders start their fetch when consumed. Resolve inside the
+  // scope so admission sees this priority even when the caller awaits later
+  // in a sweep. Return one promise so observing it twice sends only one call.
+  return eventDbPriorityOverride.run(priority, () => Promise.resolve(fn()));
 }
 
 /** Active AsyncLocalStorage priority override, if any. */
@@ -426,6 +534,14 @@ export function getEventDbPriorityOverride(): EventDbPriority | undefined {
 export const EVENT_DB_HIGH_PRIORITY_BURST_LIMIT = 4;
 
 /**
+ * Maximum consecutive high-priority admissions on an event whose `nonHighInFlight === 0`
+ * while `midhand` continuation writes are waiting with no `normal`/`rebuy` waiters.
+ * When `nonHighInFlight > 0` (the event already holds active `midhand` DB slots),
+ * between-hands `high` calls never yield to `midhand` and never drop from fleet rank 0.
+ */
+export const EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT = 16;
+
+/**
  * Hand-lifecycle and atomic seat-move RPCs that sit directly on the live
  * between-hands critical path. When a large tournament's bulkhead queue is
  * contended by multi-page sweep/balance scans or rebuy traffic, admitting
@@ -436,9 +552,11 @@ export const EVENT_DB_HIGH_PRIORITY_BURST_LIMIT = 4;
 export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   // F06 hand-dealing permit & continuation lifecycle
   'fn_f06_allocate_hand_number',
+  'fn_f06_allocate_hand_numbers_batch',
   'fn_f06_hand_number_state',
   'fn_f06_allocate_original_intent',
   'fn_f06_begin_hand',
+  'fn_f06_begin_and_retain_hand',
   'fn_f06_begin_hand_with_intent',
   'fn_f06_retain_hand_continuation',
   'fn_f06_claim_hand_continuation',
@@ -464,8 +582,10 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'insert_hole_cards',
   // Post-commit obligations on the live hand boundary
   'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_hand_post_commit_with_f06_receipt',
   // Atomic tournament seat move (unparks fenced gap-balance source tables)
   'fn_move_tournament_player',
+  'fn_move_tournament_players_batch',
   // Immediate rebuy decline (unblocks player elimination without queueing behind rebuy storms)
   'fn_decline_tournament_rebuy',
 ]);
@@ -525,24 +645,10 @@ export function classifyEventDbPriority(input: string | URL | Request): EventDbP
 export function classifyEventDbConcurrencyLane(
   input: string | URL | Request
 ): EventDbConcurrencyLane {
-  const raw =
-    typeof input === 'string'
-      ? input
-      : input instanceof URL
-        ? input.href
-        : typeof Request !== 'undefined' && input instanceof Request
-          ? input.url
-          : String(input);
-  let pathname: string;
-  try {
-    pathname = new URL(raw, 'https://localhost').pathname;
-  } catch {
-    return 'general';
-  }
-  const prefix = '/rest/v1/rpc/';
-  if (!pathname.startsWith(prefix)) return 'general';
-  const rpcName = pathname.slice(prefix.length).replace(/\/+$/, '');
-  return EVENT_DB_SERIALIZED_REBUY_RPCS.has(rpcName) ? 'serialized_rebuy' : 'general';
+  const rpcName = eventDbRpcName(input);
+  return rpcName !== null && EVENT_DB_SERIALIZED_REBUY_RPCS.has(rpcName)
+    ? 'serialized_rebuy'
+    : 'general';
 }
 
 export type EventDbOutcome =
@@ -569,6 +675,7 @@ interface Waiter {
   readonly resolve: (permit: EventDbPermit) => void;
   readonly reject: (reason: unknown) => void;
   readonly signal: AbortSignal | undefined;
+  /** `high` inside the change lane marks a call a table is waiting on. */
   readonly priority: EventDbPriority;
   readonly lane: EventDbConcurrencyLane;
   readonly enqueuedAt: number;
@@ -587,6 +694,7 @@ interface WaitHistogram {
 }
 
 interface EventState {
+  readonly key: string;
   inFlight: number;
   nonHighInFlight: number;
   rebuyInFlight: number;
@@ -596,8 +704,14 @@ interface EventState {
   inTransit: number;
   /** The non-high share of `inTransit`. */
   nonHighInTransit: number;
-  /** Slots held closed by a backoff pause. */
+  /** Slots held closed by a backoff pause (`highCooling + nonHighCooling`). */
   cooling: number;
+  /** `high`-priority slots cooling after a `high` failure. */
+  highCooling: number;
+  /** Non-`high` (`normal`/`midhand`/`serialized_rebuy`) slots cooling. */
+  nonHighCooling: number;
+  /** Consecutive `high`-priority slow/congested outcomes since last `high` ok/recovery. */
+  highTroubleStreak: number;
   limit: number;
   goodSinceIncrease: number;
   lastDecreaseAt: number;
@@ -606,6 +720,7 @@ interface EventState {
   slowStreak: number;
   lastLoggedAt: number;
   consecutiveHighServed: number;
+  consecutiveHighOverMidhand: number;
   consecutiveMidhandServed: number;
   readonly highQueue: Waiter[];
   readonly midhandQueue: Waiter[];
@@ -631,6 +746,12 @@ export interface EventDbBulkheadSnapshot {
   maxAllEventsNonHigh: number;
   /** Hard engine-side ceiling on every event together (maxAllEvents x transit headroom). */
   maxAllEventsOnTheWire: number;
+  /** Non-high fleet ceiling on the wire (capped by held-overflow once transit floor is measured). */
+  maxAllEventsNonHighOnTheWire: number;
+  /** Effective fleet on-the-wire ceiling right now (maxAllEvents before transit floor is measured; maxAllEventsOnTheWire once measured). */
+  effectiveAllEventsOnTheWireCeiling: number;
+  /** Effective single-event on-the-wire ceiling right now (maxPerEvent before transit floor is measured; held-overflow-bounded eventOnTheWireCeiling once measured). */
+  effectivePerEventOnTheWireCeiling: number;
   /** Measured transit floor in ms; null when there is no measurement and every call counts. */
   transitFloorMs: number | null;
   /** In-flight calls still inside the transit floor: not counted against the pool fractions. */
@@ -727,6 +848,10 @@ export class EventDatabaseBulkhead {
   private totalInFlight = 0;
   private totalNonHighInFlight = 0;
   private totalRebuyInFlight = 0;
+  private totalNonHighCooling = 0;
+  /** Active managed table count per tournament event (`sqrt(activeTables)` fairness + headroom borrowing). */
+  private readonly activeTablesByEvent = new Map<string, number>();
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Events whose add-on break holds the field, with the number of open holds. */
   private readonly heldFields = new Map<string, number>();
   /** Most calls on the wire at one moment since this process started. */
@@ -807,6 +932,30 @@ export class EventDatabaseBulkhead {
   }
 
   /**
+   * Register the live managed table count for `eventId` so fleet dispatch weights
+   * `fairInFlight` by `sqrt(activeTables)` and large healthy events (`activeTables > maxPerEvent`)
+   * can borrow unused global `high` headroom while preserving `>= minPerEvent` global slots
+   * for sibling tournaments. Passing `<= 0` clears the registration.
+   */
+  setEventActiveTables(eventId: string, activeTables: number): void {
+    const key = String(eventId ?? '').trim();
+    if (!key) return;
+    const normalized = Number.isFinite(activeTables) ? Math.floor(activeTables) : 0;
+    if (normalized <= 0) {
+      this.activeTablesByEvent.delete(key);
+    } else {
+      this.activeTablesByEvent.set(key, normalized);
+    }
+    if (this.waiting.size > 0 && !this.open) {
+      this.pump();
+    }
+  }
+
+  getEventActiveTables(eventId: string): number {
+    return this.activeTablesByEvent.get(String(eventId ?? '').trim()) ?? 1;
+  }
+
+  /**
    * Take a slot for one request of `key`'s event.
    *
    * Under the bound this returns the permit itself, synchronously: the healthy
@@ -826,6 +975,7 @@ export class EventDatabaseBulkhead {
     if (!found) {
       if (this.events.size >= IDLE_SWEEP_THRESHOLD) this.sweepIdle();
       found = {
+        key,
         inFlight: 0,
         nonHighInFlight: 0,
         rebuyInFlight: 0,
@@ -833,6 +983,9 @@ export class EventDatabaseBulkhead {
         inTransit: 0,
         nonHighInTransit: 0,
         cooling: 0,
+        highCooling: 0,
+        nonHighCooling: 0,
+        highTroubleStreak: 0,
         limit: this.maxPerEvent,
         goodSinceIncrease: 0,
         lastDecreaseAt: Number.NEGATIVE_INFINITY,
@@ -841,6 +994,7 @@ export class EventDatabaseBulkhead {
         slowStreak: 0,
         lastLoggedAt: Number.NEGATIVE_INFINITY,
         consecutiveHighServed: 0,
+        consecutiveHighOverMidhand: 0,
         consecutiveMidhandServed: 0,
         highQueue: [],
         midhandQueue: [],
@@ -856,29 +1010,37 @@ export class EventDatabaseBulkhead {
     }
     this.refreshTransit();
     const isRebuy = lane === 'serialized_rebuy';
-    const effectivePriority: EventDbPriority = isRebuy ? 'normal' : priority;
+    // Inside the change lane a call a table is waiting on (a seat move, a bust)
+    // keeps `high`: it still counts against the lane's own bounds, never against
+    // the non-high hand-path headroom it never used, and goes ahead of purchases.
+    const effectivePriority: EventDbPriority = isRebuy && priority !== 'high' ? 'normal' : priority;
     const isHigh = effectivePriority === 'high';
     const permit: EventDbPermit = { key, lane, priority: effectivePriority, released: false };
+    // The per-event bound is the database's own one-at-a-time lane; the fleet
+    // bound protects the pool from a purchase storm. A call a table is waiting
+    // on answers only to its own event's lane, never to purchases elsewhere.
     const rebuyRoom =
       !isRebuy ||
       (state.rebuyInFlight < this.rebuyLimitFor(state) &&
-        this.totalRebuyInFlight < this.allEventsRebuyLimit());
+        (isHigh || this.totalRebuyInFlight < this.allEventsRebuyLimit()));
     const nonHighRoom = isHigh || this.canAdmitNonHigh(state);
     // Parked serialized rebuys waiting on their own per-event/global rebuy cap
     // must NEVER force fast general calls to park, and parked non-high calls
     // waiting on the non-high headroom cap must NEVER force `high` between-hands
     // calls to park while reserved `high` slots are open.
-    const blockingParked = isHigh
-      ? state.highQueue.length
-      : isRebuy
-        ? this.parkedCount(state)
+    const blockingParked = isRebuy
+      ? isHigh
+        ? this.parkedTableWaitedLaneCalls(state)
+        : this.parkedCount(state)
+      : isHigh
+        ? state.highQueue.length
         : this.generalParkedCount(state);
     if (
       blockingParked === 0 &&
       rebuyRoom &&
       nonHighRoom &&
-      this.eventHasRoom(state) &&
-      this.allEventsHaveRoomFor(state)
+      this.eventHasRoom(state, isHigh) &&
+      this.allEventsHaveRoomFor(state, isHigh)
     ) {
       this.stampAdmission(permit);
       state.inFlight++;
@@ -889,9 +1051,10 @@ export class EventDatabaseBulkhead {
       }
       if (isRebuy) {
         state.rebuyInFlight++;
-        this.totalRebuyInFlight++;
+        if (!isHigh) this.totalRebuyInFlight++;
       }
       state.consecutiveHighServed = 0;
+      state.consecutiveHighOverMidhand = 0;
       state.consecutiveMidhandServed = 0;
       return permit;
     }
@@ -930,12 +1093,22 @@ export class EventDatabaseBulkhead {
           permit.released = true;
           this.parkTimeoutsTotal++;
           this.forgetIfIdle(key, state);
+          this.syncRecoveryTimer();
           reject(signal.reason);
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
-      targetQueue.push(waiter);
+      if (isRebuy && isHigh) {
+        // A seat move or bust a table is waiting on goes ahead of purchases,
+        // behind earlier calls of its own kind (arrival order among them).
+        let at = 0;
+        while (at < targetQueue.length && targetQueue[at].priority === 'high') at++;
+        targetQueue.splice(at, 0, waiter);
+      } else {
+        targetQueue.push(waiter);
+      }
       this.waiting.add(key);
+      this.syncRecoveryTimer();
       this.note(key, state, 'is parking calls');
     });
   }
@@ -949,13 +1122,15 @@ export class EventDatabaseBulkhead {
     if (!state) return;
     state.inFlight = Math.max(0, state.inFlight - 1);
     this.totalInFlight = Math.max(0, this.totalInFlight - 1);
-    if (permit.lane === 'serialized_rebuy' || permit.priority !== 'high') {
+    if (permit.priority !== 'high') {
       state.nonHighInFlight = Math.max(0, state.nonHighInFlight - 1);
       this.totalNonHighInFlight = Math.max(0, this.totalNonHighInFlight - 1);
     }
     if (permit.lane === 'serialized_rebuy') {
       state.rebuyInFlight = Math.max(0, state.rebuyInFlight - 1);
-      this.totalRebuyInFlight = Math.max(0, this.totalRebuyInFlight - 1);
+      if (permit.priority !== 'high') {
+        this.totalRebuyInFlight = Math.max(0, this.totalRebuyInFlight - 1);
+      }
     }
     if (this.open) return;
 
@@ -966,25 +1141,54 @@ export class EventDatabaseBulkhead {
     if (outcome === 'ok') {
       state.congestedStreak = 0;
       state.slowStreak = 0;
+      if (permit.priority === 'high') {
+        state.highTroubleStreak = 0;
+      }
       this.recoverLimitOnTime(key, state, this.now());
-      if (state.limit < this.maxPerEvent && ++state.goodSinceIncrease >= state.limit) {
+      const increaseThreshold = Math.max(2, Math.ceil(state.limit / 2));
+      if (state.limit < this.maxPerEvent && ++state.goodSinceIncrease >= increaseThreshold) {
         state.goodSinceIncrease = 0;
         state.limit++;
         if (state.limit === this.maxPerEvent) {
+          state.highTroubleStreak = 0;
           state.lastLoggedAt = Number.NEGATIVE_INFINITY;
           this.note(key, state, 'recovered its full bound');
         }
       }
     } else if (outcome === 'slow' || outcome === 'congested') {
-      // A slow but successful (200 OK) serialized_rebuy (e.g., bounty chest
-      // settlement) is already bounded to <= maxRebuyPerEvent in flight and
-      // must not halve the tournament's remaining hand-path slots down to 6.
-      // Actual congestion (lock/statement timeout, 40001, 5xx, deadline) still
-      // backs off and halves as before.
-      const ignoreSlowRebuy = outcome === 'slow' && permit.lane === 'serialized_rebuy';
-      if (!ignoreSlowRebuy) {
+      const isRebuyLane = permit.lane === 'serialized_rebuy';
+      const isHighPermit = permit.priority === 'high' && !isRebuyLane;
+      if (isRebuyLane) {
+        // Serialized rebuy/change-lane calls serialize on Postgres R(id) and are
+        // already bounded to <= maxRebuyPerEvent / TournamentLaneCoordinator.
+        // Neither slow 200s nor lock/gateway congestion on R(id) may halve the
+        // tournament's general hand-path bound or cool `high` between-hands slots.
+        if (outcome === 'congested') {
+          state.congestedStreak++;
+          const ceiling = Math.min(
+            EVENT_DB_BACKOFF_BASE_MS * 2 ** Math.min(state.congestedStreak - 1, 10),
+            EVENT_DB_BACKOFF_MAX_MS
+          );
+          const pause = Math.round(ceiling * (0.5 + 0.5 * this.random()));
+          state.nonHighCooling++;
+          this.totalNonHighCooling++;
+          state.cooling = state.highCooling + state.nonHighCooling;
+          const timer = setTimeout(() => {
+            state.coolingTimers.delete(timer);
+            state.nonHighCooling = Math.max(0, state.nonHighCooling - 1);
+            this.totalNonHighCooling = Math.max(0, this.totalNonHighCooling - 1);
+            state.cooling = state.highCooling + state.nonHighCooling;
+            this.pump();
+            this.forgetIfIdle(key, state);
+            this.syncRecoveryTimer();
+          }, pause);
+          (timer as { unref?: () => void }).unref?.();
+          state.coolingTimers.add(timer);
+        }
+      } else {
         const at = this.now();
         state.lastCongestionOrSlowAt = at;
+        if (isHighPermit) state.highTroubleStreak++;
         if (outcome === 'congested') state.congestedStreak++;
         else state.slowStreak++;
         const shouldHalve =
@@ -1007,12 +1211,25 @@ export class EventDatabaseBulkhead {
           );
           // Jitter over the upper half, so a wave of refusals does not return as a wave.
           const pause = Math.round(ceiling * (0.5 + 0.5 * this.random()));
-          state.cooling++;
+          if (isHighPermit) {
+            state.highCooling++;
+          } else {
+            state.nonHighCooling++;
+            this.totalNonHighCooling++;
+          }
+          state.cooling = state.highCooling + state.nonHighCooling;
           const timer = setTimeout(() => {
             state.coolingTimers.delete(timer);
-            state.cooling = Math.max(0, state.cooling - 1);
+            if (isHighPermit) {
+              state.highCooling = Math.max(0, state.highCooling - 1);
+            } else {
+              state.nonHighCooling = Math.max(0, state.nonHighCooling - 1);
+              this.totalNonHighCooling = Math.max(0, this.totalNonHighCooling - 1);
+            }
+            state.cooling = state.highCooling + state.nonHighCooling;
             this.pump();
             this.forgetIfIdle(key, state);
+            this.syncRecoveryTimer();
           }, pause);
           (timer as { unref?: () => void }).unref?.();
           state.coolingTimers.add(timer);
@@ -1021,6 +1238,7 @@ export class EventDatabaseBulkhead {
     }
     this.pump();
     this.forgetIfIdle(key, state);
+    this.syncRecoveryTimer();
   }
 
   /**
@@ -1030,10 +1248,17 @@ export class EventDatabaseBulkhead {
   openForShutdown(): void {
     if (this.open) return;
     this.open = true;
+    if (this.recoveryTimer !== null) {
+      clearTimeout(this.recoveryTimer);
+      this.recoveryTimer = null;
+    }
+    this.totalNonHighCooling = 0;
     for (const [, state] of this.events) {
       for (const timer of state.coolingTimers) clearTimeout(timer);
       state.coolingTimers.clear();
       state.cooling = 0;
+      state.highCooling = 0;
+      state.nonHighCooling = 0;
       for (const waiter of [
         ...state.highQueue.splice(0),
         ...state.midhandQueue.splice(0),
@@ -1073,6 +1298,15 @@ export class EventDatabaseBulkhead {
       maxAllEvents: this.maxAllEvents,
       maxAllEventsNonHigh: this.maxAllEventsNonHigh,
       maxAllEventsOnTheWire: this.onTheWireCeiling(this.maxAllEvents),
+      maxAllEventsNonHighOnTheWire: this.allEventsNonHighOnTheWireCeiling(),
+      effectiveAllEventsOnTheWireCeiling:
+        this.transitFloorNow === null
+          ? this.maxAllEvents
+          : this.onTheWireCeiling(this.maxAllEvents),
+      effectivePerEventOnTheWireCeiling:
+        this.transitFloorNow === null
+          ? this.maxPerEvent
+          : this.eventOnTheWireCeiling(this.maxPerEvent),
       transitFloorMs:
         this.transitFloorNow === null ? null : Math.round(this.transitFloorNow * 10) / 10,
       inTransit: this.totalInTransit,
@@ -1206,19 +1440,47 @@ export class EventDatabaseBulkhead {
     const perEvent = this.perEventNonHighLimit(state.limit);
     const ownHeld = state.nonHighInFlight - state.nonHighInTransit;
     if (
-      ownHeld >= perEvent ||
-      state.nonHighInFlight >= this.onTheWireCeiling(perEvent) ||
-      this.totalNonHighInFlight >= this.onTheWireCeiling(this.maxAllEventsNonHigh)
+      ownHeld + state.nonHighCooling >= perEvent ||
+      state.nonHighInFlight + state.nonHighCooling >=
+        this.eventNonHighOnTheWireCeiling(state.limit, perEvent) ||
+      this.totalNonHighInFlight + this.totalNonHighCooling >=
+        this.allEventsNonHighOnTheWireCeiling()
     ) {
       return false;
     }
-    if (this.totalNonHighInFlight - this.totalNonHighInTransit < this.maxAllEventsNonHigh) {
+    if (
+      this.totalNonHighInFlight - this.totalNonHighInTransit + this.totalNonHighCooling <
+      this.maxAllEventsNonHigh
+    ) {
       return true;
     }
     // The non-high calls held are another event's (EVENT_DB_HELD_OVERFLOW).
     return (
       this.totalNonHighInFlight < this.heldOverflowCeiling(this.maxAllEventsNonHigh) &&
-      ownHeld < this.perEventNonHighLimit(this.minPerEvent)
+      ownHeld + state.nonHighCooling < this.perEventNonHighLimit(this.minPerEvent)
+    );
+  }
+
+  private eventNonHighOnTheWireCeiling(limit: number, perEvent: number): number {
+    const ceiling = this.onTheWireCeiling(perEvent);
+    if (this.transitFloorNow === null) return ceiling;
+    const reservedForHigh = Math.max(0, limit - perEvent);
+    return Math.max(
+      perEvent,
+      Math.min(
+        ceiling,
+        this.heldOverflowCeiling(perEvent),
+        this.eventOnTheWireCeiling(limit) - reservedForHigh
+      )
+    );
+  }
+
+  private allEventsNonHighOnTheWireCeiling(): number {
+    const ceiling = this.onTheWireCeiling(this.maxAllEventsNonHigh);
+    if (this.transitFloorNow === null) return ceiling;
+    return Math.max(
+      this.maxAllEventsNonHigh,
+      Math.min(ceiling, this.heldOverflowCeiling(this.maxAllEvents))
     );
   }
 
@@ -1227,28 +1489,82 @@ export class EventDatabaseBulkhead {
     return Math.floor(bound * this.transitHeadroom);
   }
 
+  private effectiveEventLimit(state: EventState, isHigh: boolean): number {
+    if (!isHigh) return state.limit;
+    let limit = state.limit;
+    // Isolate `high` between-hands calls from `normal` sweep slowness/congestion:
+    // while `high` itself has zero trouble streak and zero `high` cooling, keep its
+    // healthy reserved slots open above `minPerEvent`.
+    if (
+      state.highTroubleStreak === 0 &&
+      state.highCooling === 0 &&
+      this.maxPerEvent >= 6 &&
+      this.maxPerEvent >= this.minPerEvent
+    ) {
+      const reservedHigh = Math.max(
+        0,
+        this.maxPerEvent - this.perEventNonHighLimit(this.maxPerEvent)
+      );
+      limit = Math.min(this.maxPerEvent, Math.max(limit, this.minPerEvent + reservedHigh));
+    }
+    // Dynamic `high` headroom borrowing for large active tournaments (`activeTables > maxPerEvent`)
+    // only while healthy (`state.limit >= maxPerEvent`, `highCooling === 0`) and global held calls
+    // leave at least `minPerEvent` (6) free slots for sibling tournaments.
+    const activeTables = this.activeTablesByEvent.get(state.key) ?? 1;
+    if (
+      activeTables > this.maxPerEvent &&
+      state.limit >= this.maxPerEvent &&
+      state.highTroubleStreak === 0 &&
+      state.highCooling === 0 &&
+      this.totalInFlight - this.totalInTransit < this.maxAllEvents - this.minPerEvent
+    ) {
+      const borrowBonus = Math.min(
+        6,
+        Math.ceil(Math.sqrt(activeTables) - Math.sqrt(this.maxPerEvent))
+      );
+      limit = state.limit + Math.max(0, borrowBonus);
+    }
+    return limit;
+  }
+
   /**
    * Room under one event's bound. Calls past the transit floor (and cooling
    * slots) are counted against the bound itself; every call on the wire is
-   * counted against the hard ceiling.
+   * counted against the hard ceiling. Non-high transit overshoot above
+   * `perEventNonHighLimit` never consumes `high`'s reserved per-event slots
+   * while total held calls remain under the event's held-overflow ceiling.
    */
-  private eventHasRoom(state: EventState): boolean {
-    return (
-      state.inFlight - state.inTransit + state.cooling < state.limit &&
-      state.inFlight + state.cooling < this.eventOnTheWireCeiling(state.limit)
-    );
+  private eventHasRoom(state: EventState, isHigh = false): boolean {
+    const effectiveLimit = this.effectiveEventLimit(state, isHigh);
+    const wireCooling = isHigh ? state.highCooling : state.cooling;
+    if (state.inFlight + wireCooling >= this.eventOnTheWireCeiling(effectiveLimit)) return false;
+    if (state.inFlight - state.inTransit + state.cooling < state.limit) return true;
+    const ownTotalHeld = state.inFlight - state.inTransit;
+    if (isHigh && ownTotalHeld + state.highCooling < this.heldOverflowCeiling(effectiveLimit)) {
+      const ownNonHighHeld = Math.max(0, state.nonHighInFlight - state.nonHighInTransit);
+      const ownHighHeld = Math.max(0, ownTotalHeld - ownNonHighHeld);
+      return (
+        ownHighHeld +
+          Math.min(ownNonHighHeld, this.perEventNonHighLimit(state.limit)) +
+          state.highCooling <
+        effectiveLimit
+      );
+    }
+    return false;
   }
 
   /**
    * One event's ceiling on the wire. Everything on the wire can end up held,
-   * so it also stays an event's floor below the held overflow ceiling: the
-   * worst a blocked event can hold still leaves another event its floor.
+   * so it stays bounded by both `heldOverflowCeiling(limit)` (24 at limit=16,
+   * preventing one busy MTT from landing 25-30 held calls past `maxAllEvents`
+   * when transit collapses as in 2026-12-22 02:42Z Nightly 35K `18f7c294`) and
+   * an event's floor below the fleet held-overflow ceiling (`leavesAFloor`).
    */
   private eventOnTheWireCeiling(limit: number): number {
     const ceiling = this.onTheWireCeiling(limit);
     if (this.transitFloorNow === null) return ceiling;
     const leavesAFloor = this.heldOverflowCeiling(this.maxAllEvents) - this.minPerEvent;
-    return Math.max(limit, Math.min(ceiling, leavesAFloor));
+    return Math.max(limit, Math.min(ceiling, leavesAFloor, this.heldOverflowCeiling(limit)));
   }
 
   /** Calls held past the all-events bound that an event not being held may still add to. */
@@ -1260,7 +1576,7 @@ export class EventDatabaseBulkhead {
   private anyEventMayOpen(): boolean {
     if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
     return (
-      this.totalInFlight - this.totalInTransit < this.maxAllEvents ||
+      this.totalInFlight - this.totalInTransit < this.heldOverflowCeiling(this.maxAllEvents) ||
       this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents)
     );
   }
@@ -1269,11 +1585,21 @@ export class EventDatabaseBulkhead {
    * Room under the bound on every event together, counted the same way, asked
    * for one event. Once the calls held have reached the bound they are some
    * other event's unless this event holds its floor's worth of them itself
-   * (EVENT_DB_HELD_OVERFLOW).
+   * (EVENT_DB_HELD_OVERFLOW), and non-high transit overshoot past
+   * `maxAllEventsNonHigh` never steals `high`'s reserved global between-hands
+   * slots while total held calls remain below the held-overflow ceiling.
    */
-  private allEventsHaveRoomFor(state: EventState): boolean {
+  private allEventsHaveRoomFor(state: EventState, isHigh = false): boolean {
     if (this.totalInFlight >= this.onTheWireCeiling(this.maxAllEvents)) return false;
     if (this.totalInFlight - this.totalInTransit < this.maxAllEvents) return true;
+    const totalHeld = this.totalInFlight - this.totalInTransit;
+    if (isHigh && totalHeld < this.heldOverflowCeiling(this.maxAllEvents)) {
+      const nonHighHeld = Math.max(0, this.totalNonHighInFlight - this.totalNonHighInTransit);
+      const highHeld = Math.max(0, totalHeld - nonHighHeld);
+      if (highHeld + Math.min(nonHighHeld, this.maxAllEventsNonHigh) < this.maxAllEvents) {
+        return true;
+      }
+    }
     // Past the bound every call counts, on the wire or not, so the calls held never pass the ceiling.
     return (
       this.totalInFlight < this.heldOverflowCeiling(this.maxAllEvents) &&
@@ -1336,7 +1662,7 @@ export class EventDatabaseBulkhead {
       const state = this.events.get(permit.key);
       if (!state) continue;
       if (state.inTransit === 0) this.transitStates.push(state);
-      const nonHigh = permit.lane === 'serialized_rebuy' || permit.priority !== 'high';
+      const nonHigh = permit.priority !== 'high';
       state.inTransit++;
       this.totalInTransit++;
       if (nonHigh) {
@@ -1347,12 +1673,19 @@ export class EventDatabaseBulkhead {
   }
 
   private canAdmitRebuy(state: EventState): boolean {
-    return (
-      state.rebuyQueue.length > 0 &&
-      this.canAdmitNonHigh(state) &&
-      state.rebuyInFlight < this.rebuyLimitFor(state) &&
-      this.totalRebuyInFlight < this.allEventsRebuyLimit()
-    );
+    if (state.rebuyQueue.length === 0) return false;
+    if (state.rebuyInFlight >= this.rebuyLimitFor(state)) return false;
+    // A call a table is waiting on (it leads the queue) answers only to its
+    // own event's lane, like an admission straight from acquire.
+    if (state.rebuyQueue[0].priority === 'high') return true;
+    return this.canAdmitNonHigh(state) && this.totalRebuyInFlight < this.allEventsRebuyLimit();
+  }
+
+  /** Parked change-lane calls a table is waiting on (they lead the lane's queue). */
+  private parkedTableWaitedLaneCalls(state: EventState): number {
+    let n = 0;
+    while (n < state.rebuyQueue.length && state.rebuyQueue[n].priority === 'high') n++;
+    return n;
   }
 
   /** One event's rebuy lane: wider only while its add-on break holds its field. */
@@ -1369,30 +1702,49 @@ export class EventDatabaseBulkhead {
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {
-    if (state.highQueue.length > 0) return true;
-    if (!this.canAdmitNonHigh(state)) return false;
+    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+    if (!allowHigh && !allowNonHigh) return false;
+    if (allowHigh && state.highQueue.length > 0) return true;
+    if (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) {
+      return true;
+    }
+    if (!allowNonHigh || !this.canAdmitNonHigh(state)) return false;
     return (
-      state.midhandQueue.length > 0 || state.normalQueue.length > 0 || this.canAdmitRebuy(state)
+      state.midhandQueue.length > 0 ||
+      state.normalQueue.length > 0 ||
+      (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state))
     );
   }
 
   /**
-   * Highest-priority tier this event's next admission will actually serve,
-   * accounting for its anti-starvation burst counters, non-high headroom cap,
-   * and rebuy cap. Lower rank wins across active (inFlight > 0) events:
-   *   0 = high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
+   * Local queue selection after burst and capacity limits. A table-waited
+   * change still uses the serialized queue, but competes as high across events
+   * when it is next to be served.
+   *   0 = general high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
-    const hasHigh = state.highQueue.length > 0;
-    const nonHighAllowed = this.canAdmitNonHigh(state);
+    const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+    const allowNonHigh = this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+    const hasHigh = allowHigh && state.highQueue.length > 0;
+    const nonHighAllowed = allowNonHigh && this.canAdmitNonHigh(state);
     const hasMidhand = nonHighAllowed && state.midhandQueue.length > 0;
     const hasAnyNormal =
-      nonHighAllowed && (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
-    const hasLowerThanHigh = hasMidhand || hasAnyNormal;
-    if (
-      hasHigh &&
-      (!hasLowerThanHigh || state.consecutiveHighServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
-    ) {
+      (nonHighAllowed && state.normalQueue.length > 0) ||
+      (state.rebuyQueue[0]?.priority === 'high'
+        ? allowHigh && this.canAdmitRebuy(state)
+        : nonHighAllowed && this.canAdmitRebuy(state));
+    // Normal/rebuy anti-starvation: after EVENT_DB_HIGH_PRIORITY_BURST_LIMIT consecutive
+    // high admissions while normal/rebuy waiters stand ready, yield directly to normal
+    // (rank 2) rather than letting midhand steal normal's anti-starvation turn.
+    if (hasAnyNormal && state.consecutiveHighServed >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT) {
+      return 2;
+    }
+    const yieldHighToStarvedMidhand =
+      hasMidhand &&
+      state.nonHighInFlight === 0 &&
+      state.consecutiveHighOverMidhand >= EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT;
+    if (hasHigh && !yieldHighToStarvedMidhand) {
       return 0;
     }
     if (
@@ -1402,6 +1754,18 @@ export class EventDatabaseBulkhead {
       return 1;
     }
     return 2;
+  }
+
+  /** Keep local FIFO identical when ranking an event and taking its next call. */
+  private nextNormalOrLaneQueue(
+    state: EventState,
+    hasNormal: boolean,
+    hasRebuy: boolean
+  ): Waiter[] {
+    return hasRebuy &&
+      (!hasNormal || state.rebuyQueue[0].enqueuedAt < state.normalQueue[0].enqueuedAt)
+      ? state.rebuyQueue
+      : state.normalQueue;
   }
 
   /**
@@ -1424,11 +1788,20 @@ export class EventDatabaseBulkhead {
       let anyNormalReady = false;
       for (const key of this.waiting) {
         const state = this.events.get(key);
-        if (!state || !this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
+        if (!state) continue;
+        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowNonHigh =
+          this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
         if (
+          allowNonHigh &&
           this.canAdmitNonHigh(state) &&
-          (state.normalQueue.length > 0 || this.canAdmitRebuy(state))
+          (state.normalQueue.length > 0 ||
+            (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state)))
         ) {
+          anyNormalReady = true;
+          break;
+        }
+        if (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state)) {
           anyNormalReady = true;
           break;
         }
@@ -1451,49 +1824,62 @@ export class EventDatabaseBulkhead {
           this.waiting.delete(key);
           continue;
         }
-        if (!this.eventHasRoom(state) || !this.allEventsHaveRoomFor(state)) continue;
+        const allowHigh = this.eventHasRoom(state, true) && this.allEventsHaveRoomFor(state, true);
+        const allowNonHigh =
+          this.eventHasRoom(state, false) && this.allEventsHaveRoomFor(state, false);
+        if (!allowHigh && !allowNonHigh) continue;
         if (!this.hasAdmissibleWaiter(state)) continue;
         let rank: 0 | 1 | 2 | 3 = this.nextPriorityRank(state);
         if (forceNormalTurn && rank === 1) {
           // On a fleet-wide midhand anti-starvation turn, demote midhand (1) behind
           // normal/rebuy (2) while leaving high (0) strictly untouched.
           const eventHasNormal =
-            this.canAdmitNonHigh(state) &&
-            (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
+            (allowNonHigh &&
+              this.canAdmitNonHigh(state) &&
+              (state.normalQueue.length > 0 ||
+                (state.rebuyQueue[0]?.priority !== 'high' && this.canAdmitRebuy(state)))) ||
+            (allowHigh && state.rebuyQueue[0]?.priority === 'high' && this.canAdmitRebuy(state));
           rank = eventHasNormal ? 2 : 3;
         }
         // Tie-break equal-rank events and detect idle general-lane starvation using
         // general (non-rebuy) in-flight slots for general waiters, so slow
         // serialized_rebuy convoys on one event never starve its own live hand or
         // sweep reads behind zero-rebuy events (Wave 5B).
-        const nextIsRebuyOnly =
-          rank === 2 && state.normalQueue.length === 0 && this.canAdmitRebuy(state);
-        const fairInFlight = nextIsRebuyOnly
+        const canRebuyHere =
+          state.rebuyQueue[0]?.priority === 'high'
+            ? allowHigh && this.canAdmitRebuy(state)
+            : allowNonHigh && this.canAdmitNonHigh(state) && this.canAdmitRebuy(state);
+        const hasNormal =
+          allowNonHigh && this.canAdmitNonHigh(state) && state.normalQueue.length > 0;
+        const nextIsRebuyOnly = rank === 2 && !hasNormal && canRebuyHere;
+        const rawFairInFlight = nextIsRebuyOnly
           ? state.inFlight
           : state.inFlight - state.rebuyInFlight;
-        const idle = fairInFlight === 0;
-        const headEnqueuedAt =
+        const idle = rawFairInFlight === 0;
+        const activeTables = Math.max(1, this.activeTablesByEvent.get(key) ?? 1);
+        const fairInFlight = rawFairInFlight / Math.sqrt(activeTables);
+        const head =
           rank === 0
-            ? (state.highQueue[0]?.enqueuedAt ?? Infinity)
+            ? state.highQueue[0]
             : rank === 1 || rank === 3
-              ? (state.midhandQueue[0]?.enqueuedAt ?? Infinity)
-              : Math.min(
-                  state.normalQueue[0]?.enqueuedAt ?? Infinity,
-                  this.canAdmitRebuy(state)
-                    ? (state.rebuyQueue[0]?.enqueuedAt ?? Infinity)
-                    : Infinity
-                );
+              ? state.midhandQueue[0]
+              : this.nextNormalOrLaneQueue(state, hasNormal, canRebuyHere)[0];
+        // A parked seat move or bust must not lose its high priority to
+        // another event's stream of hand calls just because it shares a queue
+        // with purchases. Never lend that priority to an earlier normal read.
+        const fleetRank = head.priority === 'high' ? 0 : rank;
+        const headEnqueuedAt = head.enqueuedAt;
         const better =
           bestState === null ||
           (idle && !bestIdle) ||
           (idle === bestIdle &&
-            (rank < bestRank ||
-              (rank === bestRank &&
+            (fleetRank < bestRank ||
+              (fleetRank === bestRank &&
                 (fairInFlight < bestInFlight ||
                   (fairInFlight === bestInFlight && headEnqueuedAt < bestEnqueuedAt)))));
         if (better) {
           bestIdle = idle;
-          bestRank = rank;
+          bestRank = fleetRank;
           bestInFlight = fairInFlight;
           bestEnqueuedAt = headEnqueuedAt;
           bestKey = key;
@@ -1501,59 +1887,59 @@ export class EventDatabaseBulkhead {
         }
       }
       if (!bestKey || !bestState) return;
-      const hasHigh = bestState.highQueue.length > 0;
-      const nonHighAllowed = this.canAdmitNonHigh(bestState);
+      const bestAllowHigh =
+        this.eventHasRoom(bestState, true) && this.allEventsHaveRoomFor(bestState, true);
+      const bestAllowNonHigh =
+        this.eventHasRoom(bestState, false) && this.allEventsHaveRoomFor(bestState, false);
+      const hasHigh = bestAllowHigh && bestState.highQueue.length > 0;
+      const nonHighAllowed = bestAllowNonHigh && this.canAdmitNonHigh(bestState);
       const hasMidhand = nonHighAllowed && bestState.midhandQueue.length > 0;
       const hasNormal = nonHighAllowed && bestState.normalQueue.length > 0;
-      const hasRebuy = this.canAdmitRebuy(bestState);
+      const hasRebuy =
+        bestState.rebuyQueue[0]?.priority === 'high'
+          ? bestAllowHigh && this.canAdmitRebuy(bestState)
+          : nonHighAllowed && this.canAdmitRebuy(bestState);
       const hasAnyNormal = hasNormal || hasRebuy;
-      const hasLowerThanHigh = hasMidhand || hasAnyNormal;
-      const midhandAllowedByAntiStarvation = !forceNormalTurn || !hasAnyNormal;
+      const forceLocalNormalFromHigh =
+        hasAnyNormal && bestState.consecutiveHighServed >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT;
+      const yieldHighToStarvedMidhand =
+        hasMidhand &&
+        bestState.nonHighInFlight === 0 &&
+        bestState.consecutiveHighOverMidhand >= EVENT_DB_HIGH_OVER_MIDHAND_BURST_LIMIT;
+      const midhandAllowedByAntiStarvation =
+        !forceNormalTurn && !forceLocalNormalFromHigh ? true : !hasAnyNormal;
       let waiter: Waiter;
-      if (
-        hasHigh &&
-        (!hasLowerThanHigh || bestState.consecutiveHighServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
-      ) {
+      if (hasHigh && !forceLocalNormalFromHigh && !yieldHighToStarvedMidhand) {
         waiter = bestState.highQueue.shift()!;
-        bestState.consecutiveHighServed = hasLowerThanHigh
-          ? bestState.consecutiveHighServed + 1
-          : 0;
+        bestState.consecutiveHighServed = hasAnyNormal ? bestState.consecutiveHighServed + 1 : 0;
+        bestState.consecutiveHighOverMidhand =
+          hasMidhand && bestState.nonHighInFlight === 0
+            ? bestState.consecutiveHighOverMidhand + 1
+            : 0;
       } else if (
         hasMidhand &&
         midhandAllowedByAntiStarvation &&
         (!hasAnyNormal || bestState.consecutiveMidhandServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
       ) {
         waiter = bestState.midhandQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
+        bestState.consecutiveHighOverMidhand = 0;
         bestState.consecutiveMidhandServed = hasAnyNormal
           ? bestState.consecutiveMidhandServed + 1
           : 0;
         if (anyNormalReady) this.globalConsecutiveMidhandServed++;
-      } else if (hasNormal && hasRebuy) {
-        // FIFO fairness between general background reads and serialized rebuys
-        // once a rebuy slot is open, so rebuys cannot starve behind sweeps while
-        // high/midhand hand-path calls still outrank both.
-        waiter =
-          bestState.rebuyQueue[0].enqueuedAt < bestState.normalQueue[0].enqueuedAt
-            ? bestState.rebuyQueue.shift()!
-            : bestState.normalQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
-        bestState.consecutiveMidhandServed = 0;
-        this.globalConsecutiveMidhandServed = 0;
-      } else if (hasNormal) {
-        waiter = bestState.normalQueue.shift()!;
-        bestState.consecutiveHighServed = 0;
-        bestState.consecutiveMidhandServed = 0;
-        this.globalConsecutiveMidhandServed = 0;
       } else {
-        waiter = bestState.rebuyQueue.shift()!;
+        waiter = this.nextNormalOrLaneQueue(bestState, hasNormal, hasRebuy).shift()!;
         bestState.consecutiveHighServed = 0;
+        bestState.consecutiveHighOverMidhand = 0;
         bestState.consecutiveMidhandServed = 0;
         this.globalConsecutiveMidhandServed = 0;
       }
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       const waitedMs = Math.max(0, this.now() - waiter.enqueuedAt);
-      const hist = this.waitByPriority[waiter.priority];
+      // A lane wait is the database's own serialization moved here, not a
+      // between-hands call kept from a free slot: it never reads as `high`.
+      const hist =
+        this.waitByPriority[waiter.lane === 'serialized_rebuy' ? 'normal' : waiter.priority];
       hist.count++;
       hist.sum += waitedMs;
       for (let i = 0; i < EVENT_DB_QUEUE_WAIT_BUCKETS_MS.length; i++) {
@@ -1562,13 +1948,13 @@ export class EventDatabaseBulkhead {
       this.stampAdmission(waiter.permit);
       bestState.inFlight++;
       this.totalInFlight++;
-      if (waiter.lane === 'serialized_rebuy' || waiter.priority !== 'high') {
+      if (waiter.priority !== 'high') {
         bestState.nonHighInFlight++;
         this.totalNonHighInFlight++;
       }
       if (waiter.lane === 'serialized_rebuy') {
         bestState.rebuyInFlight++;
-        this.totalRebuyInFlight++;
+        if (waiter.priority !== 'high') this.totalRebuyInFlight++;
       }
       this.waiting.delete(bestKey);
       if (this.parkedCount(bestState) > 0) this.waiting.add(bestKey);
@@ -1603,6 +1989,7 @@ export class EventDatabaseBulkhead {
       state.goodSinceIncrease = 0;
       state.congestedStreak = 0;
       state.slowStreak = 0;
+      state.highTroubleStreak = 0;
       state.lastLoggedAt = Number.NEGATIVE_INFINITY;
       this.note(key, state, 'recovered its full bound after idle window');
       return true;
@@ -1613,6 +2000,7 @@ export class EventDatabaseBulkhead {
     if (nextLimit <= state.limit) return false;
     state.limit = nextLimit;
     state.goodSinceIncrease = 0;
+    state.highTroubleStreak = 0;
     if (state.limit === this.maxPerEvent) {
       state.congestedStreak = 0;
       state.slowStreak = 0;
@@ -1620,6 +2008,46 @@ export class EventDatabaseBulkhead {
       this.note(key, state, 'recovered its full bound');
     }
     return true;
+  }
+
+  private syncRecoveryTimer(): void {
+    if (this.open || this.waiting.size === 0) {
+      if (this.recoveryTimer !== null) {
+        clearTimeout(this.recoveryTimer);
+        this.recoveryTimer = null;
+      }
+      return;
+    }
+    const nowMs = this.now();
+    let earliestDueMs = Number.POSITIVE_INFINITY;
+    for (const [, state] of this.events) {
+      if (
+        state.limit < this.maxPerEvent &&
+        state.cooling === 0 &&
+        Number.isFinite(state.lastCongestionOrSlowAt)
+      ) {
+        const due = Math.max(
+          1,
+          EVENT_DB_HEALTHY_RECOVERY_MS - (nowMs - state.lastCongestionOrSlowAt)
+        );
+        if (due < earliestDueMs) earliestDueMs = due;
+      }
+    }
+    if (!Number.isFinite(earliestDueMs)) {
+      if (this.recoveryTimer !== null) {
+        clearTimeout(this.recoveryTimer);
+        this.recoveryTimer = null;
+      }
+      return;
+    }
+    if (this.recoveryTimer === null) {
+      this.recoveryTimer = setTimeout(() => {
+        this.recoveryTimer = null;
+        this.sweepRecoveredEvents(this.now());
+        this.syncRecoveryTimer();
+      }, earliestDueMs);
+      (this.recoveryTimer as { unref?: () => void }).unref?.();
+    }
   }
 
   private sweepRecoveredEvents(nowMs: number): void {

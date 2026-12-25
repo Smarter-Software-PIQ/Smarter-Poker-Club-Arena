@@ -1,0 +1,71 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+export function requireTournamentSignIn(page: Page) {
+  if (/\/auth\b/.test(page.url())) {
+    if (process.env.E2E_REQUIRE_AUTH === '1') {
+      throw new Error('Authenticated tournament verification redirected to sign-in');
+    }
+    test.skip(true, 'signed out — set SP_EMAIL / SP_PASS for this spec to run');
+  }
+}
+
+const register = /^\s*(?:Late )?Register(?:\s*\([^)]*\))?\s*$/i;
+const watch = /^\s*(?:Watch|Open Tournament)\s*$/i;
+
+/**
+ * TournamentLobbyPage keeps the card actions inside a closed details element.
+ * Find the right row in the DOM, expand its summary like a player, then require
+ * an accessible, enabled button there. Only a settled, ineligible list can
+ * return null. A missing control, load failure or broken disclosure must fail.
+ */
+export async function tournamentLobbyAction(
+  page: Page,
+  action: 'register' | 'watch'
+): Promise<Locator | null> {
+  const board = page.locator('[data-arena-surface="lobby-board"][data-lobby-view="cards"]');
+  await expect(board).toBeVisible({ timeout: 30_000 });
+  const close = page.getByRole('button', { name: 'Close', exact: true }).first();
+  if (await close.isVisible()) {
+    await close.click();
+    await expect(close).toBeHidden();
+  }
+
+  // Live Now excludes bagged events whose Open Tournament leads to a schedule.
+  const live = action === 'watch';
+  const filter = board
+    .getByRole('navigation', { name: 'Quick Tournament Filters' })
+    .getByRole('button', { name: live ? 'Live Now' : 'Upcoming', exact: true });
+  if ((await filter.getAttribute('aria-pressed')) !== 'true') await filter.click();
+  await expect(filter).toHaveAttribute('aria-pressed', 'true');
+
+  const summary = page.locator('summary.lobby-row');
+  const rows = board.locator('details').filter({ has: summary });
+  const empty = board.getByText('No Tournaments Found', { exact: true });
+  const failed = board.getByText('The Tournament List Could Not Be Loaded', { exact: true });
+  await expect(rows.or(empty).or(failed).first()).toBeVisible({ timeout: 30_000 });
+  if (await failed.isVisible()) throw new Error('Tournament list failed to load');
+  if (await empty.isVisible()) return null;
+
+  const name = live ? watch : register;
+  const eligible = rows.filter({ has: page.locator('button').filter({ hasText: name }) });
+  if ((await eligible.count()) === 0) {
+    const other = live
+      ? // A live event still taking entries offers Late Register, not Watch. By day
+        // every live event can be one of those (2026-12-24, post-deploy 51601914479).
+        /^\s*(?:Return To Table|Check Re-Entry|Late Register(?:\s*\([^)]*\))?)\s*$/i
+      : /^\s*(?:Watch|Open Tournament|View Schedule|Return To Table|Check Re-Entry|Unregister|Tournament Full|Entry Unavailable|Take A Seat(?:\s*\([^)]*\))?)\s*$/i;
+    await expect(rows.first()).toBeVisible();
+    const unknown = rows.filter({ hasNot: page.locator('button').filter({ hasText: other }) });
+    if (await unknown.count()) {
+      throw new Error('Tournament row missing an expected ' + action + ' or alternative action');
+    }
+    return null;
+  }
+
+  const row = eligible.first();
+  if ((await row.getAttribute('open')) === null) await row.locator(summary).click();
+  const button = row.getByRole('button', { name });
+  await expect(button).toBeVisible();
+  await expect(button).toBeEnabled();
+  return button;
+}

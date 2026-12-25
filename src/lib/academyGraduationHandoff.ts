@@ -93,6 +93,7 @@ function normalizeRecordedLeakKeys(raw: unknown): string[] {
 const VALID_DECK_STYLES = new Set<DeckStyle>(['4color', '2color', 'colorblind']);
 
 const CANONICAL_TABLE_SKINS = new Set<string>([
+  'classic_black',
   'classic_green',
   'ocean_blue',
   'crimson',
@@ -111,7 +112,7 @@ const CANONICAL_TABLE_SKINS = new Set<string>([
 const ACADEMY_TABLE_SKIN_ALIASES: Readonly<Record<string, string>> = {
   'classic-green': 'classic_green',
   'green-casino': 'classic_green',
-  'default-dark': 'classic_green',
+  'default-dark': 'classic_black',
   emerald_felt: 'classic_green',
   'emerald-felt': 'classic_green',
   classic_felt: 'classic_green',

@@ -1415,7 +1415,19 @@ export function scoreOmahaHiOfIdsOnRun(
       thrice |= twice & bitB;
       twice |= once & bitB;
       once |= bitB;
-      const sc = fiveCardScoreOfMasks(once, twice, thrice, four, pairSuit === runTripleSuit[t]);
+      const flush = pairSuit === runTripleSuit[t];
+      // WORTH NO MORE THAN WHAT IS HELD: skipped before its kickers are read (2026-12-24). No flush here: one pair (never
+      // a straight, four ranks at most) is under two pair, and five ranks apart are under one pair unless they run.
+      if (best >= 0x200000 && !flush && thrice === 0) {
+        if (twice === 0) {
+          if (
+            (once & (once >> 1) & (once >> 2) & (once >> 3) & (once >> 4)) === 0 &&
+            (once & 0x403c) !== 0x403c
+          )
+            continue;
+        } else if (best >= 0x300000 && (twice & (twice - 1)) === 0) continue;
+      }
+      const sc = fiveCardScoreOfMasks(once, twice, thrice, four, flush);
       if (sc > best) {
         best = sc;
         if (best > stopAbove) return best;
@@ -6908,6 +6920,78 @@ export function omahaRiverBeatingCombos(hole: Card[], board: Card[], cap = 64): 
     for (let j = i + 1; j < unseen.length; j++)
       if (omahaBestScore([unseen[i], unseen[j]], board) > mine && ++beaters >= cap) return cap;
   return beaters;
+}
+
+/** The exact share of unseen two-card holdings that make a better Omaha hand on this board. Null on overlap.
+ *  Counted on rank masks (fiveCardScoreOfMasks), a holding leaving the count at its first better five cards: the same
+ *  number as scoring every holding with scoreOmahaHiPartial (law aPairedBoardFoldIsPriced), for a fraction of the time. */
+export function omahaBeatenHoldingShare(
+  hole: Card[],
+  board: Card[],
+  dead: Card[] = []
+): number | null {
+  const key = (c: Card) => `${c.rank}${c.suit}`;
+  const seen = new Set([...hole, ...board].map(key));
+  if (seen.size !== hole.length + board.length) return null;
+  for (const c of dead) seen.add(key(c));
+  const mine = scoreOmahaHiPartial(hole, board);
+  const bits: number[] = [];
+  const suits: string[] = [];
+  for (const rank of RANKS)
+    for (const suit of SUITS)
+      if (!seen.has(`${rank}${suit}`)) {
+        bits.push(1 << RANK_VALUES[rank]);
+        suits.push(suit);
+      }
+  // every three board cards: their rank masks and their suit when all three share one
+  const t1: number[] = [];
+  const t2: number[] = [];
+  const t3: number[] = [];
+  const ts: string[] = [];
+  for (let x = 0; x < board.length; x++)
+    for (let y = x + 1; y < board.length; y++)
+      for (let z = y + 1; z < board.length; z++) {
+        let once = 0;
+        let twice = 0;
+        let thrice = 0;
+        for (const c of [board[x], board[y], board[z]]) {
+          const b = 1 << RANK_VALUES[c.rank];
+          thrice |= twice & b;
+          twice |= once & b;
+          once |= b;
+        }
+        t1.push(once);
+        t2.push(twice);
+        t3.push(thrice);
+        ts.push(
+          board[x].suit === board[y].suit && board[y].suit === board[z].suit ? board[x].suit : ''
+        );
+      }
+  let beaters = 0;
+  let total = 0;
+  for (let i = 0; i < bits.length; i++)
+    for (let j = i + 1; j < bits.length; j++) {
+      total++;
+      for (let t = 0; t < t1.length; t++) {
+        let once = t1[t];
+        let twice = t2[t];
+        let thrice = t3[t];
+        let four = thrice & bits[i];
+        thrice |= twice & bits[i];
+        twice |= once & bits[i];
+        once |= bits[i];
+        four |= thrice & bits[j];
+        thrice |= twice & bits[j];
+        twice |= once & bits[j];
+        once |= bits[j];
+        const flush = ts[t] !== '' && suits[i] === ts[t] && suits[j] === ts[t];
+        if (fiveCardScoreOfMasks(once, twice, thrice, four, flush) > mine) {
+          beaters++;
+          break;
+        }
+      }
+    }
+  return total > 0 ? beaters / total : null;
 }
 
 /** Deterministic samples behind omahaRiverBeatProbability. */

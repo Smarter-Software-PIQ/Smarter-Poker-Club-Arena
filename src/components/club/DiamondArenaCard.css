@@ -1,7 +1,7 @@
 /* Diamond Arena has its own painted diamond header, with no club ID slot.
    All zones scale with the chassis width; the artwork stays a clipped square. */
 .club-card-panel--arena .sc__head {
-  background-image: url('/assets/club-buttons/console/diamond-arena-card-v1/top.png');
+  background-image: url('/assets/club-buttons/console/diamond-arena-card-v1/top-opt-v1.webp');
 }
 
 .club-card-panel--arena .sc__title {

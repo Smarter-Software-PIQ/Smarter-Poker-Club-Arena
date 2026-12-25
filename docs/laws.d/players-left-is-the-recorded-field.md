@@ -1,0 +1,3 @@
+# server/src/tournament/playersLeftIsTheRecordedField.law.test.ts
+
+The table bar's Left, "N Off Money", "On The Bubble" and "In The Money" read one published number, and that number is the database count of players still in the event, the same count finishing places and hand-for-hand use. It is never made by adding up table rosters: a player being moved by a table break is on no hand roster until the new table's next hand, so on 2026-12-22 the Nightly 35K bar said "In The Money" with 134 players in and 126 paid. This law replays those numbers, a partly loaded event after an engine restart, an unrecorded bust, open entry and a failed read.

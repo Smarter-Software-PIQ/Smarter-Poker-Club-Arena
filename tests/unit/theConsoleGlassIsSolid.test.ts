@@ -14,7 +14,7 @@
  * pins the layer that closes it.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import sharp from 'sharp';
 
@@ -84,7 +84,9 @@ describe('the stylesheet closes it', () => {
 describe('the v2 slices are solid inside the frame', () => {
   const ART = 'public/assets/club-buttons/console/spade-console-v2';
   const rgba = async (name: string) => {
-    const { data, info } = await sharp(read(`${ART}/${name}.png`))
+    const optRel = `${ART}/${name}-opt-v1.webp`;
+    const assetRel = existsSync(resolve(ROOT, optRel)) ? optRel : `${ART}/${name}.png`;
+    const { data, info } = await sharp(read(assetRel))
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
@@ -93,9 +95,9 @@ describe('the v2 slices are solid inside the frame', () => {
 
   it('every crest the kit uses points at v2', () => {
     for (const name of ['top', 'top-flat', 'top-diamond', 'top-club', 'top-vip-v2']) {
-      expect(CSS).toContain(`spade-console-v2/${name}.png`);
+      expect(CSS).toContain(`spade-console-v2/${name}-opt-v1.webp`);
     }
-    expect(CSS).not.toMatch(/spade-console-v1\/(top|mid|bottom)[\w-]*\.png'\)/);
+    expect(CSS).not.toMatch(/spade-console-v1\/(top|mid|bottom)[\w-]*\.(?:png|webp)'\)/);
   });
 
   it.each([

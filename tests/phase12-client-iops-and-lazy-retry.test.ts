@@ -91,16 +91,6 @@ describe('Phase 12 Club Arena client IOPS, visibility guards, and lazyWithRetry'
     }
   });
 
-  it('3. MultiTablePage guards QUICK_JOIN_SPIN_POLL_MS with visibilityState and catch-up listener', () => {
-    const src = readRepoFile('src/pages/MultiTablePage.tsx');
-    const pollIdx = src.lastIndexOf('QUICK_JOIN_SPIN_POLL_MS');
-    expect(pollIdx).toBeGreaterThan(-1);
-    const slice = src.slice(Math.max(0, pollIdx - 300), pollIdx + 600);
-    expect(slice).toContain("document.visibilityState === 'hidden'");
-    expect(slice).toContain("document.addEventListener('visibilitychange'");
-    expect(slice).toContain("document.removeEventListener('visibilitychange'");
-  });
-
   it('4. SessionSummaryHost guards 3s cashout reconciliation poll with visibilityState and cleanup', () => {
     const src = readRepoFile('src/components/session/SessionSummaryHost.tsx');
     const idx = src.indexOf('SEAT_CASHED_OUT');

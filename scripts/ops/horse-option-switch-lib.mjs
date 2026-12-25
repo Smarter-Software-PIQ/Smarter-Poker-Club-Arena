@@ -11,7 +11,6 @@ export const CONFIG_ALARM_FEATURES = Object.freeze([
   'option_switch_config_stale_seen',
 ]);
 
-
 // HOLD THE LAST GOOD READ (2026-12-13, server/src/engine/HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS): a worker
 // whose configuration is unreadable or stale keeps its last good read for at most CONFIG_HOLD_MAX_MINUTES and counts
 // these receipts at every check. They share the option_switch_config_ prefix on purpose: every reader that treats
@@ -1194,6 +1193,11 @@ export function evaluatePreflight(input) {
     authorityEvidence = null,
     whitelistStates = undefined,
     perOptionStageCounters = false,
+    sourceFix = null,
+    staleTables = null,
+    refutedPooling = null,
+    refutedPopulations = null,
+    preemption = null,
   } = input;
 
   const failures = [];
@@ -1333,12 +1337,149 @@ export function evaluatePreflight(input) {
           typeof authorityEvidence === 'string' && authorityEvidence.startsWith('scope_wider:')
             ? `The authority file for "${option}" states "Evidence MET" for ${authorityEvidence.split(':')[2]} only, but the published runtime setting ${authorityEvidence.split(':')[1]} lets it act in ${authorityEvidence.split(':')[3]}: publish that scope first (scripts/runtime-settings-publish.ts), then switch`
             : authorityEvidence === 'not_met'
-            ? `The authority file for "${option}" states "Evidence NOT MET"; it cannot be switched ${targetState} until its status paragraph states "Evidence MET" (with a passing replay row)`
-            : authorityEvidence === 'unreadable'
-              ? `The authority file for "${option}" could not be read; state "${targetState}" needs a file whose status paragraph states "Evidence MET"`
-              : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
+              ? `The authority file for "${option}" states "Evidence NOT MET"; it cannot be switched ${targetState} until its status paragraph states "Evidence MET" (with a passing replay row)`
+              : authorityEvidence === 'unreadable'
+                ? `The authority file for "${option}" could not be read; state "${targetState}" needs a file whose status paragraph states "Evidence MET"`
+                : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
       });
     }
+  }
+
+  // 11b. A GRADE TAKEN BEFORE A SOURCE FIX IS NOT EVIDENCE (harden24, 2026-12-20; horse-source-fix-lib.mjs). An
+  // option named in docs/horse-source-fixes.json was graded (if ever) on code a later merged fix changed (#13811: the
+  // Omaha field draws shared the bettor's walk). Until its authority doc carries a Graded-Code line graded after the
+  // fix, it cannot be switched on or on_shadow, whatever its doc's evidence line says. A rollback is exempt. Shadow is
+  // allowed with a warning: shadow acts on nothing and is how the fresh evidence on the fixed code is gathered.
+  // sourceFix: { reason: string | null } from the CLI, or { unreadable: string } when the record could not be read.
+  if (sourceFix && !isRollback) {
+    if (sourceFix.reason && EVIDENCE_REQUIRED_STATES.includes(targetState))
+      failures.push({ code: 'GRADE_PREDATES_SOURCE_FIX', reason: sourceFix.reason });
+    else if (sourceFix.reason && targetState === 'shadow')
+      warnings.push({
+        code: 'GRADE_PREDATES_SOURCE_FIX',
+        reason: `${sourceFix.reason} (shadow is allowed: it gathers that evidence)`,
+      });
+    else if (sourceFix.unreadable && targetState !== 'off')
+      warnings.push({ code: 'SOURCE_FIXES_UNREADABLE', reason: sourceFix.unreadable });
+  }
+
+  // 11c. A TABLE OLDER THAN THE PLAY IT MEASURES (stale24, 2026-12-20; horse-measured-tables-lib.mjs). Every measured
+  // table records its fit window and the options whose changes change the play it measures. When an option goes on,
+  // on_shadow or shadow while a table it prices on was fitted before the newest recorded change to that play (a switch
+  // change of a matching option, or a recorded source fix), or its window is not recorded, the table may price play
+  // that no longer exists (the PLO6 river table: Horses won 0.151 of river wagers in its first fit week and 0.25-0.26
+  // since Nov 29). Each such table is a warning AND needs --ack-stale-table <table> (after its drift read,
+  // scripts/ops/horse-measured-table-drift.mjs): never a silent pass. A rollback and off are exempt.
+  // staleTables: { rows: [{ table, reason }], ack: [table, ...] } from the CLI, or { unreadable: string }.
+  if (staleTables && !isRollback && targetState !== 'off') {
+    if (staleTables.unreadable)
+      warnings.push({ code: 'MEASURED_TABLES_UNREADABLE', reason: staleTables.unreadable });
+    for (const row of staleTables.rows ?? []) {
+      warnings.push({ code: 'MEASURED_TABLE_OLDER_THAN_ITS_PLAY', reason: row.reason });
+      if (!(staleTables.ack ?? []).includes(row.table))
+        failures.push({
+          code: 'STALE_TABLE_NOT_ACKNOWLEDGED',
+          reason: `${row.reason}. Read its drift first (node scripts/ops/horse-measured-table-drift.mjs --table ${row.table}), then pass --ack-stale-table ${row.table} to switch on what that read showed`,
+        });
+    }
+  }
+
+  // 11e. A TABLE THAT POOLS WHAT THE DATA SAY DIFFERS (engine27, 2026-12-23; docs/horse-fitted-shades.json
+  // openRefutations, aFittedShadeDeclaresWhatItPools.law.test.ts E). Such a table is on record as refuted and waits for
+  // a table that replaces it. Until then every option that prices on it stays off: no acknowledgement opens it. An
+  // unreadable record is a warning, as in 11c. Off is always free.
+  if (refutedPooling && targetState !== 'off') {
+    if (refutedPooling.unreadable)
+      warnings.push({ code: 'REFUTED_POOLINGS_UNREADABLE', reason: refutedPooling.unreadable });
+    for (const row of refutedPooling.rows ?? [])
+      failures.push({
+        code: 'TABLE_POOLS_WHAT_DIFFERS',
+        reason: `${row.table} pools ${row.what}, and the data refute it (${row.found}). It opens with: ${row.closes}`,
+      });
+  }
+
+  // 11f. A TABLE FITTED ON HORSES AND PEOPLE TOGETHER THAT THE DATA REFUTE AGAINST PEOPLE (pooled39, 2026-12-25;
+  // docs/horse-fitted-shades.json populationPoolings.refuted, aFittedShadeDeclaresWhatItPools.law.test.ts F,
+  // docs/horse-root-causes.d/the-switch-tool-let-an-option-on-over-a-table-refuted-against-people.md). Until this
+  // check only that law held such an option off, and it runs in CI and in check 13: after a commit, or not at all on
+  // a rollback. An option that prices on such a table does not ACT (on, on_shadow), a rollback included; watch-only
+  // (shadow) counts and changes no decision, so it is allowed and says so. The one way through is the reason recorded
+  // in the refutation itself (acceptedOn: a list the law keeps from growing); no flag opens it. A record that cannot
+  // be read refuses a switch to an acting state ("could not run" is never "passed"), except a rollback, which is
+  // never held by a file that is missing. Off is always free.
+  if (refutedPopulations && targetState !== 'off') {
+    const acts = EVIDENCE_REQUIRED_STATES.includes(targetState);
+    if (refutedPopulations.unreadable) {
+      const row = { code: 'REFUTED_POPULATIONS_UNREADABLE', reason: refutedPopulations.unreadable };
+      if (acts && !isRollback) failures.push(row);
+      else warnings.push(row);
+    }
+    for (const row of refutedPopulations.rows ?? []) {
+      const said = `${row.table} is fitted on Horses and people together, and the data refute that they play alike there (${row.found})`;
+      if (!acts)
+        warnings.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE_WATCH_ONLY',
+          reason: `${said}. Watch-only changes no decision; what it counts against people is void until: ${row.closes}`,
+        });
+      else if (row.accepted)
+        warnings.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE_ACCEPTED',
+          reason: `${said}. On by its recorded reason: ${row.accepted}`,
+        });
+      else
+        failures.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE',
+          reason: `${said}. The option may be watched (shadow) and may not act. It opens with: ${row.closes}`,
+        });
+    }
+  }
+
+  // 11d. AN OPTION THAT ACTS BEFORE ANOTHER ON THE SAME DECISION (dead24, 2026-12-21; horse-option-preemption-lib.mjs,
+  // docs/horse-root-causes.d/an-option-can-be-on-and-do-nothing.md). omahaRiverBluffIsPricedOnPeopleFolds turns the
+  // heads-up river check into the bet omahaRiverBluffIsPricedOnRangeAdvantage would make, earlier in the chain: the
+  // range option was ON 18 days and changed nothing, and switching people-folds off (or rolling it back) would have
+  // woken it at once on a Horse-range table fitted Nov 19-26 that check 11c never looked at (11c reads only the option
+  // being switched, and exempts off and a rollback). So: going off, every ON option this one is declared to pre-empt
+  // is named (it acts again from the next decision) and, when a table it prices on is one 11c would flag, the switch
+  // is refused until --ack-wake <option> names it (read its drift first, or switch it off first). Going on, an ON
+  // option this one fully pre-empts (it will change nothing) and an ON option that fully pre-empts this one are named.
+  // preemption: { going, wakes: [{ option, spot, staleRows: [{ table, reason }] }], mayWake: [option],
+  //   willPreempt: [{ option, spot }], preemptedOnArrival: [{ option, spot }], ack: [option] } or { unreadable }.
+  if (preemption) {
+    if (preemption.unreadable)
+      warnings.push({ code: 'PREEMPTION_RECORD_UNREADABLE', reason: preemption.unreadable });
+    for (const w of preemption.wakes ?? []) {
+      warnings.push({
+        code: 'PREEMPTED_OPTION_WAKES',
+        reason: `switching "${option}" ${isRollback ? 'back' : 'off'} wakes "${w.option}", which is ON and has changed nothing while "${option}" acted first (${w.spot}); it acts again from the next decision`,
+      });
+      const stale = w.staleRows ?? [];
+      if (stale.length && !(preemption.ack ?? []).includes(w.option))
+        failures.push({
+          code: 'WAKES_ON_STALE_TABLE',
+          reason: `"${w.option}" would wake on ${stale.map((r) => r.reason).join('; ')}. Read its drift (node scripts/ops/horse-measured-table-drift.mjs), then pass --ack-wake ${w.option} to wake it on that table, or switch "${w.option}" off first`,
+        });
+      if (w.staleUnreadable)
+        warnings.push({
+          code: 'MEASURED_TABLES_UNREADABLE',
+          reason: `${w.option}: ${w.staleUnreadable}`,
+        });
+    }
+    if ((preemption.mayWake ?? []).length)
+      warnings.push({
+        code: 'ACTS_BEFORE_ON_OPTIONS',
+        reason: `"${option}" acts before these ON options on a shared decision chain (docs/horse-option-preemption.json); none is a measured pre-emption, but any of them may act where it did not before: ${preemption.mayWake.join(', ')}`,
+      });
+    for (const w of preemption.willPreempt ?? [])
+      warnings.push({
+        code: 'WILL_PREEMPT_ON_OPTION',
+        reason: `"${w.option}" is ON and will change nothing while "${option}" is on: "${option}" acts first and makes its decision (${w.spot}). Consider switching "${w.option}" off for clarity, and know that switching "${option}" off later wakes it`,
+      });
+    for (const w of preemption.preemptedOnArrival ?? [])
+      warnings.push({
+        code: 'WILL_BE_PREEMPTED',
+        reason: `"${option}" will change nothing while "${w.option}" is ON: "${w.option}" acts first and makes its decision (${w.spot})`,
+      });
   }
 
   // 12. The database's own whitelist (public.ca_horse_option_whitelist, read through
@@ -1523,9 +1664,14 @@ export function parseAlarmBaselineJson(raw) {
 
 /** The live decision workers the engine reports on /health (liveHorseDecision.workerCount, else its workers list), or null. */
 export function engineDecisionWorkerCount(health) {
-  const lane = health && typeof health === 'object' && !health.error ? health.liveHorseDecision : null;
+  const lane =
+    health && typeof health === 'object' && !health.error ? health.liveHorseDecision : null;
   if (!lane || typeof lane !== 'object') return null;
-  const n = Number.isInteger(lane.workerCount) ? lane.workerCount : Array.isArray(lane.workers) ? lane.workers.length : null;
+  const n = Number.isInteger(lane.workerCount)
+    ? lane.workerCount
+    : Array.isArray(lane.workers)
+      ? lane.workers.length
+      : null;
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
 
@@ -1534,7 +1680,8 @@ export function engineDecisionWorkerCount(health) {
  * Never 0: an explicit 0 is refused by evaluatePickup, and an engine that reports 0 or nothing falls back.
  */
 export function resolvePickupMinWorkers({ flag = null, health = null } = {}) {
-  if (flag !== null && flag !== undefined) return { minWorkers: Number(flag), source: '--min-workers' };
+  if (flag !== null && flag !== undefined)
+    return { minWorkers: Number(flag), source: '--min-workers' };
   const n = engineDecisionWorkerCount(health);
   if (n !== null) return { minWorkers: n, source: 'engine /health liveHorseDecision.workerCount' };
   return {
@@ -1720,6 +1867,8 @@ export function parseCliArgs(argv) {
     minWorkers: null, // verify-pickup: null = the engine's own worker count (resolvePickupMinWorkers)
     alarmBaseline: {},
     now: '',
+    ackStaleTable: [],
+    ackWake: [],
   };
 
   const valueFlags = new Map([
@@ -1738,6 +1887,8 @@ export function parseCliArgs(argv) {
     ['--min-workers', 'minWorkers'],
     ['--alarm-baseline', 'alarmBaseline'],
     ['--now', 'now'],
+    ['--ack-stale-table', 'ackStaleTable'],
+    ['--ack-wake', 'ackWake'],
   ]);
 
   const boolFlags = new Map([
@@ -1768,6 +1919,14 @@ export function parseCliArgs(argv) {
         flags[key] = num;
       } else if (key === 'alarmBaseline') {
         flags[key] = parseAlarmBaselineJson(val);
+      } else if (key === 'ackStaleTable' || key === 'ackWake') {
+        flags[key] = [
+          ...flags[key],
+          ...String(val)
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean),
+        ];
       } else {
         flags[key] = val;
       }
@@ -1896,7 +2055,8 @@ export function parseAuthorityDocEvidenceGames(text) {
   i++;
   while (i < lines.length && /^\s*$/.test(lines[i])) i++;
   const out = [];
-  while (i < lines.length && !/^\s*$/.test(lines[i]) && !lines[i].startsWith('#')) out.push(lines[i++]);
+  while (i < lines.length && !/^\s*$/.test(lines[i]) && !lines[i].startsWith('#'))
+    out.push(lines[i++]);
   let plain = out.join(' ').replace(/\*/g, '');
   for (let prev = null; prev !== plain; ) {
     prev = plain;
@@ -1904,13 +2064,16 @@ export function parseAuthorityDocEvidenceGames(text) {
   }
   const gamesOf = (re) => {
     const g = new Set();
-    for (const m of plain.matchAll(re)) for (const x of m[1].matchAll(/PLO([45])/g)) g.add(Number(x[1]));
+    for (const m of plain.matchAll(re))
+      for (const x of m[1].matchAll(/PLO([45])/g)) g.add(Number(x[1]));
     return g;
   };
   const met = gamesOf(/Evidence MET for ([^.;]*)/g);
   const not = gamesOf(/Evidence NOT MET for ([^.;]*)/g);
-  if (/\bEvidence NOT MET\b(?! for PLO[45])/.test(plain)) return { evidence: 'not_met', games: null };
-  if (/\bEvidence MET\b(?! for PLO[45])/.test(plain) && not.size === 0) return { evidence: 'met', games: null };
+  if (/\bEvidence NOT MET\b(?! for PLO[45])/.test(plain))
+    return { evidence: 'not_met', games: null };
+  if (/\bEvidence MET\b(?! for PLO[45])/.test(plain) && not.size === 0)
+    return { evidence: 'met', games: null };
   if (met.size > 0) {
     const games = [...met].filter((g) => !not.has(g)).sort();
     if (games.length === 0) return { evidence: 'not_met', games: null };
@@ -2109,7 +2272,8 @@ export function buildStyleConfigReceiptsSql() {
 export function summarizeStyleConfigReceipts(rows, nowUtc) {
   const by = new Map();
   for (const row of rows ?? []) {
-    if (!row || typeof row.feature !== 'string' || !row.feature.startsWith(STYLE_CONFIG_PREFIX)) continue;
+    if (!row || typeof row.feature !== 'string' || !row.feature.startsWith(STYLE_CONFIG_PREFIX))
+      continue;
     const fires = Number(row.fires ?? 0);
     if (!Number.isFinite(fires) || fires <= 0) continue;
     by.set(row.feature, { fires, lastAt: row.last_at ?? null });
@@ -2152,7 +2316,9 @@ export function summarizeStyleConfigReceipts(rows, nowUtc) {
   const heldText = held
     ? `${held.fires} worker check(s), oldest held read <= ${oldest ?? '?'} min, last ${held.lastAt}`
     : '';
-  const expiredText = expired ? `${expired.fires} worker check(s) past the bound, last ${expired.lastAt}` : '';
+  const expiredText = expired
+    ? `${expired.fires} worker check(s) past the bound, last ${expired.lastAt}`
+    : '';
   const holdText = {
     none: 'none',
     holding: `HOLDING LAST GOOD NOW (${heldText}): the style options play the last configuration read; a style switch write does not reach them until the table reads again`,
@@ -2161,7 +2327,9 @@ export function summarizeStyleConfigReceipts(rows, nowUtc) {
     expired_earlier: `a hold expired earlier and the style options ran off (${expiredText})${held ? `; held: ${heldText}` : ''}`,
     unknown: `UNKNOWN: a hold receipt has no readable time (${heldText || expiredText})`,
   }[hold];
-  const alarmText = alarms.length ? alarms.map((a) => `${a.feature}=${a.fires}`).join(', ') : 'none (0)';
+  const alarmText = alarms.length
+    ? alarms.map((a) => `${a.feature}=${a.fires}`).join(', ')
+    : 'none (0)';
   return {
     hold,
     heldChecks: held?.fires ?? 0,

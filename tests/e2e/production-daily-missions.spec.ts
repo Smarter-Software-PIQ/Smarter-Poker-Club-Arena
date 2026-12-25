@@ -1,4 +1,5 @@
 import { missionFrameEdgeIsContinuous } from './support/missionFrameGeometry';
+import { claimAllAnswer } from './support/claimAllAnswer';
 import { MissionCursorLifecycle } from './support/missionCursorLifecycle';
 import { remountConcurrentMissionReceipts } from './support/missionRerollRemount';
 import { finalizeMissionCleanupWithEvidence } from './support/missionReloadObservation';
@@ -196,6 +197,9 @@ function exactQuery(select: string, column: string, value: string): URLSearchPar
 // p99 69 s, max 173 s. The certification waits past that observed maximum so
 // a healthy drainer never fails it and a stalled one always does.
 const DAILY_MISSIONS_OUTBOX_DRAIN_TIMEOUT = 180_000;
+
+// The larger of the two daily activity limits (smarter_private.diamond_activity_terms v1).
+const ACTIVITY_CAP_VIP_DIAMONDS = 600;
 
 async function serviceRows<T>(
   environment: CustomizationCertificationEnvironment,
@@ -1911,8 +1915,9 @@ test.describe('production Daily Missions certification', () => {
         expect(claimCalls).toBe(1);
       });
 
-      await test.step('claim-all settles diamonds once, never mints chips, and replays its receipt', async () => {
+      await test.step('claim-all pays up to the activity cap once, never mints chips, and replays its receipt', async () => {
         const payable = await serviceRows<{
+          id: string;
           chip_reward_snapshot: number;
           diamond_reward_snapshot: number;
           completed: boolean;
@@ -1921,14 +1926,14 @@ test.describe('production Daily Missions certification', () => {
           environment,
           'user_daily_challenges',
           account!.id,
-          'chip_reward_snapshot,diamond_reward_snapshot,completed,claimed'
+          'id,chip_reward_snapshot,diamond_reward_snapshot,completed,claimed'
         );
         const due = payable.filter((row) => row.completed && !row.claimed);
         const legacyChipPromise = due.reduce(
           (total, row) => total + Number(row.chip_reward_snapshot || 0),
           0
         );
-        const expectedDiamonds = due.reduce(
+        const owedDiamonds = due.reduce(
           (total, row) => total + Number(row.diamond_reward_snapshot || 0),
           0
         );
@@ -1958,20 +1963,55 @@ test.describe('production Daily Missions certification', () => {
         };
         expect(requestBody.p_challenge_row_ids).toHaveLength(due.length);
 
+        // One combined activity cap a Chicago date (2026-12-23): 300 free, 600
+        // VIP. What fits is paid; every other reward is named and stays owed.
+        const receipt = (await response.json()) as JsonObject;
+        const claimedIds = receipt.claimedIds as string[];
+        const limitedIds = receipt.limitedIds as string[];
+        const paidNow = Number(receipt.challengeDiamonds || 0);
+        const credited = Number(receipt.diamondsCredited || 0);
+        expect([...claimedIds, ...limitedIds].sort()).toEqual(due.map((row) => row.id).sort());
+        expect(paidNow).toBeGreaterThan(0);
+        expect(paidNow).toBeLessThanOrEqual(Math.min(owedDiamonds, ACTIVITY_CAP_VIP_DIAMONDS));
+        expect(credited).toBe(paidNow + Number(receipt.milestoneDiamonds || 0));
+        if (limitedIds.length === 0) expect(paidNow).toBe(owedDiamonds);
+        else expect(paidNow).toBeLessThan(owedDiamonds);
+
         const reward = page.getByRole('dialog', { name: 'Reward Settled' });
-        await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
-        await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
-        await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
-        await expectNoAxeViolations(
-          page,
-          '[aria-labelledby="challenge-reward-title"]',
-          'Claim All Reward Settlement Dialog'
-        );
-        await reward.getByRole('button', { name: 'Continue' }).click();
+        const answer = claimAllAnswer({ claimedIds, diamondsCredited: credited });
+        if (answer.shows === 'dialog') {
+          await expect(reward).toBeVisible({ timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT });
+          await expect(reward.getByText('Added To Your Club Arena Diamond Balance')).toBeVisible();
+          await expectCertifiedDailyChallengeCopy(reward, 'Reward Settlement Dialog');
+          await expectNoAxeViolations(
+            page,
+            '[aria-labelledby="challenge-reward-title"]',
+            'Claim All Reward Settlement Dialog'
+          );
+          await reward.getByRole('button', { name: 'Continue' }).click();
+        } else {
+          await expect(page.getByText(answer.text, { exact: true }).first()).toBeVisible({
+            timeout: DAILY_MISSIONS_RESPONSE_TIMEOUT,
+          });
+          await expect(reward).toHaveCount(0);
+        }
         await expect.poll(() => playerWalletBalance(environment, account!.id)).toBe(walletBefore);
         await expect
           .poll(() => diamondBalance(environment, account!.id))
-          .toBe(diamondsBefore + expectedDiamonds);
+          .toBe(diamondsBefore + credited);
+        const settled = await serviceRows<{ id: string; completed: boolean; claimed: boolean }>(
+          environment,
+          'user_daily_challenges',
+          account!.id,
+          'id,completed,claimed'
+        );
+        expect(
+          settled
+            .filter((row) => row.completed && !row.claimed)
+            .map((row) => row.id)
+            .sort(),
+          'a reward the cap held back is still in the vault'
+        ).toEqual([...limitedIds].sort());
         page.off('request', onRequest);
         expect(claimCalls).toBe(1);
 
@@ -2009,7 +2049,7 @@ test.describe('production Daily Missions certification', () => {
             row.transaction_type === 'daily_challenge_claim'
         );
         expect(claimReceipts).toHaveLength(1);
-        expect(Number(claimReceipts[0].amount)).toBe(expectedDiamonds);
+        expect(Number(claimReceipts[0].amount)).toBe(paidNow);
       });
 
       await test.step('reset alert reaches notifications and push exactly once, then opt-out works', async () => {

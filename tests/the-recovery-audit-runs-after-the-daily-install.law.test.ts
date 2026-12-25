@@ -21,4 +21,22 @@ describe('the recovery audit runs after the daily install', () => {
     // RecoveryStackUnverified threshold keeps its full margin.
     expect(minuteOfDay).toBeLessThan(23 * 60);
   });
+
+  it('a failed audit measures again before its alarm can fire (2026-12-18, 7a5ee5ab)', () => {
+    // The daily run landed inside the Hetzner outage, published 4 failures, and
+    // nothing re-read them for a day: a critical stayed lit on a healthy engine.
+    const start = installer.indexOf('club-arena-verify.service" <<');
+    const unit = installer.slice(start, installer.indexOf('\nUNIT\n', start));
+    expect(unit).toContain('Type=oneshot');
+    expect(unit).toMatch(/^Restart=on-failure$/m);
+    const again = Number(/^RestartSec=(\d+)$/m.exec(unit)![1]);
+    const rules = readFileSync('infra/monitoring/recovery-rules.yml', 'utf8');
+    const rule = rules.slice(rules.indexOf('alert: RecoveryStackDegraded'));
+    const heldMinutes = Number(/for: (\d+)m/.exec(rule)![1]);
+    expect(again).toBeLessThan(heldMinutes * 60);
+    expect(again).toBeGreaterThanOrEqual(300);
+    // The audit still reports failure by exit code, which is what re-asks.
+    const audit = readFileSync('server/scripts/verify-recovery-stack.sh', 'utf8');
+    expect(audit).toMatch(/\[ "\$FAIL" -eq 0 \] \|\| \{[^}]*exit 1; \}/);
+  });
 });

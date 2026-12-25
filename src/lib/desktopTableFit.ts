@@ -363,6 +363,7 @@ export interface DesktopZoomHintState {
 export function evaluateDesktopZoomHint(input: {
   fit: DesktopTableFitResult;
   dismissed: boolean;
+  savedPreference?: DesktopFitDisplayPreference | null;
   devicePixelRatio?: number;
   screenHeight?: number;
   viewportHeight?: number;
@@ -421,9 +422,13 @@ export function evaluateDesktopZoomHint(input: {
       return { showHint: true, reason: 'browser_zoom', scalePct };
     }
     const fractionalOsDpr = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+    const reason = fractionalOsDpr ? 'os_display_scale' : 'short_viewport';
+    if (input.savedPreference != null) {
+      return { showHint: false, reason: null, scalePct };
+    }
     return {
       showHint: true,
-      reason: fractionalOsDpr ? 'os_display_scale' : 'short_viewport',
+      reason,
       scalePct,
     };
   }
@@ -432,6 +437,9 @@ export function evaluateDesktopZoomHint(input: {
   // strongly indicates browser zoom or OS scaling.
   const likelyZoomed =
     vvs > 1.05 || (dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05);
+  if (!likelyZoomed && input.savedPreference != null) {
+    return { showHint: false, reason: null, scalePct };
+  }
   return {
     showHint: true,
     reason: likelyZoomed ? 'browser_zoom' : 'short_viewport',
@@ -513,12 +521,121 @@ export function formatDesktopDisplayDiagnostics(d: DesktopDisplayDiagnostics): s
 
 const MODE_STORAGE_KEY = 'sp_desktop_table_size_v1';
 const ZOOM_HINT_DISMISSED_KEY = 'sp_desktop_zoom_hint_dismissed_v1';
+export const DESKTOP_FIT_PREF_STORAGE_KEY = 'ca_desktop_fit_pref_v1';
+
+export type DesktopFitDisplayPreference = 'auto-fit' | 'native' | 'fullscreen';
+
+const STANDARD_DPR_BUCKETS = [100, 125, 150, 175, 200, 225, 250, 300] as const;
+
+export function isDesktopFitDisplayPreference(
+  value: unknown
+): value is DesktopFitDisplayPreference {
+  return value === 'auto-fit' || value === 'native' || value === 'fullscreen';
+}
+
+/**
+ * Normalize a devicePixelRatio into a stable percentage bucket string
+ * (e.g. `1` -> `'100'`, `1.25` -> `'125'`, `1.5` -> `'150'`, `2` -> `'200'`).
+ */
+export function normalizeDprBucket(dpr?: number): string {
+  const raw =
+    typeof dpr === 'number'
+      ? dpr
+      : typeof window !== 'undefined'
+        ? window.devicePixelRatio || 1
+        : 1;
+  if (!Number.isFinite(raw) || raw <= 0) return '100';
+  const pct = raw * 100;
+  for (const bucket of STANDARD_DPR_BUCKETS) {
+    if (Math.abs(pct - bucket) <= 3) return String(bucket);
+  }
+  return String(Math.round(pct));
+}
 
 const modeListeners = new Set<() => void>();
 const hintListeners = new Set<() => void>();
+const fitPrefListeners = new Set<() => void>();
 
 let cachedMode: DesktopTableSizeMode | null = null;
 let cachedHintDismissed: boolean | null = null;
+let cachedFitPrefs: Record<string, DesktopFitDisplayPreference> | null = null;
+let fitPrefStorageListenerAttached = false;
+
+function readStoredFitPrefs(): Record<string, DesktopFitDisplayPreference> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DESKTOP_FIT_PREF_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, DesktopFitDisplayPreference> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (isDesktopFitDisplayPreference(v)) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function ensureFitPrefStorageListener(): void {
+  if (fitPrefStorageListenerAttached || typeof window === 'undefined') return;
+  fitPrefStorageListenerAttached = true;
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key === null || event.key === DESKTOP_FIT_PREF_STORAGE_KEY) {
+      cachedFitPrefs = readStoredFitPrefs();
+      for (const listener of fitPrefListeners) listener();
+    }
+    if (event.key === null || event.key === MODE_STORAGE_KEY) {
+      cachedMode = readStoredMode();
+      for (const listener of modeListeners) listener();
+    }
+    if (event.key === null || event.key === ZOOM_HINT_DISMISSED_KEY) {
+      cachedHintDismissed = null;
+      for (const listener of hintListeners) listener();
+    }
+  });
+}
+
+export function getDesktopFitPreferenceForDpr(dpr?: number): DesktopFitDisplayPreference | null {
+  ensureFitPrefStorageListener();
+  if (cachedFitPrefs === null) cachedFitPrefs = readStoredFitPrefs();
+  const bucket = normalizeDprBucket(dpr);
+  return cachedFitPrefs[bucket] ?? null;
+}
+
+export function setDesktopFitPreferenceForDpr(
+  preference: DesktopFitDisplayPreference,
+  dpr?: number
+): void {
+  if (!isDesktopFitDisplayPreference(preference)) return;
+  ensureFitPrefStorageListener();
+  const bucket = normalizeDprBucket(dpr);
+  const current = cachedFitPrefs === null ? readStoredFitPrefs() : cachedFitPrefs;
+  const next: Record<string, DesktopFitDisplayPreference> = {
+    ...current,
+    [bucket]: preference,
+  };
+  cachedFitPrefs = next;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(DESKTOP_FIT_PREF_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / private-mode failures.
+    }
+  }
+  for (const listener of fitPrefListeners) listener();
+}
+
+export function subscribeDesktopFitPreference(listener: () => void): () => void {
+  ensureFitPrefStorageListener();
+  fitPrefListeners.add(listener);
+  return () => {
+    fitPrefListeners.delete(listener);
+  };
+}
 
 function readStoredMode(): DesktopTableSizeMode {
   if (typeof window === 'undefined') return 'auto';
@@ -611,8 +728,16 @@ export function subscribeDesktopZoomHintDismissed(listener: () => void): () => v
 export function _resetDesktopTableFitStoreForTests(): void {
   cachedMode = null;
   cachedHintDismissed = null;
+  cachedFitPrefs = null;
   deferredInstallPrompt = null;
   writeBootInstallPrompt(null);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(DESKTOP_FIT_PREF_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors in tests.
+    }
+  }
 }
 
 // ─── DESKTOP PWA INSTALL PROMPT STORE ─────────────────────────────────────────
@@ -771,7 +896,6 @@ export const DESKTOP_DISPLAY_REPAIR_EVENT = 'sp:desktop-display-repair';
  */
 export function triggerDesktopDisplayRepair(): void {
   resetDesktopTableSizeMode();
-  resetDesktopZoomHintDismissed();
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(new CustomEvent(DESKTOP_DISPLAY_REPAIR_EVENT));

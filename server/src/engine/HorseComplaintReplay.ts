@@ -32,7 +32,7 @@
  */
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
-import { seedFastRandom } from './HorseEval.js';
+import { restoreFastRandom, seedFastRandom } from './HorseEval.js';
 import { harnessStreamSeedFor } from './harnessStreamSeed.js';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
@@ -623,8 +623,24 @@ export interface ProfileReplay {
    * null otherwise. A grade that compares arms needs the amount of every wager: a size-only change is a change
    * (lead-14 BARREL2: a replay that kept kinds only could not see omahaBarrelPlanRollIsPriced change the bet size).
    */
-  decisions: Array<{ kind: ActionKind; amountBb: number | null }>;
+  decisions: Array<{
+    kind: ActionKind;
+    amountBb: number | null;
+    branch?: import('./BrainTelemetry.js').DecisionBranchNote;
+  }>;
+  /**
+   * THE LIVE DRAW (replay35, 2026-12-25): the decision replayed once more on the live decision's own draw seed (the
+   * record's `rs`: the value the live worker restored its stream to), when the caller handed one. It is NOT one of
+   * `decisions`: no count, receipt or effect of the seeded replay reads it. With the same inputs it is the live action.
+   */
+  exact?: { kind: ActionKind; amountBb: number | null };
   receipts: Record<string, number>;
+  /**
+   * One entry per seed (memory-on replay only): the texts the live worker would have written to the hand's option
+   * receipts for this decision, by the same functions (handOptionReceiptsOf, handOptionReceiptText). `receipts` above
+   * names every counter that fired, a rule that looked and changed nothing included; this names changes only.
+   */
+  handReceipts?: string[][];
   reproduced: number;
 }
 
@@ -643,6 +659,11 @@ export function replayNodeKey(st: Pick<ReturnType<typeof stateAt>, 'hero' | 'pn'
   ]);
 }
 
+/** A draw seed a record may carry (HorseDecisionRecord `rs`): an integer 1..2^32-1. */
+export function isLiveDrawSeed(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 0xffffffff;
+}
+
 /** Run today's brain at one node for one profile over the seeds. Each seed index is mixed with the node
  * (harnessStreamSeed): a raw small seed would fire every roll at every node. */
 export function replayAt(
@@ -650,7 +671,9 @@ export function replayAt(
   profile: ReplayProfile,
   seeds: readonly number[] = COMPLAINT_SEEDS,
   opts: Record<string, unknown> = {},
-  recorded?: ActionKind
+  recorded?: ActionKind,
+  /** the live decision's own draw seed (record `rs`); the decision is replayed once more on it into `exact` */
+  exactSeed?: number
 ): ProfileReplay {
   if (!telemetryArmed) {
     enableBrainTelemetry();
@@ -685,6 +708,20 @@ export function replayAt(
     if (amountBb !== null) out.sizesBb.push(amountBb);
     out.decisions.push({ kind: k, amountBb });
     if (recorded && k === recorded) out.reproduced++;
+  }
+  if (isLiveDrawSeed(exactSeed)) {
+    // exactly as the worker starts a decision: the stream restored to the recorded value, then the brain
+    restoreFastRandom(exactSeed);
+    HorseMind.reset();
+    drainFires();
+    const d = HorseLogic.decide(st.hero, st.gs, profile.style, profile.mods, {
+      mind: false,
+      telemetry: true,
+      ...opts,
+    } as never);
+    drainFires();
+    const k = actionKind(d.action, d.amount, st.pn);
+    out.exact = { kind: k, amountBb: replayWagerBb(k, d.amount, st.pn) };
   }
   HorseMind.reset();
   return out;

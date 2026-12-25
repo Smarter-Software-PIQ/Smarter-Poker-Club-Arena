@@ -14,7 +14,7 @@ invite on record, joined by the welcome chips code with no referral code, placed
 under the club owner). Then it installs the migration and proves every door and
 both orders of the race between the claim and the join.
 """
-import json, os, pathlib, re, shutil, socket, subprocess, tempfile, time
+import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
@@ -25,7 +25,16 @@ NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
 # chain (including its dependency fixtures), rather than passing on old code.
 UPLINE = MIG / '20261211142400_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql'
 RECOVERY_ALL = ROOT / 'scripts/ops/recover-missing-join-notices-20261211.sql'
-NOTIFICATION_SUCCESSORS = [UPLINE.name]
+# 20261218015640 stores a turned-off type's notice already read (never drops
+# it); every join-notice receipt below must still hold with it installed.
+TURNED_OFF = MIG / '20261218015640_turned_off_notification_types_stop_arriving.sql'
+NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
+                           '20261218044832_one_notification_switch_per_type.sql',
+                           '20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql',
+                           '20261218140843_turned_off_and_phone_off_notifications_never_queue_a_phone_p.sql',
+                           '20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql',
+                           '20261222002612_cpu_wave3_push_outbox_fillfactor.sql',
+                           '20261224042900_primetime_phase7_push_outbox_indexes.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -34,7 +43,20 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql',
     '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql',
     '20261215160000_vip_signup_promo_open_to_all_players_no_expiry.sql',
+    '20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql',
+    '20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql',
+    '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql',
+    '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql',
+    '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql',
+    # 2026-12-24: only the ledger note of the free December grant changes.
+    '20261224162943_free_december_signup_chips_say_what_they_are.sql',
+    # 2026-12-24: chips the owner sent by hand count once; a break's refusal is recorded.
+    '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
 ]
+# 2026-12-22: the join reads the referrer saved on the account at signup.
+SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
+# 2026-12-22: a claim arriving after the join still records the invite.
+LATE_CLAIM = MIG / '20261222150448_a_late_invite_claim_still_records_the_invite.sql'
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
 # match still fails. Each names the harness that proves its own change.
@@ -42,6 +64,14 @@ REVIEWED_EVENT_READERS = {
     # The device-receipt mint allowlist and the outbox claim; proven by
     # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
     '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
+}
+# Reviewed migrations that CALL one of the functions below and read their own
+# functions' privileges by name. Only the catalog-edit match is waived; defining,
+# altering or dropping any of them, or delivery DDL, still fails.
+REVIEWED_CALLERS = {
+    # The app open asks fn_ca_signup_bonus again after an engine break; executed by
+    # scripts/ci/test-signup-chips-survive-a-freeze.py.
+    '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -279,7 +309,7 @@ def notification_writer_coverage():
         + relations, re.I)
     index_ddl = re.compile(
         r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + relations, re.I)
-    covered = set(NOTIFICATION_SUCCESSORS) | set(VIP_SIGNUP_SUCCESSORS)
+    covered = set(NOTIFICATION_SUCCESSORS) | set(VIP_SIGNUP_SUCCESSORS) | {LATE_CLAIM.name}
     missed = []
     for path in sorted(MIG.glob('*.sql')):
         if not re.match(r'^\d{14}_', path.name) or path.name <= NOTICES.name:
@@ -287,7 +317,7 @@ def notification_writer_coverage():
         source = re.sub(r'--[^\n]*', '', path.read_text())
         catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
             r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
-            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
+            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS) and path.name not in REVIEWED_CALLERS
         event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I) and path.name not in REVIEWED_EVENT_READERS
         delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
         if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
@@ -668,7 +698,18 @@ try:
     check('BEFORE: the one-hour referral window cannot see a recorded placement after an hour',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}') IS NULL") == 't'
           and emit(lost) == '' and q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{lost}'") == '0')
+    # TURNED_OFF pins production's set_push_type_pref and reads
+    # notification_preferences: install the recorded preimage byte for byte.
+    q("CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,"
+      " push_type_prefs jsonb DEFAULT '{}'::jsonb, updated_at timestamptz);")
+    setter = (MIG / '20260819225624_set_push_type_pref_accept_server_user_id.sql').read_text()
+    setter_start = setter.index('CREATE OR REPLACE FUNCTION public.set_push_type_pref(')
+    q(setter[setter_start:setter.index('$fn$;', setter_start) + len('$fn$;')])
+    q("""CREATE TABLE IF NOT EXISTS public.user_notification_preferences(user_id uuid PRIMARY KEY, tournament_reminders boolean DEFAULT true, social_mentions boolean DEFAULT true, friend_activity boolean DEFAULT false, venue_alerts boolean DEFAULT true, home_game_rsvp_confirmations boolean DEFAULT true, home_game_reminders boolean DEFAULT true, home_game_announcements boolean DEFAULT true, home_game_host_requests boolean DEFAULT true, home_game_new_game_posted boolean DEFAULT true, home_game_cancellations boolean DEFAULT true, home_game_post_likes boolean DEFAULT true, home_game_post_comments boolean DEFAULT true, live_notifications boolean DEFAULT true, messenger_alerts boolean DEFAULT true, daily_challenges boolean DEFAULT true, diamond_rewards boolean DEFAULT true, club_updates boolean DEFAULT true, daily_mission_reminders boolean DEFAULT false, updated_at timestamptz);""")
+    q("""CREATE TABLE IF NOT EXISTS public.social_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid, sender_id uuid, is_deleted boolean DEFAULT false, created_at timestamptz DEFAULT now()); ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS conversation_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS sender_id uuid; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS is_deleted boolean DEFAULT false; ALTER TABLE public.social_messages ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();""")
     for successor in NOTIFICATION_SUCCESSORS:
+        if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
+            q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
           q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
@@ -1279,7 +1320,102 @@ try:
     print('-- Dec 14: the 25 signup chips wait for the paid 1 USD VIP signup')
     q("CREATE FUNCTION fn_ca_mint(text,text,uuid,numeric,text,text,text) RETURNS jsonb LANGUAGE sql "
       "AS $$SELECT jsonb_build_object('ok',true,'amount',$4)$$")
+    # 20261218024339 pins the production play-through trigger body; install it first.
+    q("ALTER TABLE chip_ledger ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+      "ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()")
+    q("CREATE TABLE IF NOT EXISTS public.financial_alerts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+      "severity text NOT NULL CHECK (severity IN ('critical','warning','info')), source text NOT NULL, "
+      "message text NOT NULL, context jsonb DEFAULT '{}'::jsonb, resolved boolean NOT NULL DEFAULT false, "
+      "resolved_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), resolved_by uuid, resolution text)")
+    q(body('20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql', 'fn_ca_promo_play_through_on_ledger'))
+    # 20261218143127 edits the production chip-dumping check; install that body and
+    # the evidence tables it reads in place of the stub.
+    q("CREATE TABLE collusion_tracking(player_a uuid, player_b uuid, pattern_type text, status text); "
+      "CREATE TABLE anti_cheat_flags(player_id uuid, flag_type text, status text); "
+      "CREATE TABLE ca_promo_integrity_cases(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source_user_id uuid, recipient_id uuid); "
+      "CREATE TABLE ca_promo_integrity_releases(case_id uuid)")
+    dumping_sql = (MIG / '20261206184148_bankroll_challenge_45_day_cap_and_chip_dumping_rules.sql').read_text()
+    at = dumping_sql.index('CREATE OR REPLACE FUNCTION smarter_private.bankroll_challenge_has_chip_dumping(')
+    q("DROP FUNCTION smarter_private.bankroll_challenge_has_chip_dumping(uuid)")
+    q(dumping_sql[at:dumping_sql.index('$dumping$;', at) + len('$dumping$;')])
+    # 20261221163822 expands ca_bankroll_challenge_entries target_amount (1000 -> 1500)
+    # on paid $1 VIP signup and probes board/status/payout functions.
+    q("ALTER TABLE ca_bankroll_challenge_entries "
+      "ADD COLUMN IF NOT EXISTS start_amount numeric NOT NULL DEFAULT 25, "
+      "ADD COLUMN IF NOT EXISTS target_amount numeric NOT NULL DEFAULT 1000, "
+      "ADD COLUMN IF NOT EXISTS bonus_amount numeric NOT NULL DEFAULT 2500, "
+      "ADD COLUMN IF NOT EXISTS peak_balance numeric NOT NULL DEFAULT 25, "
+      "ADD COLUMN IF NOT EXISTS completed_at timestamptz, "
+      "ADD COLUMN IF NOT EXISTS qualifying_ledger_id uuid, "
+      "ADD COLUMN IF NOT EXISTS bonus_transaction_id uuid, "
+      "ADD COLUMN IF NOT EXISTS last_error text, "
+      "ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now(); "
+      "ALTER TABLE ca_signup_bonus_reviews ADD COLUMN IF NOT EXISTS decided_at timestamptz DEFAULT now(); "
+      "ALTER TABLE chip_ledger "
+      "ADD COLUMN IF NOT EXISTS chain_seq bigint GENERATED BY DEFAULT AS IDENTITY, "
+      "ADD COLUMN IF NOT EXISTS club_id uuid, "
+      "ADD COLUMN IF NOT EXISTS from_entity_id uuid, "
+      "ADD COLUMN IF NOT EXISTS from_label text, "
+      "ADD COLUMN IF NOT EXISTS pre_to_balance numeric, "
+      "ADD COLUMN IF NOT EXISTS post_to_balance numeric, "
+      "ADD COLUMN IF NOT EXISTS status text DEFAULT 'posted', "
+      "ADD COLUMN IF NOT EXISTS transaction_id uuid, "
+      "ADD COLUMN IF NOT EXISTS notes text; "
+      "CREATE TABLE IF NOT EXISTS chip_transactions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+      "club_id uuid, to_user_id uuid, amount numeric NOT NULL, transaction_type text NOT NULL, "
+      "metadata jsonb DEFAULT '{}'::jsonb, is_reversed boolean DEFAULT false, clawed_back boolean DEFAULT false, created_at timestamptz DEFAULT now()); "
+      "CREATE TABLE IF NOT EXISTS diamond_transactions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+      "user_id uuid, amount integer, transaction_type text, reference_id text, description text, metadata jsonb DEFAULT '{}'::jsonb, created_at timestamptz DEFAULT now()); "
+      "CREATE TABLE IF NOT EXISTS club_invite_promo_offers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+      "user_id uuid UNIQUE, club_id uuid, union_id uuid, offer_type text, amount numeric DEFAULT 25, "
+      "status text, op_id uuid DEFAULT gen_random_uuid(), transaction_id uuid, claimed_at timestamptz DEFAULT now()); "
+      "CREATE TABLE IF NOT EXISTS tables(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), club_id uuid); "
+      "CREATE TABLE IF NOT EXISTS table_seats(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), table_id uuid, club_id uuid, user_id uuid, stack numeric DEFAULT 0, joined_at timestamptz DEFAULT now(), left_at timestamptz, terminal_closed_at timestamptz); "
+      "CREATE TABLE IF NOT EXISTS tournaments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), club_id uuid, status text, ended_at timestamptz); "
+      "CREATE TABLE IF NOT EXISTS tournament_players(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid, club_id uuid, user_id uuid, status text, registered_at timestamptz DEFAULT now(), eliminated_at timestamptz, terminal_closed_at timestamptz); "
+      "CREATE TABLE IF NOT EXISTS tournament_registrations(user_id uuid, tournament_id uuid, status text); "
+      "CREATE TABLE IF NOT EXISTS chip_escrow(entity_id uuid, entity_type text, status text, amount numeric); "
+      "CREATE TABLE IF NOT EXISTS union_wallets(union_id uuid PRIMARY KEY, promo_wallet numeric DEFAULT 0); "
+      "CREATE TABLE IF NOT EXISTS unions(id uuid PRIMARY KEY, owner_id uuid); "
+      "CREATE OR REPLACE FUNCTION smarter_private.bankroll_challenge_earned_diamond(text) RETURNS boolean LANGUAGE sql AS $$SELECT false$$; "
+      "CREATE OR REPLACE FUNCTION smarter_private.bankroll_challenge_player_has_stakes(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$; "
+      "CREATE OR REPLACE FUNCTION smarter_private.vip_resolve_paid_invoice_alert(text) RETURNS void LANGUAGE sql AS $$SELECT$$; "
+      "CREATE OR REPLACE FUNCTION fn_ca_signup_bonus_same_network(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;")
     for successor in VIP_SIGNUP_SUCCESSORS:
+        if successor == '20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql':
+            # World Hub added reversed_at to vip_signup_promo_awards on the shared DB.
+            q("ALTER TABLE public.vip_signup_promo_awards ADD COLUMN IF NOT EXISTS reversed_at timestamptz")
+        if successor == '20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql':
+            q("ALTER TABLE public.ca_promo_integrity_cases "
+              "ADD COLUMN IF NOT EXISTS hand_id uuid, "
+              "ADD COLUMN IF NOT EXISTS source_club_id uuid, "
+              "ADD COLUMN IF NOT EXISTS club_id uuid, "
+              "ADD COLUMN IF NOT EXISTS amount numeric DEFAULT 0, "
+              "ADD COLUMN IF NOT EXISTS evidence jsonb DEFAULT '{}'::jsonb; "
+              "ALTER TABLE public.collusion_tracking "
+              "ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+              "ADD COLUMN IF NOT EXISTS suspicion_score numeric, "
+              "ADD COLUMN IF NOT EXISTS window_start timestamptz, "
+              "ADD COLUMN IF NOT EXISTS window_end timestamptz, "
+              "ADD COLUMN IF NOT EXISTS notes text, "
+              "ADD COLUMN IF NOT EXISTS updated_at timestamptz; "
+              "ALTER TABLE public.anti_cheat_flags "
+              "ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(), "
+              "ADD COLUMN IF NOT EXISTS reason text, "
+              "ADD COLUMN IF NOT EXISTS severity text, "
+              "ADD COLUMN IF NOT EXISTS review_notes text, "
+              "ADD COLUMN IF NOT EXISTS reviewed_at timestamptz; "
+              "CREATE TABLE IF NOT EXISTS public.club_invite_ticket_queue(id uuid PRIMARY KEY, user_id uuid, offer_type text, status text, auto_payout_status text, auto_payout_transaction_id uuid, awarded_at timestamptz)")
+        if successor == '20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql':
+            q((ROOT / 'scripts/ci/fixtures/vip-signup-dec23-preimages.sql').read_text())
+        if successor == '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql':
+            # The signup receipt trigger and the send columns as production has them.
+            doors = (ROOT / 'tests/fixtures/signup-chips-20261224/before.sql').read_text()
+            q("ALTER TABLE public.chip_transactions "
+              "ADD COLUMN IF NOT EXISTS from_user_id uuid, ADD COLUMN IF NOT EXISTS to_user_id uuid;"
+              + doors[doors.index('CREATE OR REPLACE FUNCTION smarter_private.vip_note_welcome_chips()'):]
+              + "CREATE TRIGGER vip_note_welcome_chips AFTER INSERT OR UPDATE OF status ON public.sp_signup_welcome_back_awards "
+              "FOR EACH ROW WHEN ((new.status = 'awarded'::text)) EXECUTE FUNCTION smarter_private.vip_note_welcome_chips();")
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1288,12 +1424,25 @@ try:
     gated = {}
     for label, function, suffix in [('bonus', 'fn_ca_signup_bonus', ''), ('promo', 'fn_sp_grant_promo_signup_chips', ',NULL')]:
         p = player('vip-gate-' + label, AGENT, verified=True)
+        # Pre-window signup (before Dec 23 2026 06:00 UTC) still requires 1 USD VIP.
+        q(f"UPDATE profiles SET created_at='2026-12-20 12:00:00+00' WHERE id='{p}'")
         res = json.loads(q(f"SELECT {function}('{p}'{suffix})"))
         check('a verified phone alone is refused the ' + label + ' chips until the 1 USD VIP signup',
               res.get('status') == 'vip_signup_required' and not res.get('success') and awarded(p) == '0', res)
         check('the ' + label + ' door still places the phone-only player and tells the inviter once',
               member(p)['status'] == 'active' and notices(p) == 1 and pushes(p) == 1)
         gated[label] = p
+    # Dec 23-31 2026 window: phone-verified signup receives 25 free chips without VIP,
+    # and another 25 chips if they also purchase 1 USD VIP.
+    dec_p = player('dec-free-plus-vip', AGENT, verified=True)
+    q(f"UPDATE profiles SET created_at='2026-12-23 18:00:00+00' WHERE id='{dec_p}'")
+    dec_free = json.loads(q(f"SELECT fn_ca_signup_bonus('{dec_p}')"))
+    check('a Dec 23-31 phone-verified signup receives 25 free chips without VIP',
+          dec_free.get('success') and float(dec_free.get('amount', 0)) == 25 and awarded(dec_p) == '1', dec_free)
+    dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
+    check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
+          dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'
+          and float(dec_vip.get('chips', 0)) == 25, dec_vip)
     p = gated['bonus']
     paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{p}','sub_vipgate1','in_vipgate1',100,now())"))
     check('the paid 1 USD signup mints 500 Diamonds and pays the 25 chips through the same door',
@@ -1306,6 +1455,19 @@ try:
           and awarded(p) == '1' and notices(p) == 1 and pushes(p) == 1, (again, claim_again))
     other = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{gated['promo']}','sub_vipgate1','in_vipgate9',100,now())"))
     check('one paid subscription qualifies one account', other.get('status') == 'invoice_already_used', other)
+    # Capalot, 2026-12-18: a paying player was refused his chips because an older
+    # account shared his verified phone or device. A paid signup always pays.
+    newer = player('vip-newer-household', AGENT, verified=True)
+    # The old rule's answer for Capalot: an older account on this household's phone/device.
+    q("CREATE OR REPLACE FUNCTION fn_ca_signup_bonus_existing_player(uuid) RETURNS text LANGUAGE sql "
+      "AS $$SELECT 'older_account_on_this_device'::text$$")
+    household = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{newer}','sub_vipgate7','in_vipgate7',100,now())"))
+    check('a paid signup on a device an older account used still pays its 25 chips',
+          household.get('chips_status') == 'granted' and float(household.get('chips', 0)) == 25
+          and awarded(newer) == '1', household)
+    q("CREATE OR REPLACE FUNCTION fn_ca_signup_bonus_existing_player(uuid) RETURNS text LANGUAGE sql AS $$SELECT NULL::text$$")
+    check('a paid signup that pays raises no chips alert',
+          q("SELECT count(*) FROM financial_alerts WHERE source='vip_signup_promo_chips'") == '0')
     renewal = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
     renewal_again = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
     unpaid = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate3',0,now())"))
@@ -1314,10 +1476,175 @@ try:
           and renewal_again.get('status') == 'already_awarded' and unpaid.get('status') == 'invalid_request'
           and q("SELECT count(*) FROM vip_renewal_promo_awards WHERE stripe_invoice_id LIKE 'in_vipgate%'") == '1',
           (renewal, renewal_again, unpaid))
+    # 2026-12-18: 63 of 272 real players were refused paid rewards because the
+    # chip-dumping check counted rows whose other player is a horse.
+    horse = player('vip-horse')
+    q(f"UPDATE profiles SET is_horse=true WHERE id='{horse}'")
+    def renew(u, invoice):
+        return json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{u}','sub_{invoice}','in_{invoice}',2000,now())"))
+    def open_alerts(source):
+        return int(q(f"SELECT count(*) FROM financial_alerts WHERE source='{source}' AND NOT resolved"))
+    beat, lost = player('vip-beat-a-horse', AGENT, verified=True), player('vip-lost-to-a-horse', AGENT, verified=True)
+    q(f"INSERT INTO collusion_tracking VALUES('{horse}','{beat}','CHIP_DUMP','open'),('{lost}','{horse}','CHIP_DUMP','open'); "
+      f"INSERT INTO ca_promo_integrity_cases(source_user_id,recipient_id) VALUES('{lost}','{horse}')")
+    for label, u in (('beat', beat), ('lost to', lost)):
+        paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{u}','sub_h{u[-4:]}','in_h{u[-4:]}',100,now())"))
+        renewed = renew(u, 'hr' + u[-4:])
+        check(f'a player who {label} a horse still gets the 25 signup and 20 renewal chips',
+              paid.get('chips_status') == 'granted' and renewed.get('status') == 'awarded', (paid, renewed))
+    cheat, partner = player('vip-dumper', AGENT, verified=True), player('vip-dump-partner', AGENT, verified=True)
+    q(f"INSERT INTO collusion_tracking VALUES('{cheat}','{partner}','CHIP_DUMP','open')")
+    for side in (cheat, partner):
+        check('chip dumping between two people still disqualifies both',
+              q(f"SELECT smarter_private.bankroll_challenge_has_chip_dumping('{side}')") == 't')
+    refused = [json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{cheat}','sub_cheat1','in_cheat1',100,now())")) for _ in range(2)]
+    renewals = [renew(cheat, 'cheat2') for _ in range(2)]
+    check('a refused paid signup and a refused paid renewal each raise exactly one open alert',
+          refused[1].get('chips_status') == 'chip_dumping_disqualified'
+          and renewals[1].get('status') == 'chip_dumping_disqualified'
+          and open_alerts('vip_signup_promo_chips') == 1 and open_alerts('vip_renewal_promo_chips') == 1,
+          (refused, renewals))
+    q("UPDATE collusion_tracking SET status='cleared'")
+    paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{cheat}','sub_cheat1','in_cheat1',100,now())"))
+    renewed = renew(cheat, 'cheat2')
+    check('once the player is cleared the same invoices pay and both alerts close themselves',
+          paid.get('chips_status') == 'granted' and renewed.get('status') == 'awarded'
+          and open_alerts('vip_signup_promo_chips') == 0 and open_alerts('vip_renewal_promo_chips') == 0,
+          (paid, renewed))
+    unverified = player('vip-unverified', AGENT)
+    waiting = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{unverified}','sub_unver1','in_unver1',100,now())"))
+    check('a payer who still has to verify a phone is waiting, not an alert',
+          waiting.get('chips_status') == 'phone_not_verified' and open_alerts('vip_signup_promo_chips') == 0, waiting)
     check('browser roles cannot reach a VIP promo award', q(
         "SELECT has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
         "OR has_function_privilege('authenticated','public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
         "OR has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_claim_chips(uuid)','EXECUTE')") == 'f')
+    # 2026-12-21: an active 25-to-1,000 Bankroll Challenge starter who later pays
+    # for the $1 VIP month stays active, gets 25 chips into their challenge club,
+    # and steps up to a 1,500 target instead of disqualifying.
+    challenger = player('vip-active-challenge', AGENT, verified=True)
+    join(challenger)
+    q(f"INSERT INTO ca_bankroll_challenge_entries(user_id,club_id,started_at,time_limit_days,status,target_amount,peak_balance) "
+      f"VALUES('{challenger}','{KINGS}',now()-interval '2 days',45,'active',1000,58)")
+    ch_paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{challenger}','sub_bcvip1','in_bcvip1',100,now())"))
+    check('an active Bankroll Challenge player paying 1 USD VIP keeps the challenge active at a 1,500 target',
+          ch_paid.get('chips_status') == 'granted' and float(ch_paid.get('chips', 0)) == 25
+          and q(f"SELECT status || ':' || target_amount::int FROM ca_bankroll_challenge_entries WHERE user_id='{challenger}'") == 'active:1500',
+          ch_paid)
+
+    print('-- 2026-12-22: the referrer is on the account, and nothing else recorded it')
+    q("ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_user_meta_data jsonb; "
+      "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS referral_code text; "
+      f"UPDATE profiles SET referral_code='SP-7452FD' WHERE id='{AGENT}'")
+    q(body('20261019092248_every_confirmed_referral_is_paid_once_and_the_pending_one_co.sql', 'fn_signup_referrer'))
+
+    def signed_up(name, meta, verified=False):
+        u = player(name, verified=verified)
+        q(f"UPDATE auth.users SET raw_user_meta_data='{json.dumps(meta)}'::jsonb WHERE id='{u}'")
+        return u
+
+    shared = '/hub/club-arena/tournaments/0c77d793-d785-4dc6-8f25-8ad79c69509e?i=AGENTAA'
+    before_a = signed_up('mighty-before', {'club_join_path': shared})
+    before_b = signed_up('archi-before', {'referral_player_number': '1004114'})
+    for u in (before_a, before_b):
+        join(u)
+        check('BEFORE: a referrer saved only on the account is ignored by the join', member(u)['agent_id'] == OWNER)
+    homes_now = q(homes)
+    q(SIGNUP_RECORD.read_text())
+    check('installing the fix moves no existing member', q(homes) == homes_now)
+    for label, meta in {
+        'a shared tournament link': {'club_join_path': shared},
+        'a shared link with more after the code': {'club_join_path': shared + '&utm_source=x'},
+        'a short invite link': {'club_join_path': '/hub/club-arena/i/agentaa'},
+        'a saved invite code': {'club_invite_code': 'AGENTAA'},
+        'a referral number': {'referral_player_number': '1004114'},
+        'a referral number in the club link': {'club_join_path': '/hub/club-arena/invite/25450?ref=1004114'},
+        'a legacy referral code': {'referral_code': 'sp-7452fd'},
+    }.items():
+        p = signed_up('record-' + str(_next[0]), meta)
+        join(p)
+        check(f'{label} saved at signup places the player under the agent',
+              member(p)['agent_id'] == AGENT and receipt(p) == AGENT, str(member(p)))
+    p = signed_up('record-bonus', {'club_join_path': shared}, verified=True)
+    q(f"SELECT fn_sp_grant_promo_signup_chips('{p}',NULL)")
+    check('the automatic signup chip join reads the account too', member(p)['agent_id'] == AGENT, str(member(p)))
+    p = signed_up('record-first-recorded', {'club_join_path': shared})
+    q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{AGENT2}','{p}','x')")
+    join(p)
+    check('a referral already on record still decides over the account', member(p)['agent_id'] == AGENT2)
+    p = signed_up('record-blocked', {'club_invite_code': 'AGENTAA'})
+    res = claim(p, 'AGENTAA', device="'dev-agent'")
+    join(p)
+    check('a blocked self referral is not let back in by the account', res['status'] == 'blocked' and member(p)['agent_id'] == OWNER)
+    for label, meta in {
+        'an unknown code': {'club_join_path': '/hub/club-arena/tournaments/x?i=ZZZZZZZ'},
+        'a seat invite token': {'club_join_path': '/hub/club-arena/tables/x?invite=AGENTAA'},
+        'an ordinary page': {'club_join_path': '/hub/club-arena/'},
+        'no record at all': {},
+    }.items():
+        p = signed_up('record-none-' + str(_next[0]), meta)
+        join(p)
+        check(f'{label} keeps the club owner', member(p)['agent_id'] == OWNER)
+    check('browser roles cannot ask who referred an account', q(
+        "SELECT has_function_privilege('authenticated','smarter_private.signup_record_referrer(uuid)','EXECUTE') "
+        "OR has_function_privilege('anon','smarter_private.signup_record_referrer(uuid)','EXECUTE')") == 'f')
+
+    print('-- 2026-12-22: the claim arrives after the join placed the player (J3TheGoat and Ciara223)')
+    q("CREATE OR REPLACE FUNCTION fn_club_invite_my_stats_for(p uuid) RETURNS text LANGUAGE sql AS "
+      f"$$SELECT count(*) FILTER (WHERE fresh_signup AND status<>'blocked')||':'||count(*) FILTER (WHERE status='joined') "
+      f"FROM club_invite_attributions WHERE club_id='{KINGS}' AND inviter_id=p$$")
+
+    def late_signup(name, inviter, code, verified=True):
+        u = signed_up(name, {'club_invite_code': code}, verified=verified)
+        q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used,status) VALUES('{inviter}','{u}','x','completed')")
+        q(f"SELECT fn_sp_grant_promo_signup_chips('{u}',NULL)")
+        return u
+
+    counted = q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')")
+    stuck = late_signup('ciara-before', FRIEND, 'FRNDCCC')
+    check('BEFORE: the join placed her under her inviter\'s agent', member(stuck)['agent_id'] == AGENT and receipt(stuck) == FRIEND)
+    res = claim(stuck, 'FRNDCCC')
+    check('BEFORE: the late claim answers already_member and records nothing',
+          res.get('status') == 'already_member' and invite(stuck) == '' and member(stuck)['invited_by'] is None
+          and q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')") == counted, str(res))
+    money = q("SELECT sum(chip_balance+promo_balance) FROM club_members")
+    agents_of = "SELECT md5(string_agg(user_id||':'||coalesce(agent_id::text,''),',' ORDER BY club_id,user_id)) FROM club_members"
+    homes_now = q(agents_of)
+    q(LATE_CLAIM.read_text())
+    check('installing it records the invite the old claim dropped',
+          invite(stuck) == 'joined' and member(stuck)['invited_by'] == FRIEND and member(stuck)['agent_id'] == AGENT)
+    check('installing it moves no member and no chips',
+          q(agents_of) == homes_now and q("SELECT sum(chip_balance+promo_balance) FROM club_members") == money)
+    before = q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')")
+    p = late_signup('ciara-after', FRIEND, 'FRNDCCC')
+    res = claim(p, 'FRNDCCC')
+    m = member(p)
+    check('a late claim from a member\'s link records the invite and keeps the agent',
+          invite(p) == 'joined' and m['invited_by'] == FRIEND and m['agent_id'] == AGENT and receipt(p) == FRIEND, str(res) + str(m))
+    signed, joined = (int(x) for x in q(f"SELECT fn_club_invite_my_stats_for('{FRIEND}')").split(':'))
+    b_signed, b_joined = (int(x) for x in before.split(':'))
+    check('the inviter\'s invite count includes the player', (signed, joined) == (b_signed + 1, b_joined + 1))
+    check('claiming again changes nothing', claim(p, 'FRNDCCC').get('status') == 'already_member'
+          and q(f"SELECT count(*) FROM club_invite_attributions WHERE user_id='{p}'") == '1')
+    p = late_signup('late-agent-link', AGENT, 'AGENTAA')
+    claim(p, 'AGENTAA')
+    check('the same holds for an agent\'s link', invite(p) == 'joined' and member(p)['invited_by'] == AGENT and member(p)['agent_id'] == AGENT)
+    p = late_signup('late-other-link', FRIEND, 'FRNDCCC')
+    res = claim(p, 'BURLSBB')
+    check('another inviter\'s link is still refused for a member someone else referred',
+          res.get('status') == 'already_member' and invite(p) == '' and member(p)['agent_id'] == AGENT, str(res))
+    p = late_signup('late-staff-moved', FRIEND, 'FRNDCCC')
+    staff_assign(p, AGENT2)
+    claim(p, 'FRNDCCC')
+    check('a member staff already moved keeps the staff decision', member(p)['agent_id'] == AGENT2 and invite(p) == '')
+    p = late_signup('late-same-device', AGENT, 'AGENTAA')
+    res = claim(p, 'AGENTAA', device="'dev-agent'")
+    check('a late self referral is refused and loses the placement it named',
+          res.get('status') == 'blocked' and member(p)['agent_id'] == OWNER and member(p)['invited_by'] is None and not receipt(p), str(res) + str(member(p)))
+    p = player('settled-member'); join(p)
+    q(f"UPDATE club_members SET created_at=now()-interval '40 days' WHERE user_id='{p}' AND club_id='{KINGS}'")
+    check('a long-standing member opening a link is still only a member',
+          claim(p, 'FRNDCCC', clicked='now()').get('status') == 'already_member' and invite(p) == '')
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')
@@ -1330,3 +1657,19 @@ try:
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(cluster / 'd'), '-m', 'immediate', 'stop'], capture_output=True)
     shutil.rmtree(cluster, ignore_errors=True)
+
+# 2026-12-22: the milestone claim counts the same referrals; its proof runs in
+# this CI step too.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-milestones.py')], check=True)
+# 2026-12-22: the Midway referral reward waits for the friend to join.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-midway-referral-verdict.py')], check=True)
+# 2026-12-22: the Diamond referral reward waits for a verified member and is paid.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-referral-reward-settlement.py')], check=True)
+# 2026-12-24: signup chips an engine break refused are paid afterwards, once.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-survive-a-freeze.py')], check=True)
+# 2026-12-24: a club owner earns no referral rake, and referral notices arrive.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
+# 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)
+# 2026-12-24: the owner's list measures each referrer once, not once per player.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-ready-for-agent-measures-once.py')], check=True)

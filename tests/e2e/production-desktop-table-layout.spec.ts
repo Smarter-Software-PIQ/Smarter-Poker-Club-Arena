@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { createClient } from '@supabase/supabase-js';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
@@ -136,6 +137,15 @@ function selectDealingTables(request: APIRequestContext): Promise<Selection> {
   })();
   return selection;
 }
+
+// A maintenance screen intercepts taps and a parked fleet supplies no
+// live layout fixtures. Wait once, before accounts or observations begin.
+test.beforeAll(async () => {
+  if (process.env.DESKTOP_TABLE_LAYOUT_CERTIFICATION === '1') {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
 
 test.describe('production desktop table layout', () => {
   test.skip(

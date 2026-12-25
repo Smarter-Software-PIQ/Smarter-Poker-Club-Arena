@@ -1,0 +1,14 @@
+scripts/ci/fixtures/mtt-format-preparation/projection-tables-20260917.json
+scripts/ci/fixtures/rakeback-cascade-real-runner/union-close.json
+scripts/ci/fixtures/roster-cash-batch/cash-fact-cover.json
+scripts/ci/probes/class4-hand-outcome/manifest.json
+scripts/ci/probes/must-be-zero-balance/incident-filer.sql
+scripts/qualification/stable-admin-close-selector/behavior.sql
+supabase/migrations/20260428000003_settlement_idempotency_keys.sql
+supabase/migrations/20260924025555_one_capability_registry_and_accepted_event_continuation.sql
+supabase/migrations/20261017184739_cashier_conservation_reads_sealed_wallet_days.sql
+supabase/migrations/20261030051204_member_downline_fees_follow_the_applied_ledger_range.sql
+tests/fixtures/union-provider-preimages-20260917/owner-notification-coexistence.sql
+tests/fixtures/union-weekly-basis/bootstrap.sql
+tests/fixtures/weekly-close-scale/preimage/fn_is_union_overseer.sql
+tests/sql/diamond-crash-maintenance-clock.sql

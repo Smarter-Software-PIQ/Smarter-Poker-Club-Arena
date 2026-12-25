@@ -164,9 +164,21 @@ export function useMysteryBounty(
 
     channel.on('broadcast', { event: 'tournament_event' }, onEvent);
     if (!preExisting) {
+      let hasSubscribedOnce = false;
+      let sawDisconnect = false;
       channel.subscribe((status: string, err?: Error) => {
         if (!active) return;
-        if (status === 'SUBSCRIBED') scheduleRefresh();
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          sawDisconnect = true;
+        }
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !hasSubscribedOnce && !sawDisconnect;
+          hasSubscribedOnce = true;
+          if (!isInitialCleanSubscribe) {
+            sawDisconnect = false;
+            scheduleRefresh();
+          }
+        }
         if (status === 'CHANNEL_ERROR' && err) {
           reportError(err.message || err, 'useMysteryBounty.channel_error');
         }

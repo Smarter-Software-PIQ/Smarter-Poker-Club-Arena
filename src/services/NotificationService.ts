@@ -5,7 +5,9 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import { TURNED_OFF_EXCLUSION_OR } from '../lib/notificationTypeMute';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
+import { formatNotificationDisplayText } from '../lib/notificationDisplay';
 import { supabase } from '../lib/supabase';
 import { subscribeRealtime } from '../lib/subscribeRealtime';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
@@ -294,10 +296,11 @@ class NotificationServiceClass {
     let query = supabase
       .from('notifications')
       .select(
-        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, created_at'
+        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, link, created_at'
       )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
+      .or(TURNED_OFF_EXCLUSION_OR)
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {
@@ -798,11 +801,26 @@ class NotificationServiceClass {
     // Never call Notification.requestPermission() outside an explicit user gesture;
     // FirstRunPushPrompt / PushEnableBanner own permission enrollment.
     if (Notification.permission === 'granted') {
-      new Notification(arenaDisplayText(notification.title), {
-        body: arenaDisplayText(notification.message),
-        icon: '/favicon.ico',
-        tag: notification.id,
-      });
+      new Notification(
+        arenaDisplayText(
+          formatNotificationDisplayText(
+            notification.title,
+            notification.type,
+            notification.metadata
+          )
+        ),
+        {
+          body: arenaDisplayText(
+            formatNotificationDisplayText(
+              notification.message,
+              notification.type,
+              notification.metadata
+            )
+          ),
+          icon: '/favicon.ico',
+          tag: notification.id,
+        }
+      );
     }
   }
 
@@ -837,7 +855,11 @@ class NotificationServiceClass {
       ...rawData,
       ...rawMeta,
     };
-    const rawActionUrl = cleanMetadataString(data.action_url);
+    const rawActionUrl =
+      cleanMetadataString(data.link) ||
+      cleanMetadataString(data.action_url) ||
+      cleanMetadataString(rawData.action_url) ||
+      cleanMetadataString(rawMeta.action_url);
     const derivedActionUrl = this.getDeepLinkUrl(type, metadata);
     const actionUrl = rawActionUrl || derivedActionUrl;
 

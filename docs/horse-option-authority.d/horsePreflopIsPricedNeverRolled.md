@@ -27,7 +27,7 @@ When `opts.horsePreflopIsPricedNeverRolled === true` (default OFF; off, nothing 
 
 ## What Was Measured
 
-- Laws: `server/src/engine/aHorsePreflopIsPricedNeverRolled.law.test.ts` (one answer on every seed and no refused draw on the recorded people-present preflop nodes; the open size does not change with the hole cards; the picker's tie rule; the tables are shares, non-decreasing in size) and `server/src/engine/aHorsePreflopIsPricedNeverRolledIsFast.law.test.ts` (ratio <= 4, telemetry off and on).
+- Laws: `server/src/engine/aHorsePreflopIsPricedNeverRolled.law.test.ts` (one answer on every seed and no refused draw on the recorded people-present preflop nodes; the open size does not change with the hole cards; the picker's tie rule; the tables are shares, non-decreasing in size) and `server/src/engine/aHorsePreflopIsPricedNeverRolledIsFast.law.test.ts` (ratio <= 2 since 2026-12-25, was 4; telemetry off and on; measured until settled) and `server/src/engine/aHorsePreflopPricedPloThreeBetIsPricedOnlyWhereRead.law.test.ts` (the PLO elite 3-bet price is worked out on its first read, once).
 - Development (the census day Dec 10, 3,056 preflop nodes, 20 seeds; seen data, not the grade): people-present kind-varying 205 -> 0, size-varying 206 -> 0; a trace of live-stream draws inside the frame found only the think-time stream advance.
 
 ## Grade
@@ -65,3 +65,7 @@ The three G7 violations (from the grade's replay output, `grade/out/main.jsonl`)
 - Replay: fixed 0; newlyWrong 6; changed 61; unchanged 1150; unjudged 54; set HVH48-A; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1211 of 1211
 - Replay: fixed 0; newlyWrong 14; changed 53; unchanged 2119; unjudged 39; set HVH48-B; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 2172 of 2293
 - Replay: fixed 2; newlyWrong 8; changed 68; unchanged 1307; unjudged 56; set HVH48-D; scorer 6f27c1c445e; source placed verdict-only; arm nc vs off; replayed 1375 of 2532
+
+## Off Status
+
+- Off status: dead. It cannot go back on test. Its one grade (2026-12-16) failed G4 (sizes show hand strength), G6 (audited sets) and G7 (3 folds of an all-in under 3 big blinds with 20 or more, against the ruling), as well as G5 (cost); one build has one grade. Cost is no longer one of its faults: 3.9 to 4.2 times the option-off decision when first measured until settled (2026-12-24), about 3.1 after the Omaha scorer skip of that day, 1.2 to 1.3 since 2026-12-25 (the PLO elite 3-bet price was worked out for every Omaha decision facing a raise and read at one site; limit now 2). A successor is a new option with its own name and bars hashed before its code, and it has to answer the three other bars: (G4) the size bar read 228 option decisions, too few to tell a correlation of -0.07 from 0, so its window must be sized by `scripts/ops/horse-grade-bar-power.mjs` and its size rule shown card-blind on the graded hands; (G6) on audited sets A and B it fixed 0 decisions and made 6 and 14 newly wrong, no better than a random redraw, so its mix prices must be shown right on those sets before a window is spent; (G7) the fold of an all-in under 3 big blinds with 20 or more is the brain's protected preflop refusal, which this option kept, so the successor must leave that decision to the rule that calls it or carry the call itself.

@@ -1,0 +1,137 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-21 PLO lead-24 workers shortstack24 (first build) and shortfix24 (rebuilt the same day, never on, never graded). Owner order Dec 21 11:38 AM: the shorter Horse stacks must understand the value and position they are in, how important it is to finish in the money, and protect their stack. Measured on hands dealt Dec 4-21 and confirmed by an independent check: a short Horse's first-in shove wins chips but loses prize value within 2% of the money (-4.35 +/- 1.00 hundredths of a percent of the prizes, n 1,011) and on the bubble (-33.8 +/- 10.6, n 372). Default off (read === true). Where on, the LAST preflop answer of a Horse folded to at 20 bb or less, where it is an all in, is compared with folding in exact prize value over the whole field (quadrature: no draw, no order dependence): the shove against the solved call ranges of the seats really behind (posted blinds, a dead small blind included), the fold charged a measured share of one orbit and of the next hand's forced bets, read from the engine's own blind rule. It only turns a shove into a fold or a check, whichever rule made the shove. No stage rule, no identity, no random draw. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_short_open_jam_prize_priced_seen",
+        "consumer": "HorseLogic.shortOpenJamPrizeRead (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost)",
+        "note": "a folded-to all in at 20bb or less in a tournament with a trusted context was priced on prize value; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_short_open_jam_prize_chip_seen",
+        "consumer": "HorseLogic.shortOpenJamPrizeRead (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost)",
+        "note": "the priced shove was worth at least the fold after its waiting cost: the shove stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_short_open_jam_prize_unpriced_seen",
+        "consumer": "HorseLogic.shortOpenJamPrizeRead (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost)",
+        "note": "the calculation had no answer (fewer than three live stacks, no usable ladder): the shove stood exactly; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_short_open_jam_prize_fold",
+        "consumer": "HorseLogic.shortOpenJamPricedOnPrize (holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost)",
+        "note": "folding was worth more prize value than the shove and the decision became the fold (or the check where free): fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_short_open_jam_prize_fold"]
+  },
+  "costLaw": "engine/aHoldemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_short_stack_open_jam_priced_on_prize_and_waiting_cost_9bb",
+      "seats": 6,
+      "stackBB": 9,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 33,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 34,
+          "medianStackChips": 34,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 5,
+            "realM": 6.8,
+            "effectiveM": 4.08,
+            "projectedOrbitCostChips": 10,
+            "projectedM": 3.4,
+            "projectedEffectiveM": 2.04,
+            "projectedStackBB": 8.5,
+            "velocityMPerMinute": 0.20400000000000001,
+            "coveringOpponentM": 6.8,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-2",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-3",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-4",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              },
+              {
+                "userId": "league-seat-5",
+                "stackChips": 34,
+                "realM": 6.8,
+                "effectiveM": 4.08
+              }
+            ],
+            "zone": "red",
+            "previousZone": null
+          }
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentShortStackOpenJamPrize.ts": "the default-off short-stack open jam priced on prize value and the cost of waiting (PLO lead-24 shortstack24 / shortfix24, 2026-12-21, holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost): a first-in all in at 20bb or less against the fold in exact Malmuth-Harville value, solved call ranges behind, the fold charged measured shares of the orbit and of the next hand's forced bets; it only removes a shove",
+    "src/engine/deadButton.ts": "the engine's own dead-button rule at three or more dealt, read by the default-off short-stack open-jam price for the blinds of the next hand (shortfix24, 2026-12-21)",
+    "src/engine/headsUpButton.ts": "the engine's own heads-up button rule, read by the default-off short-stack open-jam price for the blinds of the next hand (shortfix24, 2026-12-21)"
+  },
+  "measuredTables": {}
+}

@@ -141,8 +141,8 @@ describe('ChipTransferModal reads the Club Bank through fn_club_money_panel', ()
     // The send preview says Unknown too, never "0 -> 0".
     await waitFor(() => expect(screen.getByText('Agent Wallet')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '25' } });
-    const preview = await screen.findByText('You:');
-    expect(preview.parentElement?.textContent).toBe('You:Unknown');
+    const preview = await screen.findByText('Club Bank:');
+    expect(preview.parentElement?.textContent).toBe('Club Bank:Unknown');
   });
 
   it('a slower read for an earlier club never paints over the current club', async () => {

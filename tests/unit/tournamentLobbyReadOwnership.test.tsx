@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   fail: false,
   hang: false,
   publicCalendar: false,
+  spinGame: '',
   live: false,
   empty: false,
   reads: [] as Array<{ table: string; filters: Record<string, unknown>; signal?: AbortSignal }>,
@@ -138,7 +139,8 @@ vi.mock('../../src/lib/supabase', () => ({
                   club_id: state.club,
                   final_table_triggered: state.live,
                   status: state.live ? 'RUNNING' : 'REGISTERING',
-                  format_contract: 'mtt-v1',
+                  format_contract: state.spinGame ? 'spin-v1' : 'mtt-v1',
+                  game_type: state.spinGame || 'NLH',
                   start_time: state.publicCalendar
                     ? new Date(Date.now() + 3600000).toISOString()
                     : '2026-11-01T12:00:00Z',
@@ -173,6 +175,7 @@ beforeEach(() => {
   state.fail = false;
   state.hang = false;
   state.publicCalendar = false;
+  state.spinGame = '';
   state.live = false;
   state.empty = false;
   state.reads = [];
@@ -182,10 +185,22 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+it('shows the real Spin game scene in the tournament list regardless of position', async () => {
+  state.spinGame = 'PLO6';
+  const { container } = render(<Page />);
+  await settle();
+  expect(container.querySelector('summary.lobby-row > strong')).toHaveAttribute(
+    'data-board-scene',
+    'spin-plo6'
+  );
+});
 it('changes the registration batch when the viewer changes', async () => {
   const view = render(<Page />);
   await settle();
   expect(screen.getByTestId('event')).toHaveTextContent('club-a:true');
+  const filters = screen.getByText(/^Search And Filters/).closest('summary')!;
+  fireEvent.click(filters);
+  expect(filters.closest('details')?.open).toBe(true);
   expect(screen.getByRole('link', { name: 'Tournament Reminders' })).toHaveAttribute(
     'href',
     '/settings?tab=notifications'
@@ -291,6 +306,10 @@ it('exports public calendar bytes with optional reminders and revokes the prior 
   try {
     const view = render(<Page />);
     await settle();
+    const card = screen.getByTestId('event').closest('details')!;
+    expect(card.open).toBe(false);
+    fireEvent.click(card.querySelector('summary')!);
+    expect(card.open).toBe(true);
     fireEvent.click(screen.getByText('Add To Calendar'));
     fireEvent.click(screen.getByText('Download Calendar File'));
     fireEvent.click(screen.getByText('Include 15-Minute Reminder'));

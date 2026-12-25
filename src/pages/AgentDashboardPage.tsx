@@ -1,5 +1,6 @@
-import { usePlayerPreference } from '../hooks/usePlayerPreference';
-import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
+import { promoPayoutGate, type PromoPayoutFacts } from '../utils/promoPayoutGate';
+import { readPendingCashoutGates } from '../services/CashoutGateService';
+import PromoChipRulesHelp from '../components/wallet/PromoChipRulesHelp';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  AGENT DASHBOARD PAGE - Agent Operations Center
@@ -17,6 +18,8 @@ import { readPresence } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { resolveClubUUID } from '../utils/clubIdResolver';
+const UUID_FORMAT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUUID = (value: string): boolean => UUID_FORMAT_RE.test(value);
 import { uuid } from '../utils/uuid';
 import type { ChipTransaction } from '../types/database.types';
 import {
@@ -38,6 +41,7 @@ import {
 } from '../hooks/usePreparedCashoutOperations';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { WalletService } from '../services/WalletService';
+import { readPromoGrantRight } from '../services/promoGrantRight';
 import { CreditService } from '../services/CreditService';
 import {
   prepareCreditReduction,
@@ -82,6 +86,14 @@ import { resolvePageClubId, pickPreferredClubId } from '../utils/resolvePageClub
 import { SEND_DESTINATION_LABELS } from '../utils/cashierSendWallets';
 import type { ClubBankRecipientWallet } from '../components/wallet/cashierModes';
 import { sumChips } from '../utils/cashierAmount';
+import { fetchAllRows, type PagedResult } from '../utils/fetchAllRows';
+import { chipKindWord } from '../utils/chipKindWord';
+import {
+  ledgerDisplaySign,
+  ledgerRowTitle,
+  presentChipTransaction,
+  walletRoute,
+} from '../components/wallet/describeChipTransaction';
 type AgentTab =
   | 'overview'
   | 'players'
@@ -106,6 +118,8 @@ interface AgentProfile {
       time is theirs and platform staff's alone (ruling 25,
       docs/DIAMOND-RULINGS.md), so the agent's activity panel reads play here. */
   last_played?: string;
+  /** The player_stats read for this player failed: not the same as never played. */
+  last_played_unread?: boolean;
 }
 interface DownlineMember {
   user_id: string;
@@ -128,6 +142,8 @@ interface CashoutRequest {
   player_note?: string;
   created_at: string;
   updated_at?: string;
+  /** Who may decide it; absent when the server's card could not be read. */
+  gate?: PromoPayoutFacts;
 }
 interface AgentCommission {
   id: string;
@@ -146,6 +162,38 @@ interface AgentCommission {
   settled_via?: string | null;
 }
 // ChipTransaction imported from types/database.types (canonical definition)
+/** The receipt with its metadata, which names the wallets a move touched. */
+type DashboardTransaction = ChipTransaction & { metadata?: Record<string, unknown> | null };
+
+const TX_COLUMNS =
+  'id, from_user_id, to_user_id, club_id, amount, type:transaction_type, transaction_type, notes, metadata, created_at';
+
+/** The API answers at most this many rows, whatever limit is asked for. */
+const API_ROW_CAP = 1000;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * One reading of when a player last played here, for the tiles and the rows
+ * alike. A player with no hand yet, and one whose record could not be read,
+ * are neither at risk nor churned; both used to print "Churned" and "999d".
+ */
+function playerActivity(player: { profile?: AgentProfile }): {
+  kind: 'active' | 'risk' | 'churned' | 'never' | 'unread';
+  word: string;
+  days: number | null;
+  tone?: 'live' | 'attention' | 'danger';
+} {
+  if (player.profile?.last_played_unread) {
+    return { kind: 'unread', word: 'Last Hand Unavailable', days: null };
+  }
+  const played = Date.parse(player.profile?.last_played ?? '');
+  if (!Number.isFinite(played)) return { kind: 'never', word: 'No Hands Yet', days: null };
+  const days = Math.max(0, Math.floor((Date.now() - played) / DAY_MS));
+  if (days < 5) return { kind: 'active', word: 'Active', days, tone: 'live' };
+  if (days < 14) return { kind: 'risk', word: 'At Risk', days, tone: 'attention' };
+  return { kind: 'churned', word: 'Churned', days, tone: 'danger' };
+}
 
 /*
  * A BACKGROUND RE-READ NEVER BLANKS THE AGENT TEAM PAGE (2026-11-29).
@@ -215,12 +263,19 @@ function AgentDashboardContent() {
   const cashoutInFlight = useRef(false);
   const cashoutReadGeneration = useRef(0);
 
-  const [tab, setTab] = useState<AgentTab>('overview');
+  const [tab, setTabState] = useState<AgentTab>('overview');
+  const setTab = useCallback((next: AgentTab) => {
+    setTabState((prev) => {
+      if (prev !== next) setPlayerSearch('');
+      return next;
+    });
+  }, []);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [clubId, setClubId] = useState<string | null>(null);
+  const [resolvedClubUuid, setResolvedClubUuid] = useState<string | null>(null);
   const clubIdRef = useRef<string | null>(null);
   clubIdRef.current = clubId;
   const [processing, setProcessing] = useState(false);
@@ -239,13 +294,12 @@ function AgentDashboardContent() {
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
   const [pendingCashoutsTruncated, setPendingCashoutsTruncated] = useState(false);
   const [commissions, setCommissions] = useState<AgentCommission[]>([]);
-  const [recentTx, setRecentTx] = useState<ChipTransaction[]>([]);
+  const [recentTx, setRecentTx] = useState<DashboardTransaction[]>([]);
+  // Every member this viewer may see, by name: a money row names its people.
+  const [memberNames, setMemberNames] = useState<Record<string, string>>({});
 
   // Search / Filter
-  const [playerSearch, setPlayerSearch] = usePlayerPreference(
-    'AgentDashboardPage:playerSearch',
-    ''
-  );
+  const [playerSearch, setPlayerSearch] = useState('');
   /* Both lists page from the SERVER. They used to fetch 100 transactions
      and 50 commissions once and page the 100 in the browser, so "Load More"
      could never reach row 101 and the commission list simply stopped at 50
@@ -297,11 +351,35 @@ function AgentDashboardContent() {
   const SWR_TTL_MS = 5 * 60 * 1000; // 5-minute cache TTL
   const resolvedClubKeyRef = useRef<string | null>(null);
   const resolvedClubIdRef = useRef<string | null>(null);
-  // Promo grant payment identity (launch audit 2026-10-09, S-04): minted once
-  // per attempt, retained across a failure so a retry replays the same
-  // fn_promo_disburse operation, cleared after success and whenever the
-  // amount or target changes (a different grant is a different payment).
-  const promoOpIdRef = useRef<string | null>(null);
+  // Promo grant payment identity (launch audit 2026-10-09, S-04): one id per
+  // exact grant (club, member, amount), retained across a failure so a retry
+  // replays the same fn_promo_disburse operation and dropped once it lands.
+  // Keyed by the grant itself, not cleared by the fields' handlers: the Credit
+  // tab edits the same two fields, so an id cleared only by this tab's
+  // handlers was replayed for a different member and amount, and the page
+  // announced a grant nobody received.
+  const promoOpIdsRef = useRef(new Map<string, string>());
+
+  /* WHO MAY GRANT, asked the way fn_promo_disburse answers it (2026-12-22): in
+     a union only the union owner, otherwise the club's owner or co-owner. The
+     form was shown to every admin, whom the server always refused. */
+  const [promoRight, setPromoRight] = useState<'checking' | 'owner' | 'refused' | 'unread'>(
+    'checking'
+  );
+  useEffect(() => {
+    if (tab !== 'promo' || !resolvedClubUuid || !user?.id) return;
+    let live = true;
+    setPromoRight('checking');
+    readPromoGrantRight(resolvedClubUuid, user.id, role)
+      .then((may) => live && setPromoRight(may ? 'owner' : 'refused'))
+      .catch((e) => {
+        reportError(e, 'AgentDashboardPage.promoRight');
+        if (live) setPromoRight('unread');
+      });
+    return () => {
+      live = false;
+    };
+  }, [tab, resolvedClubUuid, user?.id, role]);
 
   // Auto-clear success
   useEffect(() => {
@@ -322,6 +400,7 @@ function AgentDashboardContent() {
     if (clubId !== resolvedClubKeyRef.current) {
       resolvedClubKeyRef.current = null;
       resolvedClubIdRef.current = null;
+      setResolvedClubUuid(clubId && isUUID(clubId) ? clubId : null);
     }
   }, [clubId]);
 
@@ -349,8 +428,12 @@ function AgentDashboardContent() {
       // starts true for the first paint and only ever comes down from here.
       // Re-read the window Load More has reached, plus one row to tell
       // whether more exist, so a refresh never collapses it to page one.
-      const commissionWindow = Math.max(COMMISSION_PAGE, loadedCommissionCountRef.current);
-      const txWindow = Math.max(TX_PAGE, loadedTxCountRef.current);
+      // The extra row must fit under the API's own cap, or a capped answer
+      // would read as "that is all of them".
+      const windowOf = (page: number, loaded: number) =>
+        Math.min(API_ROW_CAP - 1, Math.max(page, loaded));
+      const commissionWindow = windowOf(COMMISSION_PAGE, loadedCommissionCountRef.current);
+      const txWindow = windowOf(TX_PAGE, loadedTxCountRef.current);
       try {
         setError(null);
         const targetClubId = cId || clubIdRef.current;
@@ -365,8 +448,16 @@ function AgentDashboardContent() {
           resolvedClubKeyRef.current === targetClubId && resolvedClubIdRef.current
             ? resolvedClubIdRef.current
             : await resolveClubUUID(targetClubId);
+        if (!isUUID(uuid)) {
+          if (!isCurrent()) return;
+          setResolvedClubUuid(null);
+          setError('This Club Could Not Be Identified.');
+          setLoading(false);
+          return;
+        }
         resolvedClubKeyRef.current = targetClubId;
         resolvedClubIdRef.current = uuid;
+        if (isCurrent()) setResolvedClubUuid(uuid);
 
         // Get current user's role
         const { data: membership, error: membershipError } = await retryFetch(
@@ -390,6 +481,7 @@ function AgentDashboardContent() {
           setPendingCashouts([]);
           setCommissions([]);
           setRecentTx([]);
+          setMemberNames({});
           setAgents([]);
           try {
             sessionStorage.removeItem(`agent_dashboard_swr_${user.id}_${targetClubId}`);
@@ -419,18 +511,26 @@ function AgentDashboardContent() {
           kept as a fallback for the memberships that predate it, and a player
           who satisfies either is this agent's.
         */
-        const { data: downline, error: downlineError } = await retryFetch(
-          () =>
-            supabase
-              .from('club_members')
-              .select(
-                'user_id, role, chip_balance, status, created_at, agent_id, referred_by:invited_by'
-              )
-              .eq('club_id', uuid)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: mountedRef }
+        // EVERY MEMBER, PAGED (2026-12-22). Unpaged, the API stops at 1,000
+        // rows and says nothing: past that, members, their chips and their
+        // names silently leave this page. user_id is unique within the club.
+        const downline = await fetchAllRows<DownlineMember>(
+          (from, to) =>
+            retryFetch<PagedResult<DownlineMember>>(
+              () =>
+                supabase
+                  .from('club_members')
+                  .select(
+                    'user_id, role, chip_balance, status, created_at, agent_id, referred_by:invited_by'
+                  )
+                  .eq('club_id', uuid)
+                  .order('user_id', { ascending: true })
+                  .range(from, to)
+                  .then((r) => r as PagedResult<DownlineMember>),
+              { maxRetries: 2, isMountedRef: mountedRef }
+            ),
+          { pageSize: API_ROW_CAP, label: 'AgentDashboardPage.members' }
         );
-        if (downlineError) throw downlineError;
 
         // Filter to downline for non-owners
         const myDownline = (downline || []).filter(
@@ -477,6 +577,7 @@ function AgentDashboardContent() {
             return new Map<string, boolean>();
           });
           const lastPlayed = new Map<string, string>();
+          const unreadPlay = new Set<string>();
           const playedResults = await Promise.all(
             idChunks.map((chunk) =>
               supabase
@@ -486,8 +587,11 @@ function AgentDashboardContent() {
                 .in('user_id', chunk)
             )
           );
-          for (const { data: played, error: playedError } of playedResults) {
-            if (playedError) reportError(playedError, 'AgentDashboardPage.lastPlayed');
+          for (const [index, { data: played, error: playedError }] of playedResults.entries()) {
+            if (playedError) {
+              reportError(playedError, 'AgentDashboardPage.lastPlayed');
+              for (const id of idChunks[index]) unreadPlay.add(id);
+            }
             for (const row of (played || []) as { user_id: string; updated_at: string | null }[]) {
               const prior = lastPlayed.get(row.user_id);
               if (row.updated_at && (!prior || row.updated_at > prior)) {
@@ -500,6 +604,7 @@ function AgentDashboardContent() {
               ...p,
               online: presence.get(p.id) === true,
               last_played: lastPlayed.get(p.id),
+              last_played_unread: unreadPlay.has(p.id) || undefined,
             };
           });
         }
@@ -523,6 +628,7 @@ function AgentDashboardContent() {
               .eq('club_id', uuid)
               .eq('status', 'pending')
               .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
               .limit(PENDING_CASHOUT_LIMIT + 1)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
@@ -537,6 +643,9 @@ function AgentDashboardContent() {
         const visibleCashouts = cashoutsTruncated
           ? rawCashouts.slice(0, PENDING_CASHOUT_LIMIT)
           : rawCashouts;
+        // The table read cannot say who may decide a request. The server's card
+        // can, so an agent sees Owner Approval Required, not an Approve that fails.
+        const gates = visibleCashouts.length ? await readPendingCashoutGates(user.id, uuid) : {};
 
         // Get commission history
         const { data: comms, error: commsError } = await retryFetch(
@@ -552,7 +661,10 @@ function AgentDashboardContent() {
               )
               .eq('club_id', uuid)
               .eq('user_id', user.id)
+              // A tournament's commission rows share one created_at, so the
+              // order needs a unique end or a page seam skips some of them.
               .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
               .limit(commissionWindow + 1)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
@@ -564,11 +676,10 @@ function AgentDashboardContent() {
           () =>
             supabase
               .from('chip_transactions')
-              .select(
-                'id, from_user_id, to_user_id, club_id, amount, type:transaction_type, transaction_type, notes, created_at'
-              )
+              .select(TX_COLUMNS)
               .eq('club_id', uuid)
               .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
               .limit(txWindow + 1)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
@@ -576,7 +687,7 @@ function AgentDashboardContent() {
         if (txnsError) throw txnsError;
 
         const commissionRows = ((comms || []) as AgentCommission[]).slice(0, commissionWindow);
-        const txRows = ((txns || []) as ChipTransaction[]).slice(0, txWindow);
+        const txRows = ((txns || []) as DashboardTransaction[]).slice(0, txWindow);
 
         // Get agents list
         const agentList = (downline || [])
@@ -586,13 +697,18 @@ function AgentDashboardContent() {
             profile: profileMap[m.user_id] || {},
           }));
 
+        const names = Object.fromEntries(
+          Object.entries(profileMap).map(([id, profile]) => [id, playerDisplayName(profile)])
+        );
+
         if (!isCurrent()) return;
+        setMemberNames(names);
         cashoutRowsCurrent.current = cashoutReadCurrent;
         cashoutRowsScope.current = isCurrent;
         cashoutRowsVerifiedRef.current = true;
         setCashoutsAvailable(true);
         setPlayers(enrichedPlayers);
-        setPendingCashouts(visibleCashouts);
+        setPendingCashouts(visibleCashouts.map((row) => ({ ...row, gate: gates[row.id] })));
         setPendingCashoutsTruncated(cashoutsTruncated);
         setCommissions(commissionRows);
         loadedCommissionCountRef.current = commissionRows.length;
@@ -616,6 +732,7 @@ function AgentDashboardContent() {
               pendingCashouts: visibleCashouts,
               commissions: commissionRows,
               recentTx: txRows,
+              memberNames: names,
               agents: agentList,
               role: membership?.role || 'agent',
               cachedAt: Date.now(),
@@ -733,6 +850,7 @@ function AgentDashboardContent() {
             loadedTxCountRef.current = parsed.recentTx.length;
             setTxHasMore(parsed.recentTx.length >= TX_PAGE);
           }
+          if (parsed.memberNames) setMemberNames(parsed.memberNames);
           if (parsed.agents) setAgents(parsed.agents);
           if (parsed.role) setRole(parsed.role);
           setLoading(false);
@@ -765,14 +883,13 @@ function AgentDashboardContent() {
       const uuid = resolvedClubIdRef.current || (await resolveClubUUID(clubId));
       const { data, error } = await supabase
         .from('chip_transactions')
-        .select(
-          'id, from_user_id, to_user_id, club_id, amount, type:transaction_type, transaction_type, notes, created_at'
-        )
+        .select(TX_COLUMNS)
         .eq('club_id', uuid)
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(recentTx.length, recentTx.length + TX_PAGE - 1);
       if (error) throw error;
-      const more = (data || []) as ChipTransaction[];
+      const more = (data || []) as DashboardTransaction[];
       if (!mountedRef.current) return;
       setRecentTx((prev) => {
         const next = appendUnseen(prev, more);
@@ -801,6 +918,7 @@ function AgentDashboardContent() {
         .eq('club_id', uuid)
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(commissions.length, commissions.length + COMMISSION_PAGE - 1);
       if (error) throw error;
       const more = (data || []) as AgentCommission[];
@@ -930,33 +1048,35 @@ function AgentDashboardContent() {
   }, [clubId]);
 
   const decisions = usePreparedCashoutOperations(
-    pendingCashouts.flatMap((row) => [
-      {
-        key: `${row.id}:approve`,
-        intent: {
-          userId: user?.id ?? '',
-          receiptViewCurrent: isCurrent,
-          playerId: row.player_id,
-          clubId: row.club_id,
-          targetId: row.id,
-          kind: 'cashout_approve' as const,
-          amount: row.amount,
+    pendingCashouts
+      .filter((row) => row.gate?.canDecide !== false)
+      .flatMap((row) => [
+        {
+          key: `${row.id}:approve`,
+          intent: {
+            userId: user?.id ?? '',
+            receiptViewCurrent: isCurrent,
+            playerId: row.player_id,
+            clubId: row.club_id,
+            targetId: row.id,
+            kind: 'cashout_approve' as const,
+            amount: row.amount,
+          },
         },
-      },
-      {
-        key: `${row.id}:reject`,
-        intent: {
-          userId: user?.id ?? '',
-          receiptViewCurrent: isCurrent,
-          playerId: row.player_id,
-          clubId: row.club_id,
-          targetId: row.id,
-          kind: 'cashout_decline' as const,
-          amount: row.amount,
-          note: 'Denied by agent',
+        {
+          key: `${row.id}:reject`,
+          intent: {
+            userId: user?.id ?? '',
+            receiptViewCurrent: isCurrent,
+            playerId: row.player_id,
+            clubId: row.club_id,
+            targetId: row.id,
+            kind: 'cashout_decline' as const,
+            amount: row.amount,
+            note: 'Denied by agent',
+          },
         },
-      },
-    ]),
+      ]),
     cashoutRowsCurrent.current,
     pendingCashouts
   );
@@ -964,6 +1084,27 @@ function AgentDashboardContent() {
   const receiptChecks = useCashoutReceiptChecks(isCurrent, () => {
     void loadDashboard(clubId);
   });
+
+  /** A member by name, never a cut-off id. */
+  const memberName = (id: string | null | undefined): string =>
+    (id && memberNames[id]) || 'A Member';
+
+  /** One receipt in the words, sign and names every cashier history uses. */
+  const transactionCopy = (tx: DashboardTransaction) => {
+    const from = tx.from_user_id ? memberName(tx.from_user_id) : 'Club Bank';
+    const to = tx.to_user_id ? memberName(tx.to_user_id) : 'Club Bank';
+    const word = tx.transaction_type
+      ? chipKindWord(presentChipTransaction(tx).transaction_type)
+      : 'Transfer';
+    return {
+      word,
+      from,
+      to,
+      title: ledgerRowTitle(tx, from, to, user?.id) ?? word,
+      route: walletRoute(tx) ?? word,
+      sign: ledgerDisplaySign(tx, user?.id),
+    };
+  };
 
   // Cashout decisions use a frozen scoped row and durable operation identity.
   const processCashout = async (cashoutId: string, action: 'approve' | 'reject') => {
@@ -1000,8 +1141,8 @@ function AgentDashboardContent() {
         const confirmed = await confirmDialog({
           message:
             action === 'approve'
-              ? 'Approve this cashout request?'
-              : 'Decline and return this cashout’s chips?',
+              ? `Approve ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips?`
+              : `Decline ${memberName(cashout.player_id)}'s Cash-Out Of ${fmtChips(cashout.amount)} Chips And Return Them?`,
           variant: 'danger',
         });
         if (!confirmed) return;
@@ -1124,6 +1265,98 @@ function AgentDashboardContent() {
     });
   }, [players, playerSearch]);
 
+  const activities = players.map(playerActivity);
+  /** A count that would leave somebody out says so instead. */
+  const activityCount = (kind: 'risk' | 'churned' | 'never') =>
+    activities.some((a) => a.kind === 'unread')
+      ? 'Unavailable'
+      : fmt(activities.filter((a) => a.kind === kind).length);
+
+  /**
+   * What Export writes on this tab, or null when there is nothing to write.
+   * The key is held on null: it used to do nothing, silently. Players export
+   * the list on screen, search included.
+   */
+  const exportFile = (): (() => void) | null => {
+    if (tab === 'players' && filteredPlayers.length > 0) {
+      return () =>
+        exportToCSV(
+          filteredPlayers.map((p) => ({
+            username: p.profile ? playerDisplayName(p.profile) : p.user_id,
+            role: p.role,
+            chip_balance: p.chip_balance,
+            status: p.status,
+            joined: p.created_at,
+          })),
+          'agent_players.csv',
+          [
+            { key: 'username', label: 'Player' },
+            { key: 'role', label: 'Role' },
+            { key: 'chip_balance', label: 'Balance' },
+            { key: 'status', label: 'Status' },
+            { key: 'joined', label: 'Joined' },
+          ]
+        );
+    }
+    if (tab === 'cashouts' && cashoutsAvailable && pendingCashouts.length > 0) {
+      return () =>
+        exportToCSV(
+          pendingCashouts.map((c) => ({ ...c, player: memberName(c.player_id) })),
+          'agent_cashouts.csv',
+          [
+            { key: 'player', label: 'Player' },
+            { key: 'player_id', label: 'Player ID' },
+            { key: 'amount', label: 'Amount' },
+            { key: 'status', label: 'Status' },
+            { key: 'created_at', label: 'Requested' },
+          ]
+        );
+    }
+    if (tab === 'commissions' && commissions.length > 0) {
+      return () =>
+        exportToCSV(
+          commissions.map((c) => ({ ...c, source: chipKindWord(c.source_type || 'rake') })),
+          'agent_commissions.csv',
+          [
+            { key: 'amount', label: 'Amount' },
+            // The export carries the same fact the table now shows:
+            // a claimed row and an owed row are not the same money.
+            { key: 'settled_at', label: 'Claimed At' },
+            { key: 'source', label: 'Source' },
+            { key: 'notes', label: 'Notes' },
+            { key: 'created_at', label: 'Date' },
+          ]
+        );
+    }
+    if (tab === 'overview' && recentTx.length > 0) {
+      return () =>
+        exportToCSV(
+          recentTx.map((tx) => {
+            const copy = transactionCopy(tx);
+            return {
+              ...tx,
+              kind: copy.word,
+              direction: copy.sign === '+' ? 'In' : copy.sign === '-' ? 'Out' : '',
+              from: copy.from,
+              to: copy.to,
+            };
+          }),
+          'agent_transactions.csv',
+          [
+            { key: 'kind', label: 'Type' },
+            { key: 'direction', label: 'Direction' },
+            { key: 'amount', label: 'Amount' },
+            { key: 'from', label: 'From' },
+            { key: 'from_user_id', label: 'From ID' },
+            { key: 'to', label: 'To' },
+            { key: 'to_user_id', label: 'To ID' },
+            { key: 'created_at', label: 'Date' },
+          ]
+        );
+    }
+    return null;
+  };
+
   const totalPlayerChips = players.reduce((sum, p) => sum + (p.chip_balance || 0), 0);
   const onlinePlayers = players.filter((p) => p.profile?.online === true);
 
@@ -1135,7 +1368,7 @@ function AgentDashboardContent() {
       area="operations"
       title="Agent Dashboard"
       context={clubContext(searchParams.get('club') || searchParams.get('clubId') || undefined)}
-      summary="Your Downline, Cashouts, Commissions And Agent Wallet In One Place."
+      summary="Your Downline, Cashouts, Commissions And Agent Wallet In One Place. Agent Funding Sends Funded Chips Into An Agent Wallet; Credit Lines Track Advances Separately."
     />
   );
 
@@ -1263,7 +1496,7 @@ function AgentDashboardContent() {
                 </select>
                 {transferDestination === 'promo_wallet' && (
                   <>
-                    <p className="arena-ops-copy">{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>
+                    <PromoChipRulesHelp />
                     <p className="arena-ops-copy">
                       Each Downline Can Receive 50 Promo Chips Total From All Agents In Any 7 Days.
                       All Funding And Destination Wallets Share This Limit.
@@ -1320,55 +1553,13 @@ function AgentDashboardContent() {
         </button>
         <button
           type="button"
+          disabled={exportFile() === null}
           onClick={() => {
             try {
-              if (tab === 'players' && players.length > 0) {
-                exportToCSV(
-                  players.map((p) => ({
-                    username: p.profile ? playerDisplayName(p.profile) : p.user_id,
-                    role: p.role,
-                    chip_balance: p.chip_balance,
-                    status: p.status,
-                    joined: p.created_at,
-                  })),
-                  'agent_players.csv',
-                  [
-                    { key: 'username', label: 'Player' },
-                    { key: 'role', label: 'Role' },
-                    { key: 'chip_balance', label: 'Balance' },
-                    { key: 'status', label: 'Status' },
-                    { key: 'joined', label: 'Joined' },
-                  ]
-                );
-              } else if (tab === 'cashouts' && cashoutsAvailable && pendingCashouts.length > 0) {
-                exportToCSV(pendingCashouts, 'agent_cashouts.csv', [
-                  { key: 'player_id', label: 'Player ID' },
-                  { key: 'amount', label: 'Amount' },
-                  { key: 'status', label: 'Status' },
-                  { key: 'created_at', label: 'Requested' },
-                ]);
-              } else if (tab === 'commissions' && commissions.length > 0) {
-                exportToCSV(commissions, 'agent_commissions.csv', [
-                  { key: 'amount', label: 'Amount' },
-                  // The export carries the same fact the table now shows:
-                  // a claimed row and an owed row are not the same money.
-                  { key: 'settled_at', label: 'Claimed At' },
-                  { key: 'source_type', label: 'Source' },
-                  { key: 'notes', label: 'Notes' },
-                  { key: 'created_at', label: 'Date' },
-                ]);
-              } else if (tab === 'overview' && recentTx.length > 0) {
-                exportToCSV(recentTx, 'agent_transactions.csv', [
-                  { key: 'transaction_type', label: 'Type' },
-                  { key: 'amount', label: 'Amount' },
-                  { key: 'from_user_id', label: 'From' },
-                  { key: 'to_user_id', label: 'To' },
-                  { key: 'created_at', label: 'Date' },
-                ]);
-              }
+              exportFile()?.();
             } catch (e) {
-              reportError(e, 'AgentDashboardPage');
-              /* silent */
+              reportError(e, 'AgentDashboardPage.export');
+              toast.error('The Export Could Not Be Created');
             }
           }}
         >
@@ -1449,10 +1640,10 @@ function AgentDashboardContent() {
                 {recentTx.map((tx, i: number) => (
                   <li key={tx.id || i}>
                     <ArenaRow
-                      title={tx.transaction_type || 'Transfer'}
-                      line={`${tx.from_user_id?.substring(0, 8) || '-'}.. → ${tx.to_user_id?.substring(0, 8) || '-'}.. - ${timeAgo(tx.created_at)}`}
-                      signal={fmtChips(tx.amount)}
-                      signalTone="attention"
+                      title={transactionCopy(tx).title}
+                      line={`${transactionCopy(tx).route} - ${timeAgo(tx.created_at)}`}
+                      signal={`${transactionCopy(tx).sign}${fmtChips(tx.amount)}`}
+                      signalTone={transactionCopy(tx).sign === '+' ? 'live' : 'attention'}
                     />
                   </li>
                 ))}
@@ -1479,10 +1670,20 @@ function AgentDashboardContent() {
       {tab === 'players' && (
         <section className="arena-case arena-ops-case" aria-label="Players">
           <input
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
             className="arena-ops-well"
             placeholder="Search Players By Name..."
             value={playerSearch}
             onChange={(e) => setPlayerSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && playerSearch) {
+                e.preventDefault();
+                e.stopPropagation();
+                setPlayerSearch('');
+              }
+            }}
           />
           <ArenaReadings
             label="Player Summary"
@@ -1576,33 +1777,61 @@ function AgentDashboardContent() {
             <ArenaState tone="empty" title="No Pending Cashout Requests" />
           ) : (
             <ul className="arena-ops-rows arena-ops-rows--single">
-              {pendingCashouts.map((c) => (
-                <li key={c.id} className="arena-ledger-row agent-dash-row">
-                  <span className="agent-dash-row-head">
-                    <strong>{c.player_id?.substring(0, 8)}..</strong>
-                    <span className="agent-dash-gold">{fmtChips(c.amount)}</span>
-                  </span>
-                  <small>
-                    {c.player_note || '-'} - {timeAgo(c.created_at)}
-                  </small>
-                  <div className="arena-switch arena-ops-keys">
-                    <button
-                      type="button"
-                      onClick={() => approveCashout(c.id)}
-                      disabled={processing || !decisions.get(`${c.id}:approve`, 'cashout_approve')}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => denyCashout(c.id)}
-                      disabled={processing || !decisions.get(`${c.id}:reject`, 'cashout_decline')}
-                    >
-                      Deny
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {pendingCashouts.map((c) => {
+                const gate = c.gate ? promoPayoutGate(c.gate) : ({ state: 'open' } as const);
+                const decidedElsewhere = c.gate?.canDecide === false;
+                return (
+                  <li key={c.id} className="arena-ledger-row agent-dash-row">
+                    <span className="agent-dash-row-head">
+                      <strong>{memberName(c.player_id)}</strong>
+                      <span className="agent-dash-amount">{fmtChips(c.amount)}</span>
+                    </span>
+                    <small>
+                      {c.player_note || '-'} - {timeAgo(c.created_at)}
+                    </small>
+                    {gate.state !== 'open' ? (
+                      <p
+                        className="agent-dash-gate"
+                        role="note"
+                        data-testid={`dash-owner-gate-${c.id}`}
+                      >
+                        <strong>{gate.title}</strong>
+                        <span>{gate.payout}</span>
+                      </p>
+                    ) : (
+                      decidedElsewhere && (
+                        <p className="agent-dash-gate" role="note">
+                          <strong>Another Cashier Decides This Request</strong>
+                        </p>
+                      )
+                    )}
+                    {!decidedElsewhere && (
+                      <div className="arena-switch arena-ops-keys">
+                        {gate.state !== 'waiting' && (
+                          <button
+                            type="button"
+                            onClick={() => approveCashout(c.id)}
+                            disabled={
+                              processing || !decisions.get(`${c.id}:approve`, 'cashout_approve')
+                            }
+                          >
+                            Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => denyCashout(c.id)}
+                          disabled={
+                            processing || !decisions.get(`${c.id}:reject`, 'cashout_decline')
+                          }
+                        >
+                          Deny
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -1643,7 +1872,7 @@ function AgentDashboardContent() {
                    a list of two different numbers. */
                 <li key={c.id || i}>
                   <ArenaRow
-                    title={c.source_type || 'Rake'}
+                    title={chipKindWord(c.source_type || 'rake')}
                     line={
                       <>
                         {c.settled_at ? 'Claimed' : 'Unclaimed'} - {c.notes || '-'} -{' '}
@@ -1690,28 +1919,16 @@ function AgentDashboardContent() {
               {
                 id: 'risk',
                 label: 'At-Risk (5-14D)',
-                value: fmt(
-                  players.filter((p: DownlineMember) => {
-                    const ls = p.profile?.last_played;
-                    if (!ls) return false;
-                    const days = (Date.now() - new Date(ls).getTime()) / 86400000;
-                    return days >= 5 && days < 14;
-                  }).length
-                ),
+                value: activityCount('risk'),
                 tone: 'attention',
               },
               {
                 id: 'churned',
                 label: 'Churned (14D+)',
-                value: fmt(
-                  players.filter((p: DownlineMember) => {
-                    const ls = p.profile?.last_played;
-                    if (!ls) return true;
-                    return (Date.now() - new Date(ls).getTime()) / 86400000 >= 14;
-                  }).length
-                ),
+                value: activityCount('churned'),
                 tone: 'danger',
               },
+              { id: 'never', label: 'No Hands Yet', value: activityCount('never') },
             ]}
           />
 
@@ -1721,18 +1938,14 @@ function AgentDashboardContent() {
           ) : (
             <ul className="arena-ops-rows">
               {players.map((p: DownlineMember, i: number) => {
-                const lastSeen = p.profile?.last_played;
-                const daysSince = lastSeen
-                  ? Math.floor((Date.now() - new Date(lastSeen).getTime()) / 86400000)
-                  : 999;
-                const tone = daysSince <= 5 ? 'live' : daysSince <= 14 ? 'attention' : 'danger';
+                const activity = activities[i];
                 return (
                   <li key={p.user_id || i}>
                     <ArenaRow
                       title={p.profile ? playerDisplayName(p.profile) : p.user_id?.substring(0, 8)}
-                      line={`${daysSince <= 5 ? 'Active' : daysSince <= 14 ? 'At Risk' : 'Churned'} - ${p.chip_balance !== undefined ? formatWalletChips(p.chip_balance) : '...'} - ${timeAgo(lastSeen)}`}
-                      signal={`${daysSince}d`}
-                      signalTone={tone}
+                      line={`${activity.word} - ${p.chip_balance !== undefined ? formatWalletChips(p.chip_balance) : '...'}${activity.days === null ? '' : ` - ${timeAgo(p.profile?.last_played)}`}`}
+                      signal={activity.days === null ? undefined : `${activity.days}d`}
+                      signalTone={activity.tone}
                     />
                   </li>
                 );
@@ -1750,17 +1963,28 @@ function AgentDashboardContent() {
       )}
 
       {/* ══════ TAB: PROMO ══════ */}
-      {tab === 'promo' && isOwnerOrAdmin && (
+      {tab === 'promo' && isOwnerOrAdmin && promoRight !== 'owner' && (
         <section className="arena-case arena-ops-case" aria-label="Grant Promo To Agent">
-          <h2 className="arena-section-title">Grant Promo To Agent</h2>
+          <h2 className="arena-section-title">Grant Promo Into A Player Wallet</h2>
+          <p className="arena-ops-copy" role="status">
+            {promoRight === 'refused'
+              ? 'Only The Owner Of This Promo Fund Can Grant From It.'
+              : promoRight === 'unread'
+                ? 'Promo Rights Could Not Be Checked. Refresh To Try Again.'
+                : 'Checking Promo Rights...'}
+          </p>
+        </section>
+      )}
+      {tab === 'promo' && isOwnerOrAdmin && promoRight === 'owner' && (
+        <section className="arena-case arena-ops-case" aria-label="Grant Promo To Agent">
+          {/* fn_promo_disburse lands a grant as ordinary chips in the member's
+              Player Wallet, never in an agent's Promo Wallet. */}
+          <h2 className="arena-section-title">Grant Promo Into A Player Wallet</h2>
           <div className="agent-dash-inline">
             <select
               className="arena-ops-well"
               value={creditTarget}
-              onChange={(e) => {
-                promoOpIdRef.current = null;
-                setCreditTarget(e.target.value);
-              }}
+              onChange={(e) => setCreditTarget(e.target.value)}
             >
               <option value="">Select Agent...</option>
               {agents.map((a: DownlineMember) => (
@@ -1776,10 +2000,7 @@ function AgentDashboardContent() {
               placeholder="Amount"
               min="1"
               value={creditAmount}
-              onChange={(e) => {
-                promoOpIdRef.current = null;
-                setCreditAmount(e.target.value);
-              }}
+              onChange={(e) => setCreditAmount(e.target.value)}
             />
           </div>
           <div className="arena-switch arena-ops-primary">
@@ -1801,16 +2022,20 @@ function AgentDashboardContent() {
                   // WalletService.disbursePromo resolves that and the database
                   // refuses anyone who is not that owner.
                   const resolvedClub = await resolveClubUUID(clubId || '');
-                  if (!promoOpIdRef.current) promoOpIdRef.current = uuid();
+                  const grant = `${resolvedClub}:${creditTarget}:${promoAmt}`;
+                  const opId = promoOpIdsRef.current.get(grant) ?? uuid();
+                  promoOpIdsRef.current.set(grant, opId);
                   await WalletService.disbursePromo(
                     resolvedClub,
                     creditTarget,
                     promoAmt,
                     'Promo granted from the club dashboard',
-                    promoOpIdRef.current
+                    opId
                   );
-                  promoOpIdRef.current = null;
-                  setSuccess(`Granted ${fmtChips(promoAmt)} promo chips!`);
+                  promoOpIdsRef.current.delete(grant);
+                  setSuccess(
+                    `Granted ${fmtChips(promoAmt)} Promo Chips To ${memberName(creditTarget)}'s Player Wallet`
+                  );
                   setCreditTarget('');
                   setCreditAmount('');
                   loadDashboard(clubId);
@@ -1853,9 +2078,6 @@ function AgentDashboardContent() {
       {tab === 'credit' && isOwner && (
         <section className="arena-case arena-ops-case" aria-label="Agent Funding">
           <h2 className="arena-section-title">Agent Funding</h2>
-          <p className="arena-ops-copy">
-            Send Funded Chips Into An Agent Wallet. Credit Lines Track Advances Separately.
-          </p>
           <div className="agent-dash-form">
             <label className="agent-dash-field">
               <span>Agent</span>
@@ -1972,22 +2194,24 @@ function AgentDashboardContent() {
       {tab === 'statement' && (
         <section className="arena-case arena-ops-case" aria-label="Weekly Statement">
           <AgentBackOffice
-            key={`${user?.id}:${clubId}`}
-            clubId={clubId ?? undefined}
+            key={`${user?.id}:${resolvedClubUuid ?? clubId}`}
+            clubId={resolvedClubUuid ?? undefined}
             title="Weekly Statement & Roster"
           />
         </section>
       )}
 
       {/* TRANSACTION HISTORY - chip_ledger entries for this agent */}
-      <section className="arena-case arena-ops-case" aria-label="Transaction History">
-        <h2 className="arena-section-title">Transaction History</h2>
-        <TransactionLedgerView
-          userId={user?.id || undefined}
-          clubId={clubId || undefined}
-          limit={20}
-        />
-      </section>
+      {resolvedClubUuid && (
+        <section className="arena-case arena-ops-case" aria-label="Transaction History">
+          <h2 className="arena-section-title">Transaction History</h2>
+          <TransactionLedgerView
+            userId={user?.id || undefined}
+            clubId={resolvedClubUuid}
+            limit={20}
+          />
+        </section>
+      )}
     </div>
   );
 }

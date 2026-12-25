@@ -13,7 +13,9 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { AUTH_STORAGE_KEY, parseJwtPayload, readLocalSession } from '../lib/authUtils';
+import { invalidateCashGameLobbyInFlight } from './cashGameLobby';
 import { captureClientError, isClientErrorSinkEnabled, reportError } from '../utils/errorReporter';
 import { HEARTBEAT_NOT_DELIVERED, HEARTBEAT_TABLE_NOT_RUNNING } from './heartbeatCodes';
 import { noteRoundTrip, typicalRoundTripMs } from '../utils/serverClock';
@@ -34,6 +36,8 @@ const GAME_SERVER_URL =
 
 /** An outage must not leave an HTTP action waiting forever before fetch starts. */
 const ENGINE_AUTH_WAIT_MS = 15_000;
+/** Validity a stored token must have left to go straight on a request (as lib/supabase). */
+const STORED_TOKEN_MARGIN_MS = 90_000;
 async function waitForEngineAuth<T>(work: (stillWaiting: () => boolean) => Promise<T>): Promise<T> {
   let waiting = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +90,22 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     }
   };
   assertOwner();
+  /* A VALID SIGN-IN NEVER WAITS (2026-12-18, hand 62825620). The path below
+     crosses a dynamic import, and a browser delivers even a loaded module on
+     its own task. On a phone whose main thread was saturated that task queued
+     behind the table's rendering until the 15 s deadline won, so fourteen
+     taps, time banks, pre-actions and heartbeats from a seated player were
+     abandoned before any request was sent, and the engine folded him as
+     disconnected. A stored token with real validity left is all a request
+     needs; only a missing or nearly expired one takes the refreshing path. */
+  const stored = readLocalSession();
+  if (stored?.expiresAt && stored.expiresAt - Date.now() > STORED_TOKEN_MARGIN_MS) {
+    assertOwner(stored.accessToken);
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${stored.accessToken}`,
+    };
+  }
   return waitForEngineAuth<Record<string, string>>(
     async (stillWaiting): Promise<Record<string, string>> => {
       try {
@@ -204,6 +224,37 @@ export function isTimeBankTurnGone(error: unknown): boolean {
  * Scoped to /timebank (400 turn race) and /heartbeat (404 table not yet spun
  * up or just closed — callers already classify HEARTBEAT_TABLE_NOT_RUNNING).
  */
+/**
+ * THE ENGINE ANSWERING "ALIVE, NOT TAKING TABLES THIS MOMENT" IS NOT A CLIENT
+ * ERROR (2026-12-22).
+ *
+ * `/health` sends ONE body for 200 and 503 (server/src/handlers/health.ts).
+ * The HTTP code is a routing verdict for the proxy ("is this process a
+ * dealer-ready leader right now"); the body is the engine's own status either
+ * way, with `liveness` as the process-survival verdict. When a scheduled
+ * maintenance break begins, every open page asks `/health` what the break is
+ * (useMaintenanceBreak), in the same seconds the engine has stepped out of
+ * dealer-ready for that break. The engine answers, alive, with a 503.
+ *
+ * Production, 2026-12-12 to 12-22: 248 "Engine refused /health (503)" rows,
+ * 220 of them inside the first four minutes of the three-hourly break (1, 4,
+ * 7, 10 o'clock Chicago), from every device alike, 5 to 6 players at once.
+ * It scaled with who was online (7 to 19 a day, then 66 and 56 on the two
+ * days the audience tripled) and was the one cluster in the December 21
+ * spike that hit several players in the same minute.
+ *
+ * So a 503 from `/health` whose body is the engine saying it is alive is not
+ * filed. Everything that IS a failure still is: an engine that says `dead`, a
+ * 503 with no engine body at all (the proxy had no engine to ask), any other
+ * status, and the same 503 from any other path.
+ */
+export function isLiveEngineHealthAnswer(path: string, status: number, body: unknown): boolean {
+  if (status !== 503 || !path.endsWith('/health')) return false;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const liveness = (body as { liveness?: unknown }).liveness;
+  return liveness === 'ok' || liveness === 'standby';
+}
+
 function isExpectedEngineRefusal(
   path: string,
   status: number,
@@ -216,6 +267,29 @@ function isExpectedEngineRefusal(
   // the page refreshes from, not a client error (2026-12-10).
   if (path.endsWith('/sitout') && status === 400 && code === 'NOT_SEATED') return true;
   return path.endsWith('/timebank') && status === 400 && isTimeBankRaceRefusal(error);
+}
+
+/**
+ * ONE LATE TAP IS ONE ROW (2026-12-22).
+ *
+ * STALE_ACTION is the engine saying "the turn moved before this reached me".
+ * It has exactly one source, the engine, and every engine answer walks through
+ * noteEngineRefusal below, which files it once under that code. The table then
+ * shows the sentence to the player, and both doors that show it (the action
+ * toast and the pre-action notice) filed it again. Production, 2026-12-21: 124
+ * refusals, plus 82 rows for what was shown, 66 of them within three seconds
+ * of the refusal they repeated.
+ *
+ * A page asks this before filing what it is about to show. Only a code that
+ * can come from nowhere but the engine belongs here: a code the client can
+ * also raise on its own (ACTION_NOT_DELIVERED, CLIENT_DECISION_REFRESHED) was
+ * never filed by this door and must still be filed where it is shown.
+ */
+const ENGINE_ONLY_REFUSAL_CODES: ReadonlySet<string> = new Set(['STALE_ACTION']);
+
+/** True when noteEngineRefusal has already filed this refusal under its own code. */
+export function isAlreadyFiledEngineRefusal(code: unknown): boolean {
+  return typeof code === 'string' && ENGINE_ONLY_REFUSAL_CODES.has(code);
 }
 
 function noteEngineRefusal(url: string, resp: Response): void {
@@ -232,6 +306,7 @@ function noteEngineRefusal(url: string, resp: Response): void {
     const record = (body?: unknown) => {
       const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
       if (isExpectedEngineRefusal(path, status, b.error, b.code)) return;
+      if (isLiveEngineHealthAnswer(path, status, body)) return;
       const code = typeof b.code === 'string' && b.code ? b.code : `HTTP_${status}`;
       const message =
         typeof b.error === 'string' && b.error ? b.error : `Engine refused ${path} (${status})`;
@@ -1328,6 +1403,9 @@ export async function addChips(
     }
 
     const data = await res.json();
+    if (data?.success && typeof invalidateCashGameLobbyInFlight === 'function') {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     /* `applied` and `queued` propagate — the engine caps the top-up to the
        seat's headroom and says what actually moved; discarding that made the
        client account for the REQUESTED amount (Cashier audit 2026-08-27). */
@@ -1427,7 +1505,12 @@ export async function setSitOut(
     const body = (await response.json().catch(() => null)) as
       | (ActionResult & { willFoldNextHand?: boolean; blindOff?: boolean })
       | null;
-    if (body && typeof body.success === 'boolean') return body;
+    if (body && typeof body.success === 'boolean') {
+      if (body.success && typeof invalidateCashGameLobbyInFlight === 'function') {
+        invalidateCashGameLobbyInFlight(tableId);
+      }
+      return body;
+    }
     if (!response.ok) return { success: false, error: `Server error (${response.status})` };
     return { success: false, error: 'Server sent an unreadable response' };
   } catch (err: unknown) {
@@ -1706,6 +1789,12 @@ export async function notifyServerKickOccupancy(
           : { error: `Server error (${response.status})` }),
       };
     }
+    if (
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch (error) {
     return {
@@ -1742,6 +1831,13 @@ export async function notifyServerLeaveOccupancy(
     if (!response.ok && body && typeof body === 'object') {
       return { ...body, success: false };
     }
+    if (
+      response.ok &&
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch {
     return { success: false, error: 'Could Not Confirm The Leave. Please Try Again.' };
@@ -1772,7 +1868,11 @@ export async function notifyServerLeave(tableId: string): Promise<ActionResult> 
         return { success: false, error: `Server error (${resp.status})` };
       }
     }
-    return (await resp.json()) as ActionResult;
+    const result = (await resp.json()) as ActionResult;
+    if (result?.success !== false && typeof invalidateCashGameLobbyInFlight === 'function') {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
+    return result;
   } catch (err: unknown) {
     // Non-fatal — client-side leave still works via Supabase
     console.warn('[GameServerAPI] notifyServerLeave failed:', err);
@@ -1925,7 +2025,20 @@ export async function requestRabbitHunt(
       const data = (await resp.json().catch(() => null)) as RabbitHuntResult | null;
       if (storedLoginIdentity() !== owner)
         return { success: false, error: 'Rabbit Hunt Login Changed' };
-      if (data) return data;
+      if (data) {
+        if (
+          data.success &&
+          typeof ownProfileMod !== 'undefined' &&
+          typeof ownProfileMod.invalidateOwnProfileCache === 'function'
+        ) {
+          ownProfileMod.invalidateOwnProfileCache(
+            typeof readLocalSession === 'function'
+              ? (readLocalSession()?.userId ?? undefined)
+              : undefined
+          );
+        }
+        return data;
+      }
       return { success: false, error: 'Rabbit Hunt Response Interrupted', retryable: true };
     } catch (err: unknown) {
       console.warn('[GameServerAPI] requestRabbitHunt failed:', err);

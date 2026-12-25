@@ -63,6 +63,7 @@ import PlayerInviteModal from '@/components/agent/PlayerInviteModal';
 import AgentCommissionDashboard from '@/components/agent/AgentCommissionDashboard';
 import { useToast } from '@/components/common/Toast';
 import AgentAssignmentPanel from '@/components/agent/AgentAssignmentPanel';
+import { AgentReferralCases } from '../components/agent/AgentReferralCases';
 import AgentCashoutPanel from '@/components/agent/AgentCashoutPanel';
 import { PlayerSearch } from '@/components/admin/PlayerSearch';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -161,6 +162,22 @@ export default function AgentManagementPage() {
     accessRevoked.current = false;
     resolvedClubUuidRef.current = null;
   }
+  /* THE ROUTE NAMES A CLUB BY SLUG; THE DATABASE KEYS IT BY UUID (2026-12-18).
+     AgentAssignmentPanel and PlayerSearch send their clubId straight to a uuid
+     argument or column, so a club opened by name got Postgres 22P02 from both.
+     They render once this holds the id, and never with the previous club's. */
+  const [resolvedClub, setResolvedClub] = useState<{ route: string; id: string } | null>(null);
+  const resolvedClubId = resolvedClub && resolvedClub.route === clubId ? resolvedClub.id : null;
+  useEffect(() => {
+    if (!clubId) return undefined;
+    let current = true;
+    void resolveClubUUID(clubId).then((id) => {
+      if (current) setResolvedClub({ route: clubId, id });
+    });
+    return () => {
+      current = false;
+    };
+  }, [clubId]);
   const captureScope = useCallback(
     () => ({ key: scopeKeyRef.current, generation: scopeGeneration.current }),
     []
@@ -1193,6 +1210,13 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {/* AGENTS TAB */}
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'agents' && clubId && (
+          <AgentReferralCases
+            clubId={clubId}
+            agentUserIds={agents.map((a) => a.userId)}
+            onApproved={() => masterBus.emit('CLUB_UPDATED', { clubId })}
+          />
+        )}
         {activeTab === 'agents' && (
           <section className="arena-case arena-ops-case" aria-label="Agents">
             <h2 className="arena-section-title">
@@ -1268,15 +1292,15 @@ export default function AgentManagementPage() {
                       </div>
                       {/* Three balances used to sit beside one glyph and two
                           empty spans, so two of the three had no name. */}
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Agent</dt>
                         <dd>{formatMoney(agent.businessBalance)}</dd>
                       </div>
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Player</dt>
                         <dd>{formatMoney(agent.playerBalance)}</dd>
                       </div>
-                      <div className="arena-meter" data-tone="attention">
+                      <div className="arena-meter" data-tone="live">
                         <dt className={styles.walletLabel}>Promo</dt>
                         <dd>{formatMoney(agent.promoBalance)}</dd>
                       </div>
@@ -1351,24 +1375,26 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'players' && (
           <div className={styles.playersSection}>
-            <PlayerSearch
-              /* Scopes the search to THIS club. The prop was declared on
-                 PlayerSearch all along and never passed, so a staff member on
-                 one club's Players tab searched every profile on the platform,
-                 email included. */
-              clubId={clubId}
-              onPlayerSelect={(player) => {
-                toast.info(`Selected: ${player.username}`);
-              }}
-              onBanPlayer={(playerId) => {
-                setBanReason('');
-                setBanDays('');
-                setBanTarget(playerId);
-              }}
-              onViewProfile={(playerId) => {
-                navigate(`/profile/${playerId}`);
-              }}
-            />
+            {resolvedClubId && (
+              <PlayerSearch
+                /* Scopes the search to THIS club. The prop was declared on
+                   PlayerSearch all along and never passed, so a staff member on
+                   one club's Players tab searched every profile on the platform,
+                   email included. */
+                clubId={resolvedClubId}
+                onPlayerSelect={(player) => {
+                  toast.info(`Selected: ${player.username}`);
+                }}
+                onBanPlayer={(playerId) => {
+                  setBanReason('');
+                  setBanDays('');
+                  setBanTarget(playerId);
+                }}
+                onViewProfile={(playerId) => {
+                  navigate(`/profile/${playerId}`);
+                }}
+              />
+            )}
 
             {/* Sends this agent can still take back. The window, the amount
                 already claimed back and the seconds left are all the
@@ -1401,7 +1427,7 @@ export default function AgentManagementPage() {
                             ten seconds. */}
                           <span
                             className={styles.countdown}
-                            data-tone={tx.seconds_left <= 10 ? 'danger' : 'attention'}
+                            data-tone={tx.seconds_left <= 10 ? 'danger' : 'live'}
                           >
                             {mins}:{String(secs).padStart(2, '0')} Left
                           </span>
@@ -1494,9 +1520,9 @@ export default function AgentManagementPage() {
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {/* HIERARCHY TAB - Visual Tree View */}
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'hierarchy' && clubId && (
+        {activeTab === 'hierarchy' && resolvedClubId && (
           <div className={styles.assignment}>
-            <AgentAssignmentPanel clubId={clubId} />
+            <AgentAssignmentPanel clubId={resolvedClubId} />
           </div>
         )}
 
@@ -1582,7 +1608,7 @@ export default function AgentManagementPage() {
                           </span>
                         </span>
                         <dl className="arena-ops-readings">
-                          <div className="arena-meter" data-tone="attention">
+                          <div className="arena-meter" data-tone="live">
                             <dt>Owed</dt>
                             <dd>{fmtChips(row.owed)}</dd>
                           </div>

@@ -81,3 +81,7 @@ switch, weighs evidence; a thin table size borrows; the HUD layers are recovered
 bettor changes nothing; one rule for every opponent (another id, marked person or Horse, decides the same); only the
 way his read points, and it acts both ways; off is off, tournaments untouched, the same answer on every seed, receipts
 registered; cost at most 3x the option-off decision.
+
+## Off Status
+
+- Off status: booked 2027-01-11. holdemreads20/job/grade.sh; needs its minimum sample, which the window first holds on that date.

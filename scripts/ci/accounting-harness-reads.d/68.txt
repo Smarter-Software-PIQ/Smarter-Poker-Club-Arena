@@ -1,0 +1,14 @@
+scripts/ci/fixtures/addon-after-entry-levels/addon-close.sql
+scripts/ci/fixtures/certification-retirement/qualify-protected-club.py
+scripts/ci/probes/horse-commitment-audit/bootstrap.sql
+scripts/ops/build-bbj-audit-indexes-concurrently.sql
+scripts/qualification/tournament-finish-storm-members.sql
+scripts/verification-harness/horse-adaptive-statistics-expiry-index.py
+supabase/migrations/20261011190747_an_owner_alert_keeps_the_actual_finding.sql
+supabase/migrations/20261012153428_settled_horse_request_payloads_age_out_with_their_history.sql
+supabase/migrations/20261016124818_private_cash_discovery_requires_active_membership.sql
+supabase/migrations/20261024200812_agent_downline_watch_reads_table_metadata.sql
+supabase/migrations/20261027175926_rakeback_batches_honor_the_original_close_deadline.sql
+tests/fixtures/cash-participant-funding/captured-hand-preimages.json
+tests/fixtures/club-weekly-summary/regression.sql
+tests/fixtures/union-weekly-basis/captured-payer-preimages.json

@@ -99,6 +99,8 @@ export interface TableModalsLayerProps {
   isActive?: boolean;
   /** True while this table pane is rendered on screen (including multi-table tiles). */
   tableVisible?: boolean;
+  /** True while hero holds live cards in an ongoing hand (defers break popups until fold or hand end). */
+  heroHasLiveHand?: boolean;
   // Core context
   tableId: string | undefined;
   bombClubId?: string | null;
@@ -495,10 +497,13 @@ export interface TableModalsLayerProps {
     walletBalance: number;
     endsAtMs: number | null;
     timeRemaining: number;
+    isFreeBuy?: boolean;
   };
   /** Optional hoisted add-on break notice from TablePage (avoids duplicate hook subscription). */
   addOnBreakNotice?: ReturnType<typeof useTournamentAddOnBreak>;
   rebuyProcessing: boolean;
+  addOnOpening?: boolean;
+  rebuyOpening?: boolean;
   /** False means unconfirmed; only the service's checked receipt confirms payment. */
   onAddOnAccept: () => Promise<boolean>;
   onAddOnDecline: () => void;
@@ -620,6 +625,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     heroStackPending = false,
     runItTwice,
     isHandInProgress,
+    heroHasLiveHand = false,
     v8Settings,
     userSettings,
     isSoundEnabled,
@@ -790,6 +796,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     // Add-On
     addOnPeriod,
     rebuyProcessing,
+    addOnOpening,
     onAddOnAccept,
     onAddOnDecline,
     onOpenAddOn,
@@ -1608,6 +1615,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           onPlayDiamonds={onPlayDiamonds}
           onTopUpAccount={onTopUpAccount}
           tournamentId={tournamentId ?? null}
+          isFreeBuy={addOnPeriod.isFreeBuy === true}
         />
       )}
 
@@ -1639,7 +1647,9 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           <TournamentBreakScreen
             tableAnchorRef={tableAnchorRef}
             isVisible={
-              (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
+              (tournamentBreak.active || !!addOnBreakNotice) &&
+              (tableVisibleProp ?? isActive) &&
+              !heroHasLiveHand
             }
             addOnNotice={
               addOnBreakNotice
@@ -1650,7 +1660,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
                   }
                 : undefined
             }
-            breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
+            breakTimeRemaining={
+              addOnBreakNotice
+                ? (addOnBreakNotice.totalSeconds ?? 60)
+                : tournamentBreak.timeRemaining
+            }
             /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
                  (Dan 2026-10-25). The phase and the server's end time were set on
                  the page and never handed over, so the screen fell back to its
@@ -1666,6 +1680,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
                  when this table's hand completes and it waits on the field. */
             heroHandLive={isHandInProgress}
             onAddOn={onOpenAddOn}
+            isAddOnSubmitting={Boolean(addOnOpening || rebuyProcessing)}
             breakEndsAtMs={
               addOnBreakNotice ? addOnBreakNotice.endsAtMs : (tournamentBreak.breakEndsAtMs ?? null)
             }

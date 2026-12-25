@@ -1,7 +1,22 @@
-import GameLifetimeAverages from '../components/games/GameLifetimeAverages';
+import GameStanding from '../components/games/GameStanding';
 import PageHelp from '../components/help/PageHelp';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
-import { pendingBonus, PriorBonusPending } from '../services/diamondBonusRecovery';
+import {
+  pendingBonus,
+  clearPendingBonus,
+  PriorBonusPending,
+} from '../services/diamondBonusRecovery';
+import { useSelfHeal, HEAL_RELOAD_AFTER } from '../hooks/useSelfHeal';
+import {
+  mustPlayHold,
+  markAwardUnplayable,
+  clearAwardUnplayable,
+  PLAY_TO_CONTINUE,
+  RESUMING_TITLE,
+  RESUMING_DETAIL,
+  UNREACHABLE_DETAIL,
+  SAVED_DETAIL,
+} from '../utils/diamondSpinsHold';
 import { useAutoSettle, useStandingRefresh } from '../hooks/useAutoSettle';
 import { useRefusedAward } from '../hooks/useRefusedAward';
 import { useBonusBudget } from '../hooks/useBonusBudget';
@@ -55,7 +70,7 @@ import BonusCompletion from '../components/games/BonusCompletion';
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { useIsMounted } from '../hooks/useIsMounted';
@@ -78,7 +93,6 @@ import {
   DiamondBonusService,
   BonusRefusal,
   BonusUnreadable,
-  BONUS_SAVED,
   type BonusStart,
 } from '../services/DiamondBonusService';
 import DiamondGamesService, {
@@ -97,11 +111,14 @@ import {
 } from '../utils/diamondGamesFairness';
 import { compactChips, formatWalletChips, formatWalletDiamonds } from '../utils/format';
 import { crossedMilestone } from '../utils/crashMilestones';
+import { crashRoundPaidItsResult } from '../utils/crashReceipt';
 import SealedPrize from '../components/games/SealedPrize';
-import { sealedChipPrize } from '../utils/sealedChipPrize';
+import SealedGame, { type SealedEntry } from '../components/games/SealedGame';
+import { useSealedEntry } from '../hooks/useSealedEntry';
 import { autoRunVerdict, cycleRunSize, type AutoRun } from '../utils/autoRun';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+import { errorRetryDelayMs } from '../lib/errorBackoff';
 import { triggerHaptic } from '../services/HapticService';
 import FloorFeed from '../components/games/FloorFeed';
 import CrashPointsStrip from '../components/games/CrashPointsStrip';
@@ -187,9 +204,29 @@ const BUY_DIAMONDS = '/marketplace?tab=diamonds';
 export default function DiamondCrashPage() {
   const { user } = useAuthUser();
   const { clubId } = useParams();
-  return <DiamondCrashGame key={`${user?.id ?? ''}:${clubId ?? ''}`} />;
+  const { search } = useLocation();
+  const scope = `${user?.id ?? ''}:${clubId ?? ''}`;
+  // A game won under wheel contract 7 is drawn and paid when it starts and plays
+  // itself out on its own page; every earlier flight is flown below, unchanged.
+  const visit = `${scope}:${new URLSearchParams(search).get('wheelAward') ?? ''}`;
+  const [sealed, setSealed] = useState<{ visit: string; uuid: string; entry: SealedEntry } | null>(
+    null
+  );
+  if (clubId && sealed?.visit === visit)
+    return (
+      <SealedGame
+        key={visit}
+        clubId={clubId}
+        clubUuid={sealed.uuid}
+        game="crash"
+        entry={sealed.entry}
+      />
+    );
+  return (
+    <DiamondCrashGame key={scope} onSealed={(uuid, entry) => setSealed({ visit, uuid, entry })} />
+  );
 }
-function DiamondCrashGame() {
+function DiamondCrashGame({ onSealed }: { onSealed: (uuid: string, entry: SealedEntry) => void }) {
   const { clubId: routeClubId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthUser();
@@ -229,8 +266,10 @@ function DiamondCrashGame() {
   const [settleAttempts, setSettleAttempts] = useState(0);
   // The server answered the saved wager BONUS_SENDS_PER_REQUEST times and this
   // browser could verify none of the answers. It stays saved (money may have
-  // moved) and is sent again on the next visit; on this one nothing more is
-  // sent for it and nothing holds the player.
+  // moved) and nothing more is sent for it from this document. The page mends
+  // it by itself (owner ruling 2026-12-22): it refreshes once, which brings a
+  // newer build and replays the saved wager against its own ticket, and after
+  // that it reads the game until the server's own round answers.
   const [saved, setSaved] = useState(false);
   // The server refused a ticket that could no longer open a round and charged
   // nothing, so the same wager goes again on a fresh ticket - once per press.
@@ -242,6 +281,7 @@ function DiamondCrashGame() {
   const owed = useRef<BonusStart | null>(null);
   const [autoCents, setAutoCents] = useState<number>(0);
   const [round, setRound] = useState<CrashRound | null>(null);
+  useSealedEntry(clubUuid, earned, round, onSealed);
   const [revealedRoundId, setRevealedRoundId] = useState<string | null>(null);
   const [phase, setPhase] = useState<CrashPhase>('idle');
   const [startedAtLocal, setStartedAtLocal] = useState<number | null>(null);
@@ -306,7 +346,9 @@ function DiamondCrashGame() {
   const [starting, setStarting] = useState(false);
   const [cashing, setCashing] = useState(false);
   const [history, setHistory] = useState<CrashRound[]>([]);
-  const [verdict, setVerdict] = useState<CrashFairnessVerdict | null>(null);
+  const [verdict, setVerdict] = useState<
+    (CrashFairnessVerdict & { payoutMatches: boolean }) | null
+  >(null);
   const [verifying, setVerifying] = useState(false);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [autoSize, setAutoSize] = useState<number>(0);
@@ -527,6 +569,9 @@ function DiamondCrashGame() {
       let onBreak = false;
       let readingHistory = false;
       let revision = 0;
+      // Asks in a row that failed. An answer puts the page back on the game's
+      // own pace; an error waits longer each time (lib/errorBackoff).
+      let failedAsks = 0;
       const reconcile = async () => {
         if (!current() || readingHistory || document.hidden) return;
         readingHistory = true;
@@ -577,6 +622,7 @@ function DiamondCrashGame() {
           }
           if (next.round_id !== open.round_id)
             throw new Error('The Crash Response Belongs To A Different Round');
+          failedAsks = 0;
           if (next.status !== 'open') {
             finish(next);
             return;
@@ -597,11 +643,16 @@ function DiamondCrashGame() {
           onBreak = Boolean(next.frozen);
         } catch (err) {
           if (!current()) return;
+          failedAsks += 1;
           markChecking();
           void reconcile();
           reportError(err, 'DiamondCrashPage.tick');
         }
-        if (current()) pollRef.current = setTimeout(tick, onBreak ? BREAK_POLL_MS : POLL_MS);
+        if (current())
+          pollRef.current = setTimeout(
+            tick,
+            errorRetryDelayMs(onBreak ? BREAK_POLL_MS : POLL_MS, failedAsks)
+          );
       };
       pollRef.current = setTimeout(tick, POLL_MS);
     },
@@ -780,11 +831,10 @@ function DiamondCrashGame() {
   };
   const settleRefusalRef = useRef(settleRefusal);
   settleRefusalRef.current = settleRefusal;
-  /** Stop sending a saved wager whose answers will not verify, let the player
-   * go, and read the game again. */
+  /** Stop sending a saved wager whose answers will not verify and read the
+   * game again. The page then mends it by itself: see `saved` above. */
   const keepForNextVisit = () => {
     setSaved(true);
-    toast.info(BONUS_SAVED);
     void earned.refresh();
     if (clubUuid) {
       void loadState(clubUuid).catch((error) => reportError(error, 'DiamondCrashPage.saved'));
@@ -1128,12 +1178,66 @@ function DiamondCrashGame() {
     restarts.current += 1;
     void handleStartRef.current(wager);
   }, [restartOwed, commit, uncertain, starting, open]);
-  // Games paused by the platform come back by themselves after the break.
-  useStandingRefresh(Boolean(state?.frozen) && !open && !starting && !uncertain, () => {
-    void earned.refresh();
-    if (clubUuid)
-      void loadState(clubUuid).catch((error) => reportError(error, 'DiamondCrashPage.break'));
-  });
+  // THE GAME THIS PAGE OWES CANNOT START RIGHT NOW, by the server's own state.
+  // The page says so plainly, lets go of the player, and reads again by itself
+  // until it can (owner ruling 2026-12-22).
+  const cannotReason =
+    !earned.award || phase !== 'idle' || !state
+      ? null
+      : state.frozen
+        ? 'Paused For The Maintenance Break'
+        : !state.available
+          ? 'Crash Is Not Open Right Now'
+          : player && !player.is_member
+            ? 'Join The Club To Play'
+            : player && player.spendable < bonusWalletDebit(budget)
+              ? 'Waiting On Diamonds'
+              : null;
+  // The longest run of failed tries. Past HEAL_RELOAD_AFTER the page refreshes
+  // itself once, and after that says plainly that it cannot reach the game.
+  const releaseHold = useRef<(() => void) | undefined>(undefined);
+  const heal = useSelfHeal(
+    `crash:${routeClubId ?? ''}`,
+    Math.max(
+      loadFailures,
+      quoteFailures,
+      ticketFailures,
+      settleAttempts,
+      earned.failures,
+      saved ? HEAL_RELOAD_AFTER : 0
+    ),
+    () => releaseHold.current?.()
+  );
+  // A paused game comes back by itself: after the break, when the game opens
+  // again, when the connection returns, and when a saved wager is answered.
+  useStandingRefresh(
+    (Boolean(state?.frozen) || Boolean(cannotReason) || saved || heal.unreachable) &&
+      !open &&
+      !starting &&
+      (!uncertain || saved),
+    () => {
+      void earned.refresh();
+      if (clubUuid)
+        void loadState(clubUuid).catch((error) => reportError(error, 'DiamondCrashPage.break'));
+    }
+  );
+  // A wager the page stopped sending is settled by what the server itself
+  // holds: the round it opened is put on the glass, and an award the server
+  // already finished needs nothing more from this browser.
+  const serverRound = state?.open_round;
+  const finishedElsewhere = Boolean(earned.recoveredResult) && !earned.award;
+  useEffect(() => {
+    if (!saved) return;
+    const opened = serverRound && serverRound.status === 'open' ? serverRound : null;
+    if (!opened && !finishedElsewhere) return;
+    const kept = heldStart.current;
+    if (kept) clearPendingBonus(user?.id ?? '', kept);
+    heldStart.current = null;
+    setUncertain(false);
+    setSaved(false);
+    setSettleAttempts(0);
+    if (opened && phase === 'idle') adopt(opened);
+  }, [saved, serverRound, finishedElsewhere, phase, adopt, user?.id]);
 
   const startRun = useCallback(() => {
     if (!autoSize || running || open || starting || earned.required || budget.award) return;
@@ -1256,35 +1360,12 @@ function DiamondCrashGame() {
           clientSeed: r.fairness.client_seed,
           nonce: r.fairness.nonce,
           roll: r.fairness.roll,
-          crashCents: r.fairness.crash_cents,
-          betChips: r.bet_chips,
-          minimumPayoutChips: r.minimum_payout_chips ?? 0,
-          // The floor the round was sealed with. Without it this recomputes the
-          // point at 1.00x and disagrees with the sealed point on about half of
-          // all real rolls, which reads to the player as "Did Not Verify".
-          payoutVersion: r.payout_version,
-          // Contract 7 prices the point from the wheel guarantee that funded it.
-          guaranteeChips: r.wheel_minimum_payout_chips ?? 0,
         });
-        if (r.status === 'cashed' && r.outcome?.cashout_cents) {
-          const prize = await sealedChipPrize({
-            serverSeed: r.fairness.server_seed,
-            clientSeed: r.fairness.client_seed,
-            nonce: r.fairness.nonce,
-            betChips: r.bet_chips,
-            multiplierCents: r.outcome.cashout_cents,
-            roundingStep: r.outcome.cashout_cents,
-          });
-          v.fair =
-            v.fair &&
-            Math.max(prize, r.wheel_minimum_payout_chips ?? 0) === r.outcome.payout_chips &&
-            r.outcome.cashout_cents <= Math.min(r.cap_cents, r.fairness.crash_cents);
-        } else if (r.status === 'crashed') {
-          v.fair = v.fair && r.outcome?.payout_chips === (r.minimum_payout_chips ?? 0);
-        }
+        const paid = await crashRoundPaidItsResult(r);
         if (!live() || busyRef.current || roundRef.current?.round_id !== r.round_id) return;
-        setVerdict(v);
-        if (v.fair) toast.success('This Round Verifies');
+        const checked = { ...v, payoutMatches: paid, fair: v.fair && paid };
+        setVerdict(checked);
+        if (checked.fair) toast.success('This Round Verifies');
         else toast.warning('This Round Did Not Verify. Please Report It');
       } catch (err) {
         reportError(err, 'DiamondCrashPage.verify');
@@ -1297,26 +1378,51 @@ function DiamondCrashGame() {
     [live, toast]
   );
 
-  // The hold is armed only while the game is on screen: the skeleton and the
-  // error screen offer no way to finish a bonus, so they must not hold the
-  // player on a page that cannot progress. The award stays pending server-side
-  // and the wheel reopens it.
-  const releaseGuard = useLiveBonusGuard(
-    !loading &&
-      !loadError &&
-      Boolean(state) &&
-      // A wager kept for the next visit has nothing in flight: it holds nothing.
-      !saved &&
-      // A won game holds the page only while it can actually start: an award
-      // this page cannot start (daily limit, a closed or paused game, a
-      // cooldown) never traps the player on it. Money in flight still holds.
-      ((Boolean(earned.award) && canStart && phase === 'idle' && !refusal.refused) ||
-        starting ||
-        open ||
-        cashing ||
-        uncertain),
-    () => toast.error('Finish Your Bonus Game Before Leaving.')
-  );
+  // A WON GAME IS PLAYED BEFORE THE PLAYER LEAVES (owner ruling 2026-12-22).
+  // The hold is on from the moment the page opens until it knows there is no
+  // game owed: behind the skeleton, while the page reconnects, while a ticket
+  // is dealt, and for as long as the game is unplayed or in flight. It lets go
+  // only when the game cannot start (cannotReason, or an award the server
+  // refused), or when the page has refreshed itself and still cannot reach the
+  // game: a player is never trapped on a game that cannot be played.
+  // Until the award is read, a page opened from the wheel's Play Game holds:
+  // the address names the game it owes. A plain visit holds once it knows.
+  const awardOwed =
+    (Boolean(earned.award) && phase === 'idle') ||
+    (earned.requested && phase === 'idle' && (earned.loading || Boolean(earned.error)));
+  // A wager the page has stopped sending keeps the plate shut, so it cannot
+  // hold the player either: that game cannot be played from this document.
+  const cannotPlay = Boolean(cannotReason) || refusal.refused || saved;
+  const holding = mustPlayHold({
+    inFlight: starting || open || cashing || (uncertain && !saved),
+    owed: awardOwed,
+    cannotPlay,
+    unreachable: heal.unreachable,
+  });
+  const releaseGuard = useLiveBonusGuard(holding, () => toast.error(PLAY_TO_CONTINUE));
+  releaseHold.current = releaseGuard;
+  // The wheel holds its own exits for this award; it reads here whether the
+  // game can be played at all.
+  const awardId = earned.award?.id;
+  useEffect(() => {
+    if (!awardId) return;
+    if (cannotPlay || heal.unreachable) markAwardUnplayable(awardId);
+    else clearAwardUnplayable(awardId);
+  }, [awardId, cannotPlay, heal.unreachable]);
+  const standing =
+    open || starting || cashing
+      ? null
+      : heal.unreachable
+        ? {
+            tone: 'paused' as const,
+            title: 'Cannot Be Reached Right Now',
+            detail: UNREACHABLE_DETAIL,
+          }
+        : cannotReason
+          ? { tone: 'paused' as const, title: cannotReason, detail: SAVED_DETAIL }
+          : uncertain || saved || restartOwed || heal.resuming
+            ? { tone: 'resuming' as const, title: RESUMING_TITLE, detail: RESUMING_DETAIL }
+            : null;
   /* The ending is said once. Only a round that ended while this page watched
      it is announced: one already over when the page opened is history. */
   const endedRoundId = round && round.status !== 'open' ? round.round_id : null;
@@ -1340,7 +1446,9 @@ function DiamondCrashGame() {
   if (loadError || !state) {
     return (
       <div className={`${styles.page} ${styles.fullscreenPage}`} data-flight-cabinet="">
-        <LoadingState message={loadError || 'Reconnecting To Crash'} />
+        <LoadingState
+          message={heal.unreachable ? UNREACHABLE_DETAIL : loadError || 'Reconnecting To Crash'}
+        />
       </div>
     );
   }
@@ -1457,15 +1565,18 @@ function DiamondCrashGame() {
 
   return (
     <div className={`${styles.page} ${styles.fullscreenPage}`} data-flight-cabinet="">
-      <button
-        type="button"
-        className={styles.back}
-        onClick={() => navigate(`/clubs/${routeClubId}/diamond-games`)}
-      >
-        ‹ Diamond Spins
-      </button>
+      {/* No exit is printed while a game is owed or in flight. */}
+      {!holding && (
+        <button
+          type="button"
+          className={styles.back}
+          onClick={() => navigate(`/clubs/${routeClubId}/diamond-games`)}
+        >
+          ‹ Diamond Spins
+        </button>
+      )}
 
-      <DiamondSpinsTabs clubId={routeClubId ?? ''} />
+      {!holding && <DiamondSpinsTabs clubId={routeClubId ?? ''} />}
       <GameConsole
         game="crash"
         collapseSetup
@@ -1490,6 +1601,7 @@ function DiamondCrashGame() {
                 releaseGuard();
                 navigate(to);
               }}
+              held={holding}
             />
           )
         }
@@ -1513,10 +1625,6 @@ function DiamondCrashGame() {
             ]}
           >
             <div>
-              <GameLifetimeAverages
-                clubId={clubUuid}
-                revision={round ? `${round.round_id}:${round.status}` : null}
-              />
               <GamePanel title="How To Play" foot="foot">
                 <p className="sc-copy">
                   Cash Out Before The Crash To Collect Your Chip Prize. Your Confirmed Result Shows
@@ -1602,8 +1710,8 @@ function DiamondCrashGame() {
                       className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--green' : 'sc-ink--red'}`}
                     >
                       {verdict.fair
-                        ? 'Verified: The Hash, The Roll And The Crash Point All Match'
-                        : `Mismatch: Hash ${verdict.hashMatches ? 'Ok' : 'Differs'}, Roll ${verdict.rollMatches ? 'Ok' : 'Differs'}, Crash Point ${verdict.crashMatches ? 'Ok' : 'Differs'}`}
+                        ? 'Verified: The Hash, The Roll And The Payout All Match'
+                        : `Mismatch: Hash ${verdict.hashMatches ? 'Ok' : 'Differs'}, Roll ${verdict.rollMatches ? 'Ok' : 'Differs'}, Payout ${verdict.payoutMatches ? 'Ok' : 'Differs'}`}
                     </p>
                   ) : null}
                 </div>
@@ -1699,7 +1807,7 @@ function DiamondCrashGame() {
           // something a shortage may stand in front of.
           uncertain
             ? {
-                label: saved ? 'Round Saved' : 'Settling',
+                label: saved ? 'Resuming' : 'Settling',
                 onClick: () => undefined,
                 disabled: true,
               }
@@ -1730,14 +1838,17 @@ function DiamondCrashGame() {
                     : runSize
                       ? { label: startLabel, ink: 'gold', onClick: startRun, disabled: !canStart }
                       : {
-                          label: starting || waitSeconds > 0 ? startLabel : 'Spin The Wheel',
-                          'aria-label': startLabel,
+                          // The plate says what it does. It used to read "Spin The
+                          // Wheel" while it started the flight, which on a page
+                          // that holds the player read as a way out.
+                          label: startLabel,
                           ink: 'white',
                           onClick: () => void handleStart(),
                           disabled: !canStart,
                         }
         }
       >
+        {standing && <GameStanding {...standing} />}
         <div className={`${styles.stage} ${styles.crashStage}`} ref={stageRef}>
           <CrashPointsStrip points={floor?.crash_points ?? []} />
           <div className={styles.board}>
@@ -1805,7 +1916,7 @@ function DiamondCrashGame() {
                   ref={readoutWorthRef}
                 >{`Worth ${chipsLabel(liveWorth)} Chips Right Now`}</span>
               ) : saved ? (
-                BONUS_SAVED
+                RESUMING_TITLE
               ) : confirmedBooking && settledRound?.outcome ? (
                 settledRound.status === 'cashed' ? (
                   `${confirmedBooking} · ${chipsLabel(settledRound.outcome.payout_chips)} Chips Paid`

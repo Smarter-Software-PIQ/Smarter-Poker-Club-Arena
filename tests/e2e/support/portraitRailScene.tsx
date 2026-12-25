@@ -67,6 +67,7 @@ export function Review({
   }, []);
   const [armed, setArmed] = useState<'fold' | 'check' | 'call' | 'callAny' | null>(null);
   const action = document.documentElement.dataset.action || 'preflop';
+  const secondBoard = document.documentElement.dataset.secondBoard;
   const spectator = document.documentElement.dataset.spectator === 'true';
   const tournament = document.documentElement.dataset.tournament === 'true';
   const dockCollapsed =
@@ -189,6 +190,7 @@ export function Review({
             data-kill-enabled={
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
             }
+            data-boards={secondBoard ? 2 : undefined}
             data-hero={spectator ? 'false' : 'true'}
             data-hero-action={
               action === 'none' ? 'none' : action === 'active' ? 'active' : 'waiting'
@@ -280,7 +282,37 @@ export function Review({
                   <img className="table-art" src={skin} />
                   <div className="table-surface">
                     <div className="community-area">
-                      <CommunityCards cards={cards} stage="river" playSounds={false} />
+                      {secondBoard === 'runs' ? (
+                        [0, 1].map((boardIndex) => (
+                          <div key={boardIndex} className="community-area__run">
+                            <div className="community-area__run-header">
+                              <span className="community-area__run-badge">
+                                RUN {boardIndex + 1}
+                              </span>
+                            </div>
+                            <CommunityCards
+                              cards={cards}
+                              stage="river"
+                              playSounds={false}
+                              boardIndex={boardIndex}
+                            />
+                          </div>
+                        ))
+                      ) : (
+                        <>
+                          <CommunityCards cards={cards} stage="river" playSounds={false} />
+                          {secondBoard && (
+                            <div className="community-area__board2">
+                              <CommunityCards
+                                cards={cards}
+                                stage="river"
+                                playSounds={false}
+                                boardIndex={1}
+                              />
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
                     <div className="table-brand">
                       <img className="table-brand__logo" src={brandLogo} />

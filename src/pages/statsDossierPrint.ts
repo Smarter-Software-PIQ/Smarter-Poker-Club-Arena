@@ -3,6 +3,8 @@ export async function prepareStatsDossier() {
   await Promise.all([
     import('./stats/RakeTab'),
     import('./stats/OverviewTab'),
+    import('./stats/StatsGameMix'),
+    import('./stats/HandsWonGauge'),
     import('./stats/PerformanceTab'),
     import('./stats/PositionsTab'),
     import('./stats/HandsTab'),

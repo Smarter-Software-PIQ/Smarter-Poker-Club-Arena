@@ -1,5 +1,9 @@
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
+import {
+  CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  compressImageForUpload,
+} from '../utils/compressImageForUpload';
 
 export const CLUB_BANNER_MAX_BYTES = 2 * 1024 * 1024;
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -37,12 +41,16 @@ export async function readClubBanner(clubId: string): Promise<ClubBannerRecord> 
 
 /** Upload once; retaining the returned URL lets a failed save be retried without another upload. */
 export async function uploadClubBannerImage(clubId: string, file: File): Promise<string> {
-  const extension = validateClubBanner(file);
+  const initialExtension = validateClubBanner(file);
+  const prepared = await compressImageForUpload(file, {
+    maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  });
+  const extension = IMAGE_EXTENSIONS[prepared.type] ?? initialExtension;
   // This is the existing permitted club presentation-image namespace. Immutable
   // names prevent replacing an image already served by another tab or club.
   const path = `club-cards/${clubId}-banner-${crypto.randomUUID()}.${extension}`;
-  const { data, error } = await supabase.storage.from('club-assets').upload(path, file, {
-    contentType: file.type,
+  const { data, error } = await supabase.storage.from('club-assets').upload(path, prepared, {
+    contentType: prepared.type || file.type,
     cacheControl: '3600',
     upsert: false,
   });

@@ -123,7 +123,6 @@ describe('Wave 7A: Three.js isolation & TablePage/TableModalsLayer lazyWithRetry
 
     const lazyComponents = [
       'TournamentLobbyModal',
-      'ThrowAnimationContainer',
       'HandDetailModal',
       'MysteryBountyChest',
       'SpinWheel',
@@ -145,6 +144,17 @@ describe('Wave 7A: Three.js isolation & TablePage/TableModalsLayer lazyWithRetry
         new RegExp(`^const\\s+${name}\\s*=\\s*lazyWithRetry\\(`, 'm')
       );
     }
+
+    // Reactions are still split at module scope. A failed cosmetic import
+    // must never use route recovery to replace a connected game.
+    expect(src).toContain(
+      "import { ThrowAnimationContainer } from '../components/table/DeferredThrows'"
+    );
+    expect(src).not.toContain("import('../components/table/ThrowAnimation')");
+    const throws = readRepo('src/components/table/DeferredThrows.tsx');
+    expect(throws).toMatch(/^const loadThrows = \(\) => import\('\.\/ThrowAnimation'\)/m);
+    expect(throws).toContain('importWithRetry(loadThrows)');
+    expect(throws).not.toMatch(/lazyWithRetry\(|hardReload\(|recoverFromStaleChunk\(/);
 
     // Sticky latches preserve first-open retention without eager mount on initial table paint.
     expect(src).toContain('hasOpenedTournamentLobby');

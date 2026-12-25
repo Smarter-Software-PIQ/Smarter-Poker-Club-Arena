@@ -30,6 +30,7 @@ import {
   installMobileAwardJournal,
   certifyMobileAwardJournal,
 } from './support/mobileLiveTableLayout';
+import { TOO_FEW_SEATED, cashTableThinned } from './support/cashTableThinned';
 import {
   devices,
   expect,
@@ -171,7 +172,8 @@ const CASH_PROGRESS_CANDIDATES = 8;
 const PRESENTATION_DEADLINE_MS = 3_000;
 /** Time to read the in-page journal; the accepted window stays PRESENTATION_DEADLINE_MS. */
 const PRESENTATION_READ_SLACK_MS = 10_000;
-const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const;
+const naturalStarts = process.env.E2E_NATURAL_STARTS === 'true';
+const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const;
 
 /**
  * Production was running nothing this case could observe. Not a defect on the
@@ -222,7 +224,7 @@ interface EngineHealth {
   wholeFleetStalled: boolean;
   /** The engine already names them (GameServer `stalledTables`); read them. */
   stalledTables?: { tableId: string; dealable: number; secsIdle: number }[];
-  maintenance?: { active?: boolean; phase?: string | null } | null;
+  maintenance?: { active?: boolean; phase?: string | null; schedule?: unknown } | null;
   equityGovernor?: { scale?: number; p50Ms?: number; p99Ms?: number } | null;
   telemetry?: { avgHandDurationMs?: number; avgHandsPerHour?: number } | null;
   tableLiveness: EngineTableLiveness[];
@@ -795,6 +797,7 @@ async function selectProgressingTournamentTable(
      * a field that is in its add-on period, on a break or about to break.
      */
     hudReader?: BoardReader;
+    naturalStarts?: boolean;
     /** Boards this case already watched to a natural ending. */
     excludeTableIds?: readonly string[];
     /** The case's one fixed deadline; selection may spend only what remains of it. */
@@ -1000,7 +1003,40 @@ async function selectProgressingTournamentTable(
 
   // A publisher can finish while natural tournament tables are still resuming.
   // Wait only for the same live-table prerequisites, before freezing identities.
-  const readinessPollBudgetMs = pollBudgetMs();
+  // A full, explicitly pinned observation may reach the lobby a few minutes
+  // before the last seat fills. Admit one real listing on the first selection
+  // only. Its schedule cannot establish liveness or extend a stalled board.
+  const leadMs =
+    options.naturalStarts &&
+    options.boardReader &&
+    gameFormat !== 'mtt' &&
+    !excluded.size &&
+    !baselines.length &&
+    classifyMissingTournamentSubject({
+      rows: lastScopedHealth.tableLiveness,
+      gameFormat,
+      clubIds: [CLUB_ID, UNION_ID],
+      minimumStableSeats,
+      maxGameplaySilenceMs: MAX_GAMEPLAY_SILENCE_MS,
+    }).verdict !== 'stalled'
+      ? await options.boardReader.nextStartLeadMs(
+          gameFormat,
+          [CLUB_ID, UNION_ID],
+          lastScopedHealth.maintenance?.schedule,
+          pollBudgetMs()
+        )
+      : 0;
+  const originalTimeout = testInfo.timeout;
+  const admissionAt = Date.now();
+  if (leadMs > 0) {
+    testInfo.setTimeout(originalTimeout + leadMs);
+    options.deadline += leadMs;
+    await testInfo.attach(`${gameFormat}-natural-start-admission`, {
+      body: JSON.stringify({ admissionAt, leadMs }),
+      contentType: 'application/json',
+    });
+  }
+  const readinessPollBudgetMs = pollBudgetMs() + leadMs;
   const readinessReadDeadline = Math.min(
     options.deadline,
     Date.now() + Math.max(1, readinessPollBudgetMs - 1_000)
@@ -1032,7 +1068,7 @@ async function selectProgressingTournamentTable(
                 ? ' whose tournament can yield an eligible natural HUD clock (running, not on a break, ' +
                   'not in its add-on period, not accelerated, next levels playable)'
                 : '') +
-              ` inside ${CAUSAL_HAND_TIMEOUT_MS}ms` +
+              ` inside ${readinessPollBudgetMs}ms` +
               (excluded.size
                 ? ` (${excluded.size} board(s) already ended naturally this case)`
                 : ''),
@@ -1102,11 +1138,17 @@ async function selectProgressingTournamentTable(
           ? ', and none whose tournament can yield an eligible natural HUD clock (running, not on ' +
             'a break, not in its add-on period, not accelerated, next levels playable)'
           : '') +
-        `, inside ${CAUSAL_HAND_TIMEOUT_MS}ms`,
+        `, inside ${readinessPollBudgetMs}ms`,
       evidence
     );
   }
 
+  if (leadMs > 0) {
+    // An earlier board must not donate unused admission time to gameplay.
+    const used = Math.min(leadMs, Math.max(0, Date.now() - admissionAt));
+    options.deadline -= leadMs - used;
+    testInfo.setTimeout(originalTimeout + used);
+  }
   let after = before;
   let beforeTable: EngineTableLiveness | null = null;
   let afterTable: EngineTableLiveness | null = null;
@@ -1117,6 +1159,8 @@ async function selectProgressingTournamentTable(
   // All chained reads share an inner deadline. Leave the poll time to receive
   // their settled outcome; never launch a fresh 15s request at its boundary.
   const progressReadDeadline = progressDeadline - 1_000;
+  const initiallyExcluded = excluded.size;
+  const progressIntervals = [2_000, 3_000, 5_000, 5_000] as const;
   const selection = {
     baselines,
     facts: options.boardReader
@@ -1209,7 +1253,7 @@ async function selectProgressingTournamentTable(
         },
         {
           timeout: Math.max(1, progressDeadline - Date.now()),
-          intervals: [2_000, 3_000, 5_000, 5_000],
+          intervals: [...progressIntervals],
           message:
             `none of ${baselines.length} already-running ${gameFormat.toUpperCase()} tables ` +
             `started their next hand inside ${CAUSAL_HAND_TIMEOUT_MS}ms`,
@@ -1218,6 +1262,29 @@ async function selectProgressingTournamentTable(
       .toBe(true);
   } catch (error) {
     operationalPollFailure.rethrowIfPresent();
+    // A heads-up SNG can end on the very first hand. Keep looking for a
+    // replacement until the poll cannot fit another interval. Only a proven
+    // ending in THIS poll and empty rediscovery may request the independent
+    // catalogue check. No running, paused or failed board can be excused.
+    if (
+      Date.now() + progressIntervals.at(-1)! >= progressDeadline &&
+      excluded.size > initiallyExcluded &&
+      !selection.baselines.length &&
+      !selection.failed.size &&
+      !selection.retired.size &&
+      lastScopedHealth.tableLiveness.length === 0 &&
+      before.tableLiveness.length === 0
+    ) {
+      throw new AbsentCertifiableSubject(
+        `Every admitted ${gameFormat.toUpperCase()} board ended before navigation and no replacement appeared`,
+        {
+          gameFormat,
+          boardsEndedBeforeNavigation: [...excluded].slice(initiallyExcluded),
+          lastScopedHealth,
+          lastCandidateHealth: before,
+        }
+      );
+    }
     throw error;
   } finally {
     if (pausedCandidates.length)
@@ -1480,14 +1547,16 @@ async function observeTournamentBoard(
     tag: string;
   }
 ): Promise<void> {
-  const { caseStartedAt, observationDeadline, boardReader, hudReader, watched, tag } = clock;
+  const { caseStartedAt, boardReader, hudReader, watched, tag } = clock;
   let hudClock: HudClock | undefined;
   const selected = await selectProgressingTournamentTable(request, gameFormat, testInfo, {
     boardReader,
     hudReader,
     excludeTableIds: watched,
-    deadline: observationDeadline,
+    deadline: clock.observationDeadline,
+    naturalStarts,
   });
+  const observationDeadline = caseStartedAt + testInfo.timeout;
   const { candidate, evidence } = selected;
   watched.push(candidate.id);
   if (hudReader)
@@ -2643,6 +2712,12 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     });
   }
 
+  // Observe short, scarce boards first. Neither a four-phone sweep nor
+  // waiting for a natural MTT level should consume a heads-up game's lifetime.
+  const [sng, spin, mtt] = TOURNAMENT_FORMATS;
+  registerTournament(sng);
+  if (!naturalStarts) registerTournament(spin);
+
   // A phone's screen and viewport must agree before the table captures its
   // stable 600px canvas. Resizing a fixed iPhone screen mid-table fabricated
   // a different scale and stale height at 430px; it was not that phone.
@@ -2715,6 +2790,20 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           while (remaining.length) {
             const { candidate } = takeNextLayoutCandidate(remaining, capacities)!;
             opened.add(candidate.id);
+            // An exact-id read projects the engine registry, not a sample.
+            // After another table's hand the candidate can have zero seats
+            // or have left the registry entirely. An omitted/invalid array
+            // still fails in readEngineHealth. Neither case earns coverage.
+            const fresh = await readEngineHealth(request, { candidateTableIds: [candidate.id] });
+            const current = fresh.tableLiveness.find((entry) => entry.tableId === candidate.id);
+            if (fresh.tableLiveness.length === 0 || current?.seated === 0) {
+              const reason = current ? 'empty' : 'unregistered';
+              await testInfo.attach(`${phoneWidth}px-${reason}-before-open-${candidate.id}`, {
+                contentType: 'application/json',
+                body: JSON.stringify({ tableId: candidate.id, reason, seated: current?.seated }),
+              });
+              continue;
+            }
             const table = page.locator('.table-page:visible').first();
             const lobbySource = selected.tables.find((t) => t.candidate.id === candidate.id);
             const useClick =
@@ -2842,10 +2931,28 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
                 }
               }
               await expect(table.locator('.seat__avatar-img')).not.toHaveCount(0);
-              await certifyMobileLiveTableLayout(page, testInfo, {
-                requireAvatarGrowth: true,
-                spectator: true,
-              });
+              try {
+                await certifyMobileLiveTableLayout(page, testInfo, {
+                  requireAvatarGrowth: true,
+                  spectator: true,
+                });
+              } catch (error) {
+                // Players left while it was open: support/cashTableThinned.ts.
+                if (!(error instanceof Error) || !error.message.includes(TOO_FEW_SEATED))
+                  throw error;
+                const after = await readEngineHealth(request, {
+                  candidateTableIds: [candidate.id],
+                });
+                const seated = after.tableLiveness.find(
+                  (entry) => entry.tableId === candidate.id
+                )?.seated;
+                if (!cashTableThinned(error, seated)) throw error;
+                await testInfo.attach(`${phoneWidth}px-thinned-after-open-${candidate.id}`, {
+                  contentType: 'application/json',
+                  body: JSON.stringify({ tableId: candidate.id, capacity, seated }),
+                });
+                continue;
+              }
               capacities.add(capacity);
               if (capacities.size === 2) break;
             } finally {
@@ -2946,7 +3053,9 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
     });
   }
 
-  for (const gameFormat of TOURNAMENT_FORMATS) {
+  if (!naturalStarts) registerTournament(mtt);
+
+  function registerTournament(gameFormat: (typeof TOURNAMENT_FORMATS)[number]) {
     test(`an already-running ${gameFormat.toUpperCase()} table stays realtime and recovers one owner`, async ({
       page,
       request,
@@ -3629,6 +3738,12 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       ).toBe(0);
     }
   });
+
+  // Explicit natural starts can be farther apart than the entire admission
+  // allowance. Use the required phone and cash cases between them. Leave
+  // the variable blind-level observation until both starts have been seen.
+  if (naturalStarts) registerTournament(spin);
+  if (naturalStarts) registerTournament(mtt);
 });
 
 // Explicit, bounded spectator observation; it never creates hands or sends social input.

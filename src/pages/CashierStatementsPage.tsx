@@ -268,10 +268,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
   const [rangeProblem, setRangeProblem] = useState<keyof typeof RANGE_PROBLEM_WORD | null>(null);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = usePlayerPreference<StatementFilters>(
-    'CashierStatementsPage:filters',
-    EMPTY_STATEMENT_FILTERS
-  );
+  const [filters, setFilters] = useState<StatementFilters>(EMPTY_STATEMENT_FILTERS);
   const [draft, setDraft] = useState<StatementFilters>(filters);
   const committedFiltersKey = JSON.stringify(filters);
   useEffect(() => {
@@ -622,11 +619,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Entry Type</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.operation}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, operation: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.operation) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, operation: '' }));
+                          }
+                        }}
                         placeholder="For Example Agent Wallet Send"
                         aria-label="Filter By Entry Type"
                       />
@@ -635,11 +641,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Counterparty</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.counterparty}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, counterparty: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.counterparty) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, counterparty: '' }));
+                          }
+                        }}
                         placeholder="Name Or Member ID"
                         aria-label="Filter By Counterparty"
                       />
@@ -648,11 +663,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Exact Reference</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.reference}
                         maxLength={128}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, reference: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.reference) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, reference: '' }));
+                          }
+                        }}
                         placeholder="Reference, Operation Or Ledger ID"
                         aria-label="Filter By Exact Reference"
                       />
@@ -872,7 +896,8 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                           </button>
                           <div className={styles.entryRef}>
                             <span className={styles.refShort}>
-                              Ref {entry.reference.id.slice(0, 8).toUpperCase()}
+                              {/* Two records of one minute can share their first eight characters. */}
+                              {`Ref ${entry.reference.id.slice(0, 8).toUpperCase()}-${entry.reference.id.slice(-4).toUpperCase()}`}
                             </span>
                             <button
                               type="button"

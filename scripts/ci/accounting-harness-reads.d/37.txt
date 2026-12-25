@@ -1,0 +1,7 @@
+scripts/ci/fixtures/f06-movement-admission/current-movement-receipt.json
+scripts/ci/fixtures/weekly-linked-window-proof/migration-template.sql.in
+supabase/migrations/20261003080431_players_errors_reach_a_first_party_sink.sql
+supabase/migrations/20261019143456_member_statistics_net_reads_tournament_money.sql
+supabase/migrations/20261027150946_tournament_park_grace_survives_manager_custody_changes.sql
+tests/fixtures/cashier-deleted-accounts/custody.sql
+tests/fixtures/club-data-pacific/cash-source-preimages.json

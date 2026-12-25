@@ -35,6 +35,7 @@
  */
 import type { Card } from '../types.js';
 import { scoreOmahaHiPartial } from './HorseEval.js';
+import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 export type OmahaShownTurnClass = 'two_pair_plus' | 'one_pair' | 'nut_combo_draw';
 
@@ -167,7 +168,8 @@ export function omahaShownJoint(
   const m = unseen.length;
   const n = hole.length;
   if (m < n * (2 + A + B) + 1 || m > 48) return null;
-  const rnd = stream(seedOf(hole, board, dead ?? []));
+  const seed = seedOf(hole, board, dead ?? []);
+  const rnd = stream(seed);
   // pool ranked by strength on the current board
   const P = OMAHA_SHOWN_POOL;
   const cards = new Int8Array(P * n);
@@ -197,11 +199,18 @@ export function omahaShownJoint(
   const fieldCount = Array.from({ length: others }, (_, f) =>
     regionCount(f < A ? always[f] : behindShare)
   );
-  const walks = Array.from({ length: others + 2 }, () => rnd());
+  // The bettor's two walks (value region, other holdings). Every other player draws from his own seeded
+  // stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
+  const walks = [rnd(), rnd()];
+  const fieldDraws = omahaFieldDraws('shown', seed, others, A);
   const used = new Uint8Array(m);
   const draw = (w: number, from: number, count: number): number => {
-    const i = Math.floor(walks[w] * count);
+    const at = walks[w];
     walks[w] = (walks[w] + WALK) % 1;
+    return pickAt(at, from, count);
+  };
+  const pickAt = (at: number, from: number, count: number): number => {
+    const i = Math.floor(at * count);
     for (let t = 0; t < Math.min(count, 256); t++) {
       const p = order[from + ((i + t) % count)];
       let ok = true;
@@ -235,6 +244,7 @@ export function omahaShownJoint(
     const hero = scoreOmahaHiPartial(hole, full);
     for (let s = 0; s < sets; s++) {
       const isValue = s % 2 === 0;
+      fieldDraws.next(walks[isValue ? 0 : 1], isValue);
       const p = isValue ? draw(0, 0, vc) : draw(1, vc, P - vc);
       if (p < 0) continue;
       mark(p, 1);
@@ -242,7 +252,7 @@ export function omahaShownJoint(
       let whole = true;
       let k = 0;
       for (; k < others; k++) {
-        const g = draw(2 + k, 0, fieldCount[k]);
+        const g = pickAt(fieldDraws.unit[k], 0, fieldCount[k]);
         if (g < 0) {
           whole = false;
           break;

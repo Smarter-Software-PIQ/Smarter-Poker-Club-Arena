@@ -2,6 +2,43 @@
   "version": 1,
   "about": "Production-only browser specs (run only by post-deploy-e2e.yml, never before merge) and the pre-merge guards of each contract they assert. scripts/ci/production-spec-guards.mjs reads this; tests/production-only-specs-have-pre-merge-guards.law.test.ts keeps it true.",
   "specs": {
+    "tests/e2e/club-lobby.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "The production lobby certificate requires every case exactly once including both tutorial sizes",
+          "sources": ["scripts/ci/lobby-certificate-coverage.mjs"],
+          "guards": ["tests/unit/lobbyCertificateCoverage.test.ts"]
+        },
+        {
+          "asserts": "The menu and promotions open the selected web app guide without consuming admission",
+          "sources": [
+            "src/components/navigation/InstallGuideButtons.tsx",
+            "src/components/navigation/InstallGuideButtons.module.css",
+            "src/components/navigation/HamburgerMenu.tsx",
+            "src/components/navigation/PokerTutorial.tsx",
+            "src/lib/pokerTutorial.ts",
+            "src/pages/PromotionsPage.tsx"
+          ],
+          "guards": ["tests/unit/pokerTutorial.test.tsx", "tests/unit/hamburgerMenuLaw.test.ts"]
+        },
+        {
+          "asserts": "Watch Tutorial replays without admission, and the lobby opens the current club's promotions",
+          "sources": [
+            "src/components/navigation/HamburgerMenu.tsx",
+            "src/components/navigation/PokerTutorial.tsx",
+            "src/components/home/PendingInviteForward.tsx",
+            "src/lib/promptLane.ts",
+            "src/lib/pokerTutorial.ts",
+            "src/pages/ClubHomePage.tsx"
+          ],
+          "guards": [
+            "tests/unit/pokerTutorial.test.tsx",
+            "tests/unit/hamburgerMenuLaw.test.ts",
+            "tests/trivia-live-banner-and-club-freeroll.test.tsx"
+          ]
+        }
+      ]
+    },
     "tests/e2e/production-customization-realtime.spec.ts": {
       "contracts": [
         {
@@ -33,7 +70,7 @@
           ]
         },
         {
-          "asserts": "Only an awarded hero gets the showdown celebration (win sound and particles), chops included; the confetti shower needs a 25 BB award",
+          "asserts": "Only an awarded hero gets the showdown celebration (win sound and particles), chops included; the confetti shower needs 25 BB of profit beyond the hero's own chips",
           "sources": [
             "src/pages/TablePage.tsx",
             "src/utils/winningCardTiming.ts",
@@ -52,11 +89,25 @@
             "src/components/table/SeatSlot.css",
             "src/components/table/SeatSlot.tsx",
             "src/hooks/useDesktopTableFit.ts",
-            "tests/e2e/support/desktopLiveTableLayout.ts"
+            "tests/e2e/support/desktopLiveTableLayout.ts",
+            "tests/e2e/support/livePortraitSources.ts"
           ],
           "guards": [
             "tests/e2e/table-proportions.spec.ts",
+            "tests/e2e/mobile-lobby-chrome.spec.ts",
             "tests/desktop-live-table-layout-after-every-publish.law.test.ts"
+          ]
+        }
+      ]
+    },
+    "tests/e2e/production-club-members.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "Account roster filter, sort, columns and virtual return position persist across Player Record navigation and a cache-empty second device while typed search resets to empty on page leave",
+          "sources": ["src/lib/rosterWorkspace.ts", "src/pages/ClubMembersPage.tsx"],
+          "guards": [
+            "tests/unit/rosterWorkspaceAccount.test.ts",
+            "tests/typed-search-resets-on-page-leave.law.test.tsx"
           ]
         }
       ]
@@ -65,7 +116,6 @@
   "unmapped": [
     "tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts",
     "tests/e2e/club-data-deep.spec.ts",
-    "tests/e2e/club-lobby.spec.ts",
     "tests/e2e/daily-challenges-accessibility-responsive.spec.ts",
     "tests/e2e/daily-missions-database-settlement.spec.ts",
     "tests/e2e/diamond-arena-route.spec.ts",
@@ -78,7 +128,6 @@
     "tests/e2e/production-cashier-statements.spec.ts",
     "tests/e2e/production-cashier.spec.ts",
     "tests/e2e/production-club-channel-lifecycle.spec.ts",
-    "tests/e2e/production-club-members.spec.ts",
     "tests/e2e/production-csp-violations.spec.ts",
     "tests/e2e/production-customization-commerce.spec.ts",
     "tests/e2e/production-daily-missions.spec.ts",

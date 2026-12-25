@@ -75,7 +75,14 @@ src/benchmark/RemainingVariantPolicyLeague.ts
 src/benchmark/RemainingVariantReferenceSpots.ts
 src/benchmark/ReplayArmReceipts.ts
 src/benchmark/ReplayBountyAsOf.ts
+src/benchmark/ReplayObserverMemory.ts
+src/benchmark/ReplayMemoryArm.ts
+src/benchmark/ReplayLiveDecisionInputs.ts
+src/benchmark/ReplayEarlyLookState.ts
 src/benchmark/ReplayOpponentMemory.ts
+src/benchmark/ReplayStyleEvidenceArms.ts
+src/benchmark/ReplayEntryReadFloor.ts
+src/benchmark/ReplayOneOpponentMemory.ts
 src/benchmark/RiverBluffLiveReport.ts
 src/benchmark/RiverValueDefenseLeague.ts
 src/benchmark/StyleReadLeagueField.ts
@@ -121,6 +128,7 @@ src/scripts/riverBluffSkillLeague.ts
 src/scripts/riverValueDefenseLeague.ts
 src/scripts/styleReadLeague.ts
 src/scripts/styleShiftReleaseLeague.ts
+src/scripts/floorPfrReadOpponentLeague.ts
 src/testHelpers
 src/testHelpers/**
 src/benchmark/GtoV31DensityPreflight.ts

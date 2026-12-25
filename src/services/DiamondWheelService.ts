@@ -3,13 +3,20 @@
  * Legacy RPCs remain exclusively for inactive hosts and old-request recovery. */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import {
   assertWheelAward,
   assertWheelCardPick,
   assertWheelUpgradeTable,
 } from '../utils/wheelAward';
 
-export type WheelContractVersion = 2 | 3 | 4 | 5 | 6;
+function safeInvalidateOwnProfile(userId?: string): void {
+  if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+    ownProfileMod.invalidateOwnProfileCache(userId);
+  }
+}
+
+export type WheelContractVersion = 2 | 3 | 4 | 5 | 6 | 7;
 export type WheelDrawDomain =
   | 'wheel-v2'
   | 'wheel-v2-upgrade'
@@ -20,7 +27,9 @@ export type WheelDrawDomain =
   | 'wheel-v5'
   | 'wheel-v5-upgrade'
   | 'wheel-v6'
-  | 'wheel-v6-upgrade';
+  | 'wheel-v6-upgrade'
+  | 'wheel-v7'
+  | 'wheel-v7-upgrade';
 export const WHEEL_DRAW_DOMAINS: readonly WheelDrawDomain[] = [
   'wheel-v2',
   'wheel-v2-upgrade',
@@ -32,6 +41,8 @@ export const WHEEL_DRAW_DOMAINS: readonly WheelDrawDomain[] = [
   'wheel-v5-upgrade',
   'wheel-v6',
   'wheel-v6-upgrade',
+  'wheel-v7',
+  'wheel-v7-upgrade',
 ];
 
 /** Legacy receipts retain their original kind; new tables never include an empty prize. */
@@ -166,6 +177,14 @@ export interface WheelState {
   min_entry?: number;
   max_entry?: number;
   max_funded_entry?: number;
+  /** Contract 7 takes entries in steps of this many diamonds (2). Absent before it. */
+  entry_step?: number;
+  /**
+   * The multiple this wheel may promise out loud, in hundredths (5000 is 50x), and
+   * only while the server would really seal every game at it on this entry.
+   * Null or absent: nothing is promised here, and the game shows its own top prize.
+   */
+  headline_cents?: number | null;
   welcome?: { available: boolean; entry_diamonds: number };
   /** Every bonus game won and not yet played, oldest first. Empty on an older server. */
   pending_awards?: WheelBonusAward[];
@@ -305,6 +324,12 @@ export interface WheelFairness {
    * keeps the base weights, so the odds a player is shown never move.
    */
   weights?: number[];
+  /**
+   * Contract 7: the server drew this spin again from its own stored seeds before
+   * it answered. No weight, roll or chance is ever sent (owner ruling 2026-12-22:
+   * the odds are "internal use only"), so this and the seed's hash are the check.
+   */
+  checked?: boolean;
 }
 
 /**
@@ -653,7 +678,9 @@ function normaliseAutoRun(raw: unknown): WheelAutoRun | null {
 
 /** Only explicitly supported contracts: an unreadable version is never guessed at. */
 function contractVersion(raw: unknown): WheelContractVersion | undefined {
-  return raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 ? raw : undefined;
+  return raw === 2 || raw === 3 || raw === 4 || raw === 5 || raw === 6 || raw === 7
+    ? raw
+    : undefined;
 }
 
 function normaliseState(raw: Record<string, unknown>): WheelState {
@@ -673,6 +700,8 @@ function normaliseState(raw: Record<string, unknown>): WheelState {
     min_entry: num(raw.min_entry),
     max_entry: num(raw.max_entry),
     max_funded_entry: raw.max_funded_entry == null ? undefined : num(raw.max_funded_entry),
+    ...(raw.entry_step == null ? {} : { entry_step: num(raw.entry_step) }),
+    ...(raw.headline_cents === undefined ? {} : { headline_cents: numOrNull(raw.headline_cents) }),
     welcome:
       raw.welcome && typeof raw.welcome === 'object'
         ? {
@@ -770,6 +799,7 @@ function normaliseFairness(fairness: Record<string, unknown>): WheelFairness {
       : [],
     // Contract 4 only. `previous` is deliberately null on a first spin, which is
     // not the same as an older server never having sent the field at all.
+    ...(fairness.checked === true ? { checked: true } : {}),
     ...(Array.isArray(fairness.weights)
       ? { weights: (fairness.weights as unknown[]).map(num) }
       : {}),
@@ -1032,6 +1062,7 @@ const DiamondWheelService = {
       throw new Error(data?.error || 'Your Prize Is Still Reserved');
     if (typeof data.chips !== 'string' || !/^\d+(?:\.\d+)?$/.test(data.chips))
       throw new Error('The Paid Chip Amount Could Not Be Read');
+    safeInvalidateOwnProfile();
     return data.chips;
   },
   /** An explicit inactive contract permits legacy play; an unreadable one never does. */
@@ -1057,7 +1088,14 @@ const DiamondWheelService = {
         (state.min_entry === 25 && state.max_entry === 2500) ||
         (state.min_entry === 1 &&
           Number.isSafeInteger(state.max_entry) &&
-          (state.max_entry ?? -1) >= 0)
+          (state.max_entry ?? -1) >= 0) ||
+        // Contract 7 takes even entries, where 1.5x of the entry is a whole cent.
+        (state.contract_version === 7 &&
+          state.min_entry === 2 &&
+          state.entry_step === 2 &&
+          Number.isSafeInteger(state.max_entry) &&
+          (state.max_entry ?? -1) >= 0 &&
+          state.max_entry! % 2 === 0)
       ) ||
       state.segments.length !== 12 ||
       state.segments.some((s) => s.kind === 'nothing')
@@ -1069,7 +1107,9 @@ const DiamondWheelService = {
       assertWheelUpgradeTable(
         state.upgrade_segments,
         entryDiamonds,
-        state.config.diamonds_per_chip
+        state.config.diamonds_per_chip,
+        // No contract's odds have to be there: a table without them is judged by its prizes.
+        state.contract_version >= 7 || !state.upgrade_segments?.some((s) => s.weight > 0)
       );
     }
     return state;
@@ -1085,11 +1125,14 @@ const DiamondWheelService = {
     ticketId: string | null;
   }): Promise<WheelSpinResult> {
     const data = await sendSpin(
-      input.mode === 'paid' && input.contractVersion === 6
-        ? 'fn_wheel_spin_v6'
-        : input.mode === 'paid' && input.contractVersion === 5
-          ? 'fn_wheel_spin_v5'
-          : 'fn_wheel_spin_v2',
+      // From contract 7 paid, welcome and bonus spins all play the one wheel.
+      input.contractVersion === 7
+        ? 'fn_wheel_spin_v7'
+        : input.mode === 'paid' && input.contractVersion === 6
+          ? 'fn_wheel_spin_v6'
+          : input.mode === 'paid' && input.contractVersion === 5
+            ? 'fn_wheel_spin_v5'
+            : 'fn_wheel_spin_v2',
       {
         p_club_id: input.clubId,
         p_commit_id: input.commitId,
@@ -1104,6 +1147,7 @@ const DiamondWheelService = {
       const result = parseWheelSpinReceipt(data);
       if (result.ok && contractVersion(result.contract_version) === undefined)
         throw new Error('The Diamond Spins Receipt Version Could Not Be Confirmed');
+      if (result.ok) safeInvalidateOwnProfile();
       return result;
     });
   },
@@ -1195,6 +1239,7 @@ const DiamondWheelService = {
       return { ok: false, error: typeof raw.error === 'string' ? raw.error : CARD_NOT_PICKED };
     const pick = normaliseCardPick(raw);
     assertWheelCardPick(pick, awardId, card);
+    safeInvalidateOwnProfile();
     return { ok: true, pick };
   },
 
@@ -1260,7 +1305,9 @@ const DiamondWheelService = {
       ) {
         throw new Error('Bonus Spin Receipt Could Not Be Confirmed. Retry The Same Spin');
       }
-      return parseWheelSpinReceipt(data);
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
     });
   },
 
@@ -1295,20 +1342,35 @@ const DiamondWheelService = {
       { p_club_id: clubId, p_commit_id: commitId, p_client_seed: clientSeed },
       commitId
     );
-    return verifiedSpin(() => parseWheelSpinReceipt(data));
+    return verifiedSpin(() => {
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
+    });
   },
 
-  async history(clubId: string, limit = 25): Promise<WheelSpinResult[]> {
+  /** Every spin that can be read. One that cannot must not hide the others: given
+   * `onUnread` it is handed over there and left out, and the page says so. */
+  async history(
+    clubId: string,
+    limit = 25,
+    onUnread?: (error: unknown) => void
+  ): Promise<WheelSpinResult[]> {
     const { data, error } = await supabase.rpc('fn_wheel_history', {
       p_club_id: clubId,
       p_limit: limit,
     });
     if (error) throw error;
-    return Array.isArray(data)
-      ? (data as Record<string, unknown>[]).map((raw) =>
-          raw.contract_version == null ? normaliseSpin(raw) : parseWheelSpinReceipt(raw)
-        )
-      : [];
+    const spins: WheelSpinResult[] = [];
+    for (const raw of Array.isArray(data) ? (data as Record<string, unknown>[]) : [])
+      try {
+        spins.push(raw.contract_version == null ? normaliseSpin(raw) : parseWheelSpinReceipt(raw));
+      } catch (unread) {
+        if (!onUnread) throw unread;
+        // One code for a receipt this page cannot read, wherever it is met.
+        onUnread(new WheelReceiptUnverified(unread));
+      }
+    return spins;
   },
 
   /** The welcome spin: whether this member still has theirs, and the table it pays from. */
@@ -1333,7 +1395,11 @@ const DiamondWheelService = {
       { p_club_id: clubId, p_commit_id: commitId, p_client_seed: clientSeed },
       commitId
     );
-    return verifiedSpin(() => parseWheelSpinReceipt(data));
+    return verifiedSpin(() => {
+      const parsed = parseWheelSpinReceipt(data);
+      if (parsed.ok) safeInvalidateOwnProfile();
+      return parsed;
+    });
   },
 
   /** The operator's switch, budget and window for the welcome spin. The RPC decides who may. */

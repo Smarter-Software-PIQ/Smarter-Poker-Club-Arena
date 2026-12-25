@@ -1,0 +1,9 @@
+scripts/ci/fixtures/backed-payout-scan/seat-income-native.py
+scripts/ci/fixtures/weekly-completion-receipts/scope-before.sql
+scripts/qualification/ci-accounting-inputs.json
+scripts/qualification/fixtures/spin-receipt-lane/authority.json
+supabase/migrations/20260908220604_bind_cashout_requests_to_seat_occupancy.sql
+supabase/migrations/20261002065156_welcome_certification_retires_idle_schedule_spawns.sql
+supabase/migrations/20261107191221_validate_satellite_schedule_on_target_binding.sql
+supabase/migrations/20261110214347_retained_hand_resume_returns_original_accepted_roster.sql
+tests/fixtures/union-pnl-inventory/seed.sql

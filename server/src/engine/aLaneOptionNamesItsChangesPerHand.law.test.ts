@@ -401,7 +401,6 @@ const REGISTERED_ON_CAPABLE_BEFORE_PER_HAND_RECEIPTS: readonly string[] = Object
   'icmBustPaysPlace',
   'lightningEarlyFoldNeedsFoldThrough',
   'lightningStyleReadSeparate',
-  'lightningVpipFloorLimpOnly',
   'limpReraiseIsoRead',
   'nashCallVsJam',
   'omahaAcesReraiseIsMeasured',

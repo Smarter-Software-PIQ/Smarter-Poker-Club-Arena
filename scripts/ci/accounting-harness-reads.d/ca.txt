@@ -1,0 +1,14 @@
+scripts/ci/fixtures/member-stats-chicago/functions-before.json
+scripts/ci/probes/mtt-format-read-projections-native.sql
+scripts/ci/test-agent-wallet-club-journal-postgres.py
+scripts/ci/test-bounty-only-final-two-watch-real-misses.py
+scripts/ci/test-cashier-browser-recoveries-postgres.py
+scripts/dev/fixtures/departure-waitlist-functions.sql
+supabase/migrations/20260825410000_mystery_bounty_chest_inventory.sql
+supabase/migrations/20261006140948_cashout_escrow_balances_with_its_own_ledger_leg.sql
+supabase/migrations/20261015022628_cashier_conservation_covers_members_who_joined_after_the_bas.sql
+supabase/migrations/20261031224551_mystery_award_pages_have_a_stable_identity_order.sql
+tests/fixtures/messenger-private-accounting/messenger-private-weekly-summary-regression.sql
+tests/fixtures/scope-weekly-accounting/authority-preimage.sql
+tests/fixtures/stats-game-mode/assertions.sql
+tests/fixtures/union-weekly-basis/rakeback-cost-predecessors.sql

@@ -1,0 +1,6 @@
+scripts/ci/fixtures/commission-agent-wallet/triggers.sql
+scripts/ci/fixtures/profile-account/setup.sql
+supabase/accounting/weekly-v3/components/20260914164700_cashier_cashout_documents_share_the_existing_invoice_authority.sql
+supabase/accounting/weekly-v3/components/20260915140000_correction_writer_retains_exact_request_and_journal_intent.sql
+supabase/migrations/20260908043100_table_leases_and_hand_commits_have_generations.sql
+tests/fixtures/union-provider-preimages-20260917/direct-intake-installed.sql

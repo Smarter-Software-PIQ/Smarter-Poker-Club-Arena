@@ -18,6 +18,11 @@ import type { HorseDecisionWorkerRequest } from './protocol.js';
 import {
   HorseDecisionWorkerRuntime,
   defaultHorseDecisionWorkerDependencies,
+  liveStyleEvidenceArming,
+  liveEntryReadFloorArming,
+  liveOneOpponentMemoryArming,
+  liveEveryHandMemoryArming,
+  entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
@@ -94,6 +99,33 @@ if (!isMainThread && parentPort) {
   const styleSwitchInbox = createStyleSwitchWorkerInbox();
   // 2026-12-03 THE TRIAL'S OWN DELIVERY (HorseOptionTrial.ts): nothing delivered, unreadable, invalid or stale = no trial.
   const optionTrialInbox = createOptionTrialWorkerInbox();
+  // styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloorArming.ts): the boot peeks the live
+  // switch through its own holder over the same inbox (no database read, no receipt), so a worker booted with the
+  // option on seeds its floor before READY and a worker booted with it off does exactly what main does.
+  const styleEvidenceSwitchPeek = new OptionSwitchHolder(
+    styleSwitchInbox.optionSource,
+    () => undefined,
+    0
+  );
+  // observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the same peek for the entry-read floor's boot seed,
+  // armed by it or by preflopRaiseReadsTheFloorRecordWindowed (the same floor's pfr window; BARS-B2 R1).
+  liveEntryReadFloorArming.useSwitchProbe(() =>
+    entryReadFloorArmedBy(styleEvidenceSwitchPeek.refresh(performance.now()))
+  );
+  // horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the same peek for the one-memory store's boot seed.
+  liveOneOpponentMemoryArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).horseHoldsOneMemoryOfAnOpponent === 'on'
+  );
+  liveStyleEvidenceArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).styleEvidenceIsTheSameOnEveryWorker ===
+      'on'
+  );
+  // opponentMemoryCountsEveryHand (everyHandMemoryArming.ts): the same peek.
+  liveEveryHandMemoryArming.useSwitchProbe(
+    () => styleEvidenceSwitchPeek.refresh(performance.now()).opponentMemoryCountsEveryHand === 'on'
+  );
   const runtime = new HorseDecisionWorkerRuntime((message) => port.postMessage(message), {
     ...deps,
     styleSwitch: new StyleSwitchHolder(styleSwitchInbox.source, (feature) =>

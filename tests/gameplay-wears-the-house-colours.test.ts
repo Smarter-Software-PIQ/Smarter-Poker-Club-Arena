@@ -201,10 +201,31 @@ describe('the semantic green tokens all resolve to the house green', () => {
     }
   });
 
-  it('the stack-healthy ladder uses the house green for a normal stack', () => {
-    expect(read('src/styles/design-tokens.css')).toMatch(
-      new RegExp(`--stack-normal:\\s*${HOUSE};`)
-    );
+  it('player seat chip counts stay white across every stack-depth tier, with blue reserved for tournament top 10%', () => {
+    const tokens = read('src/styles/design-tokens.css');
+    for (const token of [
+      '--stack-healthy',
+      '--stack-normal',
+      '--stack-warning',
+      '--stack-danger',
+      '--stack-critical',
+    ]) {
+      expect(tokens).toMatch(new RegExp(`${token}:\\s*#ffffff;`, 'i'));
+    }
+    expect(tokens).toMatch(/--stack-top-ten:\s*#60a5fa;/i);
+
+    const seatCss = read('src/components/table/SeatSlot.css');
+    for (const selector of [
+      /\.seat__stack\s*\{[^}]*color:\s*var\(--stack-healthy,\s*#ffffff\);/i,
+      /\.seat__stack--normal\s*\{[^}]*color:\s*var\(--stack-normal,\s*#ffffff\);/i,
+      /\.seat__stack--warning\s*\{[^}]*color:\s*var\(--stack-warning,\s*#ffffff\);/i,
+      /\.seat__stack--danger\s*\{[^}]*color:\s*var\(--stack-danger,\s*#ffffff\);/i,
+      /\.seat__stack--critical\s*\{[^}]*color:\s*var\(--stack-critical,\s*#ffffff\);/i,
+      /\.seat__stack--top-ten\s*\{[^}]*color:\s*var\(--stack-top-ten,\s*#60a5fa\);/i,
+      /\.seat--all_in\s+\.seat__stack\s*\{[^}]*color:\s*var\(--stack-healthy,\s*#ffffff\);/i,
+    ]) {
+      expect(seatCss).toMatch(selector);
+    }
   });
 });
 

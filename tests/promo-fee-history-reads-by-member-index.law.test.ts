@@ -129,6 +129,48 @@ describe('promo fee history reads by member index', () => {
       expect(entCols.has(m[1]), `e.${m[1]}`).toBe(true);
   });
 
+  it('keeps the two ordered inputs separate so a charge cannot demand a random entitlement lookup', () => {
+    const body = newestBody('fn_ca_promo_original_entry_fee_events');
+    expect(body).toContain('ORDER BY fee.charge_ledger_id OFFSET 0');
+    expect(body).toContain('WHERE e.user_id=p_user ORDER BY e.source_ledger_id OFFSET 0');
+    expect(body).toContain('e.id=fee.entitlement_id AND e.source_ledger_id=fee.charge_ledger_id');
+    expect(body).toContain('fee.earned_at>=p_from AND fee.earned_at<p_to');
+  });
+
+  it('covers the cash member and retained-clock probes without blocking the writers', () => {
+    const migration = ALL.find((f) =>
+      f.endsWith('_promo_play_through_member_fee_reads_during_cash_settlement.sql')
+    );
+    if (!migration) throw new Error('missing cash settlement history migration');
+    const sql = code(migration);
+    const start = sql.indexOf('\nBEGIN;');
+    expect(start).toBeGreaterThan(0);
+    const preamble = sql.slice(0, start).replace(/\s+/g, ' ');
+    const later = ALL.filter((f) => f > migration)
+      .map(code)
+      .join('\n');
+    for (const [name, definition] of [
+      ['ca_promo_hand_accepted_cover', 'ca_promo_cash_hand_clocks (hand_id) INCLUDE (accepted_at)'],
+      [
+        'ca_promo_member_rake_history_cover',
+        'rake_attributions (player_id, club_id, created_at) INCLUDE (hand_id, rake_amount)',
+      ],
+    ]) {
+      expect(preamble).toContain(
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS ' + name + ' ON public.' + definition
+      );
+      expect(sql.slice(start)).toContain("'public." + name + "'::regclass");
+      expect(later).not.toMatch(new RegExp('DROP\\s+INDEX[^;]*\\b' + name + '\\b', 'i'));
+    }
+    const body = newestBody('fn_ca_promo_fee_events');
+    const member = body.slice(
+      body.indexOf('FROM public.rake_attributions a'),
+      body.indexOf('SELECT by_clock.')
+    );
+    expect(member).toMatch(/h\.hand_id=a\.hand_id/);
+    expect(member).toMatch(/a\.player_id=p_user AND a\.club_id=p_club AND a\.created_at>=/);
+  });
+
   it('the tournament fee sources CTE stays index-only on its member keys', () => {
     const body = newestBody('fn_ca_promo_fee_events');
     const cte = body.slice(

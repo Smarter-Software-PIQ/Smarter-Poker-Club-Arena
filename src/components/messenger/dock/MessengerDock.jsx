@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { AccountLabel } from './PokerAlias';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MessageCircle, X, ExternalLink, Settings, Check } from './DockIcons';
 import {
   DOCK_STORAGE_PREFIX,
   dockId,
   dockName,
+  dockAccount,
+  dockAccountLabel,
   dockLayout,
   dockNotificationLayout,
   dockHasSurface,
@@ -16,6 +19,7 @@ import {
 } from './messengerDock.mjs';
 import MessengerChat from './MessengerChat';
 import { createDockContinuityOwner } from './dockContinuityOwner.mjs';
+import { createDockInboxSync } from './dockInboxSync.mjs';
 
 const DOCK_DEFAULT_AVATAR = 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
 function resolveDockAvatar(url) {
@@ -55,9 +59,13 @@ export default function MessengerDock({ services }) {
       actorId: identity.current,
       currentActor: () => identity.current,
     });
-    const data = await response.json();
+    // A refusal from a proxy may not be JSON; its status still decides.
+    const data = await response.json().catch(() => ({}));
     if (!response.ok || data.success !== true || !Array.isArray(data.conversations))
-      throw new Error(data.error || 'Messages Are Unavailable');
+      throw Object.assign(new Error(data.error || 'Messages Are Unavailable'), {
+        status: response.status,
+        retryAfter: data.retryAfter ?? response.headers?.get?.('Retry-After'),
+      });
     return data;
   };
   const [actorId, setActorId] = useState(null);
@@ -91,6 +99,7 @@ export default function MessengerDock({ services }) {
   chatsRef.current = chats;
   const generation = useRef(0);
   const inboxSequence = useRef(0);
+  const inboxSync = useRef(null);
   const seen = useRef(new Set());
   const loadedActor = useRef(null);
   const preferences = useRef(null);
@@ -102,6 +111,8 @@ export default function MessengerDock({ services }) {
 
   const resolve = useCallback(async (id, incoming = false) => {
     if (!dockId(id) || !identity.current) return;
+    // A person's own click is never delayed, and still uses one of the slots.
+    if (!incoming) inboxSync.current.noteOwnRequest();
     const actor = identity.current;
     const epoch = generation.current;
     if (!incoming) interactions.current.set(id, (interactions.current.get(id) || 0) + 1);
@@ -151,11 +162,15 @@ export default function MessengerDock({ services }) {
       setInbox(false);
     } catch (failure) {
       if (identity.current !== actor || generation.current !== epoch) return;
+      // An automatic resolve that was refused as "too many" is waited out.
+      if (incoming) inboxSync.current.refused(failure);
       if (!incoming) setError(dockFailureText(failure));
     }
   }, []);
 
-  const refresh = useCallback(
+  // One read of the inbox list. Nothing calls this directly: every trigger
+  // asks through `refresh` below, which paces it (dockInboxSync.mjs).
+  const readInbox = useCallback(
     async (catchUp = false) => {
       const actor = identity.current;
       if (!actor) return;
@@ -177,8 +192,9 @@ export default function MessengerDock({ services }) {
           const previous = lastTimes.current.get(conversation.id) || startedAt.current;
           const next = Date.parse(conversation.last_message_at);
           lastTimes.current.set(conversation.id, Math.max(previous, next || 0));
+          // One paced resolve per conversation, never one request per row at once.
           if (catchUp && next > previous && conversation.unreadCount > 0)
-            void resolve(conversation.id, true);
+            inboxSync.current.incoming(conversation.id);
           if (chatsRef.current.some((chat) => chat.id === conversation.id))
             dispatch({
               type: 'refresh',
@@ -194,8 +210,11 @@ export default function MessengerDock({ services }) {
           identity.current === actor &&
           generation.current === epoch &&
           sequence === inboxSequence.current
-        )
-          setInboxError(dockFailureText(failure));
+        ) {
+          // "Too many requests" to a read nobody asked for is not the
+          // person's to fix: it is read again after the wait World Hub named.
+          if (!inboxSync.current.refused(failure)) setInboxError(dockFailureText(failure));
+        }
       } finally {
         if (
           identity.current === actor &&
@@ -205,7 +224,28 @@ export default function MessengerDock({ services }) {
           setLoading(false);
       }
     },
-    [resolve]
+    []
+  );
+  const incomingRef = useRef(resolve);
+  incomingRef.current = resolve;
+  const readInboxRef = useRef(readInbox);
+  readInboxRef.current = readInbox;
+  if (!inboxSync.current)
+    inboxSync.current = createDockInboxSync({
+      readInbox: (catchUp) => readInboxRef.current(catchUp),
+      resolveIncoming: (id) => incomingRef.current(id, true),
+    });
+  // Every re-read of the inbox, whatever caused it. `catchUp` also surfaces
+  // what arrived while the dock was away.
+  const refresh = useCallback((catchUp = false) => {
+    if (catchUp) inboxSync.current.catchUp();
+    else inboxSync.current.inboxChanged();
+  }, []);
+  // The chats announce a read on the unread channel; the dock must not answer
+  // its own announcement with another inbox read.
+  const chatServices = useMemo(
+    () => ({ ...services, broadcastSync: inboxSync.current.broadcast(services.broadcastSync) }),
+    [services]
   );
 
   useEffect(() => {
@@ -215,6 +255,7 @@ export default function MessengerDock({ services }) {
       identity.current = user?.id || null;
       ++generation.current;
       continuityOwner.current.clear();
+      inboxSync.current.clear();
       setActorId(identity.current);
       for (const chat of chatsRef.current) dispatch({ type: 'close', id: chat.id });
       setConversations([]);
@@ -253,6 +294,7 @@ export default function MessengerDock({ services }) {
       mounted = false;
       ++generation.current;
       continuityOwner.current.clear();
+      inboxSync.current.clear();
       data?.subscription?.unsubscribe();
     };
   }, []);
@@ -302,44 +344,102 @@ export default function MessengerDock({ services }) {
     });
     void refresh(true);
 
-    const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const channel = supabase
-      .channel(`messenger-dock:${actorId}:${instanceSuffix}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'social_messages' },
-        (payload) => {
-          const message = payload.new;
-          if (
-            identity.current !== actorId ||
-            generation.current !== epoch ||
-            message.sender_id === actorId ||
-            !dockId(message.id)
-          )
-            return;
-          if (seen.current.has(message.id)) return;
-          seen.current.add(message.id);
-          if (seen.current.size > 512) seen.current.delete(seen.current.values().next().value);
-          void resolve(message.conversation_id, true);
-          void refresh();
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED' && identity.current === actorId && generation.current === epoch)
-          void refresh(true);
-      });
-    const stop = listenBroadcast('smarter_poker_unread_sync', (message) => {
-      if (message === 'refresh_unread') void refresh();
-    });
-    const visible = () => {
-      if (document.visibilityState === 'visible') void refresh(true);
+    const DOCK_RECONNECT_STEPS = [1500, 3000, 6000, 12000, 30000];
+    let activeChannel = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let hasSubscribedOnce = false;
+    let hadRealtimeDisconnect = false;
+    let disposed = false;
+
+    const connectDockChannel = () => {
+      if (disposed || identity.current !== actorId || generation.current !== epoch) return;
+      const instanceSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const channel = supabase.channel(`messenger-dock:${actorId}:${instanceSuffix}`);
+      activeChannel = channel;
+      channel
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'social_messages' },
+          (payload) => {
+            const message = payload.new;
+            if (
+              identity.current !== actorId ||
+              generation.current !== epoch ||
+              message.sender_id === actorId ||
+              !dockId(message.id)
+            )
+              return;
+            if (seen.current.has(message.id)) return;
+            seen.current.add(message.id);
+            if (seen.current.size > 512) seen.current.delete(seen.current.values().next().value);
+            inboxSync.current.incoming(message.conversation_id);
+            refresh();
+          }
+        )
+        .subscribe((status) => {
+          if (disposed || activeChannel !== channel) return;
+          if (status === 'SUBSCRIBED') {
+            const isInitialCleanSubscribe = !hasSubscribedOnce && !hadRealtimeDisconnect;
+            hasSubscribedOnce = true;
+            hadRealtimeDisconnect = false;
+            reconnectAttempt = 0;
+            if (
+              !isInitialCleanSubscribe &&
+              identity.current === actorId &&
+              generation.current === epoch
+            ) {
+              void refresh(true);
+            }
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            hadRealtimeDisconnect = true;
+            channel.__retiredByRealtimeFailure = true;
+            activeChannel = null;
+            try {
+              channel.unsubscribe?.();
+            } catch {
+              /* retiring failed dock channel */
+            }
+            supabase.removeChannel(channel);
+            const delay =
+              DOCK_RECONNECT_STEPS[Math.min(reconnectAttempt, DOCK_RECONNECT_STEPS.length - 1)];
+            reconnectAttempt += 1;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectDockChannel, delay);
+          }
+        });
     };
-    const online = () => void refresh(true);
+    connectDockChannel();
+    const stop = listenBroadcast('smarter_poker_unread_sync', (message) => {
+      inboxSync.current.peerNotice(message);
+    });
+    const reviveDockChannelIfNeeded = () => {
+      if (!activeChannel && !disposed) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        connectDockChannel();
+      }
+    };
+    const visible = () => {
+      if (document.visibilityState === 'visible') {
+        reviveDockChannelIfNeeded();
+        void refresh(true);
+      }
+    };
+    const online = () => {
+      reviveDockChannelIfNeeded();
+      void refresh(true);
+    };
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', online);
     window.addEventListener('focus', visible);
     return () => {
-      supabase.removeChannel(channel);
+      disposed = true;
+      clearTimeout(reconnectTimer);
+      if (activeChannel) {
+        supabase.removeChannel(activeChannel);
+        activeChannel = null;
+      }
       stop();
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', online);
@@ -559,21 +659,27 @@ export default function MessengerDock({ services }) {
                   <p>No Conversations Yet</p>
                 )}
                 {conversations.map((conversation) => (
-                  <button
-                    type="button"
-                    className="dock-conversation"
-                    key={conversation.id}
-                    onClick={() => resolve(conversation.id)}
-                  >
+                  <div className="dock-conversation" key={conversation.id}>
+                    <button
+                      type="button"
+                      className="dock-open-chat"
+                      aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
+                      onClick={() => resolve(conversation.id)}
+                    />
                     <Portrait conversation={conversation} />
                     <span>
-                      <strong>{dockName(conversation)}</strong>
+                      <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
+                        <AccountLabel
+                          conversation={conversation}
+                          account={dockAccount(conversation, actorId)}
+                        />
+                      </strong>
                       <small>{conversation.last_message_preview || 'Open Conversation'}</small>
                     </span>
                     {conversation.unreadCount > 0 && (
                       <b className="dock-count">{conversation.unreadCount}</b>
                     )}
-                  </button>
+                  </div>
                 ))}
               </div>
               <button type="button" className="dock-open-full" onClick={() => openMessenger()}>
@@ -592,7 +698,7 @@ export default function MessengerDock({ services }) {
                   actorId={actorId}
                   identity={identity}
                   conversation={chat.conversation}
-                  services={services}
+                  services={chatServices}
                   continuityOwner={continuityOwner.current}
                   onMinimize={() => windowAction('minimize', chat.id)}
                   onClose={() => windowAction('close', chat.id)}

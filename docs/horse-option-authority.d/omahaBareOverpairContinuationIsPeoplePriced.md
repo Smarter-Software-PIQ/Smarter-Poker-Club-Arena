@@ -63,3 +63,7 @@ Fixed harness (ON-minus-same-seed-no-op, base = live rows + the three options ab
 - Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer 5302af2ab3e; source placed verdict-only; arm BO vs off; replayed 869 of 869
 - Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer 5302af2ab3e; source placed verdict-only; arm BO vs off; replayed 2697 of 2697
 - Note (2026-11-27): arm BO = omahaPeoplePriorCountsHiddenBets + omahaTurnFacingBetPriorIsLineSplit + omahaHiddenBetsArePricedAsGiveUps + this option, opponent memory off; the arm without this option (GU) gives the same two rows, so the audited sets hold no decision this option changes: the bar (fixed >= 2 x newly wrong) is met trivially and says nothing. The evidence is the real-node replay above and the fixed-harness grades.
+
+## Off Status
+
+- Off status: booked 2026-12-29. plo28/queue-overrides/RUN-GRADE.sh (bars plo28/queue-overrides/BARS.md, hashed before the window): one read of the option as it stands on main, on PLO4 and PLO5 cash hands dealt from 2026-12-25; it needs 150 restored calls with every card known, and the last read day is 2027-01-08. The audited sets hold no decision it changes.

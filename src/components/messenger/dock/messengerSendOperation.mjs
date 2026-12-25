@@ -111,7 +111,20 @@ export function acknowledgeMessengerSend(operation, message, storage) {
     return true;
 }
 
-export function performMessengerSend(operation, { storage, currentActor, send, changed }) {
+// The draft's new revision when the server cleared it with this send; read
+// once. Never stored: a restored or retried operation carries none.
+export function takeClearedDraftRevision(operation) {
+    const revision = operation.clearedDraftRevision;
+    operation.clearedDraftRevision = null;
+    return Number.isSafeInteger(revision) && revision >= 0 ? revision : null;
+}
+
+// `draftRevision` asks the server to clear the sender's draft with this send
+// if the draft is still at that revision. It travels with this attempt only
+// and is not part of the stored payload, so a later retry cannot clear a
+// newer draft, and a stored record is the same record older and newer builds
+// both write and read.
+export function performMessengerSend(operation, { storage, currentActor, send, changed, draftRevision = null }) {
     if (operation.inFlight) return operation.inFlight;
     if (operation.receipt) return Promise.resolve(operation.receipt);
     if (currentActor() !== operation.actorId) return Promise.resolve(null);
@@ -124,10 +137,12 @@ export function performMessengerSend(operation, { storage, currentActor, send, c
         try {
             await Promise.resolve();
             if (currentActor() !== operation.actorId) throw new Error('Account Changed. Reopen The Original Account To Retry.');
-            const response = await send(operation.body);
+            const response = await send(Number.isSafeInteger(draftRevision) && draftRevision >= 0
+                ? JSON.stringify({ ...JSON.parse(operation.body), expectedDraftRevision: draftRevision }) : operation.body);
             const result = await response.json();
             if (!response.ok || result.success !== true || !UUID.test(result.msgId || '')
                 || result.requestId !== operation.requestId) throw new Error(result.error || 'Message Was Not Confirmed');
+            operation.clearedDraftRevision = result.replayed === true ? null : result.draftRevision;
             acknowledgeMessengerSend(operation, { ...messengerOperationMessage(operation), id: result.msgId,
                 content: result.content ?? JSON.parse(operation.body).content, status: 'sent' }, storage);
         } catch (error) {

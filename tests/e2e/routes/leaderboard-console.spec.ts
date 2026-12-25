@@ -5,6 +5,7 @@ import {
   waitForLeaderboardEntryMotion,
 } from '../support/leaderboardMotion';
 import { HeldRouteLifecycle } from '../support/heldRouteLifecycle';
+import { leaderboardMetricLabel } from '../../../src/utils/leaderboardMetrics';
 
 // Read-only production coverage. The post-deploy workflow already runs routes/.
 // Never publish a program or invoke settlement against a real account here.
@@ -142,7 +143,9 @@ for (const width of [375, 393, 430, 1440]) {
     });
     const firstReadyMs = Date.now() - started;
     // The normal page heading is visible before reading the loading timeline.
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeVisible();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeVisible();
     const firstLoad = await page.evaluate(() => {
       const navigation = performance.getEntriesByType('navigation')[0] as
         | PerformanceNavigationTiming
@@ -207,7 +210,9 @@ for (const width of [375, 393, 430, 1440]) {
     expect(firstLoad.leaderboardChunks.map(([name]) => name).join(' ')).toMatch(/LeaderboardPage-/);
     await expect(board.locator('.sc')).toHaveCount(0);
     await expect(board.locator('.club-page-section')).toHaveCount(1);
-    await expect(board.getByRole('heading', { name: 'Leaderboards', level: 1 })).toBeAttached();
+    await expect(
+      board.getByRole('heading', { name: 'Club Arena Leaderboard', level: 1 })
+    ).toBeAttached();
     // Scope is a saved player preference. The two-view keyboard contract
     // belongs to My Clubs; Global intentionally exposes only Rankings.
     // Make this a real preference transition even during saved-state hydration.
@@ -347,7 +352,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   // Bind each document to the metric named by this cache key. A published
   // club prize plan may legitimately default the board to another metric.
   const selectProfit = async () => {
-    const profit = board.getByRole('button', { name: 'Profit', exact: true });
+    const profit = board.getByRole('button', {
+      name: leaderboardMetricLabel('profit'),
+      exact: true,
+    });
     await profit.click();
     await expect(profit).toHaveAttribute('aria-pressed', 'true');
   };
@@ -396,15 +404,21 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   const cachePaintMarker = 'Cache Paint Verification';
   // A browser-only marker proves the rendered rows came from this cache,
   // not from My Clubs data left on screen during the Global scope change.
-  await page.evaluate(
-    ({ key, marker }) => {
+  // It is written by the NEXT document before the app starts. Written into the
+  // current one, a background refresh already in flight could finish before the
+  // reload and put the real leader back over it, and the board then painted a
+  // correct cached name this test called a failure (run 51561183494).
+  await page.addInitScript(
+    ({ key, marker, once }) => {
+      if (sessionStorage.getItem(once)) return;
       const raw = sessionStorage.getItem(key);
-      if (!raw) throw new Error('Expected the cold leaderboard cache record');
+      if (!raw) return;
       const record = JSON.parse(raw) as { entries: { username: string }[] };
       record.entries[0].username = marker;
       sessionStorage.setItem(key, JSON.stringify(record));
+      sessionStorage.setItem(once, '1');
     },
-    { key: cacheKey, marker: cachePaintMarker }
+    { key: cacheKey, marker: cachePaintMarker, once: 'e2e_cache_paint_marker_written' }
   );
 
   const warmRoutes = new HeldRouteLifecycle();
@@ -422,6 +436,15 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
     await board.getByRole('button', { name: 'Global', exact: true }).click();
     await warmRoutes.seen;
     await expect(board.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+    // Name a board that slipped to another scope or metric as that, not as a
+    // cache that did not paint.
+    await expect(board.getByRole('button', { name: 'Global', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(
+      board.getByRole('button', { name: leaderboardMetricLabel('profit'), exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(firstRankedName).toContainText(cachePaintMarker);
     warmCachedPaintMs = Date.now() - warmStartedAt;
     const sameCacheStillPresent = await page.evaluate(

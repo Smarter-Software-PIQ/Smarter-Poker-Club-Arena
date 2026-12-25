@@ -18,7 +18,13 @@ import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { reportError } from '../errorReporter.js';
 import { stampOwnedDataActorHeaders } from './dataActorContext.js';
-import { currentTournamentIdOrNull } from './dataActorContext.js';
+import {
+  bindToProcessRoot,
+  currentTournamentDataAuthority,
+  currentTournamentIdOrNull,
+  isCashCriticalDbScope,
+} from './dataActorContext.js';
+import { tournamentLaneCoordinator } from './tournamentLaneCoordinator.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
@@ -26,9 +32,9 @@ import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
+  eventDbAdmissionPriority,
   classifyEventDbFailure,
   classifyEventDbOutcome,
-  classifyEventDbPriority,
   eventDatabaseBulkhead,
   getEventDbPriorityOverride,
   type EventDbOutcome,
@@ -36,10 +42,17 @@ import {
 } from './eventDatabaseBulkhead.js';
 import {
   backgroundDatabaseBulkhead,
+  classifyServiceDbSource,
   currentBackgroundDbLaneSource,
   isInBackgroundDbLane,
+  serviceReadBulkhead,
   type BackgroundDbPermit,
+  type ServiceDbPermit,
 } from './backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  type CashAndServiceDbAttempt,
+} from './cashAndServiceDbMetrics.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -47,6 +60,8 @@ import {
 
 import { resolveSupabaseSecretKey } from '../../config/supabaseSecretKey.js';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://kuklfnapbkmacvwxktbh.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx';
 // This app's own named secret key (SUPABASE_SECRET_KEY) is preferred over the
 // shared legacy service key (config/supabaseSecretKey.ts, 2026-12-11).
 const SUPABASE_SERVICE_ROLE_KEY = resolveSupabaseSecretKey(process.env).key;
@@ -126,8 +141,8 @@ const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 
  * across up to 128 connections eliminates TLS churn without adding any external
  * dependency.
  */
-export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 30_000;
-export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 60_000;
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
 export const SUPABASE_MAX_CONNECTIONS = 128;
 
 type UndiciDispatcherCtor = new (opts: {
@@ -526,9 +541,7 @@ function createBoundedServiceClient(
   eventBulkhead = true
 ): SupabaseClient {
   const bounded = eventBulkhead && !actorToken && !replacementSubject;
-  const clientKey = replacementSubject
-    ? 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-    : EFFECTIVE_SERVICE_ROLE_KEY;
+  const clientKey = replacementSubject ? SUPABASE_PUBLISHABLE_KEY : EFFECTIVE_SERVICE_ROLE_KEY;
   const client = createClient(SUPABASE_URL, clientKey, {
     auth: {
       autoRefreshToken: false,
@@ -590,21 +603,41 @@ function createBoundedServiceClient(
             bounded && eventKey === null && isInBackgroundDbLane()
               ? (currentBackgroundDbLaneSource() ?? 'background')
               : null;
+          let laneRelease: (() => void) | null = null;
           let permit: EventDbPermit | null = null;
           let backgroundPermit: BackgroundDbPermit | null = null;
+          let servicePermit: ServiceDbPermit | null = null;
+          let cashServiceAttempt: CashAndServiceDbAttempt | null = null;
+          let cashServiceFailed = false;
           let eventOutcome: EventDbOutcome = 'neutral';
           // The database answered this attempt (any status under 500): only such
-          // an attempt measures the round trip for the background bulkhead.
+          // an attempt measures the round trip for the background/service bulkheads.
           let backgroundAnswered = false;
           let sentAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
             if (eventKey !== null) {
+              const isTmActor = currentTournamentDataAuthority() !== null;
+              const lanePriority = tournamentLaneCoordinator.classifyTransportRpc(
+                eventKey,
+                attemptInput,
+                isTmActor
+              );
+              if (lanePriority !== null) {
+                const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
+                  eventKey,
+                  lanePriority,
+                  ctl.signal
+                );
+                laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
+              }
               const admitted = eventDatabaseBulkhead.acquire(
                 eventKey,
                 ctl.signal,
-                getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput),
+                lanePriority === 0
+                  ? 'high'
+                  : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
                 classifyEventDbConcurrencyLane(attemptInput)
               );
               // Under the bound the permit is returned synchronously: no await.
@@ -612,6 +645,15 @@ function createBoundedServiceClient(
             } else if (backgroundSource !== null) {
               const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
               backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
+            } else if (bounded) {
+              if (!isCashCriticalDbScope()) {
+                const admitted = serviceReadBulkhead.acquire(
+                  classifyServiceDbSource(attemptInput),
+                  ctl.signal
+                );
+                servicePermit = admitted instanceof Promise ? await admitted : admitted;
+              }
+              cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
             sentAt = performance.now();
             const operation = measureLightningFoldFetch(async (timing) => {
@@ -687,6 +729,37 @@ function createBoundedServiceClient(
               } else {
                 authoritativeHeaders = stampOwnedDataActorHeaders(headers);
               }
+              if (!actorToken && !replacementSubject) {
+                const rawMethod = (
+                  init.method ??
+                  (typeof Request !== 'undefined' && attemptInput instanceof Request
+                    ? attemptInput.method
+                    : 'GET')
+                ).toUpperCase();
+                if (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'DELETE') {
+                  try {
+                    const reqUrl = new URL(
+                      typeof Request !== 'undefined' && attemptInput instanceof Request
+                        ? attemptInput.url
+                        : String(attemptInput)
+                    );
+                    if (
+                      reqUrl.pathname.startsWith('/rest/v1/') &&
+                      !reqUrl.pathname.startsWith('/rest/v1/rpc/') &&
+                      !reqUrl.searchParams.has('select')
+                    ) {
+                      const existingPrefer = authoritativeHeaders.get('Prefer');
+                      if (!existingPrefer) {
+                        authoritativeHeaders.set('Prefer', 'return=minimal');
+                      } else if (!/(?:^|[,\s])return=/i.test(existingPrefer)) {
+                        authoritativeHeaders.set('Prefer', `${existingPrefer},return=minimal`);
+                      }
+                    }
+                  } catch {
+                    /* non-URL test fixture input leaves headers unchanged */
+                  }
+                }
+              }
               const dispatcher = resolveSupabaseKeepAliveDispatcher();
               const req = fetch(attemptInput, {
                 ...init,
@@ -747,19 +820,52 @@ function createBoundedServiceClient(
               // (dbReplyMetrics.ts) and rethrown unchanged.
               recordDbAttemptFailure(error);
               if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              cashServiceFailed = true;
               throw error;
             }
           } finally {
             clearTimeout(t);
             callerSignal?.removeEventListener('abort', onAbort);
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
+            if (laneRelease) laneRelease();
             if (backgroundPermit)
               backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
+            if (servicePermit) serviceReadBulkhead.release(servicePermit, backgroundAnswered);
+            if (cashServiceAttempt) {
+              cashAndServiceDbMetrics.onEnd(
+                cashServiceAttempt,
+                backgroundAnswered,
+                cashServiceFailed,
+                sentAt > 0 ? performance.now() - sentAt : undefined
+              );
+            }
           }
         };
 
         const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
-        const DELAYS_MS = [300, 1200];
+        const MAX_RETRIES = 2;
+        const retryJitterMs = (retryAttempt: number): number =>
+          retryAttempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        const retryCallerSignal =
+          init.signal ??
+          (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);
+        const sleepWithSignal = (waitMs: number): Promise<void> => {
+          retryCallerSignal?.throwIfAborted();
+          return new Promise<void>((resolve, reject) => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const onAbortRetry = () => {
+              if (timer !== undefined) clearTimeout(timer);
+              reject(retryCallerSignal!.reason);
+            };
+            timer = setTimeout(() => {
+              retryCallerSignal?.removeEventListener('abort', onAbortRetry);
+              resolve();
+            }, waitMs);
+            retryCallerSignal?.addEventListener('abort', onAbortRetry, { once: true });
+          });
+        };
         let attempt = 0;
         for (;;) {
           const resp = await attemptOnce();
@@ -768,7 +874,7 @@ function createBoundedServiceClient(
           // still returned so the caller's own error handling runs once.
           if (resp.status === 403 && !replacementSubject) await observeFenceInResponse(resp);
           recordDbResponseStatus(resp.status);
-          if (resp.status !== 503 || attempt >= DELAYS_MS.length) return resp;
+          if (resp.status !== 503 || attempt >= MAX_RETRIES) return resp;
           let code: unknown;
           try {
             code = ((await resp.clone().json()) as { code?: unknown } | null)?.code;
@@ -776,7 +882,7 @@ function createBoundedServiceClient(
             return resp;
           }
           if (typeof code !== 'string' || !RETRYABLE.has(code)) return resp;
-          await new Promise((r) => setTimeout(r, DELAYS_MS[attempt] + Math.random() * 200));
+          await sleepWithSignal(retryJitterMs(attempt));
           attempt++;
         }
       },
@@ -821,13 +927,185 @@ export { SEEDING_DB_TIMEOUT_MS };
 // the game-state transport — engine WebSocket at /ws/table/:tableId is the
 // sole path, served by TableStateHub in server/src/transport/.
 
-/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid(). */
-export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+const PRIVATE_RECORD_TOPIC_PREFIX_RE = /^(member-record|club-roster):/;
+const inFlightPrivateRecordAclByFetch = new WeakMap<object, Map<string, Promise<boolean>>>();
+
+function getPrivateRecordInFlightMap(fetchFn: unknown): Map<string, Promise<boolean>> | null {
+  if (typeof fetchFn !== 'function' && (typeof fetchFn !== 'object' || fetchFn === null)) {
+    return null;
+  }
+  let map = inFlightPrivateRecordAclByFetch.get(fetchFn);
+  if (!map) {
+    map = new Map<string, Promise<boolean>>();
+    inFlightPrivateRecordAclByFetch.set(fetchFn, map);
+  }
+  return map;
+}
+
+async function executePrivateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
   const fn = topic.startsWith('member-record:')
     ? 'ca_member_record_can_subscribe'
     : 'ca_club_roster_can_subscribe';
-  const actor = createBoundedServiceClient(DB_TIMEOUT_MS, token);
-  const { data, error } = await actor.rpc(fn, { topic });
-  if (error) throw error;
-  return data === true;
+  const url = new URL(`/rest/v1/rpc/${fn}`, SUPABASE_URL).toString();
+  const body = JSON.stringify({ topic });
+  const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
+  const DELAYS_MS = [300, 1200];
+
+  const attemptOnce = async (): Promise<Response> => {
+    const ctl = new AbortController();
+    let rejectBoundary!: (reason: unknown) => void;
+    const boundary = new Promise<never>((_, reject) => {
+      rejectBoundary = reject;
+    });
+    let settled = false;
+    const refuse = (reason: unknown): void => {
+      if (settled) return;
+      settled = true;
+      ctl.abort(reason);
+      rejectBoundary(reason);
+    };
+    const t = setTimeout(() => refuse(new Error('supabase_timeout')), DB_TIMEOUT_MS);
+    const sentAt = performance.now();
+    try {
+      const headers = new Headers({
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      });
+      const dispatcher = resolveSupabaseKeepAliveDispatcher();
+      const operation = (async () => {
+        const req = fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: ctl.signal,
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+        if (
+          !process.env.VITEST &&
+          sharedSupabaseDispatcher === undefined &&
+          !supabaseDispatcherAttempted &&
+          hasUndiciGlobalDispatcher()
+        ) {
+          const postInit = createSupabaseKeepAliveDispatcher();
+          supabaseDispatcherAttempted = true;
+          if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
+        }
+        const response = await req;
+        if (ctl.signal.aborted) {
+          void response.body?.cancel(ctl.signal.reason).catch(() => {});
+          ctl.signal.throwIfAborted();
+        }
+        const bytes = response.body === null ? null : await response.arrayBuffer();
+        ctl.signal.throwIfAborted();
+        if (bytes === null) return response;
+        return preserveResponseMetadata(
+          new Response(bytes, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          }),
+          response
+        );
+      })();
+      const answered = await Promise.race([operation, boundary]);
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      return answered;
+    } catch (error) {
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      recordDbAttemptFailure(error);
+      throw error;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    const resp = await attemptOnce();
+    recordDbResponseStatus(resp.status);
+    let parsed: unknown = null;
+    let parsedOk = false;
+    try {
+      const text = await resp.text();
+      if (text.length > 0) {
+        parsed = JSON.parse(text);
+        parsedOk = true;
+      }
+    } catch {
+      parsedOk = false;
+    }
+    if (resp.status === 503 && attempt < DELAYS_MS.length) {
+      const code =
+        parsedOk && parsed && typeof parsed === 'object'
+          ? (parsed as { code?: unknown }).code
+          : undefined;
+      if (typeof code === 'string' && RETRYABLE.has(code)) {
+        const waitMs =
+          attempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+    }
+    if (resp.status < 200 || resp.status >= 300) {
+      if (parsedOk && parsed && typeof parsed === 'object') {
+        const errBody = parsed as {
+          message?: unknown;
+          code?: unknown;
+          details?: unknown;
+          hint?: unknown;
+        };
+        throw Object.assign(
+          new Error(
+            typeof errBody.message === 'string'
+              ? errBody.message
+              : `private_record_acl_http_${resp.status}`
+          ),
+          {
+            status: resp.status,
+            ...(typeof errBody.code === 'string' ? { code: errBody.code } : {}),
+            ...(typeof errBody.details === 'string' ? { details: errBody.details } : {}),
+            ...(typeof errBody.hint === 'string' ? { hint: errBody.hint } : {}),
+          }
+        );
+      }
+      throw Object.assign(new Error(`private_record_acl_http_${resp.status}`), {
+        status: resp.status,
+      });
+    }
+    return parsed === true;
+  }
+}
+
+/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid().
+ *  Executes a zero-client-allocation bounded PostgREST fetch at process root with the
+ *  publishable key and shared keep-alive dispatcher, coalescing concurrent identical
+ *  `(globalThis.fetch, token, topic)` checks with a strict 0ms TTL so sequential calls
+ *  always re-evaluate live authorization. */
+export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+  if (typeof token !== 'string' || token.trim().length === 0) {
+    return false;
+  }
+  if (typeof topic !== 'string' || !PRIVATE_RECORD_TOPIC_PREFIX_RE.test(topic)) {
+    return false;
+  }
+  const currentFetch = globalThis.fetch;
+  const inFlightMap = getPrivateRecordInFlightMap(currentFetch);
+  const coalesceKey = `${token}\u0000${topic}`;
+  if (inFlightMap) {
+    const existing = inFlightMap.get(coalesceKey);
+    if (existing) return existing;
+  }
+  const runAtRoot = bindToProcessRoot(() => executePrivateRecordTopicAllowed(token, topic));
+  const tracked = runAtRoot().finally(() => {
+    if (inFlightMap?.get(coalesceKey) === tracked) {
+      inFlightMap.delete(coalesceKey);
+    }
+  });
+  inFlightMap?.set(coalesceKey, tracked);
+  return tracked;
 }

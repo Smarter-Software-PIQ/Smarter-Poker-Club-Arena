@@ -275,7 +275,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             () =>
               supabase
                 .from('club_members')
-                .select('user_id, role, is_active', { count: 'exact' })
+                .select('user_id, role, is_active')
                 .eq('club_id', uuid)
                 .then((r) => r),
             { maxRetries: 2, isMountedRef: isMounted }
@@ -1218,13 +1218,10 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         const from = (p - 1) * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
 
-        const { data, error, count } = await supabase
+        const { data, error } = await supabase
           .from('audit_trail')
           .select(
-            'id, action, actor_id, target_type, target_id, details:after_state, ip_address, created_at',
-            {
-              count: 'exact',
-            }
+            'id, action, actor_id, target_type, target_id, details:after_state, ip_address, created_at'
           )
           .eq('club_id', uuid)
           .order('created_at', { ascending: false })
@@ -1244,13 +1241,21 @@ function AuditLogTab({ clubId }: { clubId: string }) {
         }
         if (!isMounted.current) return;
 
+        const rows = (data || []) as AuditLogRow[];
+        let resolvedTotal = rows.length;
+        if (p > 1 || rows.length >= PAGE_SIZE) {
+          const { count: exactCount, error: countError } = await supabase
+            .from('audit_trail')
+            .select('id', { count: 'exact', head: true })
+            .eq('club_id', uuid);
+          if (countError) throw countError;
+          resolvedTotal = exactCount ?? from + rows.length;
+        }
+        if (!isMounted.current) return;
+
         // Get user profiles for display names
-        const userIds = [
-          ...new Set((data || []).map((l: AuditLogRow) => l.actor_id).filter(Boolean)),
-        ];
-        const targetIds = [
-          ...new Set((data || []).map((l: AuditLogRow) => l.target_id).filter(Boolean)),
-        ];
+        const userIds = [...new Set(rows.map((l: AuditLogRow) => l.actor_id).filter(Boolean))];
+        const targetIds = [...new Set(rows.map((l: AuditLogRow) => l.target_id).filter(Boolean))];
         const allIds = [...new Set([...userIds, ...targetIds])];
 
         const profileMap: Record<string, string> = {};
@@ -1270,7 +1275,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
 
         if (!isMounted.current) return;
         setLogs(
-          (data || []).map((l: AuditLogRow) => ({
+          rows.map((l: AuditLogRow) => ({
             ...l,
             userName:
               (l.actor_id ? profileMap[l.actor_id] : null) ||
@@ -1281,7 +1286,7 @@ function AuditLogTab({ clubId }: { clubId: string }) {
               : undefined,
           }))
         );
-        setTotal(count || 0);
+        setTotal(resolvedTotal);
       } catch (err: unknown) {
         if (isMounted.current) setLoadError(safeErrorMessage(err));
       } finally {
@@ -1716,8 +1721,9 @@ function AnnouncementsTab({ clubId }: { clubId: string }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB 5: CLUB SETTINGS
 // ═══════════════════════════════════════════════════════════════════════════════
-function SettingsTab({ clubId }: { clubId: string }) {
+export function SettingsTab({ clubId }: { clubId: string }) {
   const [settings, setSettings] = useState<Record<string, any>>({});
+  const [revision, setRevision] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -1730,7 +1736,7 @@ function SettingsTab({ clubId }: { clubId: string }) {
         const uuid = await resolveClubUUID(clubId);
         const { data, error } = await supabase
           .from('clubs')
-          .select('settings')
+          .select('settings, updated_at')
           .eq('id', uuid)
           .maybeSingle();
         if (error) {
@@ -1742,24 +1748,53 @@ function SettingsTab({ clubId }: { clubId: string }) {
           return;
         }
         if (isMounted.current) {
-          setSettings(data?.settings || {});
+          if (
+            !data?.updated_at ||
+            (data.settings != null &&
+              (typeof data.settings !== 'object' || Array.isArray(data.settings)))
+          ) {
+            setErr('Could Not Read Club Settings. Reload Before Saving.');
+          } else {
+            setSettings(data.settings ?? {});
+            setRevision(data.updated_at);
+          }
           setLoading(false);
         }
       } catch (err) {
         console.warn('[AdminDash/Settings] Load failed:', err);
-        if (isMounted.current) setLoading(false);
+        if (isMounted.current) {
+          setErr(safeErrorMessage(err));
+          setLoading(false);
+        }
       }
     })();
   }, [clubId]);
 
   const save = async () => {
+    if (processing || !revision) return;
     setProcessing(true);
     setErr(null);
     setMsg(null);
     try {
       const uuid = await resolveClubUUID(clubId);
-      const { error } = await supabase.from('clubs').update({ settings }).eq('id', uuid);
+      // This tab carries the whole settings document, including the lobby design.
+      // Refuse a stale snapshot instead of overwriting another editor's changes.
+      const { data, error } = await supabase
+        .from('clubs')
+        .update({ settings })
+        .eq('id', uuid)
+        .eq('updated_at', revision)
+        .select('updated_at')
+        .maybeSingle();
       if (error) throw error;
+      if (!data?.updated_at) {
+        if (isMounted.current) {
+          setRevision(null);
+          setErr('Club Settings Changed Or Access Was Removed. Reload Before Saving.');
+        }
+        return;
+      }
+      if (isMounted.current) setRevision(data.updated_at);
       masterBus.emit('CLUB_UPDATED', { clubId: uuid });
       if (isMounted.current) setMsg('Settings saved!');
     } catch (e: unknown) {
@@ -1822,7 +1857,7 @@ function SettingsTab({ clubId }: { clubId: string }) {
           </div>
           <button
             className="admin-btn admin-btn-primary"
-            disabled={processing}
+            disabled={processing || !revision}
             onClick={save}
             style={{ marginTop: '8px' }}
           >
@@ -2596,13 +2631,13 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
         const [
-          { data: _members, count: memberCount, error: membersErr },
+          { count: memberCount, error: membersErr },
           { data: tables, error: tablesErr },
           { data: sessions, error: sessionsErr },
         ] = await Promise.all([
           supabase
             .from('club_members')
-            .select('user_id, created_at, role', { count: 'exact' })
+            .select('user_id', { count: 'exact', head: true })
             .eq('club_id', uuid),
           supabase
             .from('tables')
@@ -3120,7 +3155,7 @@ function ClubAdminDashboard({
             onClose={() => setActiveTab('dashboard')}
           />
         )}
-        {activeTab === 'settings' && <SettingsTab clubId={clubId} />}
+        {activeTab === 'settings' && <SettingsTab key={clubId} clubId={clubId} />}
       </div>
     </StandardContentLayout>
   );
