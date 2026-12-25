@@ -203,6 +203,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       'holdemTournamentAllInCallIsPriced (default OFF): preflop it leaves raises/raising all-ins and exact chart_bb_defend answers untouched, and resets any chart_open_jam or variant_price route to the active preflop reference owner (intent_engine under V7, legacy_preflop otherwise) before returning its priced call or fold; postflop no preflop receipt exists (AHoldemTournamentAllInCallIsPriced.law.test.ts, AHoldemAllInCallReferenceReceiptIsValid.law.test.ts)',
   },
   {
+    owner: 'holdemThreeBettorAllInFourBetReference',
+    kind: 'post_route',
+    proof:
+      "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): preflop only, the Horse's own second raise facing one opponent's all-in third raise above 25 and at most 40 big blinds; it returns the decision it was given unless that decision is a fold and its price calls, and then it returns the legalized call (never a raise) and hands a chart_open_jam, chart_bb_defend or variant_price receipt to the active preflop reference owner, as the all-in call price does",
+  },
+  {
     owner: 'holdemRaiseDefenceReference',
     kind: 'post_route',
     proof:

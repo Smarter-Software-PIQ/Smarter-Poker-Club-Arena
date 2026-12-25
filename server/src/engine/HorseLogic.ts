@@ -30002,7 +30002,8 @@ function holdemThreeBettorAllInFourBetReference(
   gs: HorseGameStateV2,
   vi: VariantInfo,
   opts: HorseDecideOpts,
-  tele: boolean
+  tele: boolean,
+  phase6Ref: Phase6ReferenceObservation | null
 ): HorseDecision {
   if (opts.holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange !== true) return decision;
   if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
@@ -30042,6 +30043,17 @@ function holdemThreeBettorAllInFourBetReference(
   if (tele) noteFire('holdem_tournament_three_bettor_all_in_four_bet_seen');
   if (!priced.calls) return decision;
   const calls = holdemPricedCall(player, gs, decision.thinkTime);
+  // The priced call takes ownership: a named route that could not have returned it hands the receipt to the active
+  // preflop reference owner, as the all-in call price does (AReferenceNodeRuleIsAReferenceReturn).
+  if (
+    phase6Ref &&
+    (phase6Ref.route === 'chart_open_jam' ||
+      phase6Ref.route === 'chart_bb_defend' ||
+      phase6Ref.route === 'variant_price')
+  ) {
+    phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+    phase6Ref.lookup = null;
+  }
   if (tele) {
     noteFire('holdem_tournament_three_bettor_all_in_four_bet_call');
     noteDecisionRuleReceipt('holdem_tournament_three_bettor_all_in_four_bet_call', decision, calls);
@@ -32813,7 +32825,7 @@ export class HorseLogic {
       // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): the 3-bettor's fold to an all-in
       // 4-bet above 25 big blinds, which the price above does not own, is priced on the measured range.
       decision = namedStep('holdem_tournament_three_bettor_all_in_four_bet', decision, (stepIn) =>
-        holdemThreeBettorAllInFourBetReference(stepIn, player, gs, vi, opts, tele)
+        holdemThreeBettorAllInFourBetReference(stepIn, player, gs, vi, opts, tele, phase6Reference)
       );
       // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring), and
       // holdemTournamentShortHandedBlindsArePriced after them in the same wiring (default OFF).

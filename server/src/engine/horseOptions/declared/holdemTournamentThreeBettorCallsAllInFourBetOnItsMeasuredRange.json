@@ -94,10 +94,14 @@
     }
   },
   "secondLookIsNotLive": {
-    "calls": {
-      "holdemPricedCall": [
+    "outside": {
+      "holdemThreeBettorAllInFourBetReference(stepIn, player, gs, vi, opts, tele, phase6Reference)": [
         1,
-        "names the call the default-off holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange answers with where its price turns the reference's fold; reached only with the option on"
+        "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange: the step is handed the telemetry flag only so it can note its receipts; its price and its answer never read the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange: the telemetry flag parameter of holdemThreeBettorAllInFourBetReference, read only to gate receipts"
       ]
     }
   }
