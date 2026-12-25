@@ -55,11 +55,8 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
-import {
-  measureRelativeCost,
-  SETTLE_NEAR_LIMIT,
-  unsettledCostMessage,
-} from '../testing/relativeCost.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
+import { SETTLE_NEAR_LIMIT, unsettledCostMessage } from '../testing/settledCost.js';
 import { productionDecideOpts } from './HorseHoldemTournamentRaiseDefence.spots.js';
 import {
   KNOCKOUT_HEAD_OWNER_OPTIONS,

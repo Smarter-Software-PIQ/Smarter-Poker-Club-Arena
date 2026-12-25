@@ -35,12 +35,12 @@ import { HorseMind } from '../HorseMind.js';
 import { seedFastRandom } from '../HorseEval.js';
 import { loadHoldemFlopFirstBetNodes } from '../HorseHoldemFlopFirstBetIsPriced.test-support.js';
 import { freshExploitCounters } from '../HorseOpponentExploit.js';
+import { measureRelativeCost } from '../../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../../testing/relativeCost.js';
+} from '../../testing/settledCost.js';
 import {
   pairViolationsPerSeed,
   type PairAnswer,

@@ -71,12 +71,12 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 import { KNOCKOUT_HEAD_OWNERS_OFF, liveFileHolding } from './testing/knockoutHeadSwitchStates.js';
 
 const OPT = 'holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool';

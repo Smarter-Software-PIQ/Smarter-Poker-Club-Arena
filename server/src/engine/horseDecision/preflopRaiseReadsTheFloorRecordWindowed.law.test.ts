@@ -47,12 +47,12 @@ import {
   entryReadFloorArmedBy,
 } from './workerRuntime.js';
 import { horseDecisionShard } from './shard.js';
+import { measureRelativeCost } from '../../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../../testing/relativeCost.js';
+} from '../../testing/settledCost.js';
 import { oopAsk, oopDeal, OOP_OPENER_ID } from '../HorseOopReraiseRangeHolds.test-support.js';
 import { completedHandActionsForMind } from './completedHandActions.js';
 import { bettingStructureFor } from '../BettingStructure.js';

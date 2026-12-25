@@ -53,12 +53,12 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 
 const OPT = BIG_BLIND_CALL_SHARE_REPLICATED_OPTION;
 const PARENT = BIG_BLIND_CALL_OPTION;

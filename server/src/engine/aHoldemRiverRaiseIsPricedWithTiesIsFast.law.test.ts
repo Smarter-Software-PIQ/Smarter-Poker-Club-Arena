@@ -12,12 +12,12 @@
  * allocTail <= 2; the fixture as a whole at most 1.5 times off.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 import { measureTailCost, tailCostGaps, type TailBars } from '../testing/tailCost.js';
 import { drainFires, enableBrainTelemetry, withDecisionFireScope } from './BrainTelemetry.js';
 import { seedFastRandom } from './HorseEval.js';

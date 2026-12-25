@@ -48,12 +48,12 @@ import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { OPTION_SWITCH_RELEASE_DEFAULT_OFF } from './HorseOptionSwitch.js';
 import tables from './HorseHoldemCashTurnWagerRanges.json' with { type: 'json' };
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 import type { Card } from '../types.js';
 
 // the repository fit of the table: the law holds the table's rule and cells to the fit's

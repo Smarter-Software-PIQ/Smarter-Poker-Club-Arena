@@ -6,12 +6,12 @@
  * plan, and at most 2 times off.
  */
 import { describe, expect, it } from 'vitest';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 import {
   callSpotOf,
   decideSpot,

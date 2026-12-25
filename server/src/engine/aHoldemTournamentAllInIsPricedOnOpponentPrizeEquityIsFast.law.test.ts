@@ -7,12 +7,12 @@
  * src/testing/relativeCost.ts: on costs at most RATIO times off. Away from a pay jump it computes nothing.
  */
 import { describe, expect, it } from 'vitest';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
-  measureRelativeCost,
   SETTLE_NEAR_LIMIT,
   settledCostLine,
   unsettledCostMessage,
-} from '../testing/relativeCost.js';
+} from '../testing/settledCost.js';
 import {
   CALL_STACKS,
   NO_BOUNTY,
