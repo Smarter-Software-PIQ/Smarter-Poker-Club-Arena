@@ -176,4 +176,46 @@ hh 10000000-0000-4000-8000-000000000008 4 plo5 NULL
 q -c "select pg_get_functiondef('public.fn_opponent_hud_hands_page'::regproc)" | grep -q "h.created_at >= p_after_at" || fail 'fn_opponent_hud_hands_page missing h.created_at >= p_after_at'
 [ "$(q -c "select has_function_privilege('anon', 'public.fn_opponent_hud_hands_page(timestamptz,uuid,timestamptz,integer)', 'execute') or has_function_privilege('authenticated', 'public.fn_opponent_hud_hands_page(timestamptz,uuid,timestamptz,integer)', 'execute')")" = "f" ] || fail 'lower-bound migration widened privileges'
 echo "OPPONENT_HUD_LOWER_BOUND_POSTGRES PASS: h.created_at >= p_after_at installed, exact (created_at, id) tie-breaking verified, no cards, service_role only"
+# 8. (plo6mem31, 2026-12-25) THE SIX-CARD OMAHA FAMILY: the check and the three profile functions accept 'plo6' with the
+#    same compare-and-swap rule; fn_opponent_hud_store_families names exactly the families the upsert accepts; the two
+#    older page functions still return the three older families; v3 adds PLO6 hands, pages one family when asked, and
+#    returns no dealt card (only what an unmucked showdown revealed); service_role only.
+plo6_mig="${OPPONENT_HUD_PLO6_MIGRATION:-$(ls "$repo"/supabase/migrations/*_the_lifetime_store_keeps_a_six_card_omaha_family.sql)}"
+q -c "ALTER TABLE public.hand_history ADD COLUMN public_memory_domain jsonb, ADD COLUMN hole_cards jsonb"
+row_fam() { # family user base_rev hands
+  printf '[{"user_id":"%s","family":"%s","version":1,"hands":%s,"wm_ms":%s,%s"profile":{"hands":%s,"ids":[]}}]' "$2" "$1" "$4" "$4" "${3:+\"base_rev\":$3,}" "$4"
+}
+[ "$(up "$(row_fam plo6 $U1 0 1)")" = "plo6|$U1" ] || fail 'a plo6 row was accepted before its migration'
+before_page="$(page)"
+q -f "$plo6_mig"
+[ "$(up "$(row_fam plo6 $U1 0 1)")" = "" ] || fail 'plo6 first save was refused'
+[ "$(up "$(row_fam plo6 $U1 0 2)")" = "plo6|$U1" ] || fail 'plo6 stale rev save was accepted'
+[ "$(up "$(row_fam plo6 $U1 1 2)")" = "" ] || fail 'plo6 valid CAS save was refused'
+[ "$(q -c "select rev || ':' || hands from public.opponent_hud_profiles where user_id='$U1' and family='plo6'")" = "2:2" ] || fail 'plo6 stored state mismatch'
+[ "$(state $U1)" = "4:7" ] || fail "a plo6 save moved the plo5 row: $(state $U1)"
+[ "$(q -c "select count(*) from public.fn_opponent_hud_profiles_read(ARRAY['$U1'], 'plo6')")" = "1" ] || fail 'plo6 profiles_read failed'
+[ "$(q -c "select count(*) from public.fn_opponent_hud_profiles_recent('plo6', now() - interval '1 hour', NULL, 10)")" = "1" ] || fail 'plo6 profiles_recent failed'
+[ "$(q -c "select count(*) from public.fn_opponent_hud_profiles_read(ARRAY['$U1'], 'plo8')")" = "0" ] || fail 'plo8 profiles_read was not rejected'
+[ "$(up "$(row_fam plo8 $U1 0 1)")" = "plo8|$U1" ] || fail 'a plo8 row was accepted'
+[ "$(q -c "select array_to_string(public.fn_opponent_hud_store_families(), ',')")" = "plo4,plo5,nlh,plo6" ] || fail 'the family list is not plo4,plo5,nlh,plo6'
+# the list function and the upsert agree: every family it names is accepted, by the function and by the table's check
+for fam in $(q -c "select unnest(public.fn_opponent_hud_store_families())"); do
+  [ "$(up "$(row_fam "$fam" 00000000-0000-4000-8000-0000000000f1 0 1)")" = "" ] || fail "the family list names $fam and the upsert refuses it"
+done
+q -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'opponent_hud_profiles_family_check'" | grep -q "'plo6'" || fail 'the family check does not accept plo6'
+[ "$(q -c "select convalidated from pg_constraint where conname = 'opponent_hud_profiles_family_check'")" = "t" ] || fail 'the family check is not validated'
+# the older page is exactly what it was (hand 3 is plo6: still not in it)
+[ "$(page)" = "$before_page" ] || fail "the first page function changed: $(page), was $before_page"
+q -c "UPDATE public.hand_history SET showdown = '[{\"user_id\":\"$U1\",\"mucked\":\"false\"},{\"user_id\":\"u2\",\"mucked\":\"true\"}]', hole_cards = '{\"$U1\":[\"As\",\"Ks\",\"Qs\",\"Js\",\"Ts\",\"9s\"],\"u2\":[\"2c\",\"3c\",\"4c\",\"5c\",\"6c\",\"7c\"]}' WHERE id = '10000000-0000-4000-8000-000000000003'"
+page3() { q -c "select count(*) || ':' || count(*) filter (where game_variant = 'plo6') || ':' || coalesce(sum((players::text like '%cards%')::int), 0) from public.fn_opponent_hud_hands_page_v3('2026-01-01', '00000000-0000-0000-0000-000000000000', '2027-01-01', 100$1)"; }
+total_before="${before_page%%:*}"
+[ "$(page3 '')" = "$((total_before + 1)):1:0" ] || fail "v3 page $(page3 ''), expected $((total_before + 1)):1:0 (the older families and the one plo6 hand, no card)"
+[ "$(page3 ", 'plo6'")" = "1:1:0" ] || fail "v3 one-family page $(page3 ", 'plo6'"), expected 1:1:0"
+[ "$(page3 ", 'plo8'")" = "0:0:0" ] || fail 'v3 paged a family the store does not keep'
+[ "$(q -c "select showdown_reveal::text from public.fn_opponent_hud_hands_page_v3('2026-01-01', '00000000-0000-0000-0000-000000000000', '2027-01-01', 100, 'plo6')")" = "{\"$U1\": [\"As\", \"Ks\", \"Qs\", \"Js\", \"Ts\", \"9s\"]}" ] || fail 'v3 reveal is not exactly the unmucked showdown holding'
+[ "$(q -c "select count(*) from public.fn_opponent_hud_hands_page_v3('2026-01-01', '00000000-0000-0000-0000-000000000000', '2027-01-01', 5000)")" = "0" ] || fail 'v3 accepted a page over 2000 rows'
+[ "$(q -c "select has_function_privilege('anon', 'public.fn_opponent_hud_hands_page_v3(timestamptz,uuid,timestamptz,integer,text)', 'execute') or has_function_privilege('authenticated', 'public.fn_opponent_hud_hands_page_v3(timestamptz,uuid,timestamptz,integer,text)', 'execute') or has_function_privilege('anon', 'public.fn_opponent_hud_store_families()', 'execute') or has_function_privilege('authenticated', 'public.fn_opponent_hud_store_families()', 'execute') or has_function_privilege('anon', 'public.fn_opponent_hud_profiles_upsert(jsonb)', 'execute') or has_function_privilege('authenticated', 'public.fn_opponent_hud_profiles_read(text[],text)', 'execute') or has_function_privilege('authenticated', 'public.fn_opponent_hud_profiles_recent(text,timestamptz,text,integer)', 'execute')")" = "f" ] || fail 'anon or authenticated may run a six-card family function'
+[ "$(q -c "select has_function_privilege('service_role', 'public.fn_opponent_hud_hands_page_v3(timestamptz,uuid,timestamptz,integer,text)', 'execute') and has_function_privilege('service_role', 'public.fn_opponent_hud_store_families()', 'execute') and has_function_privilege('service_role', 'public.fn_opponent_hud_profiles_upsert(jsonb)', 'execute')")" = "t" ] || fail 'service_role may not run a six-card family function'
+[ "$(q -c "select relrowsecurity from pg_class where oid = 'public.opponent_hud_profiles'::regclass")" = "t" ] || fail 'row level security is off after the plo6 migration'
+echo "OPPONENT_HUD_PLO6_POSTGRES PASS: plo6 accepted by the check and the three profile functions (compare-and-swap kept, plo8 refused); the family list equals what the upsert accepts; the older page unchanged; v3 adds plo6, pages one family, no dealt card, reveal = unmucked showdown only; service_role only; RLS on"
 echo "OPPONENT_HUD_UPSERT_POSTGRES PASS: compare-and-swap on the row revision; concurrent same-revision writers: one written, one refused (existing row and first save); 8 writers x 50 hands (10 shared) -> 330 hands, 330 listed, 330 distinct, revision 330, $refusals refusals merged; rebuild moves the revision; sync point monotone"

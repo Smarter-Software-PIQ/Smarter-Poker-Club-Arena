@@ -7,7 +7,7 @@
  * SHOULDN'T HAVE ACCESS TO HOLE CARDS, BUT THEY SHOULD HAVE ACCESS TO ALL PREVIOUSLY PLAYED HANDS AND ACCESS TO HOW
  * THEIR OPPONENTS PLAY".
  *
- * One profile per opponent per game family (plo4, plo5), built by ONE set of formulas for every opponent: there is no
+ * One profile per opponent per game family (plo4, plo5, nlh, plo6), built by ONE set of formulas for every opponent: there is no
  * person/Horse input anywhere in this file and no named player. Inputs are public only: the action log (seat, user,
  * action, amount, street, the public node when recorded), the button, the dealt seats and their stacks, the board,
  * the showdown list (who showed, who mucked, the made-hand NAME the showdown revealed) and the winners. The hand
@@ -60,19 +60,48 @@ export function opponentRecordSectionsOn(): boolean {
 }
 
 export const HUD_PROFILE_VERSION = 1 as const;
+/**
+ * THE FAMILIES A DECISION CAN READ ('plo4', 'plo5', 'nlh'). Every decision-facing reader (the HUD packet, the one
+ * opponent record, the read instants) and the player HUD's lifetime families go by this list, unchanged since #11722.
+ */
 export const HUD_FAMILIES = ['plo4', 'plo5', 'nlh'] as const;
-export type HudFamily = (typeof HUD_FAMILIES)[number];
+/**
+ * THE FAMILIES THE STORE KEEPS AND NO DECISION READS (plo6mem31, 2026-12-25). Root cause, docs/horse-root-causes.d/
+ * six-card-omaha-had-no-lifetime-profile.md: the lifetime store was built for PLO4/PLO5 (#11680), widened to NLH
+ * (#11722), and six-card Omaha was never added, so the platform kept no lifetime record of anyone's PLO6 play and a
+ * PLO6 decision record stored no `kh`. PLO6 is its own family: its own rows, its own population row, never a PLO5
+ * row or prior. It is kept by the same writer (applyHudHand) and nothing reads it to decide: a reader is a
+ * default-OFF option with its own bars. The player HUD keeps serving PLO6 from its format profiles
+ * (services/playerHud/PlayerHudFamilies.ts): that product is not changed by this list.
+ */
+export const HUD_STORE_ONLY_FAMILIES = ['plo6'] as const;
+/** Every family the lifetime store keeps a profile for: the decision families first, then the store-only ones. */
+export const HUD_STORE_FAMILIES = [...HUD_FAMILIES, ...HUD_STORE_ONLY_FAMILIES] as const;
+/** A family a decision can read. */
+export type HudReadFamily = (typeof HUD_FAMILIES)[number];
+/** A family the store keeps (a profile's `family`). */
+export type HudFamily = (typeof HUD_STORE_FAMILIES)[number];
 
-/** True iff `x` is a canonical HUD family ('plo4', 'plo5', or 'nlh'). */
-export function isHudFamily(x: unknown): x is HudFamily {
+/** True iff `x` is a family a decision can read ('plo4', 'plo5', or 'nlh'). */
+export function isHudFamily(x: unknown): x is HudReadFamily {
   return x === 'plo4' || x === 'plo5' || x === 'nlh';
 }
+/** True iff `x` is a family the store keeps a profile for (the decision families and 'plo6'). */
+export function isHudStoreFamily(x: unknown): x is HudFamily {
+  return isHudFamily(x) || x === 'plo6';
+}
 
-/** Map a game variant string to its canonical HUD family, or null when out of scope. */
-export function familyForVariant(variant: unknown): HudFamily | null {
+/** Map a game variant string to the family a decision can read, or null when out of scope (PLO6 included). */
+export function familyForVariant(variant: unknown): HudReadFamily | null {
   if (typeof variant !== 'string') return null;
   const v = variant.toLowerCase();
   return v === 'plo4' || v === 'plo5' || v === 'nlh' ? v : null;
+}
+/** Map a game variant string to the family the store keeps it under, or null when the store keeps none. */
+export function storeFamilyForVariant(variant: unknown): HudFamily | null {
+  if (typeof variant !== 'string') return null;
+  const v = variant.toLowerCase();
+  return isHudStoreFamily(v) ? v : null;
 }
 export const HUD_RECENCY_HALF_LIFE_MS = 7 * 24 * 3600 * 1000;
 export const HUD_LIFETIME_FLOOR = 0.25;
@@ -241,9 +270,24 @@ export type HudRowRefusal =
  * update and the reconciliation.
  */
 export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
+  return handRecordOfFamily(row, familyForVariant);
+}
+/**
+ * THE STORE'S PARSER (plo6mem31, 2026-12-25): handRecordFromRow for every family the store keeps, so a six-card
+ * Omaha hand gives a record of family 'plo6'. The same code reads the same public fields; only the family list
+ * differs. handRecordFromRow itself still refuses PLO6 ('not_plo45'): the player HUD and the decision-side builders
+ * that call it are unchanged.
+ */
+export function storeHandRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
+  return handRecordOfFamily(row, storeFamilyForVariant);
+}
+function handRecordOfFamily(
+  row: unknown,
+  familyOf: (variant: unknown) => HudFamily | null
+): HudHandRecord | HudRowRefusal {
   const r = obj(row);
   if (!r) return 'bad_row';
-  const family = familyForVariant(r.game_variant);
+  const family = familyOf(r.game_variant);
   if (!family) return 'not_plo45';
   const tournament = r.tournament_id != null;
   const bomb = obj(r.bomb_pot);
@@ -688,7 +732,7 @@ export function validHudProfile(x: unknown): x is OpponentHudProfile {
   if (!p) return false;
   if (p.v !== HUD_PROFILE_VERSION) return false;
   if (typeof p.user !== 'string' || !p.user) return false;
-  if (!isHudFamily(p.family)) return false;
+  if (!isHudStoreFamily(p.family)) return false;
   if (!Number.isSafeInteger(p.hands) || (p.hands as number) < 0) return false;
   if (typeof p.wm !== 'number' || typeof p.recAt !== 'number') return false;
   if (!Array.isArray(p.ids) || p.ids.some((i) => typeof i !== 'string')) return false;
