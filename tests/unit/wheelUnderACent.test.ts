@@ -70,6 +70,8 @@ describe('one spin that cannot be read', () => {
       rows.filter((_, i) => i !== 1).map((r) => r.created_at)
     );
     expect(unread).toHaveLength(1);
+    // The code the error log files it under: the same one a refused spin has.
+    expect((unread[0] as Error).name).toBe('WheelReceiptUnverified');
   });
 
   it('still fails a caller that does not take it', async () => {

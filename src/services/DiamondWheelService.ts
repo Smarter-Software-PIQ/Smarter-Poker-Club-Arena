@@ -1367,7 +1367,8 @@ const DiamondWheelService = {
         spins.push(raw.contract_version == null ? normaliseSpin(raw) : parseWheelSpinReceipt(raw));
       } catch (unread) {
         if (!onUnread) throw unread;
-        onUnread(unread);
+        // One code for a receipt this page cannot read, wherever it is met.
+        onUnread(new WheelReceiptUnverified(unread));
       }
     return spins;
   },

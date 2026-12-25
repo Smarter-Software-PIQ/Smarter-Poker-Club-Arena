@@ -5,3 +5,7 @@
 **Now.** A chip prize may be nothing when it was worth less than a cent, and only then. The saved spin settles, and the wheel opens.
 
 **The second fault.** One receipt that could not be read hid all the others. Now the rest are shown, the page says that one could not be, and it is reported.
+
+**What the player reads.** The prize by its name, "No Chips This Spin", and that it was worth less than one cent and rounded to nothing. Not "You Won".
+
+**Finding it sooner.** Both faults now report under one code, `WheelReceiptUnverified`; a history row used to report as a bare `ERROR`. No alert covers one player meeting one error many times: `ClientErrorSpike` needs ten players on one code and the daily digest needs ten people. That is a gap, not something this change closes.
