@@ -16,7 +16,7 @@ describe('a landed lobby page stays open on a plain lobby request', () => {
   const reuse = sliceBetween(
     MULTI,
     "useMasterBusSubscription('OPEN_LOBBY_TAB', () => {",
-    'if (prev.length >= MAX_TABLES) {'
+    'if (prev.filter(isTableTab).length >= MAX_TABLES) {'
   );
   const open = sliceBetween(
     MULTI,

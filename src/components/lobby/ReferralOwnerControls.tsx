@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { engineError } from '../../lib/promoCampaigns';
 import { draftProblem, type ReferralSettingsDraft } from '../../lib/clubPromoReady';
 import './ClubPromotions.css';
 
@@ -15,7 +16,7 @@ interface OwnerView {
   offers: { offer: string; players: number; taps: number }[];
 }
 
-const OFFER_NAMES: Record<string, string> = {
+export const OFFER_NAMES: Record<string, string> = {
   page: 'Opened Club Promotions',
   claim: 'Claim Referral Reward',
   welcome_spin: 'Free Diamond Spin',
@@ -33,6 +34,7 @@ const OFFER_NAMES: Record<string, string> = {
   rakeback: 'Weekly Rakeback',
   achievements: 'Achievements',
   leaderboards: 'Leaderboards',
+  micro_task: 'Micro Tasks',
 };
 const chips = (n: number) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const draftOf = (v: OwnerView): ReferralSettingsDraft => ({
@@ -106,8 +108,8 @@ export default function ReferralOwnerControls({
       if ('amount' in changes) setDraft(draftOf(answer));
       setNote(done);
       onSaved();
-    } catch {
-      if (live.current) setNote('Your Change Was Not Saved. Please Try Again.');
+    } catch (error) {
+      if (live.current) setNote(engineError(error));
     } finally {
       if (live.current) setSaving(false);
     }
