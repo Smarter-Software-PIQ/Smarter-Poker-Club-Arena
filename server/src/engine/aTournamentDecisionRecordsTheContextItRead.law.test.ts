@@ -21,7 +21,7 @@
  *      says it is not exact.
  * On the code before the field: there is no `tc` on any entry (B, C fail), and the projection has no record at all.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,12 @@ vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 import { ServerTableEngine } from './ServerTableEngine.js';
 
 const engines: any[] = [];
+/** One fixed wall clock for the file: the cached context's level times are read against it, never against the real time. */
+const FIXED_NOW = Date.UTC(2026, 11, 25, 18, 0, 0);
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+});
+
 afterEach(() => {
   for (const engine of engines.splice(0)) {
     engine.cancelHorseDecisionWork();
@@ -156,7 +162,7 @@ function fixture() {
 
 /** A cached context derived by the service's own deriveContext from synthetic source rows (no database read). */
 function cachedContext(currentLevel = 0) {
-  const now = Date.now();
+  const now = FIXED_NOW;
   const context = tournamentContext.deriveContext(
     {
       format_contract: 'mtt-v1',
