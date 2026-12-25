@@ -48,7 +48,9 @@ const release = (sha: string, hour: number, terms: string, rpcs = RPCS) => ({
 
 /** The live database: which terms it accepts and which names it lacks. */
 function database(accepted: string[], lacks: string[] = []) {
+  const since: string[] = [];
   return {
+    since,
     query: async (sql: string, values: any[] = []) => {
       if (sql.includes('fn_ca_accept_terms_revision')) {
         if (accepted.includes(values[1]))
@@ -58,12 +60,14 @@ function database(accepted: string[], lacks: string[] = []) {
           );
         throw Object.assign(new Error('current_terms_revision_required'), { code: '22023' });
       }
-      if (sql.includes('has_function_privilege'))
+      if (sql.includes('has_function_privilege')) {
+        since.push(values[2]);
         return {
           rows: values[0]
             .filter((n: string) => lacks.includes(n))
             .map((n: string) => ({ missing: `function ${n}` })),
         };
+      }
       return { rows: [] };
     },
   };
@@ -94,20 +98,14 @@ describe('which client goes back', () => {
     );
   });
 
-  it('refuses a client that calls something the database no longer has, unless the served one calls it too', async () => {
+  it('refuses a client that calls something taken away since it was built', async () => {
     const old = release(GOOD, 9, INSTALLED, [...RPCS, 'fn_dropped']);
-    const at = (served: string[]) => ({
-      current: BAD,
-      releases: [release(BAD, 11, NOT_INSTALLED, served), old],
-    });
-    await expect(
-      choose(database([INSTALLED], ['fn_dropped']), at(RPCS), 'last-good')
-    ).rejects.toMatchObject({
+    const at = { current: BAD, releases: [release(BAD, 11, NOT_INSTALLED), old] };
+    const db = database([INSTALLED], ['fn_dropped']);
+    await expect(choose(db, at, 'last-good')).rejects.toMatchObject({
       refused: [{ sha: GOOD, problems: ['function fn_dropped'] }],
     });
-    expect(
-      await choose(database([INSTALLED], ['fn_dropped']), at([...RPCS, 'fn_dropped']), 'last-good')
-    ).toMatchObject({ to: GOOD });
+    expect(db.since, 'migrations from an hour before it was built').toEqual(['20261224080000']);
   });
 
   it('a client whose calls or terms cannot be read is refused, and a newer one is never a way back', async () => {

@@ -13,7 +13,7 @@ bash scripts/release/undo-client.sh --by "<your name or session>" --reason "<wha
 It asks the one publisher (`publish-club-arena.yml`, component `client-undo`) to serve again a release the origin still holds. That run:
 
 1. reads which client is served and which older ones the origin holds;
-2. picks the newest older one the live database accepts: its own terms revision, and every function and table its files call. One that is refused is passed over and named in the log; if none is accepted, nothing changes;
+2. picks the newest older one the live database accepts: its own terms revision, and that no function or table its files call was taken away since it was built. One that is refused is passed over and named in the log; if none is accepted, nothing changes;
 3. records who and why as the critical alert `ClubArenaClientUndone`. From this moment every other publication is held;
 4. proves the release byte for byte, and that every file it asks for is still served, then moves the origin's one pointer;
 5. checks both public addresses.
@@ -38,7 +38,7 @@ Its publication is admitted and closes the alert. If the client was never at fau
 
 ## What it does not cover
 
-- It checks that each database function still exists and may be called, not that its arguments are unchanged.
+- It checks that no database function it calls was taken away since, not that its arguments are unchanged.
 - The origin keeps the last 10 releases. A bad client that was followed by ten more publications may have no good one behind it; the run then says so and changes nothing.
 - The installed app takes its bundle from the store or Capgo, not from this origin.
 

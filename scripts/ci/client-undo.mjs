@@ -9,10 +9,8 @@
  * database about that exact release:
  *
  *   terms     its own terms revision, through the publisher's terms gate;
- *   contract  every function and table its files call must still exist, and a
- *             signed-in player must still be allowed to run each function. A name
- *             the served release also calls and the database lacks is not the
- *             older client's problem and is not counted.
+ *   contract  no function or table its files call may have been taken away since
+ *             it was built, nor a signed-in player's right to run one.
  *
  *   node client-undo.mjs choose <inspect.json> <decision.json>
  *   node client-undo.mjs record <decision.json> opened|done|cancelled|rehearsed
@@ -67,23 +65,34 @@ export function candidates(inspected, to) {
   return { served, older: chosen };
 }
 
-/** Names this release calls that the live database cannot answer. */
+/**
+ * Names this release calls that the live database no longer answers. A name it
+ * already lacked while the release was live (an old name kept as a fallback) is
+ * not counted: no migration since the release drops, renames or closes it.
+ */
 export async function missingFromDatabase(client, release) {
   const { rows } = await client.query(
-    `SELECT 'function ' || n AS missing FROM unnest($1::text[]) n
-      WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = n
-                         AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE')))
-     UNION ALL
-     SELECT 'table ' || n FROM unnest($2::text[]) n WHERE to_regclass(format('public.%I', n)) IS NULL`,
-    [release.rpcs, release.tables]
+    `WITH gone AS (
+       SELECT 'function' AS kind, n FROM unnest($1::text[]) n
+        WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = n
+                           AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE')))
+       UNION ALL
+       SELECT 'table', n FROM unnest($2::text[]) n WHERE to_regclass(format('public.%I', n)) IS NULL),
+     lately AS MATERIALIZED (SELECT array_to_string(statements, ' ') AS sql FROM supabase_migrations.schema_migrations WHERE version >= $3)
+     SELECT kind || ' ' || n AS missing FROM gone
+      WHERE EXISTS (SELECT 1 FROM lately WHERE lately.sql ~* ('\\m(drop|alter|revoke)\\s+\\w+[^;]*\\m' || n || '\\M'))`,
+    [release.rpcs, release.tables, since(release.built_at)]
   );
   return rows.map((row) => row.missing);
 }
 
+/** An hour of slack: a migration can install just before the release that needs it. */
+const since = (builtAt) =>
+  new Date(Date.parse(builtAt) - 3_600_000).toISOString().replace(/\D/g, '').slice(0, 14);
+
 /** The first candidate the live database accepts, with why the newer ones were not. */
 export async function choose(client, inspected, to) {
   const { served, older } = candidates(inspected, to);
-  const known = new Set(await missingFromDatabase(client, served));
   const refused = [];
   for (const release of older) {
     const problems = [];
@@ -94,9 +103,7 @@ export async function choose(client, inspected, to) {
     }
     if (release.rpcs.length < 20)
       problems.push(`its database calls could not be read (${release.rpcs.length} found)`);
-    problems.push(
-      ...(await missingFromDatabase(client, release)).filter((name) => !known.has(name))
-    );
+    problems.push(...(await missingFromDatabase(client, release)));
     if (problems.length === 0)
       return { from: served.sha, to: release.sha, terms: release.terms[0], refused };
     refused.push({ sha: release.sha, problems: problems.slice(0, 20) });
