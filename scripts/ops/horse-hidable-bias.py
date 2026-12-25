@@ -24,12 +24,16 @@ INPUT (hidable-input.json in the grade folder, or --input), schema horse-hidable
   named, is no known ground: unlimited.
 A cell = game x street x change x hand class. Hidable: one estimated line |mean err| + 2 SE; two |difference| + 2 sqrt(SE1^2 + SE2^2); none
 0; fewer than 30 rows of known ground in that very game, street, line and class = unlimited, never a wider pool in its place.
-SHOWN = effect above the hidable bias and above 0 by more than 2 SE (a loss as certain is named as one, never as shown). This can never turn a NOT MET into a pass.
+SHOWN = effect above the hidable bias and above 0 by more than 2 SE (a loss as certain is named as one, never as shown),
+on 20 decisions or more from 8 people or more. The SE is the larger of the one clustered by person and the one by hand: with one person in most
+of the decisions the first alone is close to 0 by arithmetic.
+A guard job may give a decision its "hides" (bb, from scripts/ops/horse-calibration-lib.mjs) in place of ground rows: that figure is then used. This can never turn a NOT MET into a pass.
 Exit 0 only when the grade is MET and SHOWN over all its valued decisions; 1 otherwise; 10 (cites) some job does not cite; 64 refused.
 Reads local files only, prints no person id, writes only --json."""
 import argparse, collections, datetime, glob, hashlib, json, math, os, re, sys
 
 SCHEMA, MIN_GROUND = 'horse-hidable-input/v1', 30
+MIN_N, MIN_PEOPLE = 20, 8   # sweep41 common bars: a class is read from 20 decisions (S5), an effect from 8 people (S2)
 HONEST_FITS = ('none', 'forward')
 VERDICT_FILES = ('RESULT.txt', 'VERDICT.json', 'verdict.json', 'verdict.txt')
 CITE = 'horse-hidable-bias'
@@ -96,19 +100,22 @@ def judge(decisions, ground):
         if len(got) == 1: return abs(got[0][0]) + 2 * got[0][1], words
         if len(got) == 2: return abs(got[0][0] - got[1][0]) + 2 * math.hypot(got[0][1], got[1][1]), words
         return math.inf, 'more than two estimated lines'
+    hid_of = lambda ds, key: (sum(float(d['hides']) for d in ds) / len(ds), 'as the guard judged each decision') if ds and all(d.get('hides') is not None for d in ds) else hidable(*key)
     cells = collections.defaultdict(list)
     for d in decisions: cells[(d['game'], d['street'], d['change'], d['cls'], tuple(sorted(d['estimated'])))].append(d)
     def read(ds, hid):
-        m, se = mse([(float(d['value']), d['who'] or d['hand']) for d in ds])
-        why = []
+        m, by_person = mse([(float(d['value']), d['who'] or d['hand']) for d in ds]); by_hand = mse([(float(d['value']), d['hand']) for d in ds])[1]
+        se = None if by_person is None or by_hand is None else max(by_person, by_hand); people = len({d['who'] or d['hand'] for d in ds})
+        why = []; few = len(ds) < MIN_N or people < MIN_PEOPLE
+        if few: why.append(f'{len(ds)} decisions from {people} people, under {MIN_N} from {MIN_PEOPLE}')
         if hid == math.inf: why.append('hidable bias unlimited')
         elif not m > hid: why.append('effect does not exceed the hidable bias')
         if se is None or not m > 2 * se: why.append('effect within 2 SE of 0 or below it')
-        loss = hid != math.inf and se is not None and m < -hid and m < -2 * se   # as certain as a gain has to be: never SHOWN, but said
-        return dict(n=len(ds), effect=m, se=se, hidable=None if hid == math.inf else hid, shown=not why, loss=loss, why='; '.join(why))
+        loss = not few and hid != math.inf and se is not None and m < -hid and m < -2 * se   # as certain as a gain has to be: never SHOWN, but said
+        return dict(n=len(ds), people=people, effect=m, se=se, hidable=None if hid == math.inf else hid, shown=not why, loss=loss, why='; '.join(why))
     out = []; tot = 0.0
     for (game, street, change, cls, est), ds in sorted(cells.items(), key=lambda kv: -len(kv[1])):
-        h, words = hidable(game, street, cls, est); tot += h * len(ds)
+        h, words = hid_of(ds, (game, street, cls, est)); tot += h * len(ds)
         out.append(dict(game=game, street=street, change=change, cls=cls, estimated=list(est), ground=words, **read(ds, h)))
     allr = read(decisions, tot / len(decisions)) if decisions else dict(n=0, effect=None, se=None, hidable=None, shown=False, loss=False, why='no valued decision')
     allr['ungrounded'] = sum(c['n'] for c in out if c['hidable'] is None)

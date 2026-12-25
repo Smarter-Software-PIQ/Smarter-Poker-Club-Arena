@@ -143,6 +143,26 @@ describe('the hidable-bias check of a finished grade', () => {
     // nothing estimated needs no known ground at all
     expect(run(dec(2, { est: [] }), [], { groundFit: '' }).rc).toBe(0);
   });
+  it('one person in most of the decisions, or a handful of them, shows nothing', () => {
+    // 190 of 200 decisions are one person's: clustered by person alone the SE is close to 0
+    const one = dec(5, { est: [], n: 200, se: 6 }).map((d, i) => ({
+      ...d,
+      who: i < 190 ? 'x' : d.who,
+    }));
+    const r = run(one);
+    expect(r.rc).toBe(1);
+    expect(r.j.overall.se).toBeCloseTo(6, 1);
+    const few = run(dec(30, { est: [], n: 19 }));
+    expect(few.rc).toBe(1);
+    expect(few.out).toContain('19 decisions from 19 people, under 20 from 8');
+    const three = dec(30, { est: [] }).map((d, i) => ({ ...d, who: `p${i % 3}` }));
+    expect(run(three).rc).toBe(1);
+  });
+  it("takes the guard's own figure for a decision when the job gives it", () => {
+    const withHides = (h: number) => dec(5).map((d) => ({ ...d, hides: h }));
+    expect(run(withHides(3), []).rc).toBe(0);
+    expect(run(withHides(7), []).rc).toBe(1);
+  });
   it('10, 11: a loss, or an effect inside its own noise, is never shown', () => {
     const loss = run(dec(-10), ground(0, 0.1));
     expect(loss.rc).toBe(1);
