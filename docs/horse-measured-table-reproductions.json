@@ -4,6 +4,33 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemClosingRaiseRange.json": {
+      "fit": "holdem-closing-raise",
+      "generator": "server/scripts/holdem-closing-raise-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (raisefold24, 2026-12-22), Chicago midnights",
+      "storedSha256": "3c60223a8c6c89e456ff968adc1c4664dea2e53d7781d16b44d5e0a73132d9b8",
+      "status": "reproduced",
+      "cells": 6,
+      "equal": 6,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "density by region of holdings (people's shown closing raises, each player once)",
+          "cells": 6,
+          "equal": 6,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22: every hand with a person pulled a second time with pull.sql as committed (1,189 hands) and refitted: the output file is identical; the Horse-only hands (last 8 days, used by the pooling tests only) were not pulled twice"
+    },
     "src/engine/HorseHoldemCashPreflopJamRanges.json": {
       "fit": "holdem-cash-preflop-jam-ranges",
       "generator": "scripts/ops/holdem-cash-preflop-jam-fit.mjs",
@@ -12,7 +39,7 @@
         "to": "2026-12-22T06:00:00.000Z"
       },
       "windowHow": "the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
-      "storedSha256": "2d64e9d97e3ed352605f59abc511cf4cb84d761483c757439c2e47cfad3db975",
+      "storedSha256": "93f4cbbd2df992974e1b100bc0af95584b93185ecf1c7c6a18ba6cb874276f3d",
       "status": "reproduced",
       "cells": 24,
       "equal": 24,

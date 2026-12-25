@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemFlopTurnClosingRaiseCallIsPriced (do not edit by hand)",
+  "option": "holdemFlopTurnClosingRaiseCallIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "holdem_closing_raise_call",
+      "holdem_closing_raise_fold",
+      "holdem_closing_raise_stands",
+      "holdem_closing_raise_unpriced"
+    ],
+    "prefixes": ["holdem_closing_raise_"],
+    "unlessOn": []
+  }
+}

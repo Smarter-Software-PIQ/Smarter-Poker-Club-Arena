@@ -49,6 +49,7 @@ const HORSE_OWN = [
   'server/scripts/holdem-tournament-short-stack-reshove-fit/reshove-over-calls-export.sql',
 ];
 const SHOWN = [
+  'server/scripts/holdem-closing-raise-fit/pull.sql',
   'scripts/ops/horse-exploit-fold-price.mjs',
   // a Horse's own class on every hand; a person's through the one condition
   'server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql',

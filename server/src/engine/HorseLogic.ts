@@ -221,6 +221,7 @@ import {
   v66RaisedOnePairPricedApplies,
   v66RaisedOnePairPricedVerdict,
 } from './HorseHoldemV66RaisedOnePairIsPriced.js';
+import { closingRaiseShare, closingRaiseVerdict } from './HorseHoldemClosingRaisePrice.js';
 import {
   holdemRiverLeadRangeIsPricedApplies,
   holdemRiverLeadRangePricedVerdict,
@@ -32702,6 +32703,12 @@ export class HorseLogic {
           decision = namedStep('holdem_change_aware_facing_bet', decision, (stepIn) =>
             this.holdemChangeAwareFacingBet(stepIn, player, gs, vi, opts)
           );
+        // holdemFlopTurnClosingRaiseCallIsPriced (default off): the first raise over the Horse's own flop/turn wager, a
+        // call closing the betting, decided by one price instead of the V66 shade and V20 cap (after every option above)
+        if (opts.holdemFlopTurnClosingRaiseCallIsPriced === true)
+          decision = namedStep('holdem_closing_raise', decision, (stepIn) =>
+            this.holdemClosingRaisePriced(stepIn, player, gs, vi, opts)
+          );
         // holdemCashWeakPairTurnCallIsPriced (default off): a weak pair's call of a heads-up turn wager priced on the
         // measured range of that wager and the measured realization of such calls; call to fold only (after every
         // Hold'em cash facing-bet option above, so a call any of them made is priced too)
@@ -55264,6 +55271,118 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_change_aware_read_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemFlopTurnClosingRaiseCallIsPriced (PLO / NLH lane lead-24 worker raisefold24 2026-12-22, default off, read
+   * `=== true`): NLH cash (table and Lightning), one board, FLOP or TURN; the Horse made the street's first wager, the
+   * only live opponent made its one raise, and a call closes the betting; a hand that beats 85% of holdings or more;
+   * the decision so far a FOLD or a CALL. HorseHoldemClosingRaisePrice: one price replaces every cap and shade applied
+   * on the way (V20, V66). Never raises, no equity floor, no random draw, nothing keyed on who the raiser is.
+   */
+  private static holdemClosingRaisePriced(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemFlopTurnClosingRaiseCallIsPriced !== true) return decision;
+    if (gs.stage !== 'flop' && gs.stage !== 'turn') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const owed = Math.max(Number(gs.currentBet ?? 0), Number(opp.bet ?? 0)) - heroIn;
+    if (!(owed > 0) || !(heroStack > 0) || !(heroIn > 0)) return decision;
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (decision.action !== 'fold' && !isCall) return decision;
+    // a call closes the betting: the raiser or the Horse has nothing behind after it
+    const dust = 0.01 * Math.max(0, Number(gs.bigBlind ?? 0));
+    if (heroStack - owed > dust && Math.max(0, Number(opp.stack ?? 0)) > dust) return decision;
+    // the street's wagers, in order: the Horse's own, then one raise by this opponent
+    const wagers: number[] = [];
+    const inFor = new Map<number, number>();
+    let facing = 0;
+    for (const x of gs.actionHistory ?? []) {
+      if (x.stage !== gs.stage) continue;
+      const amount = Math.max(0, Number(x.amount ?? 0));
+      const before = inFor.get(x.seat) ?? 0;
+      const total =
+        x.action === 'bet' || x.action === 'raise' || x.action === 'all_in'
+          ? Math.max(before, amount)
+          : x.action === 'call'
+            ? before + amount
+            : before;
+      inFor.set(x.seat, total);
+      if (total > facing + 1e-9) {
+        facing = total;
+        wagers.push(x.seat);
+      }
+    }
+    if (wagers.length !== 2 || wagers[0] !== player.seat || wagers[1] !== opp.seat) return decision;
+    const tele = telemetryOn(opts);
+    try {
+      const share = closingRaiseShare(player.cards, gs.communityCards ?? []);
+      const toCall = Math.min(owed, heroStack);
+      const winnable = Math.max(0, Number(gs.pot ?? 0)) - (owed - toCall);
+      if (!share || !(winnable > 0)) {
+        if (tele) noteFire('holdem_closing_raise_unpriced');
+        return decision;
+      }
+      const dealt = dealtHorseTableSize(gs, player.seat);
+      const rake = rakeDrag(winnable + toCall, gs.bigBlind, gs.rakeConfig, dealt);
+      const verdict = closingRaiseVerdict(share, winnable, toCall, rake);
+      if (verdict === 'stands' || (verdict === 'call') === isCall) {
+        if (tele) noteFire('holdem_closing_raise_stands');
+        return decision;
+      }
+      if (verdict === 'fold') {
+        const folded: HorseDecision = { ...decision, action: 'fold' };
+        delete folded.amount;
+        if (tele) {
+          noteFire('holdem_closing_raise_fold');
+          noteDecisionRuleReceipt('holdem_closing_raise_fold', decision, folded);
+        }
+        return folded;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_closing_raise_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_closing_raise_call');
+        noteDecisionRuleReceipt('holdem_closing_raise_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_closing_raise_unpriced');
       return decision;
     }
   }
