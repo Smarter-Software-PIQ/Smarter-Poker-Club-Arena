@@ -24,7 +24,7 @@ const words = (name: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 const HUMAN = new Set(['human', 'humans', 'bot', 'bots', 'npc', 'npcs']);
-const KIND = new Set(['horse', 'horses', 'person', 'persons', 'people']);
+const KIND = /^(?:horses?|persons?|people)$/;
 const ASKS = new Set(['is', 'are', 'was', 'not', 'any', 'has', 'no']);
 const OF_SEAT = new Set(['seat', 'seats', 'players', 'origins', 'participants', 'roster']);
 
@@ -33,7 +33,7 @@ export function namesWhoIsAPerson(name: string): boolean {
   const w = words(name);
   if (w.some((x) => HUMAN.has(x))) return true;
   for (let i = 0; i < w.length; i++) {
-    if (!KIND.has(w[i]!)) continue;
+    if (!KIND.test(w[i]!)) continue;
     // isHorse, is_horse, notAPerson; a type guard such as isHorseDecisionStep names a record, not a seat
     if (i > 0 && ASKS.has(w[i - 1]!) && i === w.length - 1) return true;
     if (OF_SEAT.has(w[i + 1] ?? '') || (OF_SEAT.has(w[i - 1] ?? '') && i === w.length - 1))
