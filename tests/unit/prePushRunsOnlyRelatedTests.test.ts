@@ -133,7 +133,17 @@ describe('the local pre-push gate runs only directly related tests', () => {
   });
 
   it('the helper waits on machine load only for a heavy local stage', () => {
-    expect(helper).toContain('if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then');
+    // Moved 2026-12-25 with the push gate: the class is decided once, and the load wait exists only on the
+    // heavy side of it (a light push takes a slot in its own line, which has no load ceiling).
+    expect(helper).toContain(
+      'if [ "$PUSH_QUEUES" = 1 ] && heavy_local_stage; then PUSH_CLASS=heavy; fi'
+    );
+    const light = helper.indexOf('if [ "$PUSH_QUEUES" = 1 ] && [ "$PUSH_CLASS" = light ]; then');
+    const heavy = helper.indexOf('elif [ "$PUSH_QUEUES" = 1 ]; then', light);
+    expect(light).toBeGreaterThan(0);
+    expect(heavy).toBeGreaterThan(light);
+    expect(helper.slice(light, heavy)).not.toMatch(/AGENT_PUSH_LOAD_WAIT_SECONDS/);
+    expect(helper.slice(heavy)).toMatch(/AGENT_PUSH_LOAD_WAIT_SECONDS/);
     expect(helper).toMatch(
       /heavy_local_stage\(\) \{[\s\S]*?\|\| return 0[\s\S]*?grep -qE "\$CA_HEAVY_PATHS"\n\}/
     );

@@ -156,6 +156,10 @@ jobs:
       src: ${{ steps.f.outputs.src }}
       server: ${{ steps.f.outputs.server }}
       engine: ${{ steps.f.outputs.engine }}
+      # 'true' only when `server` is true for no other reason than a client file
+      # a server test reads; the paths are those files. Empty reads as "no".
+      listed_client_only: ${{ steps.f.outputs.listed_client_only }}
+      listed_client_paths: ${{ steps.f.outputs.listed_client_paths }}
       tests: ${{ steps.f.outputs.tests }}
       phase4: ${{ steps.f.outputs.phase4 }}
       fixture: ${{ steps.f.outputs.fixture }}
@@ -1727,7 +1731,9 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' ||
-         needs.changes.outputs.server == 'true')))
+         (needs.changes.outputs.server == 'true' &&
+          (needs.changes.outputs.listed_client_only != 'true' ||
+           needs.changes.outputs.engine != 'false')))))
     name: Accounting transactions (PostgreSQL 17) shard ${{ matrix.shard }}/10
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
@@ -4489,7 +4495,8 @@ jobs:
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.server == 'true' &&
-      needs.changes.outputs.engine == 'false'
+      needs.changes.outputs.engine == 'false' &&
+      needs.changes.outputs.listed_client_only != 'true'
     name: Engine tests that read the repository ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -4566,6 +4573,69 @@ jobs:
           export SERVER_TIMING_LAWS=apart
           npm test -- --shard="$SERVER_TEST_SHARD/2" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
+  # A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT (2026-12-25).
+  #
+  # scripts/ci/server-tests-client-inputs.json maps each client file a server
+  # test reads to the tests that read it. A change to one of them set `server`
+  # and bought everything `server` buys: accounting on ten machines, every
+  # engine test that reads the repository, the Dockerfile smoke and the shared
+  # browser build. 98 of 370 client merges in 14 days paid for it, 80 of them
+  # for src/pages/TablePage.tsx (#14402: 35 minutes and 418 machine minutes,
+  # against 21 and 323 for #14417). None of those suites can be moved by a
+  # client file except the tests the list names.
+  #
+  # When the classifier answers `listed_client_only` (nothing else server-bound
+  # changed, and the list was readable), this job runs exactly those tests and
+  # proves each one ran. It runs in place of the readers and the shards, never
+  # beside them, and the required Server Engine check below refuses unless it
+  # passed. A branch whose classifier does not publish the answer runs the
+  # whole server side, as before.
+  server_listed_client_tests:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.head_current != 'false' &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.server == 'true' &&
+      needs.changes.outputs.engine == 'false' &&
+      needs.changes.outputs.listed_client_only == 'true'
+    name: Engine tests that read a changed client file
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        timeout-minutes: 8
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Restore node_modules
+        id: nm-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Install Dependencies
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        working-directory: server
+        run: npm ci
+
+      - name: Every engine test that reads a changed client file
+        env:
+          LISTED_CLIENT_PATHS: ${{ needs.changes.outputs.listed_client_paths }}
+        run: node scripts/ci/run-listed-client-server-tests.mjs
+
   # Preserve the required check name. A cancelled/failed matrix, or an
   # unexplained skip, must never satisfy branch protection through one shard.
   # ═══════════════════════════════════════════════════════════════════════════
@@ -4621,7 +4691,9 @@ jobs:
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
-       needs.changes.outputs.server == 'true')
+       (needs.changes.outputs.server == 'true' &&
+        (needs.changes.outputs.listed_client_only != 'true' ||
+         needs.changes.outputs.engine != 'false')))
     name: Server Dockerfile build & hist215 native smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -4648,6 +4720,7 @@ jobs:
         changes,
         server_shards,
         server_repository_readers,
+        server_listed_client_tests,
         accounting_postgres,
         native_qualification_image,
         server_dockerfile_smoke,
@@ -4661,6 +4734,8 @@ jobs:
         env:
           MATRIX_RESULT: ${{ needs.server_shards.result }}
           READERS_RESULT: ${{ needs.server_repository_readers.result }}
+          LISTED_RESULT: ${{ needs.server_listed_client_tests.result }}
+          LISTED_ONLY: ${{ needs.changes.outputs.listed_client_only }}
           ENGINE_CHANGED: ${{ needs.changes.outputs.engine }}
           ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}
           DIFF_RESULT: ${{ needs.changes.result }}
@@ -4668,6 +4743,33 @@ jobs:
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
         run: |
+          # A client file a server test reads, and nothing else server-bound:
+          # the tests that read it stand in for the shards AND for accounting,
+          # which no client file can move. Only a checked diff that says so, on
+          # the current head, and a passing run of exactly those tests, may do
+          # that. Anything else about this case falls through to the rules below.
+          # (The two names are read with a default so that a caller which has
+          # never heard of this job reads as "it did not run and was not asked for".)
+          LISTED_ONLY="${LISTED_ONLY:-}"
+          LISTED_RESULT="${LISTED_RESULT:-skipped}"
+          if [ "$LISTED_ONLY" = true ] && [ "$DIFF_RESULT" = success ] &&
+            [ "$SERVER_CHANGED" = true ] && [ "$ENGINE_CHANGED" = false ] && [ "$HEAD_CURRENT" != false ] &&
+            [ "$MATRIX_RESULT" = skipped ] && [ "$READERS_RESULT" = skipped ] && [ "$ACCOUNTING_RESULT" = skipped ]; then
+            case "$LISTED_RESULT" in
+              success)
+                echo "Only client files that server tests read changed; exactly those tests ran and passed."
+                echo "Accounting, the shards and the repository readers were not needed: no client file is their input."
+                exit 0 ;;
+              skipped) echo "::error::The engine tests that read the changed client file were unexpectedly skipped."; exit 1 ;;
+              *) echo "::error::The engine tests that read the changed client file did not pass ($LISTED_RESULT)."; exit 1 ;;
+            esac
+          fi
+          # That job runs for no other diff. A result from it beside a diff that
+          # did not ask for it is not an answer to anything.
+          if [ "$LISTED_ONLY" != true ] && [ "$LISTED_RESULT" != skipped ]; then
+            echo "::error::The listed-client tests ran for a diff that is not listed-client-only ($LISTED_RESULT)."
+            exit 1
+          fi
           # A diff that changes nothing under server/ runs the engine tests that
           # read it instead of the shards. Only a checked diff that says so, and
           # a passing run of those tests, may stand in for the skipped shards.
@@ -4727,6 +4829,8 @@ jobs:
           DOCKER_SMOKE_RESULT: ${{ needs.server_dockerfile_smoke.result }}
           DIFF_RESULT: ${{ needs.changes.result }}
           SERVER_CHANGED: ${{ needs.changes.outputs.server }}
+          LISTED_ONLY: ${{ needs.changes.outputs.listed_client_only }}
+          ENGINE_CHANGED: ${{ needs.changes.outputs.engine }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -4737,6 +4841,8 @@ jobs:
                 echo "Server Dockerfile smoke check is pull-request only."
               elif [ "$DIFF_RESULT" = success ] && [ "$SERVER_CHANGED" = false ]; then
                 echo "Server Dockerfile smoke check skipped: the checked diff does not change the server."
+              elif [ "$DIFF_RESULT" = success ] && [ "$SERVER_CHANGED" = true ] && [ "${LISTED_ONLY:-}" = true ] && [ "${ENGINE_CHANGED:-}" = false ]; then
+                echo "Server Dockerfile smoke check skipped: only client files that server tests read changed, and the image holds no client file."
               elif [ "$HEAD_CURRENT" = false ]; then
                 echo "::notice title=SUPERSEDED::server Dockerfile smoke check skipped: this sha is no longer the pull request head."
               else
@@ -5347,7 +5453,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))) && needs.changes.outputs.server == 'true'
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
@@ -5689,7 +5795,7 @@ jobs:
       # Same content-addressed media cache as Production Build, same key, so
       # whichever of the two runs first warms it for the other.
       - name: Cache optimized dist media
-        if: needs.changes.outputs.server != 'true'
+        if: needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules/.cache/dist-media
@@ -5705,7 +5811,7 @@ jobs:
       # typecheck the required `typecheck` job had already performed was 47.8s
       # added to every push-to-live.
       - name: Build this commit
-        if: needs.changes.outputs.server != 'true'
+        if: needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'
         env:
           CA_BUILD_PURPOSE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'ci-validation' || 'release-build' }}
           # The app fails closed before React mounts when these Vite values are
@@ -5742,7 +5848,7 @@ jobs:
       # parallel builds rather than inheriting a shared-producer setup barrier.
       # A failed-jobs-only retry retains the successful producer's original attempt.
       - name: Require the producer's browser artifact
-        if: needs.changes.outputs.server == 'true'
+        if: needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
         env:
           BROWSER_ARTIFACT_NAME: ${{ needs.css-beats-build.outputs.artifact_name }}
           EXPECTED_RUN_ID: ${{ github.run_id }}
@@ -5753,14 +5859,14 @@ jobs:
           [[ "$BROWSER_ARTIFACT_NAME" =~ ^browser-harness-${EXPECTED_RUN_ID}-[1-9][0-9]*-${EXPECTED_SHA}$ ]]
 
       - name: Download this run's browser build
-        if: needs.changes.outputs.server == 'true'
+        if: needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ needs.css-beats-build.outputs.artifact_name }}
           path: dist
 
       - name: Verify this run's browser build
-        if: needs.changes.outputs.server == 'true'
+        if: needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: |
@@ -5918,7 +6024,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.

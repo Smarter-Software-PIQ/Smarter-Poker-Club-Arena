@@ -43,7 +43,7 @@ const MENU = read('src/components/navigation/HamburgerMenu.tsx');
 const HOOK = read('src/hooks/useVipMenuOffer.ts');
 const SHARED = read('src/pages/marketplace/marketplaceShared.ts');
 const PLATE = read('src/components/vip/VipSignupPlate.tsx');
-const PRICE_FOR: Record<string, number | null> = { intro: 100, comeback: 1000, regular: 2000 };
+const PRICE_FOR: Record<string, number | null> = { intro: 100, regular: 2000 };
 
 const answer = (state: string, firstPeriodCents: number | null, extra = {}) =>
   parseVipMenuOffer({
@@ -128,11 +128,6 @@ describe('3. the words are the shared contract (World Hub VipSignupMenuRow says 
       'Verify Your Email To Unlock It',
       '$1 First Month',
     ]);
-    expect(w('comeback', 1000)).toEqual([
-      'Sign Up For VIP',
-      'Come Back For $10, Then $20/Month',
-      '$10 First Month',
-    ]);
     expect(w('regular', 2000)).toEqual([
       'Sign Up For VIP',
       '20 Promo Chips And 500 Diamonds Every Month',
@@ -148,11 +143,6 @@ describe('3. the words are the shared contract (World Hub VipSignupMenuRow says 
       'Keep Your VIP',
       'Your VIP Ends Dec 24. Keep It With 25 Chips And 500 Diamonds',
       '$1 First Month',
-    ]);
-    expect(w('term_ending', 1000, 'a', { ...end, afterTermState: 'comeback' })).toEqual([
-      'Keep Your VIP',
-      'Your VIP Ends Dec 24. Keep It Going',
-      '$10 First Month',
     ]);
     expect(w('term_ending', 2000, 'a', { ...end, afterTermState: 'regular' })).toEqual([
       'Keep Your VIP',
@@ -170,6 +160,8 @@ describe('3. the words are the shared contract (World Hub VipSignupMenuRow says 
 describe('4. a price is printed only when the server sent that exact price', () => {
   it('a mismatched or unreadable answer prints no price', () => {
     expect(answer('intro', 500).state).toBe('unknown');
+    // There is no $10 price: the retired `comeback` state is not an answer at any price.
+    expect(answer('comeback', 1000).state).toBe('unknown');
     expect(answer('comeback', 100).state).toBe('unknown');
     expect(answer('intro', 100, { regularCents: 1500 }).state).toBe('unknown');
     expect(answer('intro', 100, { version: 2 }).state).toBe('unknown');
@@ -184,7 +176,7 @@ describe('5. VIP is the $1 first month only, in the house colours (Dan, 2026-12-
   );
 
   it('no state offers a free month or sends the player to verify a phone', () => {
-    for (const state of ['intro', 'verify', 'comeback', 'regular', 'update_card', 'unknown']) {
+    for (const state of ['intro', 'verify', 'regular', 'update_card', 'unknown']) {
       for (const variant of ['a', 'b'] as const) {
         const c = vipSignupRowCopy(answer(state, PRICE_FOR[state] ?? null), {
           variant,

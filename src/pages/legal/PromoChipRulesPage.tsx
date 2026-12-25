@@ -9,14 +9,16 @@ const EXAMPLES = [10, 25, 50, 100];
 function PromoExample() {
   const [chips, setChips] = useState(25);
   const chipTarget = chips * 4;
-  const quarter = chips / 4;
+  // From 5 chips up a promo unlocks in 20 steps; every example here is one of those.
+  const stepFees = chipTarget / 20;
+  const stepChips = chips / 20;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
       <h2 className="arena-section-title" id="promo-example">
         How Promo Chips Work
       </h2>
       <p>
-        Promo Chips Are Free Chips To Play With. They Unlock In Four Equal Parts As You Pay Rake And
+        Promo Chips Are Free Chips To Play With. They Unlock A Little At A Time As You Pay Rake And
         Tournament Fees. The Total Is Four Times The Free Chips You Got.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
@@ -40,10 +42,10 @@ function PromoExample() {
           </li>
           <li>
             <b>
-              Every {chips} In Fees Unlocks {quarter}
+              Every {stepFees} In Fees Unlocks {stepChips}
             </b>
             <span>
-              Four Times In All. At {chipTarget} In Fees, All {chips} Free Chips Are Yours.
+              5% At A Time. At {chipTarget} In Fees, All {chips} Free Chips Are Yours.
             </span>
           </li>
           <li>
@@ -55,12 +57,12 @@ function PromoExample() {
           </li>
         </ol>
         <p className="promo-total">
-          <strong>{chips} In Fees</strong> Unlocks Your First <strong>{quarter} Chips</strong>. What
-          Is Unlocked Never Locks Again.
+          <strong>{stepFees} In Fees</strong> Unlocks Your First <strong>{stepChips} Chips</strong>.
+          What Is Unlocked Never Locks Again.
         </p>
         <h3>Example</h3>
         <p>
-          You Get {chips} Free Chips And Win 100. Pay {chips} In Fees And {quarter} Of The Free
+          You Get {chips} Free Chips And Win 100. Pay {stepFees} In Fees And {stepChips} Of The Free
           Chips Unlock. At {chipTarget} In Fees All {chips} Are Unlocked. Pay 200 More And The 100
           You Won Unlocks Too.
         </p>
@@ -89,7 +91,7 @@ export default function PromoChipRulesPage() {
           },
           {
             title: 'Read The Three Steps',
-            body: 'Play Right Away. Each Quarter Of The Fees Unlocks A Quarter Of The Free Chips. After That, Twice Your Winnings In Fees Unlocks What You Won.',
+            body: 'Play Right Away. Each 5% Of The Fees Unlocks 5% Of The Free Chips. After That, Twice Your Winnings In Fees Unlocks What You Won.',
             target: '.promo-steps',
           },
           {
@@ -134,6 +136,13 @@ export default function PromoChipRulesPage() {
                 Locked Free Chips Expire After 30 Days. Maintenance Time Does Not Count Against You.
                 If You Have Deposited 25 Chips Or More, Locked Winnings Do Not Expire. If You Have
                 Not, They Expire After 30 Days Without Playing.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">What About Small Prizes?</summary>
+              <p>
+                Free Chips Under 5 Unlock A Quarter At A Time Instead Of 5%. The Total Is Still Four
+                Times The Free Chips You Got.
               </p>
             </details>
             <details>

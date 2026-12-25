@@ -32,6 +32,14 @@
  *   node scripts/ci/server-tests-client-inputs.mjs --write /tmp/reads.jsonl
  *
  * In record mode nothing fails; every client read is appended to the file.
+ *
+ * THE READER IS ON THE LIST TOO (2026-12-25). Since that date a pull request
+ * that changes a listed client file, and nothing else server-bound, runs only
+ * the tests the list names for it (`listedClientServerTests` in the
+ * classifier), not the whole suite. So the names are now load-bearing: a test
+ * that reads a listed path without being named under it would be left out of
+ * exactly the run that exists for it. That read fails here as well, with the
+ * line to add.
  */
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -50,14 +58,20 @@ type Manifest = { files?: Record<string, string[]> };
 const realReadFileSync = fs.readFileSync;
 const realAppendFileSync = fs.appendFileSync;
 
-function loadRegistered(): string[] {
+function loadRegistered(): Record<string, string[]> {
   try {
     const manifest = JSON.parse(realReadFileSync(MANIFEST_PATH, 'utf8')) as Manifest;
-    return Object.keys(manifest.files ?? {});
+    const files = manifest.files ?? {};
+    return Object.fromEntries(
+      Object.entries(files).map(([entry, readers]) => [
+        entry,
+        Array.isArray(readers) ? readers.filter((r) => typeof r === 'string') : [],
+      ])
+    );
   } catch {
     // An unreadable list registers nothing, so every client read is refused
     // and says so. It never reads as "everything is registered".
-    return [];
+    return {};
   }
 }
 
@@ -75,8 +89,9 @@ function clientPath(target: unknown): string | null {
   return relative(REPO_ROOT, absolute).split(sep).join('/');
 }
 
-function isRegistered(path: string): boolean {
-  return registered.some((entry) =>
+/** The listed entries that cover `path`: the file itself, or a listed directory above it. */
+function entriesCovering(path: string): string[] {
+  return Object.keys(registered).filter((entry) =>
     entry.endsWith('/') ? path === entry.slice(0, -1) || path.startsWith(entry) : path === entry
   );
 }
@@ -95,7 +110,29 @@ function observe(kind: 'file' | 'dir', target: unknown): void {
     realAppendFileSync(RECORD_PATH, JSON.stringify({ test: currentTestFile(), entry }) + '\n');
     return;
   }
-  if (isRegistered(entry)) return;
+  const covering = entriesCovering(entry);
+  const reader = currentTestFile();
+  if (covering.some((listed) => registered[listed].includes(reader))) return;
+  if (covering.length > 0) {
+    throw new Error(
+      [
+        '',
+        `${reader} reads a listed client path without being named as its reader:`,
+        '',
+        `  ${entry}`,
+        '',
+        'A pull request that changes only that client file runs the server tests',
+        'the list names for it and no others, so this test would not run on the',
+        'change that can break it. Add it to',
+        'scripts/ci/server-tests-client-inputs.json, under "files":',
+        '',
+        `  "${covering[0]}": [..., "${reader}"]`,
+        '',
+        "or rebuild the whole list from a recorded run (see this file's header).",
+        '',
+      ].join('\n')
+    );
+  }
   throw new Error(
     [
       '',

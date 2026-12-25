@@ -2297,7 +2297,8 @@ describe('restored provider accounting qualification', () => {
       '$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
     );
     // The engine shards run for an engine change, or a server change whose engine
-    // answer is missing; this job for every server change.
+    // answer is missing; this job for every server change but a client file a
+    // server test reads, which runs the tests that read it (2026-12-25).
     const shardsIf = String(ci.jobs.server_shards.if).replace(/\s+/g, ' ');
     const engineTerms =
       "(needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' || " +
@@ -2306,7 +2307,10 @@ describe('restored provider accounting qualification', () => {
     expect(String(job.if).replace(/\s+/g, ' ')).toBe(
       shardsIf.replace(
         engineTerms,
-        "(needs.changes.result != 'success' || needs.changes.outputs.server == 'true')"
+        "(needs.changes.result != 'success' || " +
+          "(needs.changes.outputs.server == 'true' && " +
+          "(needs.changes.outputs.listed_client_only != 'true' || " +
+          "needs.changes.outputs.engine != 'false')))"
       )
     );
     expect(ci.jobs.server.needs).toContain('accounting_postgres');

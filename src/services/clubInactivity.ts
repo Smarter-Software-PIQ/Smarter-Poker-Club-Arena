@@ -30,8 +30,9 @@ export async function countInactiveMembers(
     ).length;
     active += seen;
     const total = Number(rows[0]?.total_count ?? 0);
-    // Most recent first, so a page with an absent member is the last to read.
-    if (seen < rows.length || rows.length < PAGE || offset + PAGE >= total) {
+    // Every page is read: a member seated now can sort last, behind absent ones,
+    // because the order goes by the last visit and not by who is at a table.
+    if (rows.length < PAGE || offset + PAGE >= total) {
       return {
         inactive: Math.max(0, Math.max(total, offset + rows.length) - active),
         total: Math.max(total, offset + rows.length),

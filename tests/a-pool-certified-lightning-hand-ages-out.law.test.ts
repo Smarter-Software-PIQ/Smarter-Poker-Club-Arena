@@ -62,19 +62,31 @@ describe('a pool-certified Lightning hand ages out with the horse retention', ()
     expect(MIGRATION.match(/^COMMIT;$/gm)).toHaveLength(1);
     expect(CODE).toContain("IS DISTINCT FROM '508d86122924b351e8b04a588f8bc894'");
     expect(CODE).toContain('lightning_retention_gate_preimage_changed');
-    const fixture = read('scripts/ci/fixtures/lightning-horse-retention/horse_cash_retention_accounting_ready.sql');
-    expect(createHash('md5').update(fixture).digest('hex')).toBe('508d86122924b351e8b04a588f8bc894');
+    const fixture = read(
+      'scripts/ci/fixtures/lightning-horse-retention/horse_cash_retention_accounting_ready.sql'
+    );
+    expect(createHash('md5').update(fixture).digest('hex')).toBe(
+      '508d86122924b351e8b04a588f8bc894'
+    );
     // The dealt-chair path is the captured body, byte for byte, below the new branch.
     const branchStart = GATE.indexOf(' -- A Lightning hand has no dealt-chair manifest');
-    const branchEnd = GATE.indexOf(' END IF;\n', GATE.indexOf('RETURN smarter_private.horse_lightning_retention_accounting_ready')) + ' END IF;\n'.length;
+    const branchEnd =
+      GATE.indexOf(
+        ' END IF;\n',
+        GATE.indexOf('RETURN smarter_private.horse_lightning_retention_accounting_ready')
+      ) + ' END IF;\n'.length;
     expect(GATE.slice(0, branchStart) + GATE.slice(branchEnd) + '\n').toBe(fixture);
-    expect(MIGRATION).toMatch(/^-- @live-proof: .*'a049217de017c123b3f1e5e627cc0bd5'.*'0ba1dab19ffb8f03752f31ee3b431b96'$/m);
+    expect(MIGRATION).toMatch(
+      /^-- @live-proof: .*'a049217de017c123b3f1e5e627cc0bd5'.*'0ba1dab19ffb8f03752f31ee3b431b96'$/m
+    );
   });
 
   it('routes only the exact Lightning receipt shape, on a Lightning hand, to the pool basis', () => {
     expect(GATE).toContain("IF p.manifest_id IS NULL AND p.status='uncertified'");
     expect(GATE).toContain(`AND p.issues='["original_dealt_manifest_missing"]'::jsonb`);
-    expect(GATE).toContain('EXISTS(SELECT 1 FROM public.lightning_hand lh WHERE lh.host_table_id=p_table AND lh.hand_number=p_number)');
+    expect(GATE).toContain(
+      'EXISTS(SELECT 1 FROM public.lightning_hand lh WHERE lh.host_table_id=p_table AND lh.hand_number=p_number)'
+    );
   });
 
   it('admits a Lightning hand only through its proven, exactly linked lightning_pool resolution, re-proved live', () => {
@@ -122,12 +134,12 @@ describe('a pool-certified Lightning hand ages out with the horse retention', ()
     );
   });
 
-  it('is proved natively, red on the captured gate, by its own workflow', () => {
+  it('is proved natively, red on the captured gate, by a workflow step', () => {
     const proof = read('scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py');
-    expect(proof).toContain("assert before[1001] is False");
-    expect(proof).toContain("assert after[1001] is True");
+    expect(proof).toContain('assert before[1001] is False');
+    expect(proof).toContain('assert after[1001] is True');
     expect(proof).toContain('assert snapshot() == rows_before');
-    expect(read('.github/workflows/a-pool-certified-lightning-hand-ages-out.yml')).toContain(
+    expect(read('.github/workflows/migration-pg17-proofs.yml')).toContain(
       'python3 scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py'
     );
   });
