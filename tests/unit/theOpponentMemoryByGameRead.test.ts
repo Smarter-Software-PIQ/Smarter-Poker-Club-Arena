@@ -13,6 +13,10 @@
  *      limit is asked for; a game under --min decisions never changes the verdict;
  *   B  the production counts of the Dec 23 4:00-10:00 PM Central boot read PASS with PLO6's missing lifetime profile
  *      named KNOWN GAP, and the same boot with PLO5 holding nothing reads ACT although the floor's share barely moves;
+ *   D  (2026-12-25, memfix34) a decision with no count, or with a live seat left out of the count, is ACT at ANY
+ *      number, in each game on its own, PLO6 and a game under --min included: Dec 23 as it was stored (13 Hold'em
+ *      tournament decisions with no count, under the old 1% limit for five days) reads ACT, and so does the boot of
+ *      Dec 24 10 PM (docs/horse-root-causes.d/a-dealt-opponent-who-sat-out-was-left-out-of-the-count.md);
  *   C  the SQL is one read-only SELECT of the decision records alone that returns counts per game (no hand, seat,
  *      player or card), and the games listed as having no lifetime profile are exactly the named games the lifetime
  *      profile does not cover in its source.
@@ -191,11 +195,15 @@ const DEC23: Row[] = [
     held_p75: 19,
   },
 ];
+/** Dec 23 as it reads from a release that counts every dealt opponent: the 13 decisions with no count are counted. */
+const DEC23_COUNTED: Row[] = DEC23.map((r) => ({ ...r, no_count: 0 }));
 const game = (j: Judged, name: string) => j.games.find((g) => g.name === name)!;
 const check = (j: Judged, name: string, id: string) =>
   game(j, name).checks.find((k) => k.id === id)!.state;
 const withRow = (name: [string, boolean], patch: Row): Row[] =>
-  DEC23.map((r) => (r.game === name[0] && r.tournament === name[1] ? { ...r, ...patch } : r));
+  DEC23_COUNTED.map((r) =>
+    r.game === name[0] && r.tournament === name[1] ? { ...r, ...patch } : r
+  );
 
 describe('the per-game read of a Horse`s opponent memory', () => {
   it('A: each check fails in its own game with its own exit code', () => {
@@ -238,27 +246,30 @@ describe('the per-game read of a Horse`s opponent memory', () => {
       'WATCH'
     );
     // thin against the platform: reported, and judged only against a limit that is asked for
-    expect(check(judge(DEC23), 'nlh tournament', 'G6')).toBe('REPORTED');
-    const thin = judge(DEC23, { maxThin: 0.1 });
+    expect(check(judge(DEC23_COUNTED), 'nlh tournament', 'G6')).toBe('REPORTED');
+    const thin = judge(DEC23_COUNTED, { maxThin: 0.1 });
     expect(thin).toMatchObject({ verdict: 'ACT', exit: 11 });
     expect(check(thin, 'nlh tournament', 'G6')).toBe('ACT');
     // a game with no lifetime profile cannot be thin against a platform count it does not store: KNOWN GAP, never 0%
     expect(check(thin, 'plo6 cash', 'G6')).toBe('KNOWN GAP');
-    expect(check(judge(DEC23), 'plo6 cash', 'G6')).toBe('KNOWN GAP');
-    expect(check(judge(DEC23, { maxThin: 0.7 }), 'nlh tournament', 'G6')).toBe('PASS');
+    expect(check(judge(DEC23_COUNTED), 'plo6 cash', 'G6')).toBe('KNOWN GAP');
+    expect(check(judge(DEC23_COUNTED, { maxThin: 0.7 }), 'nlh tournament', 'G6')).toBe('PASS');
     // a game under --min decisions is TOO FEW and never changes the verdict, even holding nothing
     const few = judge(withRow(['plo6', true], { empty_read: 263, held_p50: 0 }));
     expect(game(few, 'plo6 tournament').state).toBe('TOO FEW');
     expect(few).toMatchObject({ verdict: 'PASS', exit: 0 });
-    expect(judge(DEC23, { min: 1_000_000 })).toMatchObject({ verdict: 'TOO FEW', exit: 14 });
+    expect(judge(DEC23_COUNTED, { min: 1_000_000 })).toMatchObject({
+      verdict: 'TOO FEW',
+      exit: 14,
+    });
     // a named game with no decision at all is listed, not left out
-    const noPlo5 = judge(DEC23.filter((r) => r.game !== 'plo5'));
+    const noPlo5 = judge(DEC23_COUNTED.filter((r) => r.game !== 'plo5'));
     expect(game(noPlo5, 'plo5 cash').state).toBe('TOO FEW');
     expect(judge([])).toMatchObject({ verdict: 'TOO FEW', exit: 14 });
   });
 
   it('B: Dec 23 reads PASS with the PLO6 gap named, and one game that holds nothing reads ACT', () => {
-    const j = judge(DEC23);
+    const j = judge(DEC23_COUNTED);
     expect(j).toMatchObject({ verdict: 'PASS', exit: 0 });
     for (const name of [
       'nlh cash',
@@ -277,9 +288,11 @@ describe('the per-game read of a Horse`s opponent memory', () => {
     });
     expect(text).toContain('| plo6 cash | 5049 | 8 / 18 / 37 | 0.73% PASS |');
     expect(text).toContain('100.00% KNOWN GAP');
-    expect(text).toContain('100.00% KNOWN GAP | not measurable KNOWN GAP |');
+    expect(text).toContain(
+      '100.00% KNOWN GAP | not measurable KNOWN GAP | not measurable KNOWN GAP |'
+    );
     expect(text).toContain('60.11% REPORTED');
-    expect(text).toContain('| plo6 tournament | 263 | | | | | | | | TOO FEW |');
+    expect(text).toContain('| plo6 tournament | 263 | | | | | | | | | TOO FEW |');
     expect(text.endsWith('VERDICT=PASS')).toBe(true);
     // PLO5 cash loses its memory: every read of it is empty. On the whole floor that is 4,171 more empty decisions
     // of 382,972 (3.0% to 4.1%): no floor-wide limit sees it. Here it is ACT.
@@ -292,13 +305,131 @@ describe('the per-game read of a Horse`s opponent memory', () => {
       held_p50: 0,
       held_p75: 0,
     });
-    expect(floorEmpty(DEC23)).toBeLessThan(0.031);
+    expect(floorEmpty(DEC23_COUNTED)).toBeLessThan(0.031);
     expect(floorEmpty(broken)).toBeLessThan(0.042);
     const b = judge(broken);
     expect(b).toMatchObject({ verdict: 'ACT', exit: 11 });
     expect(check(b, 'plo5 cash', 'G1')).toBe('ACT');
     expect(check(b, 'plo5 cash', 'G4')).toBe('ACT');
     expect(formatText(b, { sinceMs: 0, untilMs: 1 })).toContain('ACT (G4: nothing held)');
+  });
+
+  it('D: no count, or a live seat missing from the count, is ACT at any number in every game', () => {
+    // Dec 23 as stored: 13 of 268,298 Hold'em tournament decisions had no count. 0.005%: under every share limit.
+    const stored = judge(DEC23);
+    expect(stored).toMatchObject({ verdict: 'ACT', exit: 11 });
+    expect(check(stored, 'nlh tournament', 'G3')).toBe('ACT');
+    expect(game(stored, 'plo4 cash').state).toBe('PASS');
+    // each game on its own, one decision each: PLO6 is judged itself, never through another Omaha game
+    for (const g of ['nlh', 'plo4', 'plo5', 'plo6'])
+      for (const tournament of [false, true]) {
+        const name = `${g} ${tournament ? 'tournament' : 'cash'}`;
+        const none = judge(withRow([g, tournament], { no_count: 1 }));
+        expect(none, name).toMatchObject({ verdict: 'ACT', exit: 11 });
+        expect(check(none, name, 'G3'), name).toBe('ACT');
+        expect(none.games.filter((x) => x.state === 'ACT').map((x) => x.name)).toEqual([name]);
+        const gap = judge(withRow([g, tournament], { seat_gap: 1, with_platform: 200 }));
+        expect(gap, name).toMatchObject({ verdict: 'ACT', exit: 11 });
+        expect(check(gap, name, 'G7'), name).toBe('ACT');
+        expect(gap.games.filter((x) => x.state === 'ACT').map((x) => x.name)).toEqual([name]);
+      }
+    // PLO6 tournament has 263 decisions (under --min): the defect is still ACT, and the row says so
+    const few = judge(withRow(['plo6', true], { no_count: 1 }));
+    expect(game(few, 'plo6 tournament').state).toBe('ACT');
+    expect(formatText(few, { sinceMs: 0, untilMs: 1 })).toContain(
+      '| plo6 tournament | 263 | | | | 1 of 263 ACT | | | 0 of 0 KNOWN GAP | | ACT (too few for the other checks) |'
+    );
+    // a family with no lifetime profile stores no platform count: G7 is not measurable there, G3 still judges it
+    expect(check(judge(DEC23_COUNTED), 'plo6 cash', 'G7')).toBe('KNOWN GAP');
+    expect(check(judge(DEC23_COUNTED), 'plo5 cash', 'G7')).toBe('PASS');
+    // the boot of Dec 24 10:00:37 PM Central as stored (the day the defect was caught, by PLO5 cash alone)
+    const dec24 = judge([
+      {
+        game: 'nlh',
+        tournament: false,
+        decisions: 30798,
+        with_opponent: 30798,
+        no_count: 0,
+        seat_gap: 11,
+        with_platform: 30798,
+        reads: 80000,
+        held_p50: 14,
+      },
+      {
+        game: 'nlh',
+        tournament: true,
+        decisions: 75603,
+        with_opponent: 75599,
+        no_count: 4,
+        seat_gap: 710,
+        with_platform: 75603,
+        reads: 250000,
+        held_p50: 4,
+      },
+      {
+        game: 'plo4',
+        tournament: false,
+        decisions: 28634,
+        with_opponent: 28634,
+        no_count: 0,
+        seat_gap: 0,
+        with_platform: 28634,
+        reads: 70000,
+        held_p50: 14,
+      },
+      {
+        game: 'plo4',
+        tournament: true,
+        decisions: 416,
+        with_opponent: 416,
+        no_count: 0,
+        seat_gap: 1,
+        with_platform: 416,
+        reads: 900,
+        held_p50: 4,
+      },
+      {
+        game: 'plo5',
+        tournament: false,
+        decisions: 885,
+        with_opponent: 871,
+        no_count: 14,
+        seat_gap: 14,
+        with_platform: 885,
+        reads: 2000,
+        held_p50: 7,
+      },
+      {
+        game: 'plo5',
+        tournament: true,
+        decisions: 745,
+        with_opponent: 745,
+        no_count: 0,
+        seat_gap: 0,
+        with_platform: 745,
+        reads: 1500,
+        held_p50: 11,
+      },
+      {
+        game: 'plo6',
+        tournament: false,
+        decisions: 5502,
+        with_opponent: 5502,
+        no_count: 0,
+        no_platform: 5502,
+        seat_gap: 0,
+        with_platform: 0,
+        reads: 14000,
+        held_p50: 23,
+      },
+    ]);
+    expect(dec24).toMatchObject({ verdict: 'ACT', exit: 11 });
+    expect(dec24.games.filter((x) => x.state === 'ACT').map((x) => x.name)).toEqual([
+      'nlh cash',
+      'nlh tournament',
+      'plo4 tournament',
+      'plo5 cash',
+    ]);
   });
 
   it('C: one read-only SELECT of counts per game, and the lifetime-profile gap is read from its source', async () => {
@@ -341,7 +472,7 @@ describe('the per-game read of a Horse`s opponent memory', () => {
         now: () => Date.parse('2026-12-24T04:00:30Z'),
         query: (q) => {
           asked.push(q);
-          return [{ by_game: JSON.stringify(DEC23) }];
+          return [{ by_game: JSON.stringify(DEC23_COUNTED) }];
         },
       })
     ).toBe(0);

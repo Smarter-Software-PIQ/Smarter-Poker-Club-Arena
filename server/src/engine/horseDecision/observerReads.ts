@@ -1,4 +1,5 @@
 import { markOwnHistoryAsOfReadHydrated } from './ownHistoryAsOfReadReceipt.js';
+import { countedOpponentSeats } from './countedOpponentSeats.js';
 import {
   liveStyleEvidenceFloor,
   markStyleEvidenceFloorRead,
@@ -1184,11 +1185,12 @@ export class HorseObserverReads {
     const held = this.requests.get(request)?.held;
     if (!held) return null;
     const out: Array<[number, number]> = [];
-    for (const p of request.gameState.players) {
-      if (p.user_id === request.player.user_id || p.is_folded === true) continue;
-      if (p.is_sitting_out === true || typeof p.seat !== 'number') continue;
-      out.push([p.seat, held.get(p.user_id) ?? 0]);
-    }
+    for (const p of countedOpponentSeats(
+      request.gameState.players,
+      request.player.user_id,
+      request.gameState.dealtSeatIds
+    ))
+      out.push([p.seat, held.get(p.userId) ?? 0]);
     return out;
   }
   /** RECORD ONLY: which view run(request, ...) read (the decision record's `om`); null when run() did not execute. */

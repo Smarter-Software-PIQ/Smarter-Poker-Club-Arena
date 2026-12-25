@@ -22,6 +22,7 @@ import { HorseMind, readScopeOf } from '../HorseMind.js';
 import { captureHorseHandJournalContext } from '../HorseDecisionHandBinding.js';
 import { HorseObserverReads } from './observerReads.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
+import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
 import { HorseOneOpponentMemory, layOneMemory, type OneMemoryHand } from './oneOpponentMemory.js';
 import { measureRelativeCost } from '../../testing/relativeCost.js';
 import { oopAsk, oopDeal } from '../HorseOopReraiseRangeHolds.test-support.js';
@@ -126,11 +127,12 @@ function play(on: boolean): number[] {
     now += hand === 23 ? 30 * 60_000 : 60_000;
     // hand 26's snapshot is older than the last completed hand the worker learned
     const r = request(hand, spot, on, hand === 26 ? now - 60_001 : now);
-    let own = 0;
-    bank.run(r, () => (own = HorseMind.getStats(villain)?.hands ?? 0));
-    const records = bank.heldRecords(r) ?? [[2, own] as [number, number]];
+    // the counts as the worker reads them: every dealt opponent who has not folded (the invariant asks for each)
+    let own: Array<[number, number]> = [];
+    bank.run(r, () => (own = opponentRecordSizesBySeat(r)));
+    const records = bank.heldRecords(r) ?? own;
     const mine = records.filter(([seat]) => seat === 2);
-    invariant.check(r, mine, bank.viewNote(r), bank.receipt(r)?.context?.observerId ?? null);
+    invariant.check(r, records, bank.viewNote(r), bank.receipt(r)?.context?.observerId ?? null);
     counts.push(mine[0]![1]);
     now += 1000;
     if (on) memory.learn(completed(hand, spot));
