@@ -63,4 +63,4 @@ What is proven: the source of the heads-up big blind's over-fold (the short-stac
 
 ## Off Status
 
-- Off status: dead. Its one grade failed four bars; superseded by holdemTournamentShortHandedBlindsReadTheOpener.
+- Off status: dead. Its one grade failed four bars; superseded by holdemTournamentShortHandedBlindsReadTheOpener. Read the pooled priors; a successor reads the people table under a new name.

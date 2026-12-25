@@ -69,4 +69,4 @@ Newly wrong, restricted view, 52: by the audit's own price the option's action i
 
 ## Off Status
 
-- Off status: dead. Its one grade failed B2, B2b, B3 and B3h.
+- Off status: dead. Its one grade failed B2, B2b, B3 and B3h. Read the pooled priors; a successor reads the people table under a new name.

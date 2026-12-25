@@ -1100,7 +1100,12 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
             durationMs: 1,
           })),
           fetchHealth: vi.fn(async () => healthyEngine()),
-          readFile: vi.fn(() => JSON.stringify({ version: 1, windows: [] })),
+          readFile: vi.fn((p?: string) =>
+            // the two records check 11f refuses without are the real ones; every other file is the old stub
+            /^docs\/horse-(fitted-shades|measured-tables)\.json$/.test(String(p))
+              ? readFileSync(resolve(String(p)), 'utf8')
+              : JSON.stringify({ version: 1, windows: [] })
+          ),
           readFileBuffer: vi.fn(() => Buffer.from(METAUTHORITY_DOC)),
           appendLogLine: vi.fn((file: string, line: string) => loggedLines.push({ file, line })),
           writeStateFile: vi.fn((file: string, text: string) => stateWrites.push({ file, text })),

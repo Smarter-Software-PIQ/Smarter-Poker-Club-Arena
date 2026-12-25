@@ -75,7 +75,6 @@ const POPULATION_UNTESTED = [
   'src/engine/HorseOmahaFacingBetRangeTables.json',
   'src/engine/HorseOmahaOpeningBluffRangeTables.json',
   'src/engine/HorseOmahaRiverOpeningRangeTables.json',
-  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
   'src/engine/HorseOmahaRiverWhoContinuesTables.json',
   'src/engine/HorseOmahaShownDefence.data.ts',
   'src/engine/HorsePlo6RiverShownRangeTables.json',
@@ -92,6 +91,8 @@ const POPULATION_UNTESTED = [
 const POPULATION_REFUTED = [
   'src/engine/HorseHoldemTournamentJamByRole.data.ts',
   'src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts',
+  // pooled39, 2026-12-25: tested the day it merged, before its option's grade window; off the untested list above
+  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
 ];
 /** Options that are on while they read a refuted table, each with its reason on record. Only shrinks. */
 const POPULATION_ACCEPTED_ON = ['holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole'];
