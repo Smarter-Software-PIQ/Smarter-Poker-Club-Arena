@@ -6,6 +6,8 @@
  * folded winners to two all-ins, while it called short ones too loosely. This law fails if the price stops matching an independent
  * calculation, stops reading any input it needs, leaves a depth without a price, moves in one direction only, or touches another table.
  */
+// The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
+// @reads-docs: docs/horse-option-switch-state.json
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
