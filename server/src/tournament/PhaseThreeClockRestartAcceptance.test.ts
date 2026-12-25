@@ -45,7 +45,7 @@ beforeAll(async () => {
   ({ ServerTableEngineBase } = await import('../engine/ServerTableEngineBase.js'));
   ({ supabase } = await import('../services/supabase.js'));
   ({ tournamentLeaseMonotonicNow: leaseNow } = await import('../services/tournamentLease.js'));
-}, 60000);
+});
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(at('12:52:45'));
