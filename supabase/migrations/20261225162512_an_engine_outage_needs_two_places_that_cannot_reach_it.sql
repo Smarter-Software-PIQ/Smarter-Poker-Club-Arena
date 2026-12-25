@@ -83,15 +83,15 @@ AS $function$
 DECLARE
   v_labels jsonb := jsonb_build_object('alertname', 'EngineProbePathFailed', 'severity', 'warning', 'component', 'engine',
     'path', p_path, 'scope_id', CASE WHEN p_key = 'drill' THEN 'engine-probe-path-drill' ELSE 'engine-probe-path-' || p_path END);
+  v_state jsonb := CASE WHEN p_status = 'resolved' THEN jsonb_build_object('resolves', p_event_key, 'resolved_at', p_now)
+                        ELSE jsonb_build_object('detected_at', p_now) END;
 BEGIN
   RETURN public.fn_record_operational_alert('engine-crash-alarm',
     p_event_key || CASE WHEN p_status = 'resolved' THEN ':resolved' ELSE '' END,
     'EngineProbePathFailed', p_status, 'warning',
-    p_evidence || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
+    p_evidence || v_state || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca',
       'summary', p_text, 'labels', v_labels, 'drill', p_key = 'drill',
-      'alert', jsonb_build_object('labels', v_labels, 'annotations', jsonb_build_object('summary', p_text)))
-    || CASE WHEN p_status = 'resolved' THEN jsonb_build_object('resolves', p_event_key, 'resolved_at', p_now)
-            ELSE jsonb_build_object('detected_at', p_now) END);
+      'alert', jsonb_build_object('labels', v_labels, 'annotations', jsonb_build_object('summary', p_text))));
 END
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_engine_probe_path_alert(text, text, text, text, text, timestamptz, jsonb)
