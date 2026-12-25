@@ -959,6 +959,22 @@
         }
       ],
       "note": "2026-12-22 aof24: built from the whole window read through the SQL connector; the pull kind's own SQL returned the same rows for one full hour of play (2,214 hands of 2026-12-21, 0 differences), and the fit run twice on the pages gives this table"
+    },
+    "src/engine/HorseHoldemTournamentAllInFourBetRange.json": {
+      "fit": "holdem-tournament-all-in-four-bet-range",
+      "generator": "scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago; lane nlh32 LOG 2026-12-25); the table's source field holds the first and last hand read and the counts (70,781 hands, 42 people's all-in 4-bets at the node, 22 shown from 14 people)",
+      "storedSha256": "b4fa52539c2d0239d0587fab08afa160d5c9f44c598a1c1086dd6d1484738be0",
+      "status": "reproduced",
+      "cells": 3,
+      "equal": 3,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

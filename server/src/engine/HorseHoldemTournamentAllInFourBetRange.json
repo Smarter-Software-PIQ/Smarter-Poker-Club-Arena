@@ -1,0 +1,61 @@
+{
+  "version": "2026-12-25.nlh32",
+  "note": "NLH tournaments (not All-In-Or-Fold, not a satellite), preflop: the hand classes of people's ALL-IN 4-bets (the third raise, over anyone's 3-bet) at an effective depth above 25 and at most 40 big blinds, read only where the money went in preflop and the hand was shown (mucked = false). classes: shown hands by class (the range the option reads, each class spread over its combos). cells: the share of three groups among them, error clustered by person. A Horse's 4-bet is counted and never read.",
+  "source": {
+    "hands": 70781,
+    "fourBets": 42,
+    "horseFourBets": 195,
+    "shown": 22,
+    "from": "2026-11-07T06:11:23.378Z",
+    "to": "2026-12-25T05:59:34.610Z"
+  },
+  "depth": {
+    "aboveBB": 25,
+    "atMostBB": 40
+  },
+  "people": {
+    "players": 14,
+    "topShare": 0.1818
+  },
+  "classes": {
+    "82o": 1,
+    "85o": 1,
+    "87o": 1,
+    "A4s": 1,
+    "A5o": 1,
+    "AA": 1,
+    "AJo": 2,
+    "AKo": 3,
+    "AQs": 2,
+    "JJ": 2,
+    "K2o": 1,
+    "KK": 1,
+    "KQo": 1,
+    "Q8s": 1,
+    "QQ": 1,
+    "TT": 2
+  },
+  "cells": {
+    "premium": {
+      "rate": 0.2727,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0887
+    },
+    "medium": {
+      "rate": 0.3636,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0972
+    },
+    "other": {
+      "rate": 0.3636,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0885
+    }
+  }
+}

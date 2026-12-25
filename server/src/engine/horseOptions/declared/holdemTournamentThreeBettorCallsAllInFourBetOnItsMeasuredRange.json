@@ -1,0 +1,104 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-25 PLO/NLH lane worker nlh32 (owner order Dec 25: every open row fixed at the root). A Horse that 3-bet and is moved all in on above 25 big blinds in a hold'em tournament was answered by the preflop reference's fixed strength bars (exit p.reraised_fold): no range, no pot, no price; the all-in call price (holdemTournamentAllInCallIsPriced, on) stops at 25 big blinds. Measured Nov 7 - Dec 24: Horse 3-bettors folded to a person's all-in 4-bet 30 of 51 times at 25 bb+ (JJ, 99, 88, AQo, AJo, 77 among them, needing 33% equity); people's shown all-in 4-bets at 25-40 bb (22 hands, 14 people) are far wider than the bars assume. On the same decisions the call is +12.6 +/- 2.5 bb each on that range (n 10, both halves) and +5.5 +/- 0.4 against the real cards of Horse 4-bettors (n 1,142, both halves). Default off (read === true): at that one node (the Horse's own second raise, one opponent all in with the third raise, nobody else live or to act, above 25 and at most 40 bb, hand classes QQ-77, AK-AJ, KQs, ATs) the fold is priced on the measured range by the engine's own all-in call price (prize pressure included) and becomes the call where the equity clears the price by the lock margin. It only adds calls. Tournaments only: cash, Omaha, All-In-Or-Fold tables and satellites are untouched. No identity, no random draw.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_three_bettor_all_in_four_bet_seen",
+        "consumer": "HorseLogic.holdemThreeBettorAllInFourBetReference (holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange)",
+        "note": "default-off: the 3-bettor's fold to an all-in 4-bet above 25 big blinds was priced on the measured range of an all-in 4-bet; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_three_bettor_all_in_four_bet_call",
+        "consumer": "HorseLogic.holdemThreeBettorAllInFourBetReference (holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange)",
+        "note": "per-hand rule receipt: the measured range turned the reference's fold into the call (before: fold, after: the call)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_three_bettor_all_in_four_bet_call"]
+  },
+  "costLaw": "engine/aThreeBettorCallsAllInFourBetOnItsMeasuredRangeIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_three_bettor_calls_all_in_four_bet_on_its_measured_range_32bb",
+      "seats": 6,
+      "stackBB": 32,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 64,
+          "medianStackChips": 64,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentThreeBettorAllInFourBet.ts": "the default-off price of a 3-bettor's call of an all-in 4-bet above 25 and at most 40 big blinds (PLO/NLH lane nlh32, 2026-12-25, holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange): the Horse's exact equity against the measured range, priced by the engine's own all-in call price",
+    "src/engine/HorseHoldemTournamentAllInFourBetRange.json": "the generated table of the hand classes of people's shown all-in 4-bets at 25 to 40 big blinds in hold'em tournaments (scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs: shown hands only, error clustered by person) the default-off holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange reads"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentAllInFourBetRange.json": {
+      "options": ["holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange"],
+      "whose": "people",
+      "measures": "no-limit hold'em tournaments (not All-In-Or-Fold, not a satellite): the hand classes of a person's all-in 4-bet (the third preflop raise, over anyone's 3-bet) at an effective depth above 25 and at most 40 big blinds, read only where the money went in preflop and the hand was shown (mucked = false); the shown hands by class, the people, the largest person's share, and the share of three groups with its standard error clustered by person",
+      "fitWindow": {
+        "from": "2026-11-07",
+        "to": "2026-12-24",
+        "recorded": "its source field: first hand 2026-11-07T06:11Z, last 2026-12-25T05:59Z (Nov 7 00:00 to Dec 25 00:00 Chicago, pull kind nlh-shown); 70,781 hands read, 42 people's all-in 4-bets at the node, 22 shown from 14 people"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit reads only a person's shown cards; a Horse's all-in 4-bet at the node is counted (source.horseFourBets) and never read",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
+      "fit": "holdem-tournament-all-in-four-bet-range"
+    }
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "holdemPricedCall": [
+        1,
+        "names the call the default-off holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange answers with where its price turns the reference's fold; reached only with the option on"
+      ]
+    }
+  }
+}
