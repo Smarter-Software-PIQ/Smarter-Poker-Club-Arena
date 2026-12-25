@@ -391,6 +391,64 @@ export function readUnseenBodyHold(reader, main, { pr, files }) {
   }
 }
 
+/**
+ * TWO PULL REQUESTS THAT REPLACE ONE FUNCTION MERGE IN TURNS (2026-12-25).
+ *
+ * The hold above compares a pull request with main. On 2026-12-24 the window
+ * opened #14212 and #14199 two seconds apart, both replacing
+ * fn_ca_money_tripwire; they merged 33 seconds apart and the hold on the second
+ * was written 13 seconds late. Production refused 20261224035139 and seven newer
+ * migrations waited behind it for two hours.
+ *
+ * So pull requests that would both be open now and define a common function are
+ * opened one at a time. The turn is read from the clock, never chosen, so every
+ * keeper gives the same answer and one that cannot merge gives way after
+ * TURN_MINUTES. Nobody is open in the first minute of a turn: the next pull
+ * request is judged only on a main read after the last one was closed. Once one
+ * merges, readUnseenBodyHold holds the other until it carries that body. A
+ * written outage override goes before the rest.
+ */
+export const TURN_MINUTES = 4;
+
+/** { holds: Map<number, description> of those whose turn it is not, sharing: Set<number> of all that take turns }. */
+export function sharedFunctionTurns(prepared, { nowMs, wouldOpen, subjects = null }) {
+  const open = prepared
+    .filter((p) => Array.isArray(p.files) && !p.error && functionsOf(p.files).size > 0 && wouldOpen(p))
+    .map((p) => ({ p, number: p.pr.number, functions: functionsOf(p.files) }))
+    .sort((a, b) => a.number - b.number);
+  const shared = (a, b) => [...a.functions].find((name) => b.functions.has(name)) ?? null;
+  const holds = new Map();
+  const sharing = new Set();
+  const seen = new Set();
+  for (const first of open) {
+    if (seen.has(first.number)) continue;
+    const group = [first]; // everything that shares a function with something in it
+    seen.add(first.number);
+    for (let i = 0; i < group.length; i += 1)
+      for (const other of open)
+        if (!seen.has(other.number) && shared(group[i], other)) {
+          seen.add(other.number);
+          group.push(other);
+        }
+    if (group.length < 2) continue;
+    group.sort((a, b) => a.number - b.number);
+    for (const member of group) sharing.add(member.number);
+    const urgent = group.filter(({ p }) => outageOverride((p.pr.labels?.nodes ?? []).map((l) => l.name), p.pr.body));
+    const queue = urgent.length > 0 ? urgent : group;
+    const minute = Math.floor(nowMs / MINUTE);
+    const mine = queue[Math.floor(minute / TURN_MINUTES) % queue.length];
+    const settling = queue.length > 1 && minute % TURN_MINUTES === 0;
+    for (const member of group) {
+      if (member === mine && !settling) continue;
+      if (subjects && !subjects.has(member.number)) continue;
+      const other = group.find((g) => g !== member && shared(member, g));
+      const name = shared(member, other).replace(/^public\./, '').slice(0, 60);
+      holds.set(member.number, `${name} is also replaced by #${other.number}: they merge in turns of ${TURN_MINUTES} minutes`);
+    }
+  }
+  return { holds, sharing };
+}
+
 // -- GitHub runner ------------------------------------------------------------
 // One GitHub hiccup must not end a pass (2026-11-27): at 7:23 AM CST a keeper
 // died on a single 'gh: HTTP 504' reading the first page, and had it been the
@@ -608,16 +666,27 @@ export function prepare({ repo, number = null }) {
   // A pass over one pull request that adds a migration also needs every other
   // open pull request's files, or two clashing heads could each be opened by
   // their own keeper. Heads are cached, so only the first pass pays.
-  if (number !== null && prepared.some((p) => addedMigrations(p.files).length > 0)) {
+  if (number !== null && prepared.some((p) => addedMigrations(p.files).length > 0 || functionsOf(p.files).size > 0)) {
     prepared.peers = readPullRequests(repo, null, sweepState.peersRead).map((pr) => {
       let files = null;
       try {
         files = allFiles(repo, pr);
+        // Only one that could be opened beside this one needs its SQL.
+        if (pr.baseRefName === 'main' && !pr.isDraft && pullRequestActive(pr.updatedAt ?? null, Date.now()))
+          files = files.map((f) =>
+            MIGRATION_PATH.test(f.path) && f.changeType !== 'DELETED'
+              ? { ...f, sql: headText(repo, pr.headRefOid, f.path) }
+              : f
+          );
       } catch {
         files = null;
       }
       return { pr, files };
     });
+    const names = new Set(prepared.flatMap((p) => [...functionsOf(p.files)]));
+    for (const p of prepared.peers)
+      if (p.pr.number !== number && [...functionsOf(p.files)].some((name) => names.has(name)))
+        p.bodyHold = readUnseenBodyHold(reader, main, p);
     sweepState.peersRead = true;
   }
   return prepared;
@@ -649,9 +718,35 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       prepared.peers ? [...prepared, ...prepared.peers.filter((q) => !byNumber.has(q.pr.number))] : prepared,
       { nowMs, baseMigrations: prepared.baseMigrations, subjects: new Set(byNumber.keys()) }
     ));
+  const everyOne = prepared.peers
+    ? [...prepared, ...prepared.peers.filter((q) => !byNumber.has(q.pr.number))]
+    : prepared;
+  // Judged on each verdict's own clock: a turn is four minutes, a pass can cross one.
+  const turnsAt = (nowMs) =>
+    sharedFunctionTurns(everyOne, {
+      nowMs,
+      subjects: new Set(byNumber.keys()),
+      wouldOpen: (p) =>
+        !p.bodyHold &&
+        !holdsAt(nowMs).get(p.pr.number) &&
+        !failedLawHold(p) &&
+        p.pr.baseRefName === 'main' &&
+        !p.pr.isDraft &&
+        pullRequestActive(p.pr.updatedAt ?? null, nowMs) &&
+        mergeWindowVerdict({
+          nowMs,
+          cadence,
+          baseRef: p.pr.baseRefName,
+          files: p.files,
+          labels: (p.pr.labels?.nodes ?? []).map((l) => l.name),
+          body: p.pr.body,
+          updatedAt: p.pr.updatedAt ?? null,
+        }).state === 'success',
+    });
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
     const { files, error, bodyHold } = byNumber.get(pr.number);
     let verdict;
+    let takesTurns = false;
     try {
       if (error) throw error;
       const nowMs = now();
@@ -673,6 +768,12 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       if (lawHold) verdict = { state: 'failure', description: lawHold };
       // Like a clash, not opened by an outage override either.
       if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
+      if (verdict.state === 'success' && functionsOf(files).size > 0) {
+        const { holds: waiting, sharing } = turnsAt(nowMs);
+        takesTurns = sharing.has(pr.number);
+        const turn = waiting.get(pr.number);
+        if (turn) verdict = { state: 'failure', description: turn };
+      }
     } catch (e) {
       verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
     }
@@ -683,7 +784,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
     if (changed && stopped !== null) {
       // Not attempted: its status on GitHub is unchanged, so the next pass writes it.
       unwritten += 1;
-      resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, writeFailed: true });
+      resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, takesTurns, writeFailed: true });
       continue;
     }
     if (changed) {
@@ -707,7 +808,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       }
     }
     if (!writeFailed) log(`#${pr.number} ${pr.headRefOid.slice(0, 12)} ${verdict.state}${changed ? '' : ' (unchanged)'}: ${verdict.description}`);
-    resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, writeFailed });
+    resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, takesTurns, writeFailed });
   }
   if (stopped !== null) log(`PASS STOPPED EARLY: ${stopped}; ${unwritten} changed status(es) not attempted, left for the next pass.`);
   return prepared.map((p) => resultByNumber.get(p.pr.number));
@@ -776,7 +877,15 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
     log(`No merge window opens within ${KEEPER_HORIZON_MINUTES} minutes; one sweep.`);
     // One sweep closes nothing, so it must never write "window open": it stops before the next window.
     const deadline = Math.min(started + ONE_SWEEP_BUDGET_MINUTES * MINUTE, next ?? Infinity);
-    return write(read({ repo, number }), { repo, now, cadence, targetUrl, log, deadline });
+    let results = write(read({ repo, number }), { repo, now, cadence, targetUrl, log, deadline });
+    // A migration that waits for no window still takes turns, and nothing else
+    // comes back to open or close it: this run stays, a minute at a time, until
+    // nothing shares its function any more or its own budget ends.
+    while (number !== null && Array.isArray(results) && results.some((x) => x.takesTurns) && now() + MINUTE < deadline) {
+      await sleep(Math.floor(now() / MINUTE) * MINUTE + MINUTE - now());
+      results = write(read({ repo, number }), { repo, now, cadence, targetUrl, log, deadline });
+    }
+    return results;
   }
   const closes = mergeWindowCloses(Math.max(next, started), cadence);
   log(`Merge window ${chicagoTime(next)} to ${chicagoTime(closes)}; keeping it.`);

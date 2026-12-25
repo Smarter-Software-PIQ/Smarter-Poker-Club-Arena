@@ -92,7 +92,7 @@ function actualProgress(
     join(__dirname, '../e2e/production-live-table-realtime.spec.ts'),
     'utf8'
   );
-  const start = source.indexOf('  const progressDeadline =');
+  const start = source.indexOf('  let progressDeadline =');
   const end = source.indexOf('  if (!beforeTable || !afterTable)', start);
   const absence = source.slice(
     source.indexOf('class AbsentCertifiableSubject'),

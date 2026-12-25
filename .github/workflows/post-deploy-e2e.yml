@@ -1887,9 +1887,13 @@ jobs:
           if [ '${{ needs.publication-gate.outputs.club_data }}' = true ]; then
             node "$RUNNER_TEMP/client-navigation-certificate.mjs" club-data-report e2e-report/club-data.json
           elif [ "$status" -ne 0 ]; then
+            # This step runs under bash -e, so the answer is taken with ||: a bare
+            # exit 3 (only the release changed) ended the step red before the
+            # next line could accept it (run 51732705904, 2026-12-25).
+            RECHECK=0
             node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/club-data.json \
-              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0
-            if [ $? -eq 3 ]; then
+              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0 || RECHECK=$?
+            if [ "$RECHECK" -eq 3 ]; then
               echo 'club-data.json' >> e2e-report/superseded-non-verdicts.txt
               status=0
             fi
@@ -2125,8 +2129,19 @@ jobs:
           # this same Kings Club fixture and its public membership.
           E2E_CLUB_ID=a41434bb-8d0c-400a-8f0d-e8b3d65afed4 run_suite lobby.json tests/e2e/club-lobby.spec.ts --project=chromium --reporter=line,json --workers=1 --retries=0
           lobby_rc=$?; [ $lobby_rc -ne 0 ] && rc=$lobby_rc
-          node scripts/ci/lobby-certificate-coverage.mjs e2e-report/lobby.json
-          lobby_coverage_rc=$?; [ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc
+          # The coverage contract reads the first attempt. When the suite above was
+          # a non-verdict (only the release changed, or a fixture was missing) the
+          # contract has nothing to certify; the release window below already
+          # withholds the certificate, so it must not turn the run red a second
+          # time (run 51708258729, 2026-12-25).
+          if grep -qxs 'lobby.json' e2e-report/superseded-non-verdicts.txt e2e-report/fixture-non-verdicts.txt; then
+            echo 'NON-VERDICT: the lobby suite reached no verdict on this release; its coverage contract certifies nothing.'
+            lobby_coverage_rc=0
+          else
+            node scripts/ci/lobby-certificate-coverage.mjs e2e-report/lobby.json
+            lobby_coverage_rc=$?
+          fi
+          [ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc
 
           # The exact Shark Club Players route from the six-phase audit. This
           # is read-only, but gets an isolated real member from global-setup so
@@ -2159,7 +2174,7 @@ jobs:
           bash scripts/ci/collect-sweep-shards.sh "$LIVE_SHA" 1,2,3,4
           sweep_rc=$?; [ $sweep_rc -ne 0 ] && rc=$sweep_rc
 
-          echo "stats exit=$stats_rc  financial admin exit=$financial_admin_rc  lobby exit=$lobby_rc  club members exit=$club_members_rc  customization realtime exit=$customization_realtime_rc  gameplay customization exit=$gameplay_customization_runtime_rc  customization commerce exit=$customization_commerce_rc  daily missions exit=$daily_missions_rc  daily missions accessibility exit=$daily_missions_accessibility_rc  daily missions settlement exit=$daily_missions_settlement_rc  sweep exit=$sweep_rc"
+          echo "stats exit=$stats_rc  financial admin exit=$financial_admin_rc  lobby exit=$lobby_rc  lobby coverage exit=$lobby_coverage_rc  table management exit=$table_management_rc  club members exit=$club_members_rc  customization realtime exit=$customization_realtime_rc  gameplay customization exit=$gameplay_customization_runtime_rc  customization commerce exit=$customization_commerce_rc  daily missions exit=$daily_missions_rc  daily missions accessibility exit=$daily_missions_accessibility_rc  daily missions settlement exit=$daily_missions_settlement_rc  sweep exit=$sweep_rc"
           exit $rc
 
       # A closed recovery mode reuses this lane's provenance, fresh identity,
