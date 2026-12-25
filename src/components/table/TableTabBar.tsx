@@ -338,7 +338,8 @@ export function TableTabBar({
   isOffRoute = false,
   userId = null,
 }: TableTabBarProps) {
-  const emptySlots = maxTables - tabs.length;
+  // Games fill the bar; an open lobby or hub page does not (Dan: "4 games").
+  const emptySlots = maxTables - tabs.filter((tab) => !isLobbyId(tab.id)).length;
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
@@ -1540,7 +1541,7 @@ export function TableTabBar({
 
             That is exactly a single trailing "+": it sits after the last
             tab, a new tab takes the spot it occupied, and it vanishes at
-            MAX_TABLES. It used to render TWO, which read as a broken strip
+            MAX_TABLES GAMES (an open page is not a game). It used to render TWO, which read as a broken strip
             rather than one invitation. */}
         {Array.from({ length: emptySlots > 0 ? 1 : 0 }).map((_, i) => (
           <button

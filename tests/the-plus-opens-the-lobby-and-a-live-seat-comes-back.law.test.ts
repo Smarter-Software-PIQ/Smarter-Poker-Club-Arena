@@ -17,6 +17,7 @@ import {
   UNKNOWN_SEAT_SETTLE_MS,
   closedTableFor,
   closeStillHolds,
+  seatRetryDelay,
 } from '../src/lib/liveSeatReturn';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
@@ -42,6 +43,34 @@ describe('"+" goes straight to the lobby', () => {
 
   it('knows the home club even when pressed before the table lookup lands', () => {
     expect(handler).toMatch(/void commitHomeClub\(known \?\? null\)/);
+  });
+});
+
+describe('only four games take the "+" away (Dan 2026-08-21)', () => {
+  it('neither the bar nor the lobby request counts an open page as a game', () => {
+    expect(read('src/components/table/TableTabBar.tsx')).toContain(
+      'const emptySlots = maxTables - tabs.filter((tab) => !isLobbyId(tab.id)).length;'
+    );
+    const request = sliceBetween(
+      MULTI,
+      "useMasterBusSubscription('OPEN_LOBBY_TAB', () => {",
+      "kind: 'lobby' as const"
+    );
+    expect(request).toContain('if (prev.filter(isTableTab).length >= MAX_TABLES) {');
+    expect(request).not.toContain('prev.length >= MAX_TABLES');
+  });
+});
+
+describe('an unanswered seat read is asked again until it is answered', () => {
+  it('backs off to thirty seconds and never gives up', () => {
+    expect([1, 2, 3].map(seatRetryDelay)).toEqual([3_000, 6_000, 9_000]);
+    expect(seatRetryDelay(10)).toBe(30_000);
+    expect(seatRetryDelay(5_000)).toBe(30_000);
+  });
+
+  it('every way the read can fail asks again, and so does a restored page', () => {
+    expect(MULTI.match(/askForSeatsAgain\(\);/g)).toHaveLength(3);
+    expect(MULTI).toContain("window.addEventListener('pageshow', recover);");
   });
 });
 
