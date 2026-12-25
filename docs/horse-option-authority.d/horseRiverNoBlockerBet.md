@@ -1,5 +1,7 @@
 # horseRiverNoBlockerBet: authority for the live switch
 
+**State: OFF.** No switch row.
+
 Built 2026-11-19 by lane RIVER-BLOCK (helper of the PLO/WooWoo successor, lead session_01TLQer8xSzdhPzuDRJXTPag). Default OFF (read as `=== true`). Status: **OFF in source, Evidence NOT MET for statistical league gain.** Real-hand replay across HVH48 cash sets (D, B, A; 9,777 replayed nodes on the 67-row / 51-ON production switch snapshot `prod-switch-20261122T0336Z.json`) is net positive (`4 fixed / 1 newlyWrong`, `3:1` on NLH HVH48-D, `1/0` on PLO5 Lightning HVH48-A, `0/0` plus `25` PLO4/5 sub-40% river bets resized up to >=40% pot, `0` illegal, `0` refused, `0` errors), while 3-seed NLH league runs (`nlh_horse_river_no_blocker_bet` mirror `+0.02 +/- 0.12 bb/100, z = +0.16`, `human_nlh_horse_river_no_blocker_bet` human field `-0.33 +/- 0.25 bb/100, z = -1.31`, `0` illegal/truncated/corrected/fallbacks) are both `not resolved` (neither statistically harmful nor a proven league gain; PLO4/PLO5 league cards and latency remain unmeasured). Any live switch-on rests on the explicit owner order below and lead/owner sign-off once the serving build contains this option and authority file; until then no option-switch row may name it.
 
 ## The owner's order it rests on (verbatim)
