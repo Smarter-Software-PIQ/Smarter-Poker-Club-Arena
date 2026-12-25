@@ -911,17 +911,20 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cluster_matches(uuid) TO service_ro
 REVOKE ALL ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_is_promo_only_player(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_custody_on_ledger() FROM PUBLIC, anon, authenticated;
-
-DO $acl$
-DECLARE f text;
-BEGIN
-  FOREACH f IN ARRAY ARRAY['fn_ca_promo_own_deposits(uuid,uuid)', 'fn_ca_promo_deposited_before_rule(uuid,uuid)',
-    'fn_ca_promo_is_limited(uuid,uuid)', 'fn_ca_promo_own_left(uuid,uuid)', 'fn_ca_promo_linked_accounts(uuid)',
-    'fn_ca_promo_cap_state(uuid)', 'fn_ca_promo_assert_entry_cap(uuid,uuid,numeric)'] LOOP
-    EXECUTE 'REVOKE ALL ON FUNCTION public.' || f || ' FROM PUBLIC, anon, authenticated';
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.' || f || ' TO service_role';
-  END LOOP;
-END $acl$;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_own_deposits(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_own_deposits(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_deposited_before_rule(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_deposited_before_rule(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_is_limited(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_is_limited(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_own_left(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_own_left(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_linked_accounts(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_linked_accounts(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cap_state(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cap_state(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_assert_entry_cap(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_assert_entry_cap(uuid, uuid, numeric) TO service_role;
 
 -- @probe-for: public.fn_ca_promo_cap_state
 DO $probe$
