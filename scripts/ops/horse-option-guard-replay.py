@@ -76,6 +76,12 @@ def ts(s):
 def cst(t): return datetime.datetime.fromtimestamp(t, datetime.timezone(datetime.timedelta(hours=-6)))
 
 
+def central_of(iso):
+    """an ISO instant as Central time text (the guard's own clock, cst), or the text itself when it does not parse."""
+    try: return cst(datetime.datetime.fromisoformat(str(iso).replace('Z', '+00:00')).timestamp()).strftime('%b %d %I:%M %p CST')
+    except Exception: return str(iso)
+
+
 def card(c):
     if isinstance(c, dict): r, s = c['rank'], c['suit'][0]
     else:
@@ -831,8 +837,9 @@ def value(a):
         pf = SC['own_vpip_prefield']
         lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
                      f"({', '.join(b[:10] for b in pf['builds'])}) carry no own-VPIP read (ov) at all: those builds are older than the field and no "
-                     f"replay can reproduce their floored decisions. Their last job hand ended {pf['last_old_hand']}; the first floored hand "
-                     f"WITH the read ended {pf['first_hand_with_ov'] or '(none in this window)'}. Re-run with --since after the old builds.")
+                     f"replay can reproduce their floored decisions. Their last job hand ended {central_of(pf['last_old_hand'])}; the first floored hand "
+                     f"WITH the read ended {central_of(pf['first_hand_with_ov']) if pf['first_hand_with_ov'] else '(none in this window)'}. "
+                     f"Re-run with --since after the old builds.")
     if SC.get('own_vpip_unreadable'):
         lines.append(f"  RECORD ALTERED ON THE WAY: {SC['own_vpip_unreadable']} decisions carry an own-VPIP read (ov) the replay could not pin; "
                      f"they were replayed without the figure the live decision read. Pull the records again (the pull copies each field whole).")
@@ -997,6 +1004,7 @@ def selftest():
     few = [dict(mkrow(4000 + i, {'call': 3}, 'call', False), build='few') for i in range(3)]
     assert prefield_builds(oldb + newb + few, lambda r: True, lambda r: r['build']) == {'old': 12}
     assert prefield_builds(oldb, lambda r: False, lambda r: r['build']) == {}
+    assert central_of('2026-12-22T04:06:09.394+00:00') == 'Dec 21 10:06 PM CST' and central_of('x') == 'x'
     # a random 50/50 node the live Horse drew either way: no excess, PASS
     ok = [mkrow(i, {'check': 2, 'raise': 1} if i % 2 else {'check': 1, 'raise': 2}, 'check' if i % 3 else 'bet', False) for i in range(200)]
     sc = self_check(ok, 'on', {'plo river'}, nofloor, fam); assert sc['status'] == 'PASS', sc['cells']
