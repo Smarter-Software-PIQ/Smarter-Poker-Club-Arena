@@ -1,19 +1,19 @@
 name: The money tripwire is proven
 
-# fn_ca_money_tripwire (20261211213707, 20261223203638, 20261223231017). Runs
+# fn_ca_money_tripwire and the emergency freeze it opens. Runs
 # tests/sql/money-tripwire-2026-12-11/run.sh against a throwaway PostgreSQL 17
 # cluster, never production: each drain pattern trips its own signal, the
-# freeze opens once and only for a real outflow, and horse funding raises an
-# alert without freezing. No timer (CLAUDE.md 10.85): pull_request only.
+# freeze opens once and only for a real outflow, horse funding raises an alert
+# without freezing, and the replay gate (20261224171347) lets the 2026-12-23
+# burst through, stops a rule that would have frozen it, and still freezes a
+# real drain. Every migration is looked at, because a file that replaces the
+# tripwire can carry any name; a pull request whose migrations never mention it
+# stops at the first step. No timer (CLAUDE.md 10.85): pull_request only.
 on:
   pull_request:
     branches: [main]
     paths:
-      - supabase/migrations/*money_tripwire*.sql
-      - supabase/migrations/*money_drain_trips_the_wire*.sql
-      - supabase/migrations/*emergency_money_freeze*.sql
-      - supabase/migrations/20261223231017_horse_funding_raises_an_alert_and_never_freezes.sql
-      - supabase/migrations/20261224035139_money_tripwire_category_registry_horse_velocity_and_top5.sql
+      - supabase/migrations/**
       - tests/sql/money-tripwire-2026-12-11/**
       - .github/workflows/the-money-tripwire-is-proven.yml
 
@@ -31,9 +31,25 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 2
+      - name: Does this pull request touch the tripwire
+        id: touched
+        run: |
+          set -euo pipefail
+          touched=false
+          while IFS= read -r file; do
+            case "$file" in
+              tests/sql/money-tripwire-2026-12-11/*|.github/workflows/*) touched=true ;;
+              *) if [ ! -f "$file" ] || grep -qE 'money_tripwire|emergency_money_freeze' "$file"; then touched=true; fi ;;
+            esac
+          done < <(git diff --name-only HEAD^1 HEAD -- supabase/migrations tests/sql/money-tripwire-2026-12-11 .github/workflows/the-money-tripwire-is-proven.yml)
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
       - name: Install PostgreSQL 17 from the signed PGDG source only
+        if: steps.touched.outputs.touched == 'true'
         uses: ./.github/actions/install-postgres-17
       - name: The money tripwire answers as written
+        if: steps.touched.outputs.touched == 'true'
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
           LC_ALL: C.UTF-8

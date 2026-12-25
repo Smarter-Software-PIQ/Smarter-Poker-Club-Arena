@@ -187,6 +187,12 @@
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
     },
+    "horse-top-up": {
+      "kind": "in-function",
+      "resolvers": ["fn_horse_top_up_batch", "fn_seed_horses_to_floor"],
+      "since": "20261224172057 (ca-horse-top-up-batches)",
+      "condition": "a later top-up for the same club finishes, or finds no Horse short"
+    },
     "money-tripwire": {
       "kind": "in-function",
       "resolvers": ["fn_ca_money_tripwire"],
