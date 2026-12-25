@@ -193,4 +193,15 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_expire_principal(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_expire_principal(integer) TO service_role;
 
+-- The one call this adds, run for real and undone.
+-- @probe-for: public.fn_ca_promo_step_failed
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_step_failed('leak_audit', '00000', 'probe');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-exempt: public.fn_ca_promo_expire_principal is the 15 minute money job; its new call is probed above and tests/every-promo-job-step-reports-its-failure.law.test.ts runs the whole job
+
 COMMIT;
