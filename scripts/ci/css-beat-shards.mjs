@@ -20,8 +20,9 @@
  * nothing runs and the shard fails.
  *
  * Cases measured with two workers (large image canvases, the whole table in
- * WebKit) are kept together on the first machines, which use two workers; the
- * rest use Playwright's CI default (playwright.config.ts).
+ * WebKit), and WebKit cases nobody has measured yet, are kept together on the
+ * first machines, which use two workers; the rest use Playwright's CI default
+ * (playwright.config.ts).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,11 +58,15 @@ export function deal(cases, total, weights) {
   if (!Number.isInteger(total) || total < 2 || cases.length < total)
     throw RangeError(`Cannot deal ${cases.length} cases to ${total} machines`);
   const weighed = cases.map((line) => {
-    const known = weights.cases[weightKey(line)];
+    const key = weightKey(line);
+    const known = weights.cases[key];
     return {
       line,
       seconds: known?.seconds ?? weights.default,
-      calm: known?.workers === 2,
+      // A WebKit case nobody has measured runs two at a time until somebody
+      // does: at four, WebKit cases that mount a whole table ran out of their
+      // time budget (run 51853232702).
+      calm: known ? known.workers === 2 : key.startsWith('webkit'),
     };
   });
   const sum = (list) => list.reduce((t, c) => t + c.seconds, 0);

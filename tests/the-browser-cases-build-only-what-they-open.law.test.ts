@@ -196,6 +196,31 @@ describe('the deal', () => {
     expect(source.indexOf("stdio: 'inherit'")).toBeGreaterThan(check);
   });
 
+  // Run 51853232702: groups without a mark ran four at a time, and three WebKit cases
+  // that press every amount on a whole table ran out of their 30 seconds. They had run
+  // two at a time until then, through a shard number in ci.yml.
+  it('keeps every group that ran two at a time running two at a time, however quick it is', () => {
+    const { cases: weighed } = readWeights();
+    for (const key of [
+      'webkit-footer css/a-click-reaches-every-chip-amount.spec.ts',
+      'webkit-footer support/thePostItSeat/sceneCases.ts',
+      'webkit-footer css/moneyPopupCases.ts',
+      'webkit-footer support/compactLobbyRowsCases.ts',
+      'webkit-footer support/gameLobbyCardCases.ts',
+      'webkit-footer support/initialTableReadinessCases.ts',
+      'webkit-footer support/mobileAvatarPaintCases.ts',
+      'chromium support/observerAvatarSizingCases.ts',
+      'chromium table-proportions.spec.ts',
+    ])
+      expect(weighed[key]?.workers, key).toBe(2);
+    const fresh = [
+      ...Array.from({ length: 9 }, (_, i) => line('webkit-footer', 'fresh.spec.ts', i + 1)),
+      ...Array.from({ length: 9 }, (_, i) => line('chromium', 'fresh.spec.ts', i + 1)),
+    ];
+    for (const machine of deal(fresh, 4, weights))
+      expect(machine.workers).toBe(machine.cases[0].startsWith('[webkit') ? 2 : null);
+  });
+
   it('names real files in the weights, and a change to the deal runs the suite', () => {
     const { cases: weighed } = readWeights();
     expect(Object.keys(weighed).length).toBeGreaterThan(20);
