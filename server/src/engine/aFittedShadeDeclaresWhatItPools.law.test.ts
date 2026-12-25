@@ -75,6 +75,7 @@ const POPULATION_UNTESTED = [
   'src/engine/HorseOmahaFacingBetRangeTables.json',
   'src/engine/HorseOmahaOpeningBluffRangeTables.json',
   'src/engine/HorseOmahaRiverOpeningRangeTables.json',
+  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
   'src/engine/HorseOmahaRiverWhoContinuesTables.json',
   'src/engine/HorseOmahaShownDefence.data.ts',
   'src/engine/HorsePlo6RiverShownRangeTables.json',

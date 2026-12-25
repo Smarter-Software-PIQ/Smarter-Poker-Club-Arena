@@ -44,6 +44,7 @@ import {
   HORSE_DECISION_RECORD_VIEW_SERIAL_MAX,
   HORSE_DECISION_OPTION_RECEIPTS_MAX,
   HORSE_DECISION_RECORDS_PER_HAND_MAX,
+  HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
   HORSE_DECISION_RECORDS_ROW_BYTES_MAX,
   HORSE_DECISION_RECORD_ENTRY_FIELDS,
   HORSE_DECISION_RECORD_SEAT_MAX,
@@ -120,11 +121,14 @@ function largestNode(ordinal: number) {
       .map((s) => [s, 8_640_000_000_000]),
     workerShard: HORSE_DECISION_WORKER_SHARD_MAX,
     // the own-VPIP read at its longest (2026-12-21, inputs24): the pool form, every count at its cap
-    ownVpip: { f: 99.999, w: 1_000_000, h: 1_000_000, vh: 1_000_000, le: 1, ff: 1 },
+    // (2026-12-25, replay33) with the floor-limp mark `fl`
+    ownVpip: { f: 99.999, w: 1_000_000, h: 1_000_000, vh: 1_000_000, le: 1, ff: 1, fl: 1 },
     // what the platform held on each live opponent (2026-12-22, adapt25), every pair at its cap
     knowledgeHeld: seats
       .slice(0, HORSE_DECISION_OPPONENT_RECORDS_MAX)
       .map((x) => [x, HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX]),
+    // an early look's action count at its cap (2026-12-25, replay33)
+    earlyLookActions: HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
   };
 }
 function largestEntry(ordinal: number): HorseDecisionRecordEntry {
@@ -207,7 +211,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       om: 48,
       op: 640,
       or: 215,
-      ov: 74,
+      // read on the same database 2026-12-25 (replay33): ov with `fl`, and el
+      ov: 83,
+      el: 3,
       r: 98,
       rt: 1200,
       s: 2,
@@ -217,7 +223,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(4040);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(4060);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

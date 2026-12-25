@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaRiverOpeningBetIsPricedOnWhoContinuesByPot (do not edit by hand)",
+  "option": "omahaRiverOpeningBetIsPricedOnWhoContinuesByPot",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_river_bet_priced_by_pot_checked"],
+    "prefixes": ["omaha_river_bet_priced_by_pot_"],
+    "unlessOn": []
+  }
+}

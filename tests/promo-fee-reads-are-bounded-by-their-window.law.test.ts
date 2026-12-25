@@ -11,6 +11,11 @@ import { describe, expect, it } from 'vitest';
  * reader of rake_attributions had no lower created_at bound. This law fails the
  * build when the newest definition of the reader reads rake_attributions without
  * a lower created_at bound, whatever form the bound takes.
+ *
+ * A BOUND THAT NEVER MOVES IS NOT A BOUND (2026-12-25). The bound of 20261122203048
+ * was LEAST(p_from, enforced_from), and enforced_from is a fixed day, so the cost
+ * still grew with every day the promo rules stayed on: 7,957 postings read to use
+ * 715. Since 20261225021708 the bound is the interval's own start less one day.
  */
 const DIR = join(__dirname, '..', 'supabase', 'migrations');
 const FN = 'fn_ca_promo_fee_events';
@@ -39,6 +44,18 @@ export function rakeReadsAreBounded(sql: string): boolean {
   ];
   if (!reads.length) return true;
   return reads.every((m) => /\bcreated_at\s*>=\s*/i.test(m[0]));
+}
+
+/** A lower bound taken as the earlier of the interval and some other instant. */
+export function boundReachesPastItsInterval(sql: string): boolean {
+  const code = sql.replace(/--[^\n]*/g, '');
+  const at = code.search(new RegExp(`FUNCTION\\s+public\\.${FN}\\s*\\(`, 'i'));
+  if (at < 0) return false;
+  const tag = /\$[A-Za-z_]*\$/.exec(code.slice(at));
+  if (!tag) return false;
+  const open = at + tag.index + tag[0].length;
+  const body = code.slice(open, code.indexOf(tag[0], open));
+  return /\bLEAST\s*\([^;]*?\bp_from\b/i.test(body);
 }
 
 describe('promo fee reads are bounded by their window', () => {
@@ -73,5 +90,22 @@ describe('promo fee reads are bounded by their window', () => {
     );
     expect(before).not.toBeNull();
     expect(rakeReadsAreBounded(before!.sql)).toBe(false);
+  });
+
+  it('the newest reader starts at its own interval, not at the enforcement date', () => {
+    const def = newestDefinition(files, read);
+    expect(
+      boundReachesPastItsInterval(def!.sql),
+      `${def!.file} reads postings from before the interval it was asked for`
+    ).toBe(false);
+    expect(def!.sql).toMatch(/p_from\s*-\s*interval '1 day' AS posted_from/);
+  });
+
+  it('would have failed on the enforcement-date bound of 20261122203048', () => {
+    const before = newestDefinition(
+      files.filter((f) => f < '20261225000000'),
+      read
+    );
+    expect(boundReachesPastItsInterval(before!.sql)).toBe(true);
   });
 });

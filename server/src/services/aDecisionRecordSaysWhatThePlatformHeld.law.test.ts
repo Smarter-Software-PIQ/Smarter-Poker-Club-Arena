@@ -96,6 +96,11 @@ describe('the decision record says what the platform held on each live opponent'
     ]);
     // the same call whoever the opponent is: only the id as a map key
     expect(opponentKnowledgeHeldBySeat({ ...gs, gameVariant: 'plo4' }, 'hero')).toEqual([[8, 7]]);
+    // six-card Omaha has its own lifetime family since 2026-12-25 (theLifetimeStoreKeepsSixCardOmaha.law.test.ts):
+    // a PLO6 decision reads the PLO6 profile's hands, never another family's
+    setOpponentHudStoreForTest(store({ 'plo6|a': 31, 'plo5|b': 900, 'nlh|d': 12 }));
+    expect(opponentKnowledgeHeldBySeat({ ...gs, gameVariant: 'plo6' }, 'hero')).toEqual([[4, 31]]);
+    expect(opponentKnowledgeHeldBySeat({ ...gs, gameVariant: 'plo8' }, 'hero')).toBeUndefined();
   });
 
   it('answers undefined with no store, no lifetime family or no warm profile, and never throws', () => {

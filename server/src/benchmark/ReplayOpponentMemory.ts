@@ -42,6 +42,7 @@ import {
   drainFires,
   enableBrainTelemetry,
   withDecisionFireScope,
+  decisionBranchSoFar,
 } from '../engine/BrainTelemetry.js';
 import { handOptionReceiptText, handOptionReceiptsOf } from '../engine/HorseHandOptionReceipts.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
@@ -469,8 +470,9 @@ export function replayAtWithMemory(
   for (const seed of seeds) {
     seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
     drainFires();
-    const scoped = withDecisionFireScope(() =>
-      HorseMind.runInSandbox(memory.sandbox, () =>
+    let branchNote: ReturnType<typeof decisionBranchSoFar>;
+    const scoped = withDecisionFireScope(() => {
+      const ran = HorseMind.runInSandbox(memory.sandbox, () =>
         HorseMind.captureDecisionEffects(() =>
           HorseLogic.decide(
             st.hero,
@@ -485,8 +487,10 @@ export function replayAtWithMemory(
             } as never
           )
         )
-      )
-    );
+      );
+      branchNote = decisionBranchSoFar();
+      return ran;
+    });
     const captured = scoped.value;
     (out.handReceipts ??= []).push(
       [
@@ -502,7 +506,7 @@ export function replayAtWithMemory(
     out.actions[d.action] = (out.actions[d.action] ?? 0) + 1;
     const amountBb = replayWagerBb(k, d.amount, st.pn);
     if (amountBb !== null) out.sizesBb.push(amountBb);
-    out.decisions.push({ kind: k, amountBb });
+    out.decisions.push({ kind: k, amountBb, ...(branchNote ? { branch: branchNote } : {}) });
   }
   return out;
 }

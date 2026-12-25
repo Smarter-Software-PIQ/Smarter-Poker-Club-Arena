@@ -8,4 +8,4 @@ New table `HorseHoldemTournamentRaiseDefencePeoplePriors.json` with its fit scri
 people only. No option reads it yet. No switch changes and no Horse decision changes.
 
 Law `aFittedShadeDeclaresWhatItPools` gains clause F: a table fitted on Horse and people rows together declares the test
-that the two play alike. The 26 older pooled tables are a frozen list; the two tables above are on record as refuted.
+that the two play alike. The 27 older pooled tables are a frozen list; the two tables above are on record as refuted.

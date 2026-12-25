@@ -6402,6 +6402,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     workerShard: pendingWorkerShard,
                     ownVpip: pendingOwnVpip,
                     knowledgeHeld: pendingKnowledgeHeld,
+                    // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
+                    earlyLookActions: undefined,
                   }
                 );
               const matchesUtilitySelection =
