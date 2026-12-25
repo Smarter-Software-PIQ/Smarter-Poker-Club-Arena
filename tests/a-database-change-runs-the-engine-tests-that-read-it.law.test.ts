@@ -144,10 +144,14 @@ describe('the tests that read the repository', () => {
         return repositoryReaders(dir).isReader('it.test.ts');
       };
       file('sql.fixture.ts', `export const sql = read('supabase/migrations/1_a.sql');`);
+      file('raise.spots.ts', `export const spots = read('docs/state.json');`);
       file('engine.ts', `export const note = 'docs/engine.md';`);
       expect(isReader(`read(resolve(HERE, '../../../supabase/migrations'))`)).toBe(true);
       expect(isReader(`resolve(__dirname, '..', '..', '..', 'package.json')`)).toBe(true);
       expect(isReader(`import { sql } from './sql.fixture.js';`)).toBe(true);
+      // Both were missed by the first version and found by its own full run (2026-12-25).
+      expect(isReader(`read('../src/pages/TablePage.tsx')`)).toBe(true);
+      expect(isReader(`import { spots } from './raise.spots.js';`)).toBe(true);
       expect(isReader(`// ${READER_MARK}\nexpect(1).toBe(1);`)).toBe(true);
       expect(isReader(`import { note } from './engine.js';`)).toBe(false);
       expect(isReader(`// see docs/laws.d/x.md\n/* scripts/ci/y.py */ expect(1).toBe(1);`)).toBe(
