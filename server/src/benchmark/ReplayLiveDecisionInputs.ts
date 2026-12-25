@@ -24,6 +24,8 @@
  * live path imports this file.
  */
 import { setGtoCharts, type GtoChartRow } from '../engine/GtoCharts.js';
+import { calculateContestablePot, calculatePots } from '../engine/PokerEngine.js';
+import { horseVariantRulesFor } from '../engine/VariantRules.js';
 import { replaceGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   HorseMind,
@@ -260,4 +262,68 @@ export class ReplayStoredHudProfiles {
     }
     return { ...packet, opp };
   }
+}
+
+/**
+ * THE MINIMUM RAISE OF A LIVE SNAPSHOT (replay35, 2026-12-25). The table engine and the Lightning hand host hand every
+ * decision the controller's `minRaise` (the least legal bet, or the least raise increment) and `lastRaise`; the brain
+ * sizes and legalizes every wager from them (HorseLogic.legalizeInner: the least bet is `gs.minRaise`). The stored node
+ * keeps the actor's `minRaiseTo` and not `minRaise`, so the replayed state had none: a bet the brain sized under the big
+ * blind was not lifted to the least legal bet, failed the amount check and came back a CHECK. In cash games a bet is
+ * rarely that small; in a tournament a limped pot is two or three big blinds and half of it is under one (Dec 21-25,
+ * PLO tournaments: the value bets `o.strong_bet` and `o.thin_bet` replayed as checks, excess +10.5% and +11.9%).
+ * Whenever the node offers a sized wager the figure is exact from the node itself: the controller builds
+ * `minRaiseTo` as the bet level plus `minRaise` for a raise and as `minRaise` for a bet (HandController
+ * getAuthoritativeActionState). `lastRaise` is set only where the node proves it (an increment above the big blind is
+ * the last full raise); below that every reader takes the big blind, which is what an absent value gives.
+ * Not derived for fixed limit (its increments are the street's bet size) or where no sized wager is offered (none can
+ * be made).
+ */
+export function liveMinimumRaise(gs: Record<string, unknown>): {
+  minRaise?: number;
+  lastRaise?: number;
+} {
+  if (gs.bettingStructure === 'fixed_limit') return {};
+  const to = gs.minRaiseTo;
+  if (typeof to !== 'number' || !Number.isFinite(to)) return {};
+  const legal = Array.isArray(gs.legalActions) ? (gs.legalActions as unknown[]) : [];
+  const level = Number(gs.currentBet) || 0;
+  const increment = legal.includes('raise') ? to - level : legal.includes('bet') ? to : NaN;
+  if (!(increment > 0)) return {};
+  const minRaise = Math.round(increment * 100) / 100;
+  return {
+    minRaise,
+    ...(minRaise > (Number(gs.bigBlind) || 0) + 0.005 ? { lastRaise: minRaise } : {}),
+  };
+}
+
+/**
+ * THE CHIP FIELDS OF A LIVE SNAPSHOT THE STORED NODE DOES NOT CARRY (replay33, 2026-12-25). The table engine and the
+ * Lightning hand host hand every decision `pots` (HandController.computeLivePots), `contestablePot`
+ * (getContestablePotForCall) and `variantRules` (horseVariantRulesFor). The stored public node keeps none of them, so
+ * the replayed state had none and every price that reads the contestable pot fell back to "the pot less the bets the
+ * call does not match", which counts side pots a short stack can never win (the bar of the same branch differed from
+ * the live record's on 4 to 13% of priced Omaha decisions, Dec 21-25). All three are pure functions of what the node
+ * does carry (each seat's chips, folds and the variant), so they are rebuilt here with the engine's own functions:
+ * nothing is estimated. Call it on the state whose seats carry the ids the decision will read (after withSeatIds).
+ */
+export function withLiveChipState<T extends { hero: { user_id: string }; gs: unknown }>(st: T): T {
+  const gs = st.gs as Record<string, unknown> & {
+    players: Parameters<typeof calculatePots>[0];
+    toCall?: unknown;
+    gameVariant?: string | null;
+  };
+  return {
+    ...st,
+    gs: {
+      ...gs,
+      ...liveMinimumRaise(gs),
+      variantRules: horseVariantRulesFor(gs.gameVariant),
+      pots: calculatePots(gs.players).map((pot) => ({
+        ...pot,
+        eligiblePlayers: [...pot.eligiblePlayers],
+      })),
+      contestablePot: calculateContestablePot(gs.players, st.hero.user_id, Number(gs.toCall) || 0),
+    },
+  };
 }

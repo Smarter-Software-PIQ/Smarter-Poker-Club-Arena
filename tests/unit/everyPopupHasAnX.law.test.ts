@@ -81,7 +81,7 @@ function consolesUnderDialogs(): Console[] {
   const out: Console[] = [];
   for (const file of walk(join(ROOT, 'src'))) {
     const src = readFileSync(resolve(ROOT, file), 'utf8');
-    const re = /<SpadeConsole\b/g;
+    const re = /<(?:SpadeConsole|CashierDialogFrame|CashierActionForm)\b/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(src))) {
       let i = m.index + m[0].length;

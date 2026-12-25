@@ -78,6 +78,7 @@ src/benchmark/ReplayBountyAsOf.ts
 src/benchmark/ReplayObserverMemory.ts
 src/benchmark/ReplayMemoryArm.ts
 src/benchmark/ReplayLiveDecisionInputs.ts
+src/benchmark/ReplayEarlyLookState.ts
 src/benchmark/ReplayOpponentMemory.ts
 src/benchmark/ReplayStyleEvidenceArms.ts
 src/benchmark/ReplayEntryReadFloor.ts

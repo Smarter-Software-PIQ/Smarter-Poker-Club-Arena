@@ -9,6 +9,8 @@ import {
   type EntryFloorRead,
 } from './horseDecision/entryReadFloorReceipt.js';
 import { noteFloorPfrReadDiffers, type FloorPfrRead } from './horseDecision/floorPfrReadReceipt.js';
+import { thinViewBandRead, type ThinViewBandRead } from './opponentKnowledge/thinViewBandRead.js';
+import { noteThinViewBandRead } from './opponentKnowledge/thinViewBandReadReceipt.js';
 import { owfEvidenceWeight } from './HorseOpponentWagerFrequency.js';
 import { omahaTightRead, type OmahaTightRead } from './HorseOmahaTightOpponent.js';
 import { huTightFolderRead, type HuTightFolderRead } from './HorseHuTightBigBlindSteal.js';
@@ -471,6 +473,10 @@ export interface DecisionReadOptions {
   /** opponentRecordIsOnePerPlayer (lane SEATJOIN 2026-12-05): every exploit read's counters come from the decision's
    *  one-record field (OpponentRecordDecision); no worker row, no size donor, no sample gate, no presumption. */
   opponentRecordIsOnePerPlayer?: boolean;
+  /** holdemThinViewBandReadsThePlatformRecord (memread28, 2026-12-24; opponentKnowledge/thinViewBandRead.ts): where
+   *  the own row bandFor reads holds under 8 hands, the raise rate and VPIP of the band read come from the platform's
+   *  shared row of this game and format through the shared opponent read. Absent = unchanged. */
+  thinViewBandReadsPlatformRecord?: boolean;
   postflopFoldRate?: boolean;
   /** omahaManiacReRaiseWidthMeasured (2026-11-15): a maniac's re-raise is
    *  read at his own measured re-raise rate once it rests on
@@ -5559,6 +5565,26 @@ export class HorseMind {
           lo -= 0.08 * conf; // loose caller: more junk in range
         else if (vpipRate < tightVpipCeil) lo += 0.08 * conf; // tight caller: real hand
       }
+    } else if (this.decisionReadOptions.thinViewBandReadsPlatformRecord === true) {
+      // holdemThinViewBandReadsThePlatformRecord (default OFF; memread28, bars BARS-PLATFORM-BAND.md). ONE OWNER PER
+      // READ: this branch is reached only when the own row (whichever view it is: the exact view, the one memory, with
+      // or without a floor window) holds under 8 hands, so the row above and this read never both answer. The two
+      // rates are the platform row's of THIS game and format through the shared opponent read; the confidence and
+      // the thresholds are the live rule's own Hold'em values (the lines above with no Omaha envelope).
+      const thin = this.thinViewBandReadOf(userId, s);
+      if (thin) {
+        const conf = Math.min(1, thin.hands / 25);
+        const before = lo;
+        if (line === 'open' || line === 'threebet' || line === 'fourbet') {
+          if (thin.pfrRate < 0.1) lo += 0.12 * conf;
+          else if (thin.pfrRate > 0.3) lo -= 0.1 * conf;
+        }
+        if (line === 'limp' || line === 'call') {
+          if (thin.vpipRate > 0.5) lo -= 0.08 * conf;
+          else if (thin.vpipRate < 0.18) lo += 0.08 * conf;
+        }
+        noteThinViewBandRead(lo !== before);
+      }
     }
 
     // 2026-10-16 OPPONENT EXPLOIT: a credibly non-horse opener's range is
@@ -6758,6 +6784,42 @@ export class HorseMind {
     const windowed = floor.pfr / floor.hands;
     if (windowed !== today) noteFloorPfrReadDiffers();
     return windowed;
+  }
+
+  /**
+   * holdemThinViewBandReadsThePlatformRecord (default OFF; memread28): the band read of an opponent whose own row
+   * holds under 8 hands, from the platform's shared row of the decision's own game (No Limit Hold'em only) and format
+   * (this decision's mode: cash or tournament; the exact table-size row with its sibling size, exactly as
+   * blendDurableRead hands it to every exploit read; never the Horse's individual row, which mixes formats, and never
+   * the one-record blend of other games). The wider of the row's 120-hand and 30-hand windows is read. Null: no
+   * platform row, another game, or the rows hold under 8 hands: the caller reads as before.
+   */
+  private static thinViewBandReadOf(
+    userId: string,
+    own: OpponentStats | undefined
+  ): ThinViewBandRead | null {
+    const scope = this.decisionScope;
+    if (!scope || !scope.startsWith('holdem:')) return null;
+    if (this.decisionReadOptions.opponentRecordIsOnePerPlayer === true) return null;
+    const variant = memoryVariant(this.decisionVariant);
+    if (variant !== 'nlh') return null;
+    const row: ExploitCountersWithLong | undefined = this.blendDurableRead(
+      userId,
+      variant,
+      scope.split(':')[1] as MemorySize,
+      false
+    );
+    if (!row) return null;
+    const long = hasLongParticipation(row) && (row.lHands ?? 0) >= row.hands;
+    return thinViewBandRead(
+      userId,
+      'holdem',
+      this.decisionMode,
+      own ? { hands: own.hands, vpip: own.vpip, pfr: own.pfr } : null,
+      long
+        ? { hands: row.lHands ?? 0, vpip: row.lVpip ?? 0, pfr: row.lPfr ?? 0 }
+        : { hands: row.hands, vpip: row.vpip, pfr: row.pfr }
+    );
   }
 
   /**

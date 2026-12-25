@@ -10,7 +10,10 @@ import {
   readPromoIntegrityReview,
   type PromoIntegrityReview,
 } from '../../services/PromoIntegrityService';
-import type { PromoPlayThroughSummary } from '../../services/PromoPlayThroughService';
+import {
+  giveUpMyPromo,
+  type PromoPlayThroughSummary,
+} from '../../services/PromoPlayThroughService';
 import {
   activePromoPercent,
   activePromoProfitPercent,
@@ -68,6 +71,98 @@ export function PromoPlayThroughFigure({
   );
 }
 
+/** 100 only once nothing is left: a rounded 99.996 is not finished. */
+function feeBarPercent(paid: number, target: number, left: number): number {
+  if (left <= 0) return 100;
+  if (target <= 0) return 0;
+  return Math.min(99.99, Math.max(0, Math.floor((paid / target) * 10000) / 100));
+}
+
+function PromoFeeBar({
+  label,
+  paid,
+  target,
+  left,
+  next,
+}: {
+  label: string;
+  paid: number;
+  target: number;
+  left: number;
+  next?: string | null;
+}) {
+  const percent = feeBarPercent(paid, target, left);
+  return (
+    <div className="promo-bar">
+      <div className="promo-bar__head">
+        <strong>{label}</strong>
+        <span>{percent}%</span>
+      </div>
+      <div
+        className="promo-bar__track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
+        <span className="promo-bar__fill" style={{ width: `${percent}%` }} />
+      </div>
+      <div className="promo-bar__facts">
+        <span>
+          Paid {formatWalletChips(paid)} Of {formatWalletChips(target)}
+        </span>
+        <span>{left > 0 ? `${formatWalletChips(left)} Chips Left` : 'Met'}</span>
+      </div>
+      {next && <div className="promo-bar__next">{next}</div>}
+    </div>
+  );
+}
+
+/** The next quarter, in the server's own figures; silent when it sends none. */
+function nextUnlockWords(summary: PromoPlayThroughSummary): string | null {
+  const fees = summary.next_unlock_fees ?? 0;
+  const chips = summary.next_unlock_chips ?? 0;
+  return fees > 0 && chips > 0
+    ? `${formatWalletChips(fees)} More In Fees Unlocks ${formatWalletChips(chips)} Chips`
+    : null;
+}
+
+/** The cashout page's two rules, each with its own bar. The wallet and roster keep the ring. */
+export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) {
+  if (!hasPromoRestrictionDetails(summary)) return null;
+  const profit = hasActivePromoProfit(summary);
+  // A finished 4x stays on screen while the 2x is still owed.
+  const principal = hasActivePromoPlayThrough(summary) || (profit && summary.fee_target > 0);
+  return (
+    <section
+      className="promo-bars"
+      aria-label={principal || profit ? 'Promo Fees' : 'Chip Restrictions'}
+    >
+      {principal && (
+        <PromoFeeBar
+          label="4x Fees On Promo Chips"
+          paid={summary.fee_progress}
+          target={summary.fee_target}
+          left={summary.fee_remaining}
+          next={nextUnlockWords(summary)}
+        />
+      )}
+      {profit && (
+        <PromoFeeBar
+          label="2x Fees On Profit"
+          paid={summary.profit_fee_progress ?? 0}
+          target={summary.profit_fee_target ?? 0}
+          left={summary.profit_fee_remaining ?? 0}
+        />
+      )}
+      <PromoPlayThroughHelp>
+        <PromoPlayThroughDetails summary={summary} />
+      </PromoPlayThroughHelp>
+    </section>
+  );
+}
+
 function PromoPlayThroughDetails({
   summary,
   compact = false,
@@ -81,37 +176,51 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            Pay Rake And Tournament Fees To Unlock Promo Chips. Pay Twice The Promo Amount In Fees
-            To Cash Out What You Won. Pay Four Times To Cash Out The Free Chips Too. Every Fee
-            Counts Toward Both.
+            Pay Rake And Tournament Fees To Unlock Your Free Chips. The Total Is 4x The Free Chips
+            You Got, And Each Quarter You Pay Unlocks A Quarter Of Them. Players With Less Than 25
+            Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.
           </p>
           <p>
-            Your Own Chips And Rakeback Can Always Be Cashed Out. If You Lose All Of A Promo, It Is
-            Over. Adding Chips Later Does Not Restart It.
+            Your Own Chips Need No Fees And Are Used First. Winnings From Free Chips Unlock After
+            All The Free Chips Are Paid For, Plus 2x Those Winnings In Fees.
           </p>
         </>
       )}
       {active && (
         <>
-          <span className="sc-label sc-ink--blue">Your Free Chips</span>
+          <span className="sc-label sc-ink--blue">Your Free Chips (4x In Fees)</span>
           <span>
-            {formatWalletChips(summary.fee_progress)} Of {formatWalletChips(summary.fee_target)} In
-            Fees
+            Paid {formatWalletChips(summary.fee_progress)} Of{' '}
+            {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
+          {(summary.next_unlock_chips ?? 0) > 0 && (
+            <strong className="promo-progress__next" data-testid="promo-next-unlock">
+              {formatWalletChips(summary.next_unlock_fees ?? 0)} More In Fees Unlocks Your Next{' '}
+              {formatWalletChips(summary.next_unlock_chips ?? 0)}
+            </strong>
+          )}
           <span>
-            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out{' '}
-            {formatWalletChips(summary.locked)} Free Chips
+            {formatWalletChips(summary.fee_remaining)} More Unlocks All{' '}
+            {formatWalletChips(summary.locked)}
           </span>
+          {(summary.unlocked_so_far ?? 0) > 0 && (
+            <span>{formatWalletChips(summary.unlocked_so_far ?? 0)} Unlocked So Far</span>
+          )}
         </>
       )}
       {hasActivePromoProfit(summary) && (
-        <span>
-          Your Winnings: {activePromoProfitPercent(summary)}% ·{' '}
-          {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
-          {formatWalletChips(summary.profit_fee_target ?? 0)} In Fees · Pay{' '}
-          {formatWalletChips(summary.profit_fee_remaining ?? 0)} More In Fees To Cash Out Your
-          Winnings
-        </span>
+        <>
+          <span className="sc-label sc-ink--blue">Your Winnings (Plus 2x In Fees)</span>
+          <span>
+            {activePromoProfitPercent(summary)}% · Paid{' '}
+            {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
+            {formatWalletChips(summary.profit_fee_target ?? 0)} Chips In Fees
+          </span>
+          <span>
+            {formatWalletChips(summary.profit_fee_remaining ?? 0)} Chips In Fees Left To Unlock Your
+            Winnings
+          </span>
+        </>
       )}
       {!compact && hasPromoWithdrawalRestriction(summary) && (
         <span>Withdrawable Balance: {formatWalletChips(summary.cashable)}</span>
@@ -276,6 +385,75 @@ function formatPromoFreshnessLabel(
   return `Updated ${ageHours}h Ago`;
 }
 
+/** Hands the locked promo back. The words name exactly what goes and what stays. */
+function GiveUpPromo({
+  clubId,
+  summary,
+  onDone,
+}: {
+  clubId: string;
+  summary: PromoPlayThroughSummary;
+  onDone: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = summary.locked;
+  const winnings = summary.profit_locked ?? 0;
+  if (locked <= 0 && winnings <= 0) return null;
+  if (!asking)
+    return (
+      <div className="arena-switch promo-progress__keys">
+        <button className="promo-progress__key" type="button" onClick={() => setAsking(true)}>
+          Give Up Promo
+        </button>
+      </div>
+    );
+  const giveUp = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await giveUpMyPromo(clubId);
+      onDone();
+      setAsking(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The Promo Could Not Be Given Up. Try Again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="promo-progress__give-up" role="group" aria-label="Give Up Promo">
+      <p>
+        {locked > 0 && `${formatWalletChips(locked)} Locked Free Chips`}
+        {locked > 0 && winnings > 0 && ' And '}
+        {winnings > 0 && `${formatWalletChips(winnings)} Locked Winnings`} Go Back And The Fees Are
+        Forgotten. Your {formatWalletChips(summary.cashable)} Unlocked Chips Stay Yours. This Cannot
+        Be Undone.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <div className="arena-switch promo-progress__keys">
+        <button
+          className="promo-progress__key"
+          type="button"
+          disabled={busy}
+          onClick={() => setAsking(false)}
+        >
+          Keep My Promo
+        </button>
+        <button
+          className="promo-progress__key promo-progress__key--danger"
+          type="button"
+          disabled={busy}
+          onClick={() => void giveUp()}
+        >
+          {busy ? 'Giving Up...' : 'Give Up Promo'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function PromoPlayThroughProgress({
   clubId,
   cashoutRequested = false,
@@ -338,7 +516,7 @@ export function PromoPlayThroughProgress({
     if (!hasDetails && !hasHold) return null;
     return (
       <div>
-        <PromoPlayThroughFigure summary={summary} />
+        <PromoFeeBars summary={summary} />
         {hasHold && <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />}
         <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
           <span className="promo-progress__updated" data-testid="promo-live-refresh-status">
@@ -360,12 +538,22 @@ export function PromoPlayThroughProgress({
   return (
     <div>
       {hasPromoRestrictionDetails(summary) ? (
-        <PromoPlayThroughFigure summary={summary} />
+        <>
+          <PromoPlayThroughFigure summary={summary} />
+          {(summary.next_unlock_chips ?? 0) > 0 && (
+            <p className="promo-progress__next-line" data-testid="promo-next-unlock-line">
+              <strong>{formatWalletChips(summary.next_unlock_fees ?? 0)}</strong> More In Fees
+              Unlocks <strong>{formatWalletChips(summary.next_unlock_chips ?? 0)}</strong>
+            </p>
+          )}
+        </>
       ) : (
         <p role="status">No Current Promo Restrictions.</p>
       )}
-      {hasSourceReviewHold(summary) && (
+      {hasSourceReviewHold(summary) ? (
         <PlayerSourceReviewDetails clubId={clubId} userId={user.id} />
+      ) : (
+        <GiveUpPromo clubId={clubId} summary={summary} onDone={() => void reload()} />
       )}
       <div className="promo-progress__refresh-bar" data-testid="promo-live-refresh-bar">
         <span className="promo-progress__updated" data-testid="promo-live-refresh-status">

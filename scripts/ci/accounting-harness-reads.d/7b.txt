@@ -1,0 +1,10 @@
+scripts/ci/fixtures/agent-data-boundary/home.json
+scripts/ci/fixtures/commission-agent-wallet/schema.sql
+supabase/components/spin-expiry-lock-order.rollback.sql
+supabase/migrations/20260914161209_horse_committed_pot_daily_audit.sql
+supabase/migrations/20261007014629_the_solver_compacts_only_its_matching_verified_source_nodes.sql
+supabase/migrations/20261029181526_remove_unused_pg_net_before_private_listener_credentials.sql
+tests/fixtures/dual-eco/weekly-collection.sql
+tests/fixtures/satellite-value-awards/capped-owners.json
+tests/fixtures/unified-weekly-accounting/schema.sql
+tests/fixtures/union-statement-availability/bomb-before.sql

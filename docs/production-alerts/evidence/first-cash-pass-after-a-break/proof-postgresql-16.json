@@ -1,0 +1,36 @@
+{
+  "passed": 7,
+  "checks": [
+    "the fixture is the exact live function",
+    "the cases tell a fresh beat from a stale one",
+    "before: with no recent beat the whole history is read",
+    "after: no recent beat costs what a recent one does",
+    "every answer is unchanged",
+    "only the server role may ask",
+    "a second install changes nothing"
+  ],
+  "answers": {
+    "fresh, nothing owed, room": "t",
+    "fresh, one owed takes the room": "f",
+    "stale, one owed is not read": "t",
+    "no beat at all, room": "t",
+    "fresh ranked engine, full, outranks the worst table": "t",
+    "stale ranked engine, full": "f",
+    "fresh ranked engine, one owed, full": "t",
+    "fresh older engine, full": "f",
+    "80 seconds is fresh": "f",
+    "95 seconds is stale": "t"
+  },
+  "pages": {
+    "before": {
+      "recent beat": 1374,
+      "no recent beat": 8151
+    },
+    "after": {
+      "recent beat": 1374,
+      "no recent beat": 1374
+    }
+  },
+  "beats": 40000,
+  "server": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)"
+}

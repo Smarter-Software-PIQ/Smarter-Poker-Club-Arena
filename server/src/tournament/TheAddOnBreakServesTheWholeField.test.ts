@@ -716,3 +716,189 @@ it.each(['tournament_players', 'tables', 'table_seats'])(
     expect(f.receipts.size).toBe(0);
   }
 );
+
+// The field's promo fees are readied beside the purchases; it sells nothing.
+const feesReady = { data: { ok: true, ready: 0, cursor: null, done: true }, error: null } as any;
+
+class BatchHarness extends Harness {
+  protected override useBatchHorseAddOns(): boolean {
+    return true;
+  }
+}
+
+// 2026-12-24: six batches in a row hit the 8 s limit and undid what they had
+// bought, so 48 s of a 90 s break served nobody. The database now returns early
+// with what it bought (20261224145557); the rest must be asked for at once.
+it('asks again at once for the horses a batch did not reach, and never twice for one it served', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-24T14:46:04Z'));
+  const f = field(30);
+  let calls = 0;
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
+    if (name === 'fn_ca_ready_tournament_addon_fees') return feesReady;
+    expect(name).toBe('fn_process_tournament_horse_addons_batch');
+    calls++;
+    await new Promise((done) => setTimeout(done, 4_000));
+    // The database orders by paying club, so what it reached is not a prefix.
+    const reached = [...args.p_horse_ids].reverse().slice(0, 5);
+    const results = reached.map((horse_id: string) => {
+      expect(f.receipts.has(horse_id)).toBe(false);
+      f.receipts.add(horse_id);
+      return { horse_id, ok: true, success: true, result: { success: true } };
+    });
+    return { data: { ok: true, taken: 5, completed: 5, results }, error: null } as any;
+  }) as any);
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  const result = await pass;
+  expect(f.receipts.size).toBe(30);
+  // Two batches share the queue, so its last few horses can be split in two.
+  expect(calls).toBe(7);
+  expect(result).toEqual({ offered: 30, more: false });
+});
+
+it('moves on when a batch answers with nobody, instead of asking the same horses forever', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-24T14:46:04Z'));
+  field(24);
+  let calls = 0;
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string) => {
+    if (name === 'fn_ca_ready_tournament_addon_fees') return feesReady;
+    calls++;
+    await new Promise((done) => setTimeout(done, 100));
+    return { data: { ok: true, taken: 0, completed: 0, results: [] }, error: null } as any;
+  }) as any);
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  await pass;
+  expect(calls).toBe(2);
+});
+
+/**
+ * The database as it is: one purchase of the event at a time, 100 ms each, with
+ * a round trip around every call and nothing at all done while a reply travels.
+ */
+function laneDatabase(receipts: Set<string>, purchaseMs: number, tripMs: number) {
+  let lane = Promise.resolve();
+  const seen = { inFlight: 0, max: 0, readied: [] as any[] };
+  const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
+    if (name === 'fn_ca_ready_tournament_addon_fees') {
+      seen.readied.push(args);
+      return feesReady;
+    }
+    expect(name).toBe('fn_process_tournament_horse_addons_batch');
+    seen.max = Math.max(seen.max, ++seen.inFlight);
+    await wait(tripMs / 2);
+    const mine = lane.then(() => wait(purchaseMs * args.p_horse_ids.length));
+    lane = mine;
+    await mine;
+    const results = args.p_horse_ids.map((horse_id: string) => {
+      expect(receipts.has(horse_id)).toBe(false);
+      receipts.add(horse_id);
+      return { horse_id, ok: true, success: true, result: { success: true } };
+    });
+    await wait(tripMs / 2);
+    seen.inFlight--;
+    return { data: { ok: true, results }, error: null } as any;
+  }) as any);
+  return seen;
+}
+
+// 2026-12-25: 20 of the 88 seconds of the Nightly 35K's break passed between
+// batches, with the event's lane idle while one reply came back and the next
+// request went out. One batch now always waits at the lane.
+it('the lane never waits for the engine: a field takes its purchases, not its round trips', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const began = Date.now();
+  const f = field(621);
+  const db = laneDatabase(f.receipts, 100, 400);
+  const m = new BatchHarness(90_000, 'addon_break');
+  Object.assign((m as any).tournamentCache, { buy_in_amount: 31.5, buy_in_fee: 3.5 });
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  expect(await pass).toEqual({ offered: 621, more: false });
+  expect(f.receipts.size).toBe(621);
+  expect(db.max).toBe(TournamentManagerBase.BATCH_HORSE_ADD_ON_IN_FLIGHT);
+  // 62.1 s of purchases. One batch at a time added 52 round trips: 82.9 s.
+  expect(Date.now() - began).toBeLessThan(63_000);
+});
+
+it('a refused batch is asked again in halves while the other goes on, and nobody is bought twice', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(60);
+  laneDatabase(f.receipts, 100, 100);
+  const good = supabase.rpc as any;
+  const answer = good.getMockImplementation();
+  let refused = 0;
+  good.mockImplementation(async (name: string, args: any) => {
+    if (args.p_horse_ids?.length === 12 && refused++ === 1) {
+      return { data: null, error: { code: '57014', message: 'statement timeout' } };
+    }
+    return answer(name, args);
+  });
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  expect(await pass).toEqual({ offered: 60, more: false });
+  expect(f.receipts.size).toBe(60);
+});
+
+it('a database without the batch door sells every add-on one at a time', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(60, 10);
+  const single = (supabase.rpc as any).getMockImplementation();
+  (supabase.rpc as any).mockImplementation(async (name: string, args: any) =>
+    name === 'process_tournament_rebuy'
+      ? single(name, args)
+      : { data: null, error: { code: 'PGRST202', message: `Could not find the function ${name}` } }
+  );
+  const m = new BatchHarness(90_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  expect(await pass).toEqual({ offered: 60, more: false });
+  expect(f.receipts.size).toBe(60);
+});
+
+it('readies the promo fees of the field once, in parts, and follows a part that ran out of time', async () => {
+  const asked: any[] = [];
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
+    expect(name).toBe('fn_ca_ready_tournament_addon_fees');
+    asked.push(args);
+    const more = args.p_part === 1 && args.p_after === null;
+    return { data: { ok: true, done: !more, cursor: more ? 'player-9' : null }, error: null };
+  }) as any);
+  const m = new BatchHarness(90_000, 'none') as any;
+  m.readyAddOnFees();
+  m.readyAddOnFees();
+  await m.addOnFeesReady;
+  expect(asked.map((a) => [a.p_part, a.p_parts, a.p_after]).sort()).toEqual([
+    [0, 3, null],
+    [1, 3, null],
+    [1, 3, 'player-9'],
+    [2, 3, null],
+  ]);
+  expect(asked.every((a) => a.p_tournament_id === eventId)).toBe(true);
+});
+
+it('starts readying the fees while the last hands are still being played, before any offer', async () => {
+  const m = new BatchHarness(90_000, 'none') as any;
+  const names: string[] = [];
+  vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string) => {
+    names.push(name);
+    return feesReady;
+  }) as any);
+  m.addOnPeriodTriggered = false;
+  m.tournamentEntryWindowClosed = true;
+  m.holdLevelClockForAddOnDrain = () => {};
+  m.areAllTablesParked = () => false;
+  await m.triggerAddOnPeriod();
+  await m.addOnFeesReady;
+  expect(m.addOnPeriodTriggered).toBe(false);
+  expect(names).toEqual(Array(3).fill('fn_ca_ready_tournament_addon_fees'));
+});

@@ -8,19 +8,10 @@ import { BonusReceiptArt } from '../components/games/BonusReceiptArt';
 import { useMeasuredWidth } from '../hooks/useMeasuredWidth';
 import { useSceneBudget } from '../hooks/useSceneBudget';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
-import {
-  CHOICE_MODE,
-  CHOICE_PAYOUT_VERSION,
-  minePrizeV4,
-  RANDOM_SPACE,
-  roadLadder,
-  roadSurvives,
-} from '../utils/diamondChoiceMath';
+import { CHOICE_MODE, RANDOM_SPACE, ROAD_LADDER_V4 } from '../utils/diamondChoiceMath';
 import {
   CRASH_CAP_CENTS,
-  CRASH_PAYOUT_VERSION,
   crashMultiplierCents,
-  crashPointCentsForContract,
   plinkoBitsFromPathBits,
 } from '../utils/diamondGamesFairness';
 import { plinkoAllocations } from '../utils/bonusGameBudget';
@@ -36,15 +27,26 @@ const games: Record<DiamondBonusGame, string> = {
   mines: 'Diamond Mines',
 };
 type Game = DiamondBonusGame;
-/** The one setting per game, exactly as the server installs it: the ladder of
- * the contract every live round is sealed with. */
-const ROAD = roadLadder(CHOICE_MODE.crossing, CHOICE_PAYOUT_VERSION) as readonly number[];
+/** The prizes painted on the test road. */
+const ROAD = ROAD_LADDER_V4;
 const MINES = Number(CHOICE_MODE.mines);
 const MINE_PICKS = 25 - MINES;
 /** Every crash round is capped at 20.00x, as the server seals it (contract 5). */
 const CRASH_CAP = CRASH_CAP_CENTS;
 /** The live curve: e^(0.08 t), the 20x cap in about 37 seconds (migration 20261012140447). */
 const CRASH_K = 0.08;
+/** Where a test flight may end, for showing the scene: a list, not the game's draw. */
+const TEST_FLIGHTS = [1550, 880, 520, 240, 410, 175, 2000, 195, 330, 160] as const;
+/** Where a test road may end, and what a test board's gems pay in hundredths of the
+ * stake: lists for showing the scene, not the games' draws or prices. */
+const TEST_ROAD_ENDS = [12, 7, 5, 3, 6, 2, 9, 1, 4, 8] as const;
+const TEST_GEMS = [
+  80, 95, 115, 140, 170, 210, 260, 320, 400, 500, 640, 820, 1050, 1350, 1750, 2300, 3000, 4000,
+  5000,
+] as const;
+/** One of a list, at the fraction of the way through it that `roll` is. */
+const at = <T,>(list: readonly T[], roll: bigint) =>
+  list[Number((roll * BigInt(list.length)) / RANDOM_SPACE)];
 function roll48() {
   const a = crypto.getRandomValues(new Uint32Array(2));
   return BigInt(a[0]) * 65536n + BigInt(a[1] & 65535);
@@ -83,7 +85,7 @@ export default function DiamondTestPage() {
   const sceneBudget = useSceneBudget();
   const started = useRef(0),
     crash = useRef(100),
-    sealedRoad = useRef(0n),
+    sealedRoad = useRef(0),
     mines = useRef<number[]>([]),
     busy = useRef(false),
     payout = useRef(0),
@@ -137,9 +139,8 @@ export default function DiamondTestPage() {
     return () => cancelAnimationFrame(frame);
   }, [open, game, minimum, chips]);
   const nextPrize = (count: number) => {
-    if (game === 'crossing') return (chips * (ROAD[count - 1] ?? 0)) / 100;
-    const p = minePrizeV4(chips, MINES, count, minimum);
-    return Number(p.numerator) / Number(p.denominator) / 100;
+    const rungs: readonly number[] = game === 'crossing' ? ROAD : TEST_GEMS;
+    return (chips * (rungs[count - 1] ?? 0)) / 100;
   };
   const ladderPrizes =
     game === 'crossing'
@@ -178,22 +179,10 @@ export default function DiamondTestPage() {
       // Every batch returns at least its floor whatever the drops did: half the
       // stake, or for a Super award with the add-on what the player paid.
       payout.current = Math.max(dropped, minimum);
-    } else if (game === 'crash')
-      crash.current = Math.min(
-        CRASH_CAP,
-        crashPointCentsForContract(
-          fixedRoll ?? roll48(),
-          chips,
-          minimum,
-          CRASH_PAYOUT_VERSION,
-          // An earned award is guaranteed 150% of its stake, rounded down.
-          Math.floor(chips * 150) / 100
-        )
-      );
-    // A fixed road for screenshots and demos: ?roll=0.07 seals the road at that
-    // fraction of the draw space (0 crosses every street, 1 is hit on street 2).
-    // The same ?roll= seals a crash point (0.02 flies to 15.5x, 0.3 crashes at 1.50x).
-    else if (game === 'crossing') sealedRoad.current = fixedRoll ?? roll48();
+    } else if (game === 'crash') crash.current = at(TEST_FLIGHTS, fixedRoll ?? roll48());
+    // For screenshots and demos, ?roll= picks from each list: 0.02 crosses every street
+    // or flies to 15.5x, 0.75 is hit on street 2, 0.3 crashes at 2.4x.
+    else if (game === 'crossing') sealedRoad.current = at(TEST_ROAD_ENDS, fixedRoll ?? roll48());
     // CONTRACT 4: the board is not dealt until the first tile is picked, so
     // that tile is always a gem and the ladder's first rung is certain.
     else mines.current = [];
@@ -214,9 +203,7 @@ export default function DiamondTestPage() {
     const next = [...picked, cell];
     setPicked(next);
     const safe =
-      game === 'mines'
-        ? !mines.current.includes(cell)
-        : roadSurvives(sealedRoad.current, ROAD[picked.length], chips, minimum);
+      game === 'mines' ? !mines.current.includes(cell) : picked.length < sealedRoad.current;
     if (!safe) finish(minimum, 'lost');
     else if (next.length === (game === 'mines' ? MINE_PICKS : ROAD.length))
       finish(nextPrize(next.length), 'cashed');
@@ -243,10 +230,7 @@ export default function DiamondTestPage() {
   };
   // How far the sealed road really ran, told once the win is booked, exactly
   // as the live page reads it from the round's proof.
-  const roadEnd =
-    game === 'crossing' && phase === 'cashed'
-      ? ROAD.filter((target) => roadSurvives(sealedRoad.current, target, chips, minimum)).length
-      : null;
+  const roadEnd = game === 'crossing' && phase === 'cashed' ? sealedRoad.current : null;
   const current = open
     ? game === 'crash'
       ? (chips * liveCents) / 100

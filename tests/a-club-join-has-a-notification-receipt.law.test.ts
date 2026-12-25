@@ -17,7 +17,13 @@ const migration = read(
   'supabase/migrations/20261210191912_club_invite_join_notification_receipts.sql'
 );
 const workflow = parse(read('.github/workflows/ci.yml'));
-type Step = { name?: string; run?: string; if?: string; env?: Record<string, string>; 'continue-on-error'?: boolean };
+type Step = {
+  name?: string;
+  run?: string;
+  if?: string;
+  env?: Record<string, string>;
+  'continue-on-error'?: boolean;
+};
 const accounting = workflow.jobs.accounting_postgres;
 const steps: Step[] = accounting.steps;
 const nativeCommand = 'python3 -B scripts/ci/test-recorded-referral-placement.py';
@@ -66,16 +72,30 @@ describe('a club join has a durable notification receipt', () => {
     expect(native['continue-on-error']).toBeUndefined();
     expect(accounting['continue-on-error']).toBeUndefined();
     expect(accounting.strategy.matrix.shard).toContain(8);
-    expect(steps.indexOf(native)).toBeGreaterThan(steps.findIndex((step) => step.name === 'Install PostgreSQL 17 tools without a default database service'));
+    expect(steps.indexOf(native)).toBeGreaterThan(
+      steps.findIndex(
+        (step) => step.name === 'Install PostgreSQL 17 tools without a default database service'
+      )
+    );
     expect(workflow.jobs.server.name).toBe('Server Engine (typecheck + tests)');
     expect(workflow.jobs.server.needs).toContain('accounting_postgres');
-    expect(workflow.jobs.server.steps[0].env.ACCOUNTING_RESULT).toBe('${{ needs.accounting_postgres.result }}');
-    expect(existsSync('.github/workflows/a-join-reads-the-recorded-referral-first.yml')).toBe(false);
+    expect(workflow.jobs.server.steps[0].env.ACCOUNTING_RESULT).toBe(
+      '${{ needs.accounting_postgres.result }}'
+    );
+    expect(existsSync('.github/workflows/a-join-reads-the-recorded-referral-first.yml')).toBe(
+      false
+    );
   });
 
   it('admits future migrations, every actual fixture and recovery to the required proof', () => {
-    const fixtures = ['scripts/ci/fixtures/replacement-boarding', 'scripts/ci/fixtures/signup-notification']
-      .flatMap((directory) => readdirSync(directory).filter((name) => name.endsWith('.sql')).map((name) => directory + '/' + name));
+    const fixtures = [
+      'scripts/ci/fixtures/replacement-boarding',
+      'scripts/ci/fixtures/signup-notification',
+    ].flatMap((directory) =>
+      readdirSync(directory)
+        .filter((name) => name.endsWith('.sql'))
+        .map((name) => directory + '/' + name)
+    );
     expect(fixtures.length).toBeGreaterThanOrEqual(6);
     for (const path of [
       ...fixtures,
@@ -84,12 +104,14 @@ describe('a club join has a durable notification receipt', () => {
       'scripts/ops/recover-kingfish-join-notices-20261210.sql',
       'supabase/migrations/20991231000000_future_notification_writer.sql',
       '.github/workflows/ci.yml',
-      'scripts/ci/accounting-harness-reads.json',
-    ]) expect(classifyChangedPaths([path]).server, path).toBe(true);
+      'scripts/ci/accounting-harness-reads.d/00.txt',
+    ])
+      expect(classifyChangedPaths([path]).server, path).toBe(true);
     for (const path of [
       'scripts/ci/fixtures/replacement-boarding/README.md',
       'scripts/ci/fixtures/unrelated-notification-example/control.sql',
-    ]) expect(classifyChangedPaths([path]).server, path).toBe(false);
+    ])
+      expect(classifyChangedPaths([path]).server, path).toBe(false);
   });
 
   it('propagates a refused native command and rejects failed or unknown required results', () => {
@@ -97,18 +119,27 @@ describe('a club join has a durable notification receipt', () => {
     expect(native).toBeDefined();
     const directory = mkdtempSync(join(tmpdir(), 'signup-ci-refusal-'));
     try {
-      writeFileSync(join(directory, 'python3'), '#!/bin/sh\necho native-proof-refused\nexit 41\n', { mode: 0o755 });
+      writeFileSync(join(directory, 'python3'), '#!/bin/sh\necho native-proof-refused\nexit 41\n', {
+        mode: 0o755,
+      });
       const refused = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', native!.run!], {
-        encoding: 'utf8', env: { PATH: directory + ':' + (process.env.PATH ?? '') },
+        encoding: 'utf8',
+        env: { PATH: directory + ':' + (process.env.PATH ?? '') },
       });
       expect(refused.stdout).toContain('native-proof-refused');
       expect(refused.status).toBe(41);
       const aggregate = workflow.jobs.server.steps[0].run;
       for (const result of ['success', 'failure', 'cancelled', 'skipped', '']) {
         const verdict = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', aggregate], {
-          encoding: 'utf8', env: {
-            PATH: process.env.PATH ?? '', MATRIX_RESULT: 'success', ACCOUNTING_RESULT: result,
-            DIFF_RESULT: 'success', SERVER_CHANGED: 'true', HEAD_CURRENT: 'true', CI_EVENT_NAME: 'pull_request',
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH ?? '',
+            MATRIX_RESULT: 'success',
+            ACCOUNTING_RESULT: result,
+            DIFF_RESULT: 'success',
+            SERVER_CHANGED: 'true',
+            HEAD_CURRENT: 'true',
+            CI_EVENT_NAME: 'pull_request',
           },
         });
         expect(verdict.status, result || 'missing').toBe(result === 'success' ? 0 : 1);

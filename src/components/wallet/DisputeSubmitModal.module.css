@@ -11,8 +11,6 @@
 
 .modal {
   width: min(100%, 420px);
-  max-height: 100%;
-  overflow: auto;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -58,4 +56,24 @@ textarea.input {
 .input:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
+}
+
+/* ── On the Cashier dialog: the shared field well ───────────────────────── */
+.modal .fields {
+  gap: 12px;
+}
+
+.modal .field {
+  gap: 5px;
+}
+
+.modal .input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 10px !important;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  box-shadow: none !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
 }

@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
  *        "pool":"empty"           the state that promises no 50x
  *        "entry":25               the amount this browser remembers
  *        "contract":6             the owners' panel before the switch
+ *        "checked":true           with wayBack: the finished round says what the server checked
  *        "wayBack":"mines"        the release returned to contract 6: its own recorded
  *                                 answers, which carry no odds, and a spin that wins this game
  *
@@ -126,7 +127,7 @@ export function contract7Fixture() {
         if(cfg.wayBack){
           const six=${wayBack};const g=six['game-'+cfg.wayBack];let round=null;s.award=null;
           const mine=(r)=>{const c=copy(r);c.commit_id=round.commit_id;c.client_seed=round.client_seed;c.server_seed_hash=HASH;
-            if(c.proof){c.proof.client_seed=round.client_seed;c.proof.server_seed_hash=HASH}s.last=c;if(c.status!=='open')s.receipt=c;return copy(c)};
+            if(c.proof){c.proof.client_seed=round.client_seed;c.proof.server_seed_hash=HASH;if(cfg.checked)c.proof.checked=true}s.last=c;if(c.status!=='open')s.receipt=c;return copy(c)};
           Object.assign(answers,{
             fn_wheel_state_v2:()=>({...copy(six.state),pending_awards:s.award&&!s.receipt?[copy(g.spin.bonus)]:[],welcome:{...six.state.welcome,available:false,eligible:false}}),
             fn_wheel_spin_v6:(a)=>{const r=copy(g.spin);Object.assign(r.fairness,{commit_id:a.p_commit_id,client_seed:a.p_client_seed,server_seed_hash:HASH});

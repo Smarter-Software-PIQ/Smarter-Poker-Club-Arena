@@ -409,6 +409,7 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
 
 /** The rules after a reference exit that can replace its action (or its size), each by name. Same rules as a code. */
 export const HORSE_DECISION_STEPS = Object.freeze([
+  'all_in_or_fold_priced',
   'all_in_prize',
   'bluff_priced',
   'checked_to_small_value_bet',
@@ -417,6 +418,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'full_pot_near_pot_wager',
   'holdem_all_in_call',
   'holdem_change_aware_facing_bet',
+  'holdem_closing_raise',
   'holdem_cash_weak_pair_turn_call',
   'holdem_facing_bet_own_evidence',
   'holdem_facing_bet_two_sided',
@@ -426,11 +428,13 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'holdem_raise_defence',
   'holdem_river_chop_and_raise',
   'holdem_river_facing_bet_on_people',
+  'holdem_river_facing_bet_on_recent_people',
   'holdem_river_raise_with_ties',
   'holdem_short_stack_all_seat',
   'holdem_tournament_bluff_priced',
   'holdem_tournament_first_bet_priced',
   'holdem_tournament_postflop_parity',
+  'holdem_tournament_three_bettor_all_in_four_bet',
   'holdem_turn_river_plan_on_people',
   'holdem_wager_frequency_priced',
   'hu_postflop_balance',

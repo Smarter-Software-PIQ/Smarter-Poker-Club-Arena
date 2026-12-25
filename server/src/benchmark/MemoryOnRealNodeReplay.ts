@@ -29,11 +29,13 @@
  */
 import type { GtoChartRow } from '../engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../engine/GtoPostflop.js';
+import { earlyLookNode } from './ReplayEarlyLookState.js';
 import {
   ReplayHandPlans,
   installReplayPushFoldCharts,
   installReplaySolverStore,
   replayPhaseModeOpts,
+  withLiveChipState,
   replayPlanContext,
   type ReplaySolverStore,
   type ReplayStoredHudProfiles,
@@ -42,6 +44,7 @@ import { performance } from 'node:perf_hooks';
 import { HAND_OPTION_RECEIPT_OPTIONS } from '../engine/HorseHandOptionReceipts.js';
 import {
   actionKind,
+  isLiveDrawSeed,
   recordedBountyEvent,
   replayAt,
   replayProfiles,
@@ -563,7 +566,17 @@ export interface ReplayJob {
        * the stored public node leaves out), `or` is compared with the replay memory's own (line.inputs), `a` is the
        * action the live decision took. Absent on hands dealt before the fields existed.
        */
-      record?: { a?: string; or?: Array<[number, number]>; ov?: unknown; w?: number; hi?: unknown };
+      record?: {
+        a?: string;
+        or?: Array<[number, number]>;
+        ov?: unknown;
+        w?: number;
+        hi?: unknown;
+        /** an early look's action count (HorseDecisionRecord `el`): the stored node is the state at the turn */
+        el?: unknown;
+        /** the live decision's own draw seed (HorseDecisionRecord `rs`): the live arm is replayed once more on it */
+        rs?: unknown;
+      };
     }>;
   }>;
 }
@@ -577,10 +590,24 @@ export interface ReplayLine {
   /** with --observer-memory: the hands the deciding Horse's observer view has learned */
   observerLearned?: number;
   /** the own-VPIP floor read: 'recorded' = pinned from the live record's `ov`; 'none_recorded' = the record has none
-   *  (no floor, or a record from before the field); 'no_record' = the node carries no live record */
-  ownVpip?: 'recorded' | 'none_recorded' | 'no_record';
+   *  (no floor, or a record from before the field); 'no_record' = the node carries no live record; 'unreadable' = the
+   *  record carries an `ov` the pin refuses (the job altered it: never replayed as if the table had no figure) */
+  ownVpip?: 'recorded' | 'none_recorded' | 'no_record' | 'unreadable';
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
   liveHud?: boolean;
+  /** the live decision was a Lightning early look (record `el`): the actions it saw and the actions the replayed state
+   *  holds; when they differ the replay did not decide on the state the live decision read */
+  earlyLook?: {
+    saw: number;
+    /** the actions the replayed state holds: equal to `saw` once the early state is rebuilt */
+    replayed: number;
+    /** rebuilt only: the actions the stored node (the state at the seat's turn) held */
+    atTurn?: number;
+    /** rebuilt only: the stored nodes of the hand the engine reproduced on the way */
+    checked?: number;
+    /** why the early state could not be rebuilt; the stored state was replayed and the guard names the node */
+    refused?: string;
+  };
   betReadLearned?: number;
   recorded?: string;
   /** the Horse carried a plan from an earlier decision of this hand into this one (ReplayHandPlans) */
@@ -638,7 +665,10 @@ export interface ReplayLine {
       receipts: string[];
       /** per seed, the option receipt texts the live hand would have kept: decisions an option CHANGED (memory on) */
       handReceipts?: string[][];
-      seeds: Array<{ k: string; bb: number | null }>;
+      seeds: Array<{ k: string; bb: number | null; br?: unknown }>;
+      /** the decision on the LIVE decision's own draw seed (record `rs`), when the job carries one: with the inputs the
+       *  live worker held it is the live action, whatever the decision rolls (replay35, 2026-12-25) */
+      exact?: { k: string; bb: number | null };
       /** wall milliseconds per decision (mean over the seeds) of this arm at this node: the cost figure */
       ms?: number;
     }
@@ -741,6 +771,9 @@ export function replayJob(
     runtimeSettings: 'published' | 'compiled';
     /** 'loaded' = the solver open-node store a live Hold'em decision with nothing to call reads; 'none' = empty */
     solverStore: ReplaySolverStore;
+    /** 'rebuilt' = the platform's shared row of every seated player was rebuilt from the history as of each decision
+     *  (--platform-rows), as the live worker holds it; 'none' = the decisions read no such row (replay35, 2026-12-25) */
+    platformRows: 'rebuilt' | 'none';
     /** 'loaded' = the no-ante push/fold charts a short live Hold'em stack answers from before the flop; 'none' = empty */
     pushFoldCharts: ReplaySolverStore;
     /** stored lifetime profiles laid over the as-of HUD packet (players); 0 = none given */
@@ -822,14 +855,47 @@ export function replayJob(
       );
       line.opponentBand = ob.band;
       line.opponentPeople = ob.people;
-      const stRaw = stateAt(hand, node, bountyOptsAt(opts.memory.bounty ?? null, hand, node, t));
+      const bountyAt = bountyOptsAt(opts.memory.bounty ?? null, hand, node, t);
+      let stRaw = stateAt(hand, node, bountyAt);
+      // AN EARLY LOOK (Lightning; record `el`): the live decision read the hand as of `el` actions, before the seats in
+      // between acted; the stored node is the state at its turn. The state the decision read is rebuilt by the engine
+      // itself (ReplayEarlyLookState: a HandController plays the recorded actions and is checked against every stored
+      // node on the way) and the decision is replayed on THAT state. A hand the engine cannot reproduce is refused: the
+      // stored state is kept and the line says why, so the guard still names the node (replay35, 2026-12-25).
+      if (n.record && typeof n.record.el === 'number' && Number.isInteger(n.record.el)) {
+        const held = ((stRaw.gs as unknown as { actionHistory?: unknown[] }).actionHistory ?? [])
+          .length;
+        line.earlyLook = { saw: n.record.el, replayed: held };
+        if (n.record.el < held) {
+          const rebuilt = earlyLookNode(hand, node, n.record.el);
+          if (rebuilt.ok) {
+            stRaw = stateAt(hand, rebuilt.node, bountyAt);
+            line.earlyLook = {
+              saw: n.record.el,
+              replayed: ((stRaw.gs as unknown as { actionHistory?: unknown[] }).actionHistory ?? [])
+                .length,
+              atTurn: held,
+              checked: rebuilt.checked,
+            };
+          } else line.earlyLook.refused = rebuilt.reason;
+        }
+      }
       // THE RECORDED OWN-VPIP READ IS PINNED (inputs24, 2026-12-21): the floor table's own judged VPIP (or the Lightning
       // pool floor read) the live decision received, from its record `ov`; the stored public node never carries it.
       const pinnedOwnVpip = n.record ? horseDecisionOwnVpipGameState(n.record.ov) : null;
       const st0 = pinnedOwnVpip
         ? ({ ...stRaw, gs: { ...stRaw.gs, ...pinnedOwnVpip } } as typeof stRaw)
         : stRaw;
-      line.ownVpip = pinnedOwnVpip ? 'recorded' : n.record ? 'none_recorded' : 'no_record';
+      // A record that HAS an `ov` the pin refuses is not "none recorded": the figure the live decision read was lost
+      // between the record and this job (replay33, 2026-12-25: the guard's pull stripped the null of `{ h: 0, v: null }`,
+      // 195 of 17,232 nodes replayed with no own figure and were counted as tables without one).
+      line.ownVpip = pinnedOwnVpip
+        ? 'recorded'
+        : !n.record
+          ? 'no_record'
+          : n.record.ov !== undefined && n.record.ov !== null
+            ? 'unreadable'
+            : 'none_recorded';
       if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
       line.bounty = st0.bounty;
       if (st0.bounty === 'missing') {
@@ -861,7 +927,8 @@ export function replayJob(
         line.styleEvidenceLearned = styleEvidence.learned;
       }
       const hud = opts.memory.hud ?? null;
-      const st = history || hud ? withSeatIds(st0, hand) : st0;
+      // the chip fields a live snapshot carries and the stored node does not, rebuilt by the engine's own functions
+      const st = withLiveChipState(history || hud ? withSeatIds(st0, hand) : st0);
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
       // the memory this decision reads: the deciding Horse's own observer view composed as the live worker composes
       // it, or (without --observer-memory) the one floor memory
@@ -972,6 +1039,11 @@ export function replayJob(
           ...brainOpts(set, node.userId ?? ''),
           ...phaseOpts,
           ...(history && planContext ? { mindPlanContext: planContext } : {}),
+          // THE DECISION'S OWN TIME (replay33, 2026-12-25). Every live decision carries decisionTimeMs (the worker hands
+          // it to the brain): the mood hour and every Omaha / Hold'em recency read are taken at it. The replay passed
+          // none and stateAt keeps no action timestamps, so the mood was the hour the REPLAY ran in and the recency
+          // clock was 0. The node's own recorded time (the same `t` the as-of memory is cut at) is handed over.
+          ...(t !== null ? { decisionTimeMs: t } : {}),
         };
         if (packet) installDecisionHud(packet);
         let r: ReturnType<typeof replayAt>;
@@ -1057,23 +1129,36 @@ export function replayJob(
             }
           : null;
         const effects: Array<readonly HorseMindDecisionEffect[]> = [];
+        // the live decision's own draw seed, when its record carries one (HorseDecisionRecord `rs`)
+        const liveSeed = isLiveDrawSeed(n.record?.rs) ? n.record.rs : undefined;
         try {
           r = history
-            ? replayAtWithMemory({ sandbox: armSandbox! }, st, prof, opts.seeds, o, (e) =>
-                effects.push(e)
+            ? replayAtWithMemory(
+                { sandbox: armSandbox! },
+                st,
+                prof,
+                opts.seeds,
+                o,
+                (e) => effects.push(e),
+                liveSeed
               )
-            : replayAt(st, prof, opts.seeds, o);
+            : replayAt(st, prof, opts.seeds, o, undefined, liveSeed);
         } finally {
           clearDecisionHud();
         }
         if (history && planContext)
           plans.commit(arm, hand.handId, n.seat, line.recorded, r.decisions, effects);
-        const ms = (performance.now() - t0) / Math.max(1, opts.seeds.length);
+        const ms = (performance.now() - t0) / Math.max(1, opts.seeds.length + (r.exact ? 1 : 0));
         done[arm] = {
           kinds: r.kinds,
           receipts: Object.keys(r.receipts),
           ...(r.handReceipts?.some((x) => x.length > 0) ? { handReceipts: r.handReceipts } : {}),
-          seeds: r.decisions.map((x) => ({ k: x.kind, bb: x.amountBb })),
+          seeds: r.decisions.map((x) => ({
+            k: x.kind,
+            bb: x.amountBb,
+            ...(x.branch?.code ? { br: x.branch } : {}),
+          })),
+          ...(r.exact ? { exact: { k: r.exact.kind, bb: r.exact.amountBb } } : {}),
           ms: Math.round(ms * 1000) / 1000,
         };
       }
@@ -1092,6 +1177,8 @@ export function replayJob(
       bands: opts.bands ? 'file' : 'none',
       runtimeSettings: opts.runtimeSettings ? 'published' : 'compiled',
       solverStore: solverRows ? 'loaded' : 'none',
+      // the platform's shared rows the live worker holds (ReplayOpponentMemory learnHistoryPlatformRows; --platform-rows)
+      platformRows: opts.memory.history?.platformRows === true ? 'rebuilt' : 'none',
       pushFoldCharts: chartRows ? 'loaded' : 'none',
       handReceipts: opts.memory.history ? 'live-writer' : 'none',
       handReceiptOptions: [...HAND_OPTION_RECEIPT_OPTIONS],

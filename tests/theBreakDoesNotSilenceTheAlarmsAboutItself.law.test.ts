@@ -48,6 +48,7 @@ const RELEASE_ROUTE = [
   'PokerEngineCannotBeReplaced',
   'EngineReleaseGateNeverOpens',
   'PlatformFrozenTooOften',
+  'PlatformFreezeRanLong',
 ];
 /** :53 announcement -> :00 thaw -> +6m guard tail leaves :06 -> :53. */
 const ORDINARY_UNMUTED_GAP_MINUTES = 47;
@@ -161,6 +162,7 @@ describe('4. promtool proves the timing in CI', () => {
       'EngineSheddingPrecisionForHours',
       'EngineCannotBeReplaced',
       'PlatformFrozenTooOften',
+      'PlatformFreezeRanLong',
     ])
       expect(cases).toContain(name);
   });

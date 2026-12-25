@@ -1,0 +1,11 @@
+scripts/ci/fixtures/agent-data-boundary/transfer-controls-contract.py
+scripts/ci/fixtures/deleted-weekly-routing/fn_rakeback_split_write.sql
+scripts/ci/fixtures/settlement-attribution/qualify-coverage-history-index.py
+scripts/ci/probes/class4-hand-outcome/captured-functions.json
+supabase/accounting/weekly-v3/components/20260914155500_legacy_recompute_uses_the_single_weekly_coordinator.sql
+supabase/migrations/20261007212735_lightning_phase_8_multi_table_limits_session_statistics_pool.sql
+supabase/migrations/20261020210238_restrict_agent_banks_and_authorize_downline_reassignment.sql
+supabase/migrations/20261025030629_a_standing_rake_share_replaces_the_woowoo_cron.sql
+supabase/migrations/20261026142110_accepted_horse_hand_projection_updates_its_physical_seat_clo.sql
+tests/fixtures/club-data-report-db/game-export-before.sql
+tests/fixtures/pnl-evidence/legacy-pnl-wrapper-preimages.sql

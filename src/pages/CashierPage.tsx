@@ -40,6 +40,7 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 import { isClubStaff, isAgentRole } from '../types/clubRoles';
 import { holdsPlayerWallet } from '../components/wallet/walletRows';
+import { sendKindLine } from '../components/wallet/sendKind';
 import { readCashierMintScope } from '../services/cashierMintScope';
 import { useNavigate, useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { withClubContext } from '../utils/clubScopedPath';
@@ -1746,6 +1747,19 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     : selectedRecipientData
       ? clubBankDestinationFor(selectedRecipientData.role, distributeWallet)
       : 'player_wallet';
+  // The Send tab always debits the Agent Wallet; Distribute may debit the Club Bank.
+  const sendKind = selectedRecipient
+    ? sendKindLine({
+        source: action === 'distribute' && distributeViaClubBank ? 'club_bank' : 'agent_wallet',
+        destination: distributeDestination,
+        toSelf: selectedRecipient === user?.id,
+      })
+    : null;
+  const sendKindNote = sendKind ? (
+    <p className="sc-copy" data-testid="send-kind">
+      {sendKind}
+    </p>
+  ) : null;
   // Each wallet the recipient holds, with its current balance (Dan 2026-10-15:
   // "AND IT SHOULD HAVE THERE CURRENT CHIP BALANCES AS WELL").
   const distributeBalances = useRecipientWalletBalances(clubId, selectedRecipientData?.id);
@@ -2536,6 +2550,28 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
     );
   }
 
+  // Request Cashout is a page, never a popup: it replaces the Cashier's content.
+  if (showCashoutModal && clubId && user?.id) {
+    return (
+      <CashoutRequestModal
+        isOpen
+        onClose={() => setShowCashoutModal(false)}
+        playerId={user.id}
+        clubId={clubId}
+        // Per-club chips, matching what request-cashout.js actually checks.
+        currentBalance={myClubChips}
+        minCashout={clubMinCashout}
+        pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
+        onComplete={() => {
+          loadBalances(user.id);
+          loadPendingCashouts();
+          clearClubChipBalanceCache();
+          setClubChipsNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   const Layout = embeddedClubId ? 'div' : StandardContentLayout;
   return (
     <Layout
@@ -2935,6 +2971,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {/* Quick amounts */}
@@ -3168,6 +3205,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {message && !duplicateAmountMessage && (
@@ -3499,7 +3537,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                     </div>
                   )}
 
-                  {/* Open full CashoutRequestModal for premium step-tracker experience */}
+                  {/* Opens the Request Cashout page with its step tracker. */}
                   {action === 'cashout' && !tableId && clubId && user?.id && (
                     <button
                       className={`${styles.wordAction} sc-ink--blue`}
@@ -3790,26 +3828,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           )}
         </div>
       </CashierWorkspace>
-
-      {/* Cashout Request Modal — Full step tracker UX */}
-      {clubId && user?.id && (
-        <CashoutRequestModal
-          isOpen={showCashoutModal}
-          onClose={() => setShowCashoutModal(false)}
-          playerId={user.id}
-          clubId={clubId}
-          // Per-club chips, matching what request-cashout.js actually checks.
-          currentBalance={myClubChips}
-          minCashout={clubMinCashout}
-          pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
-          onComplete={() => {
-            loadBalances(user.id);
-            loadPendingCashouts();
-            clearClubChipBalanceCache();
-            setClubChipsNonce((n) => n + 1);
-          }}
-        />
-      )}
 
       {/* Send Confirmation Modal for high-value transfers (≥10K) */}
       {sendConfirm.show && (

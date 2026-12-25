@@ -1,0 +1,8 @@
+scripts/ci/fixtures/standalone-paid-scope-replay/native_regression.py
+scripts/qualification/fixtures/horse-cash-november/classic-demand/capacity-proof.sql
+scripts/qualification/fixtures/spin-history-retention/provider-closure-check.sql
+scripts/qualification/fixtures/tournament-finish-storm/current-bridge.sql
+supabase/migrations/20261109162810_original_free_buy_alerts_read_the_completed_slot_receipt.sql
+tests/fixtures/push-subscription-rotation/regression.sql
+tests/fixtures/routed-accounting/central-delivery-preimage.sql
+tests/sql/bounty-guarantee-after-check.sql

@@ -1,0 +1,9 @@
+scripts/ci/fixtures/own-agent-v1/playing-source.sql
+scripts/ci/fixtures/weekly-fee-preparation/bootstrap.sql
+supabase/migrations/20260909025949_solver_release_gate_is_serialized.sql
+supabase/migrations/20260909165541_v31_hand_keys_bind_both_hole_card_suits.sql
+supabase/migrations/20261026213112_cash_returns_require_full_stack_without_ten_minute_leave_hol.sql
+supabase/migrations/20261101173211_member_chicago_fees_use_daily_core_and_timestamp_edges.sql
+supabase/migrations/20261106194903_free_buy_vouchers_and_ticket_books_are_watched_and_every_fun.sql
+tests/fixtures/satellite-value-awards/unchanged-dependencies.json
+tests/sql/fixtures/horse-daily-counts/projector-before.sql

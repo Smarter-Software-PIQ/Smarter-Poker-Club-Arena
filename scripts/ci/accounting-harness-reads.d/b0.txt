@@ -1,0 +1,17 @@
+scripts/ci/fixtures/deleted-weekly-routing/seed.sql
+scripts/ci/fixtures/f06-drained-custody/installed-mixed-authority.json
+scripts/ci/fixtures/messenger-notification/invoice-visibility.sql
+scripts/ci/fixtures/satellite-seat-context-preimages.json
+scripts/ci/fixtures/weekly-fee-preparation/original-helpers.json
+scripts/ci/mtt_break_authoring_native.py
+scripts/ci/test-club-data-reads-each-window-once.py
+scripts/ci/test-native-alert-event.py
+supabase/accounting/weekly-v3/components/20260914143500_weekly_conservation_requires_recorded_scope_and_payment_receipts.sql
+supabase/migrations/20260913181841_durable_horse_adaptive_journal_work.sql
+supabase/migrations/20261004124327_cashier_authority_and_retry_keys_are_exact.sql
+supabase/migrations/20261028184531_own_playing_agent_earnings_keep_typed_wallet_receipts.sql
+supabase/migrations/20261112235138_a_replayed_promo_ticket_cancel_names_its_promo_wallet.sql
+tests/fixtures/cashier-statements/regression.sql
+tests/fixtures/dual-eco/weekly-collection-dependencies.py
+tests/fixtures/ledger-invariant/bootstrap.sql
+tests/fixtures/rakeback-write-authority/transition-regression.sql

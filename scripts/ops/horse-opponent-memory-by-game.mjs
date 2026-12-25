@@ -16,19 +16,32 @@
  *   G2 NO VIEW       decisions that ran with no resident view (`om.d` cu, uh, uc, cr: a completion learned after
  *                    the snapshot, an unknown hand or context, a view emptied over capacity). Measured: at most 2.5%
  *                    (PLO6 tournaments, 8 of 322), elsewhere under 1%. Over 2% -> WATCH, over 10% -> ACT.
- *   G3 NO COUNT      decisions that store no `or` at all. Measured: 14 of 589,000. Over 1% -> ACT (the record, not
- *                    the memory, is broken: nothing below can be read).
+ *   G3 NO COUNT      decisions that store no `or` at all. A Horse that decides always has an opponent who holds
+ *                    cards, so ANY such decision -> ACT, in every game, a TOO FEW game included (zero tolerance
+ *                    since 2026-12-25; it was "over 1%" before, which let 18 a boot through for five days and
+ *                    caught PLO5 cash only when one heads-up table made 14 of 885:
+ *                    docs/horse-root-causes.d/a-dealt-opponent-who-sat-out-was-left-out-of-the-count.md).
+ *   G7 SEAT GAP      decisions whose platform record (`kh`) names a live seat that `or` does not: an opponent in
+ *                    the hand was left out of the count. ANY -> ACT, a TOO FEW game included. Measured on the
+ *                    boot of Dec 24 10 PM (before the fix): 736 of 137,081 (Hold'em tournaments 710, Hold'em cash
+ *                    11, PLO5 cash 14, PLO4 tournaments 1); 0 expected from the release that carries the fix. A
+ *                    family that is a KNOWN GAP under G5 and stores no `kh` reads KNOWN GAP (G3 still judges it).
  *   G4 NOTHING HELD  the median hands held over every opponent read is 0: the game has no memory. -> ACT. Measured
  *                    medians: 4 to 32.
- *   G5 NO PLATFORM   decisions with a live opponent and no `kh` (what the platform's lifetime profile held). A game
- *                    family with no lifetime profile (KNOWN_NO_LIFETIME_PROFILE: plo6) reads KNOWN GAP and never
- *                    changes the verdict; any other game over 5% -> WATCH, over 50% -> ACT. Measured since the
- *                    release that stores `kh`: 0% in Hold'em, PLO4 and PLO5; 100% in PLO6.
+ *   G5 NO PLATFORM   decisions with a live opponent and no `kh` (what the platform's lifetime profile held). Over 5%
+ *                    -> WATCH, over 50% -> ACT. Measured since the release that stores `kh`: 0% in Hold'em, PLO4
+ *                    and PLO5; 100% in PLO6, which had no lifetime family until 2026-12-25 (plo6mem31). A family
+ *                    of LIFETIME_PROFILE_ONCE_STORED (plo6) reads KNOWN GAP only while the database holds NO
+ *                    profile row of it (the engine that keeps the family has not run, or its migration is not
+ *                    installed); from its first stored row it is judged like every other game, so PLO6 decisions
+ *                    with no `kh` after that are a defect, never a known gap.
  *   G6 THIN          opponent reads where the view held under 10 hands while the platform held 100 or more.
  *                    Measured: Hold'em cash 38% to 43%, Hold'em tournaments 60% to 76%, PLO4 cash 39% to 41%. It is
  *                    the measured gap that horseHoldsOneMemoryOfAnOpponent and the shared-read consumers close:
  *                    REPORTED, and judged only with --max-thin <share> (over it -> ACT; proposed 0.10 once the
- *                    one-memory option is on).
+ *                    one-memory option is on). A game family with no lifetime profile stores no platform count:
+ *                    it reads "not measurable KNOWN GAP" and never changes the verdict (it printed 0.00% before
+ *                    2026-12-24, which read as "nothing thin").
  *   The pending share (`om.h` = -2: the decision ran before the view's own history window had loaded) is printed
  *   for each game and not judged: an empty read is what it costs, and G1 judges that.
  * A game with fewer than --min decisions since the boot reads TOO FEW and does not change the verdict.
@@ -58,14 +71,20 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$
 export const MAX_HOURS = 6;
 /** The games the owner named. Another variant with decisions is read and judged the same way. */
 export const NAMED_GAMES = ['nlh', 'plo4', 'plo5', 'plo6'];
-/** Game families the lifetime profile does not cover (server/src/engine/opponentHud/OpponentHudProfile.ts HUD_FAMILIES). */
-export const KNOWN_NO_LIFETIME_PROFILE = ['plo6'];
+/**
+ * Game families whose lifetime profile exists only once the store has written a row of them (server/src/engine/
+ * opponentHud/OpponentHudProfile.ts HUD_STORE_ONLY_FAMILIES): a known gap while opponent_hud_profiles holds none,
+ * judged from the first row on (the row count is read with the decisions: `platform_profiles`).
+ */
+export const LIFETIME_PROFILE_ONCE_STORED = ['plo6'];
 export const EMPTY_READ_LIMITS = {
   cash: { watch: 0.02, act: 0.05 },
   tournament: { watch: 0.08, act: 0.15 },
 };
 export const NO_VIEW_LIMITS = { watch: 0.02, act: 0.1 };
-export const NO_COUNT_ACT = 0.01;
+/** G3 and G7 are zero tolerance: one decision is a defect (2026-12-25). */
+export const NO_COUNT_ACT = 0;
+export const SEAT_GAP_ACT = 0;
 export const NO_PLATFORM_LIMITS = { watch: 0.05, act: 0.5 };
 /** A view is thin against the platform under this many hands held while the platform holds PLATFORM_KNOWN_HANDS. */
 export const THIN_HELD_HANDS = 10;
@@ -75,10 +94,10 @@ export function buildSql(sinceMs, untilMs) {
   const s = new Date(sinceMs).toISOString();
   const u = new Date(untilMs).toISOString();
   return `WITH e AS MATERIALIZED (SELECT d.game_variant gv, d.tournament trn, x->'om' om, (x ? 'or') has_or, CASE WHEN jsonb_typeof(x->'or') = 'array' THEN x->'or' ELSE '[]'::jsonb END orr, CASE WHEN jsonb_typeof(x->'kh') = 'array' THEN x->'kh' ELSE '[]'::jsonb END kh FROM public.ca_horse_decision_records d, jsonb_array_elements(d.decisions) x WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz AND x ? 'o' AND x ? 's'),
-t AS MATERIALIZED (SELECT e.gv, e.trn, e.has_or, e.om->>'d' disp, e.om->>'h' h, jsonb_array_length(e.orr) live, jsonb_array_length(e.kh) nkh, a.mx, a.thin FROM e CROSS JOIN LATERAL (SELECT coalesce(max((q->>1)::bigint), 0) mx, count(*) FILTER (WHERE (q->>1)::bigint < ${THIN_HELD_HANDS} AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.kh) k WHERE k->>0 = q->>0 AND (k->>1)::bigint >= ${PLATFORM_KNOWN_HANDS})) thin FROM jsonb_array_elements(e.orr) q) a),
+t AS MATERIALIZED (SELECT e.gv, e.trn, e.has_or, e.om->>'d' disp, e.om->>'h' h, jsonb_array_length(e.orr) live, jsonb_array_length(e.kh) nkh, a.mx, a.thin, (SELECT count(*) FROM jsonb_array_elements(e.kh) k WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(e.orr) q WHERE q->>0 = k->>0)) gap FROM e CROSS JOIN LATERAL (SELECT coalesce(max((q->>1)::bigint), 0) mx, count(*) FILTER (WHERE (q->>1)::bigint < ${THIN_HELD_HANDS} AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.kh) k WHERE k->>0 = q->>0 AND (k->>1)::bigint >= ${PLATFORM_KNOWN_HANDS})) thin FROM jsonb_array_elements(e.orr) q) a),
 m AS (SELECT e.gv, e.trn, percentile_disc(0.25) WITHIN GROUP (ORDER BY (q->>1)::bigint) p25, percentile_disc(0.5) WITHIN GROUP (ORDER BY (q->>1)::bigint) p50, percentile_disc(0.75) WITHIN GROUP (ORDER BY (q->>1)::bigint) p75 FROM e, jsonb_array_elements(e.orr) q GROUP BY 1, 2),
-g AS (SELECT t.gv, t.trn, count(*) decisions, count(*) FILTER (WHERE live > 0) with_opponent, count(*) FILTER (WHERE live > 0 AND mx = 0) empty_read, count(*) FILTER (WHERE disp IN ('cu', 'uh', 'uc', 'cr')) no_view, count(*) FILTER (WHERE h = '-2') pending, count(*) FILTER (WHERE NOT has_or) no_count, count(*) FILTER (WHERE live > 0 AND nkh = 0) no_platform, coalesce(sum(live), 0) reads, coalesce(sum(thin), 0) thin_reads FROM t GROUP BY 1, 2)
-SELECT coalesce(jsonb_agg(jsonb_build_object('game', g.gv, 'tournament', g.trn, 'decisions', g.decisions, 'with_opponent', g.with_opponent, 'empty_read', g.empty_read, 'no_view', g.no_view, 'pending', g.pending, 'no_count', g.no_count, 'no_platform', g.no_platform, 'reads', g.reads, 'thin_reads', g.thin_reads, 'held_p25', m.p25, 'held_p50', m.p50, 'held_p75', m.p75) ORDER BY g.gv, g.trn), '[]'::jsonb) AS by_game FROM g LEFT JOIN m ON m.gv = g.gv AND m.trn = g.trn`;
+g AS (SELECT t.gv, t.trn, count(*) decisions, count(*) FILTER (WHERE live > 0) with_opponent, count(*) FILTER (WHERE live > 0 AND mx = 0) empty_read, count(*) FILTER (WHERE disp IN ('cu', 'uh', 'uc', 'cr')) no_view, count(*) FILTER (WHERE h = '-2') pending, count(*) FILTER (WHERE NOT has_or) no_count, count(*) FILTER (WHERE live > 0 AND nkh = 0) no_platform, count(*) FILTER (WHERE gap > 0) seat_gap, count(*) FILTER (WHERE nkh > 0) with_platform, coalesce(sum(live), 0) reads, coalesce(sum(thin), 0) thin_reads FROM t GROUP BY 1, 2)
+SELECT coalesce(jsonb_agg(jsonb_build_object('game', g.gv, 'tournament', g.trn, 'decisions', g.decisions, 'with_opponent', g.with_opponent, 'empty_read', g.empty_read, 'no_view', g.no_view, 'pending', g.pending, 'no_count', g.no_count, 'no_platform', g.no_platform, 'seat_gap', g.seat_gap, 'with_platform', g.with_platform, 'reads', g.reads, 'thin_reads', g.thin_reads, 'held_p25', m.p25, 'held_p50', m.p50, 'held_p75', m.p75, 'platform_profiles', (SELECT count(*) FROM public.opponent_hud_profiles p WHERE p.family = g.gv AND p.hands > 0)) ORDER BY g.gv, g.trn), '[]'::jsonb) AS by_game FROM g LEFT JOIN m ON m.gv = g.gv AND m.trn = g.trn`;
 }
 
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -99,16 +118,46 @@ export function judgeGame(row, { min = 500, maxThin = null } = {}) {
     pending: num(row?.pending),
     noCount: num(row?.no_count),
     noPlatform: num(row?.no_platform),
+    seatGap: num(row?.seat_gap),
+    withPlatform: num(row?.with_platform),
     reads: num(row?.reads),
     thinReads: num(row?.thin_reads),
     heldP25: num(row?.held_p25),
     heldP50: num(row?.held_p50),
     heldP75: num(row?.held_p75),
+    platformProfiles: num(row?.platform_profiles),
   };
   const name = `${c.game} ${c.tournament ? 'tournament' : 'cash'}`;
-  if (c.decisions < min) return { ...c, name, state: 'TOO FEW', checks: [] };
+  const knownGap = LIFETIME_PROFILE_ONCE_STORED.includes(c.game) && c.platformProfiles <= 0;
+  // ZERO TOLERANCE, EVERY GAME (2026-12-25): a decision with no count, or with a live seat left out of it, is a
+  // defect at any sample size. These two are judged before the --min gate, so a game with a few hundred decisions
+  // (PLO5, PLO6, an Omaha tournament) cannot hide one.
+  const g3 = {
+    id: 'G3',
+    name: 'no count stored',
+    n: c.noCount,
+    of: c.decisions,
+    state: c.noCount > NO_COUNT_ACT ? 'ACT' : 'PASS',
+  };
+  const g7 = {
+    id: 'G7',
+    name: 'a live seat with a platform record is missing from the count',
+    n: c.seatGap,
+    of: c.withPlatform,
+    state:
+      knownGap && c.withPlatform === 0 ? 'KNOWN GAP' : c.seatGap > SEAT_GAP_ACT ? 'ACT' : 'PASS',
+  };
+  if (c.decisions < min) {
+    const defect = g3.state === 'ACT' || g7.state === 'ACT';
+    return {
+      ...c,
+      name,
+      state: defect ? 'ACT' : 'TOO FEW',
+      tooFew: true,
+      checks: defect ? [g3, g7] : [],
+    };
+  }
   const emptyLimits = c.tournament ? EMPTY_READ_LIMITS.tournament : EMPTY_READ_LIMITS.cash;
-  const knownGap = KNOWN_NO_LIFETIME_PROFILE.includes(c.game);
   const thinRate = share(c.thinReads, c.reads);
   const checks = [
     {
@@ -125,13 +174,7 @@ export function judgeGame(row, { min = 500, maxThin = null } = {}) {
       of: c.decisions,
       state: by(NO_VIEW_LIMITS, share(c.noView, c.decisions)),
     },
-    {
-      id: 'G3',
-      name: 'no count stored',
-      n: c.noCount,
-      of: c.decisions,
-      state: share(c.noCount, c.decisions) > NO_COUNT_ACT ? 'ACT' : 'PASS',
-    },
+    g3,
     {
       id: 'G4',
       name: 'median hands held is 0',
@@ -151,8 +194,17 @@ export function judgeGame(row, { min = 500, maxThin = null } = {}) {
       name: `view under ${THIN_HELD_HANDS} hands, platform ${PLATFORM_KNOWN_HANDS} or more`,
       n: c.thinReads,
       of: c.reads,
-      state: maxThin === null ? 'REPORTED' : thinRate > maxThin ? 'ACT' : 'PASS',
+      // A game with no lifetime profile stores no platform count, so "thin against the platform" cannot be
+      // measured there: it reads KNOWN GAP, never 0% (memread28, 2026-12-24: PLO6 printed 0.00% REPORTED).
+      state: knownGap
+        ? 'KNOWN GAP'
+        : maxThin === null
+          ? 'REPORTED'
+          : thinRate > maxThin
+            ? 'ACT'
+            : 'PASS',
     },
+    g7,
   ];
   return { ...c, name, state: worst(checks.map((k) => k.state)), checks };
 }
@@ -182,17 +234,25 @@ export function formatText(j, { sinceMs, untilMs }) {
   const lines = [
     `# Horse opponent memory by game since the boot: ${chi(sinceMs)} to ${chi(untilMs)} Chicago`,
     '',
-    '| Game | Decisions | Hands held on an opponent (quartiles) | G1 empty read | G2 no view | G3 no count | G5 no platform record | G6 thin against the platform | Window pending | State |',
-    '|---|---|---|---|---|---|---|---|---|---|',
+    '| Game | Decisions | Hands held on an opponent (quartiles) | G1 empty read | G2 no view | G3 no count | G5 no platform record | G6 thin against the platform | G7 live seat missing from the count | Window pending | State |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
   ];
+  const n = (k, of) => `${k} of ${of}`;
   for (const g of j.games) {
     if (g.state === 'TOO FEW') {
-      lines.push(`| ${g.name} | ${g.decisions} | | | | | | | | TOO FEW |`);
+      lines.push(`| ${g.name} | ${g.decisions} | | | | | | | | | TOO FEW |`);
       continue;
     }
     const st = (id) => g.checks.find((k) => k.id === id).state;
+    if (g.tooFew) {
+      // under --min decisions, and a zero-tolerance defect all the same: only G3 and G7 are judged
+      lines.push(
+        `| ${g.name} | ${g.decisions} | | | | ${n(g.noCount, g.decisions)} ${st('G3')} | | | ${n(g.seatGap, g.withPlatform)} ${st('G7')} | | ${g.state} (too few for the other checks) |`
+      );
+      continue;
+    }
     lines.push(
-      `| ${g.name} | ${g.decisions} | ${g.heldP25} / ${g.heldP50} / ${g.heldP75} | ${pct(g.emptyRead, g.withOpponent)} ${st('G1')} | ${pct(g.noView, g.decisions)} ${st('G2')} | ${pct(g.noCount, g.decisions)} ${st('G3')} | ${pct(g.noPlatform, g.withOpponent)} ${st('G5')} | ${pct(g.thinReads, g.reads)} ${st('G6')} | ${pct(g.pending, g.decisions)} | ${g.state}${st('G4') === 'ACT' ? ' (G4: nothing held)' : ''} |`
+      `| ${g.name} | ${g.decisions} | ${g.heldP25} / ${g.heldP50} / ${g.heldP75} | ${pct(g.emptyRead, g.withOpponent)} ${st('G1')} | ${pct(g.noView, g.decisions)} ${st('G2')} | ${n(g.noCount, g.decisions)} ${st('G3')} | ${pct(g.noPlatform, g.withOpponent)} ${st('G5')} | ${st('G6') === 'KNOWN GAP' ? 'not measurable' : pct(g.thinReads, g.reads)} ${st('G6')} | ${st('G7') === 'KNOWN GAP' ? 'not measurable' : n(g.seatGap, g.withPlatform)} ${st('G7')} | ${pct(g.pending, g.decisions)} | ${g.state}${st('G4') === 'ACT' ? ' (G4: nothing held)' : ''} |`
     );
   }
   lines.push('', `VERDICT=${j.verdict}`);

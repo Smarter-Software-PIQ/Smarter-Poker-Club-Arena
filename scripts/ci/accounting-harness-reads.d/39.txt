@@ -1,0 +1,12 @@
+scripts/ci/classify-ci-changes.mjs
+scripts/ci/fixtures/club-operations-overview/bomb-rollup-installed.sql
+scripts/ci/fixtures/midway-free-buy-rotation/preimages.json
+scripts/ci/fixtures/player-search-privacy/cases.sql
+scripts/ci/migration-stale-pins.mjs
+scripts/ci/probes/hand-submission-native.sql
+scripts/dev/qualify-held-fee-owner-basis.py
+supabase/migrations/20260902120000_the_break_writes_its_own_weekly_report.sql
+supabase/migrations/20260906113554_the_atomic_hand_insert_lets_the_defaults_apply_and_proves_it.sql
+supabase/migrations/20261107085333_club_data_filters_attribution_keys_before_numeric_rows.sql
+tests/fixtures/cashier-statements/bootstrap.sql
+tests/fixtures/rakeback-history-privacy/regression.sql

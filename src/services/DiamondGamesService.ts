@@ -424,6 +424,8 @@ export interface DiamondGamesEntry {
   is_member: boolean;
   member_chips: number | null;
   bust_prompt?: boolean;
+  /** No chips and no seat, whatever the diamond balance. Older servers leave it out. */
+  out_of_chips?: boolean;
   /**
    * This member still has their one free welcome spin here (2026-09-11). The
    * server answers under both names while the older one is still on the wire;
@@ -493,19 +495,13 @@ function normaliseTable(raw: Record<string, unknown>): PlinkoTable {
  *  contract it can read, so it is not one it pretends to. */
 const CRASH_PAYOUT_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** A contract 7 round's lowest point comes from its own stake, minimum and wheel
- * guarantee; a refusal carries none of them and states no floor. */
+/** A contract 7 round's lowest point is its own, stated by the server and checked by
+ * the receipt (validateCrashSettlement); a refusal carries none and states no floor. */
 function crashFloorOf(raw: Record<string, unknown>, version: number | undefined): number {
   if ((version ?? 0) < 7) return crashPointFloorCents(version);
   // Contract 8 is sealed on a table that starts at 1.5x, whatever the stake.
   if (version === 8) return SEALED_FLOOR_CENTS;
-  if (typeof raw.bet_chips !== 'number' || raw.bet_chips <= 0)
-    return typeof raw.crash_floor_cents === 'number' ? raw.crash_floor_cents : 0;
-  return crashPointFloorCents(version, {
-    betChips: raw.bet_chips,
-    minimumPayoutChips: Number(raw.minimum_payout_chips ?? 0),
-    guaranteeChips: earnedWheelMinimum(raw) ?? 0,
-  });
+  return typeof raw.crash_floor_cents === 'number' ? raw.crash_floor_cents : 0;
 }
 
 export function normaliseCrash(raw: Record<string, unknown>): CrashRound {
@@ -987,6 +983,7 @@ const DiamondGamesService = {
       member_chips:
         raw.member_chips === null || raw.member_chips === undefined ? null : num(raw.member_chips),
       bust_prompt: raw.bust_prompt === true,
+      out_of_chips: raw.out_of_chips === true,
       welcome_spin_ready: Boolean(raw.welcome_spin_ready ?? raw.free_spin_ready),
       frozen: Boolean(raw.frozen),
     };

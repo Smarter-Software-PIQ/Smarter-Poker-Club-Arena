@@ -1,0 +1,13 @@
+scripts/ci/fixtures/hand-submission/current-postcommit-tables-20260918.json
+scripts/ci/fixtures/tournament-abort/owner-bank-refund-catalog.json
+scripts/ci/fixtures/tournament-recovery20/installed-preimages.json
+scripts/ci/test-cashier-reclaim-destinations-postgres.py
+scripts/dev/fixtures/played-mtt-launch/request-authority.json
+scripts/ops/build-satellite-ledger-audit-index-concurrently.sql
+scripts/qualification/fixtures/spin-receipt-lane/component-inputs.sql
+supabase/migrations/20261002152207_new_clubs_open_complete_and_reset_to_zero.sql
+supabase/migrations/20261018230227_member_roster_funded_counts_and_private_source_events.sql
+supabase/migrations/20261101004247_started_tournament_abort_supports_equal_share_settlement.sql
+tests/fixtures/hand-wallet/agent-before.sql
+tests/sql/diamond-game-starts-only-from-a-won-prize.sql
+tests/sql/fixtures/horse-future-purchase-lock.sql

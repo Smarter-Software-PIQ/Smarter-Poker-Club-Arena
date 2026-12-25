@@ -1,0 +1,13 @@
+scripts/ci/fixtures/agent-data-boundary/enhancement-preimages.json
+scripts/ci/fixtures/certification-retirement/qualify-lightning-staff.py
+scripts/ci/fixtures/tournament-equal-share/current-fee-dependencies.json
+scripts/ci/test-capacity-receipt-read-postgres.py
+scripts/dev/test-statement-availability-postgres.sh
+supabase/components/cash-failed-run-intake.sql
+supabase/components/spin-mixed-basis-receipt-lane.rollback.sql
+supabase/migrations/20261002021610_welcome_certification_retires_package_derived_cash_tables.sql
+supabase/migrations/20261015222121_a_lightning_hand_counts_every_player_dealt_in.sql
+supabase/migrations/20261018210833_reporting_rake_retains_precision_until_the_final_total.sql
+supabase/migrations/20261110055229_earned_mines_opens_the_board_its_award_funds.sql
+supabase/migrations/20261208223000_the_signup_bonus_is_earned_by_the_phone_not_the_email.sql
+supabase/migrations/20261222073807_a_join_reads_the_referrer_saved_at_signup.sql

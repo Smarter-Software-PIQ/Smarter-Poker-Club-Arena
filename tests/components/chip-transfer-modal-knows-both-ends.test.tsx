@@ -237,6 +237,29 @@ describe('funding a named recipient', () => {
     });
   });
 
+  it('says when a send counts as a deposit, and when it is free chips (2026-12-24)', async () => {
+    db.pinned = {
+      data: {
+        user_id: AGENT,
+        role: 'player',
+        chip_balance: 12,
+        status: 'active',
+        users: { id: AGENT, username: 'Rook' },
+      },
+      error: null,
+    };
+    render(<ChipTransferModal isOpen onClose={() => {}} clubId={CLUB} recipientId={AGENT} />);
+    expect(await screen.findByTestId('send-kind')).toHaveTextContent(
+      'Counts As A Deposit. Sending Free Chips? Use The Promo Wallet.'
+    );
+    fireEvent.change(screen.getByLabelText('Send From'), {
+      target: { value: 'club_promo_wallet' },
+    });
+    expect(screen.getByTestId('send-kind')).toHaveTextContent(
+      'Free Chips. The Player Unlocks Them By Paying Fees.'
+    );
+  });
+
   it('offers every wallet the agent holds, each with its current balance (2026-10-16)', async () => {
     render(<ChipTransferModal isOpen onClose={() => {}} clubId={CLUB} recipientId={AGENT} />);
     await waitFor(() => expect(screen.getByText('Into Agent Wallet: 500')).toBeTruthy());

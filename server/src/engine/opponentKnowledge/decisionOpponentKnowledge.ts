@@ -10,12 +10,17 @@
  * the caller hands it, and answers opponentKnowledge(). With no packet (a game or decision class the packet does not
  * reach yet) the tiers are the own view alone and the answer says so (`tier` own or prior, `held.lifetime` 0): the
  * consumer still gets the shrunk read instead of a raw thin rate, and the record shows the platform tier was missing.
- * Each use is written to the decision's route trail as `src:kn:<stat>:<tier>` (BrainTelemetry noteDecisionSource:
- * armed telemetry and an open decision scope only; measurement only).
+ * Each use is written to the decision's route trail as `src:kn:<stat>:<tier>`, once per label however often the decision
+ * asks (BrainTelemetry noteDecisionSourceOnce: armed telemetry and an open decision scope only; measurement only).
+ *
+ * A ROW OF THIS GAME AND FORMAT (2026-12-24, memread28). The lifetime profile is kept per card family: in Hold'em it
+ * mixes cash and tournaments, and it has no PLO6 family. A consumer whose statistic must come from the record of THIS
+ * game and THIS format hands in the counts of the platform's shared row of that game and format (`platform`); they are
+ * then the lifetime tier, in place of the packet's (never added to it), and the layer reads `row`.
  *
  * Identity: the opponent is a user id used as a map key; nothing here reads what kind of player it is.
  */
-import { noteDecisionSource } from '../BrainTelemetry.js';
+import { noteDecisionSourceOnce } from '../BrainTelemetry.js';
 import {
   decisionHudFamily,
   decisionHudOpponent,
@@ -59,9 +64,10 @@ export const OPPONENT_KNOWLEDGE_PROFILE_KEYS: Readonly<Record<string, readonly s
 /**
  * What the lifetime tier is made of. `raw`: every chance since his first hand. `blended`: the packet carries only the
  * profile's blend for this statistic (a quarter of the lifetime counts plus three quarters of the 7-day layer), so the
- * sample shown is smaller than the platform holds. `none`: no packet, or nothing on him.
+ * sample shown is smaller than the platform holds. `row`: the counts of the platform's shared row of this game and
+ * format, handed in by the consumer. `none`: no packet, or nothing on him.
  */
-export type KnowledgeLifetimeLayer = 'raw' | 'blended' | 'none';
+export type KnowledgeLifetimeLayer = 'raw' | 'blended' | 'row' | 'none';
 
 const sumOf = (
   counts: Readonly<Record<string, readonly [number, number]>> | undefined,
@@ -99,9 +105,19 @@ export function decisionKnowledgeTiers(
   opponentId: string,
   kind: string,
   atMs: number,
-  own?: KnowledgeCount | null
+  own?: KnowledgeCount | null,
+  platform?: KnowledgeCount | null
 ): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } {
   const ownTier = own ? { own } : {};
+  // the consumer's own row of this game and format stands in for the family packet (which may mix formats)
+  if (
+    Array.isArray(platform) &&
+    platform.length === 2 &&
+    Number.isFinite(platform[0]) &&
+    Number.isFinite(platform[1]) &&
+    platform[0] > 0
+  )
+    return { tiers: { lifetime: [platform[0], platform[1]] as const, ...ownTier }, layer: 'row' };
   const keys = Object.hasOwn(OPPONENT_KNOWLEDGE_PROFILE_KEYS, kind)
     ? OPPONENT_KNOWLEDGE_PROFILE_KEYS[kind]
     : undefined;
@@ -144,16 +160,36 @@ export interface DecisionOpponentKnowledge extends OpponentKnowledgeRead {
 export function decisionOpponentKnowledge(
   opponentId: string,
   statId: string,
-  opts: { readonly prior: number; readonly atMs: number; readonly own?: KnowledgeCount | null }
+  opts: {
+    readonly prior: number;
+    readonly atMs: number;
+    readonly own?: KnowledgeCount | null;
+    /** [chances, hits] of the platform's shared row of THIS game and format; replaces the family packet's tier */
+    readonly platform?: KnowledgeCount | null;
+  }
 ): DecisionOpponentKnowledge | null {
   try {
     const kind = opponentKnowledgeKind(statId);
     if (!kind || typeof opponentId !== 'string' || opponentId.length === 0) return null;
-    const { tiers, layer } = decisionKnowledgeTiers(opponentId, kind, opts.atMs, opts.own);
+    const { tiers, layer } = decisionKnowledgeTiers(
+      opponentId,
+      kind,
+      opts.atMs,
+      opts.own,
+      opts.platform
+    );
     const read = opponentKnowledge(statId, tiers, opts.prior);
     if (!read) return null;
-    noteDecisionSource(
-      `${opponentKnowledgeUseLabel(read)}${layer === 'blended' && read.tier === 'lifetime' ? '.blended' : ''}`
+    noteDecisionSourceOnce(
+      `${opponentKnowledgeUseLabel(read)}${
+        read.tier !== 'lifetime'
+          ? ''
+          : layer === 'blended'
+            ? '.blended'
+            : layer === 'row'
+              ? '.row'
+              : ''
+      }`
     );
     return Object.freeze({ ...read, lifetimeLayer: layer });
   } catch {

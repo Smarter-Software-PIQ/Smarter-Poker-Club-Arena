@@ -201,6 +201,14 @@ describe("a Horse decision's record keeps what the decision had", () => {
         },
       };
       expect(opponentRecordSizesBySeat(request)).toEqual([[2, 0]]);
+      // WITH THE DEALT CENSUS (2026-12-25): a sat-out seat that was dealt in is still in the hand and is counted; a
+      // seat that was not dealt is not (docs/horse-root-causes.d/a-dealt-opponent-who-sat-out-was-left-out-of-the-count.md)
+      expect(
+        opponentRecordSizesBySeat({
+          ...request,
+          gameState: { ...request.gameState, dealtSeatIds: [1, 3, 4] },
+        })
+      ).toEqual([[4, 0]]);
       expect(opponentRecordSizesBySeat({})).toEqual([]);
       expect(opponentRecordSizesBySeat({ player: null, gameState: { players: 'x' } })).toEqual([]);
       expect(HorseMind.getStats('unknown-opponent')).toBeUndefined();

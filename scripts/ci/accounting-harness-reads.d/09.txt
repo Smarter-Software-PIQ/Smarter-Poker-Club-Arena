@@ -1,0 +1,10 @@
+scripts/ci/fixtures/inventory-proof-lifetime-sources.json
+scripts/ci/fixtures/mid-hand-add-on/schema.sql
+scripts/ci/test-owner-deletion-intent.py
+supabase/migrations/20261020011548_a_heavy_thaw_releases_on_the_hour_when_nothing_is_left_to_cr.sql
+supabase/migrations/20261020145408_resolved_financial_alert_storms_close_with_their_exact_membe.sql
+supabase/migrations/20261029180738_hand_history_incidents_retain_exact_original_identity.sql
+supabase/migrations/20261031175559_original69_service_probe_always_rolls_back_canonical_settlem.sql
+supabase/migrations/20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql
+tests/fixtures/club-data-report-db/chicago-readers-scenario.sql
+tests/fixtures/member-activity-breakdown.sql

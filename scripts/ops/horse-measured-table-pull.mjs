@@ -141,6 +141,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 12,
     cards: 'shown',
   },
+  'nlh-all-in-or-fold': {
+    what: "every NLH tournament hand dealt All-In-Or-Fold: stacks and posts before the first decision, the answers in order, a Horse's own class and a person's only where he showed it, mucked = false (server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 1,
+    cards: 'shown',
+  },
   'nlh-tournament-preflop': {
     what: 'NLH tournament hands, 3+ dealt: preflop public nodes and shown cards (server/scripts/holdem-tournament-raise-defence-export.sql)',
     sql: (a, b) =>
@@ -150,6 +160,16 @@ export const PULL_KINDS = Object.freeze({
     rows: same,
     pageHours: 1,
     cards: 'shown',
+  },
+  'nlh-short-handed-rejam': {
+    what: "NLH tournament hands with a person seated and two or three players dealt: the event's kind, who is a person, the stacks at the first decision and the preflop public actions (server/scripts/holdem-tournament-opener-rejam-rate-fit/rejam-rate-pull.sql; no hole card is selected)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-tournament-opener-rejam-rate-fit/rejam-rate-pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 24,
+    cards: 'none',
   },
   'plo-paired-board-horse-cards': {
     what: "PLO4/5/6 hands (cash and tournaments) whose board is paired: public actions with the node figures, each Horse's net result and a Horse's own dealt cards only (omaha-paired-board-fold-price-fit.mjs pullSql)",
@@ -164,6 +184,16 @@ export const PULL_KINDS = Object.freeze({
     rows: unwrap('j'),
     pageHours: 3,
     cards: 'horse-own',
+  },
+  'nlh-closing-raise': {
+    what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-closing-raise-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'shown',
   },
   'nlh-tournament-reraise': {
     what: "NLH tournament hands, 3+ dealt, preflop folds, a first-in raise, folds, a second raise: compact public rows, per-seat results and a Horse's own class and cards only (server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql; people's cards never selected)",

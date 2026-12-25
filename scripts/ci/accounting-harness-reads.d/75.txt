@@ -1,0 +1,7 @@
+scripts/ci/fixtures/digest-player-period/assert.sql
+scripts/ci/test-superseded-retention-progress.py
+scripts/ci/tournament_abort_fixture.py
+scripts/qualification/rake-repair-record-evidence.sql
+supabase/migrations/20261016024912_cashier_sends_use_the_selected_source_and_destination_wallet.sql
+supabase/migrations/20261101030330_full_game_session_hand_statistics.sql
+tests/sql/run-diamond-engine-hand-proof.py

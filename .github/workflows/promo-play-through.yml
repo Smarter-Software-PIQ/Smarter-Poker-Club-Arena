@@ -108,6 +108,8 @@ jobs:
             scripts/ci/fixtures/rakeback-cascade-real-guards/production-relations.json
             scripts/ci/fixtures/rakeback-cascade-real-guards/world.py
             scripts/ci/test-promo-expiry-thaw.py
+            scripts/ci/test-purchase-checks-are-planned-once.py
+            supabase/migrations/*_a_thaw_of_many_promo_grants_ends_on_time.sql
             server/scripts/engine-release-database-proof.py
             scripts/ci/test-on-time-maintenance-thaw.py
             scripts/ci/test-thaw-preserves-retired-clubs.py
@@ -128,6 +130,7 @@ jobs:
             scripts/ci/test-promo-gross-rake-hardening.py
             tests/fixtures/promo-gross-rake-hardening/**
             scripts/ci/test-promo-sweep-idle-and-lateral-clock.py
+            scripts/ci/test-promo-fee-window-starts-with-its-pool.py
             tests/fixtures/promo-obligation-earning-matrix/**
             scripts/ci/test-hot-path-no-history-scans.py
             scripts/ci/test-freeroll-winnings-promo-chips.py
@@ -252,6 +255,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-promo-expiry-thaw.py --output artifacts/promo-expiry-thaw
+      - name: A purchase check answers the same and is planned once
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-purchase-checks-are-planned-once.py
       - name: Build the stock PostgreSQL isolation client
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -336,6 +345,11 @@ jobs:
           set -o pipefail
           python3 -B scripts/ci/test-promo-sweep-idle-and-lateral-clock.py --pg-bin /usr/lib/postgresql/17/bin | tee "$RUNNER_TEMP/promo-sweep-idle-lateral.log"
           tail -n 1 "$RUNNER_TEMP/promo-sweep-idle-lateral.log" | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get("status")=="passed" and v.get("checks",0)>=14 else "the sweep/lateral proof printed no passed verdict")'
+      - name: A promo fee read starts with its interval, not with the enforcement date (462331, 462765)
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-promo-fee-window-starts-with-its-pool.py --pg-bin /usr/lib/postgresql/17/bin
       - name: Weekly club statement and rake snapshot read gross original rake (605ea9ca)
         if: steps.relevant.outputs.run == 'true'
         env:

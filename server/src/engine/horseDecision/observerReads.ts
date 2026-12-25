@@ -1,4 +1,5 @@
 import { markOwnHistoryAsOfReadHydrated } from './ownHistoryAsOfReadReceipt.js';
+import { countedOpponentSeats } from './countedOpponentSeats.js';
 import {
   liveStyleEvidenceFloor,
   markStyleEvidenceFloorRead,
@@ -65,8 +66,10 @@ import {
 import {
   horseObserverReadContextFromRequest,
   horseObserverReadContextKey,
+  tournamentBreakKeepsMemoryMarked,
   type HorseObserverReadContext,
 } from '../HorseObserverReadContext.js';
+import { markTournamentBreakMemoryKept } from './tournamentBreakMemoryReceipt.js';
 import {
   createWinnerReadState,
   observeHandResults,
@@ -686,6 +689,10 @@ export class HorseObserverReads {
   ): T {
     const context = horseObserverReadContextFromRequest(request);
     const anchor = anchorHorseDecisionHand(request);
+    // aTournamentBreakKeepsTheHorsesMemory (default off): this decision read a context through the engine's mark on
+    // a paused level clock. RECEIPT ONLY: the context above is what decides, from the request alone.
+    if (context && tournamentBreakKeepsMemoryMarked(request.gameState.tournament))
+      markTournamentBreakMemoryKept();
     let entry =
       context && anchor.status === 'anchored'
         ? this.entry(context)
@@ -1184,11 +1191,12 @@ export class HorseObserverReads {
     const held = this.requests.get(request)?.held;
     if (!held) return null;
     const out: Array<[number, number]> = [];
-    for (const p of request.gameState.players) {
-      if (p.user_id === request.player.user_id || p.is_folded === true) continue;
-      if (p.is_sitting_out === true || typeof p.seat !== 'number') continue;
-      out.push([p.seat, held.get(p.user_id) ?? 0]);
-    }
+    for (const p of countedOpponentSeats(
+      request.gameState.players,
+      request.player.user_id,
+      request.gameState.dealtSeatIds
+    ))
+      out.push([p.seat, held.get(p.userId) ?? 0]);
     return out;
   }
   /** RECORD ONLY: which view run(request, ...) read (the decision record's `om`); null when run() did not execute. */

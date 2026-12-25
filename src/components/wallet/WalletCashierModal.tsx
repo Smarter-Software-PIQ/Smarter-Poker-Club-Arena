@@ -148,8 +148,9 @@ import {
   type CashierWalletType,
   type PromoSource,
 } from './cashierModes';
+import { sendKindLine } from './sendKind';
 import { cashierRecipientBlock } from '../../lib/cashierRoster';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { enumToTitleCase, titleCase } from '../../utils/titleCase';
 import ChipMintModal from './ChipMintModal';
 import { useCashierMintScope } from '../../hooks/useCashierMintScope';
@@ -571,6 +572,14 @@ export default function WalletCashierModal({
     DESTINATION_LABELS[
       !ownerClaim && spendWallet === 'promo_wallet' && key === 'agent_wallet' ? 'promo_wallet' : key
     ];
+  const sendKind =
+    tab === 'send' && recipient
+      ? sendKindLine({
+          source: spendWallet,
+          destination: shownDestination,
+          toSelf: recipient.user_id === user?.id,
+        })
+      : null;
   const agentClaimTab =
     walletType === 'agent_wallet' &&
     tab === 'claim' &&
@@ -1830,17 +1839,21 @@ export default function WalletCashierModal({
         role="dialog"
         aria-modal="true"
         aria-label="Club Bank Cashier"
+        data-popup-chassis="none"
         onClick={onClose}
       >
-        <div ref={panelRef} className="cbc-panel wcm ac-popup" onClick={(e) => e.stopPropagation()}>
-          <SpadeConsole
+        <div
+          ref={panelRef}
+          className="cbc-panel wcm ac-popup sc-held"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <CashierDialogFrame
+            help="Only The Roles Named Below Can Open This Wallet."
             onClose={onClose}
-            as="div"
             eyebrow={clubName || 'Club Arena'}
             title={cashierTitle}
             pill="Locked"
             pillInk="red"
-            foot="foot"
           >
             {/* "Co Owners" cannot appear in JSX text here: check-title-case
                 treats a bare `co` as the poker position (cutoff) and rewrites it
@@ -1856,7 +1869,7 @@ export default function WalletCashierModal({
             <div className="cbc-actions">
               <button onClick={onClose}>Close</button>
             </div>
-          </SpadeConsole>
+          </CashierDialogFrame>
         </div>
       </div>,
       document.body
@@ -1874,16 +1887,21 @@ export default function WalletCashierModal({
         role="dialog"
         aria-modal="true"
         aria-label={`${cashierTitle} Cashier`}
+        data-popup-chassis="none"
         onClick={closeIfIdle}
       >
-        <div ref={panelRef} className="cbc-panel wcm ac-popup" onClick={(e) => e.stopPropagation()}>
-          <SpadeConsole
+        <div
+          ref={panelRef}
+          className="cbc-panel wcm ac-popup sc-held"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <CashierDialogFrame
+            help="Send Chips From This Wallet, Claim Eligible Chips Back, Or Read Its Ledger. Every Movement Is Recorded."
             onClose={inFlight || showMint ? undefined : closeIfIdle}
-            as="div"
             /* The club in the header well's eyebrow, the account engraved
                beneath it, and the viewer's own standing in the well's painted
                pill slot. THE CORNER X GOES THROUGH closeIfIdle (launch audit
-               D-02 / audit C2-3): SpadeConsole paints an X for any onClose
+               D-02 / audit C2-3): the frame shows an X for any onClose
                since 2026-09-23, and this one called onClose directly, so the
                one control a thumb reaches first closed the cashier with a send,
                a claim back or a reversal in flight - and the reopen minted a
@@ -1895,7 +1913,6 @@ export default function WalletCashierModal({
             eyebrow={clubName || 'Club Arena'}
             title={cashierTitle}
             pill={inFlight ? 'Working' : roleLabel(viewerRole)}
-            foot={formTab ? 'plates' : 'foot'}
             plates={
               formTab
                 ? {
@@ -2555,6 +2572,11 @@ export default function WalletCashierModal({
                         Total: {fmtMovement(exactRequest)}
                       </div>
                     )}
+                    {sendKind && (
+                      <div className="cbc-blurb" data-testid="send-kind">
+                        {sendKind}
+                      </div>
+                    )}
                     {tab === 'claim' && recipient && !bankTransfer && (
                       <div className="cbc-blurb">
                         {holderHeld === null
@@ -2900,7 +2922,7 @@ export default function WalletCashierModal({
                 </>
               )}
             </div>
-          </SpadeConsole>
+          </CashierDialogFrame>
         </div>
       </div>
 

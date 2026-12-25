@@ -1,0 +1,14 @@
+scripts/ci/fixtures/messenger-notification/money-ddl.sql
+scripts/ci/fixtures/never-dealt-rebuy/diamond-catalog.sql
+scripts/ci/fixtures/never-dealt-rebuy/readonly-catalog.sql
+scripts/ci/fixtures/on-time-start/authority.json
+scripts/ci/fixtures/satellite-refund-admitted-club/original-key-guard-preimage.json
+scripts/qualification/original-flow-eligibility/maintenance-type-source.sql
+scripts/verification-harness/fixtures/horse-settlement-key/cash-columns.json
+supabase/migrations/20260917062000_mtt_launch_format_preparation.sql
+supabase/migrations/20261010073030_player_records_read_exact_retained_play_totals.sql
+supabase/migrations/20261012132509_only_staff_can_remove_a_member.sql
+supabase/migrations/20261019092211_a_rakeback_week_closes_when_its_los_angeles_week_closes.sql
+supabase/migrations/20261020201931_unattended_cash_game_offers.sql
+tests/fixtures/finance-gate-db/scenario.sql
+tests/fixtures/union-provider-preimages-20260917/direct-intake-receipt-row-successor.sql

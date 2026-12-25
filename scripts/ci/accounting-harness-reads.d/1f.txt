@@ -1,0 +1,8 @@
+scripts/ci/chip_abort_overlay_native.py
+scripts/ci/probes/mtt-launch-format-preparation-native.sql
+scripts/ci/probes/spin-expiry/provider-roles-check.sql
+scripts/ops/recover-kingfish-join-notices-20261210.sql
+scripts/qualification/player-command-history.sql
+supabase/migrations/20261028053323_v31_seal_uses_its_bounded_rpc_budget.sql
+supabase/migrations/20261218024339_a_paid_vip_signup_always_pays_its_25_promo_chips.sql
+tests/fixtures/club-data-pacific/routers.json

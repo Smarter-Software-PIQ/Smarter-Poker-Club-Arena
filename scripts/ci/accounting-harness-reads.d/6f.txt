@@ -1,0 +1,3 @@
+supabase/migrations/20260918123506_original_paid_custody_preserves_acknowledged_supply.sql
+supabase/migrations/20261102180105_owner_retirement_transfers_custody_and_closes_exact_events.sql
+tests/fixtures/browser-period-observer/regression.sql

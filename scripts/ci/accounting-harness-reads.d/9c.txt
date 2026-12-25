@@ -1,0 +1,12 @@
+scripts/ci/fixtures/chip-store-coverage/function-after.sql
+scripts/ci/fixtures/hand-submission/current-no-start-successor-20260918.json
+scripts/ci/fixtures/original-paid-custody/hand-postcommit.json
+scripts/ci/test-bounty-only-final-two-make-good.py
+scripts/ci/test-lightning-rebuy-expiry-postgres.py
+scripts/dev/fixtures/lightning-template-predecessors.sql
+scripts/qualification/fixtures/spin-history-retention/completed-start-restore.sql
+supabase/accounting/weekly-v3/components/20260914152500_unresolved_cash_sources_prevent_weekly_close.sql
+supabase/migrations/20261102121000_maintenance_thaw_honors_the_original_announced_release_bound.sql
+tests/fixtures/rakeback-payout-document/regression.sql
+tests/sql/run-diamond-bad-beat-jackpot.py
+tests/sql/run-diamond-transfer-door-and-dr16.py

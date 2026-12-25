@@ -725,9 +725,12 @@ describe('MustMoveLobbyModal seat badges and admin 2-click kick', () => {
     );
 
     await screen.findByText('Alpha');
-    expect(mocks.from).not.toHaveBeenCalled();
+    // The faces are one read of profiles; nothing has asked who may kick yet.
+    await waitFor(() => expect(mocks.from).toHaveBeenCalledTimes(1));
+    expect(mocks.from).toHaveBeenCalledWith('profiles');
     expect(screen.queryByRole('button', { name: /Kick/i })).toBeNull();
 
+    mocks.from.mockClear();
     // Once useLightningFundingArena resolves to diamonds, platform staff check runs (not club_members).
     rerender(
       <MustMoveLobbyModal

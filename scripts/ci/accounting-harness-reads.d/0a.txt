@@ -1,0 +1,3 @@
+supabase/migrations/20260919220610_diamond_bonus_games_have_one_setting_and_super_guarantees_the_entry.sql
+supabase/migrations/20261020144358_adaptive_membership_batch_cover.sql
+tests/fixtures/union-provider-preimages-20260917/money-registry-ddl-guard.sql

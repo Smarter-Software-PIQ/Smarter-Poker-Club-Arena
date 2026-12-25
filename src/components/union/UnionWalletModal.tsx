@@ -68,7 +68,7 @@ import {
   UNION_WALLET_COLUMN,
   type UnionSendKind,
 } from './unionWalletRoutes';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from '../wallet/CashierDialogFrame';
 import { WalletDesk, WalletDeskHeading, WalletDeskRow } from '../wallet/WalletDesk';
 import '../wallet/WalletDesk.css';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -1185,16 +1185,20 @@ export function UnionWalletModal({
           !readOnly &&
           sheetOpen && (
             <div className="uwm-overlay" onClick={closeSheet}>
-              <div ref={sheetTrapRef} className="uwm-dialog" onClick={(e) => e.stopPropagation()}>
-                <SpadeConsole
+              <div
+                ref={sheetTrapRef}
+                className="uwm-dialog sc-held"
+                data-popup-chassis="none"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <CashierDialogFrame
+                  help="Move Chips Between This Union Wallet And The Selected Club Or Member. Check The Wallets And Amount First."
                   onClose={busy ? undefined : closeSheet}
                   className="uwm-console"
-                  family="riveted"
                   eyebrow={walletLabel}
                   title={balanceText}
                   pill={mode === 'pull' ? 'Pull Back' : 'Send Out'}
                   pillInk="blue"
-                  foot="plates"
                   plates={{
                     secondary: {
                       label: 'Back',
@@ -1389,7 +1393,7 @@ export function UnionWalletModal({
                       }}
                     />
                   )}
-                </SpadeConsole>
+                </CashierDialogFrame>
               </div>
             </div>
           )

@@ -1,0 +1,6 @@
+scripts/ci/fixtures/never-dealt-rebuy/arrival-seed.sql
+scripts/ci/fixtures/roster-tournament-fee-window/cutoff-authority.json
+scripts/ci/probes/lightning-accepted-roster-native.sql
+scripts/qualification/fixtures/horse-cash-november/all-cash-ceiling-proof.sql
+supabase/migrations/20260905050000_the_move_survives_the_hand_and_a_game_seats_you_once.sql
+supabase/migrations/20261002205511_welcome_certification_accepts_fresh_exact_board.sql

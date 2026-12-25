@@ -46,6 +46,8 @@ import {
   haveCommit,
   engineBuildSha,
   hasVerifiedRolloutFallback,
+  COLLECTOR,
+  producedByCollector,
 } from '../scripts/ci/check-alert-rules-match.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -436,5 +438,24 @@ describe('an alert that names a metric has something that emits it', () => {
         live
       )
     ).toBe(false);
+  });
+});
+
+describe('a collector metric ships with the monitoring deploy, not the engine', () => {
+  it('names what the collector writes, and nothing else', () => {
+    expect(
+      producedByCollector([
+        'poker_entry_confirm_hidden_users_10m',
+        'poker_entry_confirm_hidden',
+        'poker_hands_total',
+      ])
+    ).toEqual(['poker_entry_confirm_hidden_users_10m']);
+  });
+
+  it('the deploy that loads the rules installs the collector before the check runs', () => {
+    const deploy = readFileSync('.github/workflows/deploy-monitoring.yml', 'utf8');
+    const install = deploy.indexOf(`cp /opt/smarter-poker-monitoring-src.incoming/${COLLECTOR}`);
+    expect(install).toBeGreaterThan(-1);
+    expect(deploy.lastIndexOf('check-alert-rules-match.mjs')).toBeGreaterThan(install);
   });
 });

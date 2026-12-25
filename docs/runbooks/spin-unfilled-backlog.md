@@ -31,6 +31,12 @@ started and none needed a refund).
   window (`start_time`) closed over 120 s ago. The last horse normally
   arrives a median 11 s after the window; boards past it mean the fleet is
   not filling (pool exhausted, four-table cap, seat-RPC lock timeouts).
+- **HorseReserveHoldsEveryFreeHorse** (added 2026-12-25): horses were free and
+  the cash-room reserve kept all of them from Spins and tournaments for 20
+  minutes. Compare the reserve (`cashRoomReserveSlots`: two seats per live cash
+  table plus each Lightning floor, less seats taken) with the horses on shift.
+  A flat 2,500 reserve did this on 2026-12-25; the reserve may only be counted
+  from tables.
 - **SpinSeatFirstBookingRefusedRepeatedly**: `fn_seat_horse_in_seat_first_game`
   raised an unexpected Spin booking refusal (excluding ordinary horse
   four-table-cap refusals filtered by `isExpectedSeatRefusal`) at least three

@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   disburse: vi.fn(),
   csv: vi.fn(),
   confirm: vi.fn(),
+  gates: {} as Record<string, unknown>,
 }));
 
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: { id: ids.me } }) }));
@@ -47,6 +48,9 @@ vi.mock('../../src/components/common/confirmDialog', () => ({ confirmDialog: h.c
 vi.mock('../../src/lib/export', () => ({ exportToCSV: h.csv }));
 vi.mock('../../src/services/WalletService', () => ({
   WalletService: { disbursePromo: h.disburse },
+}));
+vi.mock('../../src/services/CashoutGateService', () => ({
+  readPendingCashoutGates: async () => h.gates,
 }));
 vi.mock('../../src/services/CreditService', () => ({ CreditService: {} }));
 vi.mock('../../src/services/CashoutService', () => ({
@@ -137,6 +141,7 @@ let stats: (read: Read) => { data: unknown; error: unknown };
 
 beforeEach(() => {
   h.reads.length = 0;
+  h.gates = {};
   h.disburse.mockReset();
   h.csv.mockReset();
   h.confirm.mockReset().mockResolvedValue(false);
@@ -280,6 +285,50 @@ describe('a money row is in words', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
     expect(h.confirm.mock.calls[0][0].message).toBe("Approve Bob's Cash-Out Of 250.50 Chips?");
+  });
+
+  it('says who decides a promo cash-out and when it pays instead of a failing Approve', async () => {
+    cashouts = [
+      {
+        id: 'co-1',
+        player_id: ids.bob,
+        club_id: ids.club,
+        amount: 62,
+        status: 'pending',
+        created_at: '2026-12-21T00:00:00Z',
+      },
+    ];
+    h.gates = {
+      'co-1': { isPromoOnly: true, canDecide: false, payoutOpensAt: '2099-01-15T06:00:00Z' },
+    };
+    await mount('Cashouts');
+    const note = await screen.findByTestId('dash-owner-gate-co-1');
+    expect(note.textContent).toContain('Owner Approval Required');
+    expect(note.textContent).toContain('Payout Opens January 15');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+  });
+
+  it('lets an owner deny a promo cash-out before its payout date, but not approve it', async () => {
+    cashouts = [
+      {
+        id: 'co-1',
+        player_id: ids.bob,
+        club_id: ids.club,
+        amount: 62,
+        status: 'pending',
+        created_at: '2026-12-21T00:00:00Z',
+      },
+    ];
+    h.gates = {
+      'co-1': { isPromoOnly: true, canDecide: true, payoutOpensAt: '2099-01-15T06:00:00Z' },
+    };
+    await mount('Cashouts');
+    await screen.findByTestId('dash-owner-gate-co-1');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
   });
 
   it('reads a held cash-out as a request, never as chips paid to the agent', async () => {

@@ -3,6 +3,7 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
@@ -23,6 +24,8 @@ import {
   rakebackAccountingDay,
 } from '../utils/rakebackReadiness';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { readClubContextParam } from '../utils/clubScopedPath';
+import { resolvePageClubId } from '../utils/resolvePageClubId';
 
 // Periods are accounting calendar dates. Localizing a UTC midnight directly
 // displays the previous day to players west of Greenwich.
@@ -59,6 +62,8 @@ export default function RakebackPage() {
   useVisibilityRefresh(() => loadRakebackData());
   const { user } = useAuthUser();
   const toast = useToast();
+  // The club the link named. Its rakeback only; with no club named, every club.
+  const clubParam = readClubContextParam(useLocation().search);
 
   const [loadedPeriods, setPeriods] = useState<RakebackPeriod[]>([]);
   const [readyPeriod, setReadyPeriod] = useState<RakebackPeriod | null>(null);
@@ -67,10 +72,10 @@ export default function RakebackPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const scopeRef = useRef({ userId: user?.id, epoch: 0 });
-  // Invalidate old continuations immediately when the rendered account changes.
-  if (scopeRef.current.userId !== user?.id) {
-    scopeRef.current = { userId: user?.id, epoch: scopeRef.current.epoch + 1 };
+  const scopeRef = useRef({ userId: user?.id, clubParam, epoch: 0 });
+  // Invalidate old continuations immediately when the rendered account or club changes.
+  if (scopeRef.current.userId !== user?.id || scopeRef.current.clubParam !== clubParam) {
+    scopeRef.current = { userId: user?.id, clubParam, epoch: scopeRef.current.epoch + 1 };
   }
   const loadRakebackDataRef = useRef<(options?: { silent?: boolean }) => void>(() => {});
   const loadingRef = useRef(false);
@@ -106,7 +111,7 @@ export default function RakebackPage() {
   }, []);
 
   const loadRakebackData = async (options?: { silent?: boolean }) => {
-    const { userId, epoch } = scopeRef.current;
+    const { userId, clubParam: scopedClub, epoch } = scopeRef.current;
     if (!userId || !mountedRef.current) return;
     if (loadingRef.current) {
       reloadQueuedRef.current = true;
@@ -122,17 +127,22 @@ export default function RakebackPage() {
     try {
       // The book is a Pacific calendar; a UTC date opens the window early.
       const accountingToday = rakebackAccountingDay(Date.now());
+      const clubId = scopedClub
+        ? await resolvePageClubId({ routeClubId: scopedClub, allowFallback: false })
+        : null;
+      if (!ownsRequest()) return;
+      // Never widen to every club because the named one could not be found.
+      if (scopedClub && !clubId) throw new Error('Rakeback club could not be resolved');
+      const ownPeriods = () => {
+        const query = supabase
+          .from('rakeback_periods')
+          .select(PERIOD_COLUMNS)
+          .eq('user_id', userId);
+        return clubId ? query.eq('club_id', clubId) : query;
+      };
       const [history, eligible] = await Promise.all([
-        supabase
-          .from('rakeback_periods')
-          .select(PERIOD_COLUMNS)
-          .eq('user_id', userId)
-          .order('period_start', { ascending: false })
-          .limit(12),
-        supabase
-          .from('rakeback_periods')
-          .select(PERIOD_COLUMNS)
-          .eq('user_id', userId)
+        ownPeriods().order('period_start', { ascending: false }).limit(12),
+        ownPeriods()
           .eq('status', 'pending')
           .gt('rakeback_earned', 0)
           .lt('period_end', accountingToday)
@@ -179,7 +189,7 @@ export default function RakebackPage() {
       reloadQueuedRef.current = false;
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [user?.id, clubParam]);
 
   // public.rakeback_periods is excluded from supabase_realtime (20260919141903);
   // live refreshes arrive via BALANCE_UPDATED on MasterBus and visibility refresh.
@@ -263,7 +273,7 @@ export default function RakebackPage() {
         subtitle={
           <>
             <span>Weekly Settlement</span>
-            <span>Earnings</span>
+            <span>{clubParam ? 'This Club' : 'All Clubs'}</span>
           </>
         }
         title="Rakeback"

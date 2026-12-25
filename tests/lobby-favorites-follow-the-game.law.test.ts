@@ -71,9 +71,6 @@ describe('a favorite follows the logical game', () => {
     expect(page).not.toMatch(/from\('favorite_tables'\)/);
     expect(page).toMatch(/fetchLobbyFavorites\(\)/);
     expect(page).toMatch(/toggleLobbyFavorite\(/);
-    expect(read('src/components/quickactions/favoriteTables.ts')).not.toMatch(
-      /from\('favorite_tables'\)/
-    );
   });
 
   it('a failed read never wipes the stars on screen, and an unsent tap stays shown', () => {

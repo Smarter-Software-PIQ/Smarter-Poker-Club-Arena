@@ -1,0 +1,7 @@
+scripts/ci/fixtures/lightning-original-pnl-preimages.json
+scripts/ci/test-diamond-history-removal.py
+supabase/migrations/20260905040100_an_approval_can_be_retried_and_a_freeze_means_something.sql
+supabase/migrations/20261031182341_a_stopped_table_is_caught_in_sixty_seconds.sql
+tests/fixtures/cash-participant-funding/captured-preimages.json
+tests/fixtures/club-data-report-db/export-page-preimage.sql
+tests/fixtures/satellite-single-value-awards/historical-after.sql

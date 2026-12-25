@@ -1,0 +1,15 @@
+scripts/ci/fixtures/agent-wallet/credit-terms.sql
+scripts/ci/fixtures/agent-wallet/setup.sql
+scripts/ci/fixtures/f06-accepted-elimination/current-authorities-20260918.json
+scripts/ci/fixtures/hand-submission/current-disposition-dependencies-20260918.json
+scripts/ci/fixtures/weekly-linked-window-proof/retained-logical-proof.json
+scripts/ci/probes/mtt-isolation/catalog-candidate.json
+scripts/qualification/retained18-correction/probe-native-bootstrap.py
+scripts/qualification/spin-history-retention.sql
+supabase/accounting/weekly-v3/components/20260914164800_correction_documents_preserve_journal_and_payment_meaning.sql
+supabase/migrations/20261002172627_welcome_reset_optional_bbj_promo_history.sql
+supabase/migrations/20261021175019_individual_player_rates_cannot_bypass_agreement_authorizatio.sql
+supabase/migrations/20261102051805_keep_nightly_ten_k_and_round_small_guarantees.sql
+supabase/migrations/20261106034328_the_sweep_gate_reads_pending_bounty_work_not_every_marker.sql
+supabase/migrations/20261215160000_vip_signup_promo_open_to_all_players_no_expiry.sql
+tests/fixtures/union-pnl-inventory/concurrency.py

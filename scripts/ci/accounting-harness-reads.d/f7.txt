@@ -1,0 +1,13 @@
+scripts/ci/fixtures/backed-payout-scan/ticket-funding-native.py
+scripts/ci/fixtures/roster-tournament-fee-window/manifest.json
+scripts/ci/fixtures/settlement-attribution/baseline.sql
+scripts/ci/fixtures/signup-notification/delivery.sql
+scripts/ci/test-club-data-legacy-pacific-postgres.py
+scripts/ci/test-zero-standalone-foreign-postgres.py
+scripts/dev/fixtures/lightning-five-ready-flow.sql
+scripts/qualification/fixtures/horse-cash-november/transition-guarantee-proof.sql
+supabase/migrations/20260902110000_published_game_contracts_are_promises.sql
+supabase/migrations/20261021174448_midway_cash_rake_policy_two_point_five_bb.sql
+supabase/migrations/20261031155622_lightning_settlement_joins_matcher_pass_before_row_locks.sql
+tests/fixtures/inventory-seal-committed-pages/bootstrap.sql
+tests/sql/fixtures/horse-daily-counts/add.sql

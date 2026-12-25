@@ -86,11 +86,13 @@ export type OptionTrialSide = 'ip' | 'oop';
  * store, run-it-twice, the math core's worker-failure doors), or the worker's observer read view takes them from the
  * switch alone (readViewOpts: styleLongShownMemory, holdemProfileCompletenessCap, styleEvidenceIsTheSameOnEveryWorker,
  * observerEntryReadsTheFloorRecordWindowed, preflopRaiseReadsTheFloorRecordWindowed,
- * horseHoldsOneMemoryOfAnOpponent). Neither sees a trial, so an ON-arm decision would be
+ * horseHoldsOneMemoryOfAnOpponent), or the main thread marks the request on it (aTournamentBreakKeepsTheHorsesMemory,
+ * the tournament snapshot builder). Neither sees a trial, so an ON-arm decision would be
  * refused or misread. Kept equal to the names those readers use by optionTrialRefusedNamesAreComplete.law.test.ts,
  * and to the database's own list (the migration).
  */
 export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
+  'aTournamentBreakKeepsTheHorsesMemory',
   'holdemOopReraiseRangeHoldsVsReraise',
   'holdemProfileCompletenessCap',
   'horseHoldsOneMemoryOfAnOpponent',

@@ -1,0 +1,11 @@
+scripts/ci/fixtures/discovery-privacy/cases.sql
+scripts/qualification/cash-pot-check-connected.sql
+scripts/qualification/production-alert-core-connected.sql
+supabase/migrations/20260828021141_guard_completed_ranks_survivors.sql
+supabase/migrations/20260908182030_the_certified_solver_foreign_keys_have_indexes.sql
+supabase/migrations/20260922152219_a_decided_hand_does_not_hold_a_parked_table.sql
+supabase/migrations/20261001154813_lightning_phase_6_settlement_the_hand_settles_onto_its_ancho.sql
+supabase/migrations/20261031031334_retained_hand_permit_readers_allow_settlement_foreign_keys.sql
+tests/fixtures/accounting-delivery/credit-payment-setup.sql
+tests/fixtures/digest-explicit-synthetic-drill-preimages.sql
+tests/fixtures/pnl-evidence/hooks-seed.sql

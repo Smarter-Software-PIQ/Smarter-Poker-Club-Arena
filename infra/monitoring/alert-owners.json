@@ -52,6 +52,16 @@
       "verificationCommand": "npx vitest run tests/the-runbook-names-what-it-cites.law.test.ts",
       "incidentClass": "engine_release"
     },
+    "PlatformFreezeRanLong": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/maintenance/freezeState.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-five-minute-break-never-turns-into-ten.law.test.ts",
+      "incidentClass": "engine_release"
+    },
     "EngineReplacementWatchdogBlind": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -671,6 +681,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "cluster_controller"
     },
+    "ClusterPassLostAfterBreak": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "supabase/migrations/20261225011619_the_feeder_question_reads_only_the_newest_fleet_heartbeat.sql",
+        "server/src/cluster/ClusterController.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/the-feeder-question-reads-only-the-newest-fleet-heartbeat.law.test.ts",
+      "incidentClass": "cluster_controller"
+    },
     "ClusterTickingNothing": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -935,6 +955,12 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "WheelReceiptUnreadable": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": ["src/services/DiamondWheelService.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
     "WorldHubUnreachableFromMonitoring": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1011,6 +1037,22 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "client_errors"
     },
+    "PlayersCouldNotEnterTournament": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "src/lib/entryCardWatch.ts",
+        "src/components/tournament/signUpDialog.tsx",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
+    "PlayersLockedOutByTerms": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": ["src/components/legal/legalDates.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
     "PlayersRefusedDuringFreeze": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1025,6 +1067,16 @@
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/services/HorseDecisionRecords.ts",
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "horse_brain"
+    },
+    "HorseBrainJournalStopped": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/HorseDecisionJournal.ts",
         "server/src/observability/engineInstruments.ts",
         "infra/monitoring/alert-rules.yml"
       ],
@@ -1456,6 +1508,17 @@
         "infra/monitoring/spin-rules.yml"
       ],
       "verificationCommand": "npx vitest run tests/unit/spinLoadedRuleContract.test.ts",
+      "incidentClass": "spin_experience"
+    },
+    "HorseReserveHoldsEveryFreeHorse": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/SpinMetrics.ts",
+        "server/src/services/cashRoomReserve.ts",
+        "server/src/services/TournamentRecurringService.ts",
+        "infra/monitoring/spin-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "spin_experience"
     },
     "SpinSeatFirstBookingRefusedRepeatedly": {

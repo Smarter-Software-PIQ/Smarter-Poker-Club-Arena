@@ -181,8 +181,11 @@ describe('the baseline is a record of work done, not a list of excuses', () => {
       // 2026-12-22: Promotions page art (Nano Banana renders). Opaque banners
       // with bright painted edges and icons cut out of a black background;
       // each reason is in the baseline. Added, nothing removed.
+      // 2026-12-24: two more opaque paintings, a lit ceiling and a leather rail.
+      'public/assets/promotions/promo-banner-achievements-v1.webp',
       'public/assets/promotions/promo-banner-afternoon-free-buy-v1.webp',
       'public/assets/promotions/promo-banner-first-deposit-v1.webp',
+      'public/assets/promotions/promo-banner-micro-tasks-v1.webp',
       'public/assets/promotions/promo-banner-midway-free-buy-v1.webp',
       'public/assets/promotions/promo-banner-morning-free-buy-v1.webp',
       'public/assets/promotions/promo-header-hero-v1.webp',

@@ -1,0 +1,10 @@
+scripts/ci/fixtures/book-memo-after-r3/original-owners.json
+scripts/ci/fixtures/member-daily-rewards/live-20261222.sql
+scripts/ci/fixtures/never-dealt-rebuy/arrival-catalog.sql
+scripts/ci/probes/horse-commitment-audit/selection-receipts.sql
+scripts/ci/probes/horse-commitment-audit/setup.sql
+scripts/ci/test-club-data-union-mtt-postgres.py
+scripts/qualification/fixtures/tournament-opening-blinds/clock-dependencies.sql
+supabase/accounting/weekly-v3/components/20260914131539_cash_commissions_account_for_every_contributor_once.sql
+supabase/migrations/20260909062236_terminal_tables_cannot_commit_live_occupancies.sql
+supabase/migrations/20261115001816_member_history_promo_allowance_as_of_send.sql

@@ -1,0 +1,9 @@
+{
+  "id": "a-lightning-game-shows-who-joined-first",
+  "rule": "A Lightning game shows who joined first",
+  "words": "it should show there name and avatar, and there should be list of who joined first last etc, so if they game breaks down to a regular game, the order is tracked and accurate.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-24",
+  "dateSource": "stated in the law",
+  "law": "tests/a-lightning-game-shows-who-joined-first.law.test.tsx"
+}

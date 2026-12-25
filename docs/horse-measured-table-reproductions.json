@@ -4,6 +4,33 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemClosingRaiseRange.json": {
+      "fit": "holdem-closing-raise",
+      "generator": "server/scripts/holdem-closing-raise-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (raisefold24, 2026-12-22), Chicago midnights",
+      "storedSha256": "3c60223a8c6c89e456ff968adc1c4664dea2e53d7781d16b44d5e0a73132d9b8",
+      "status": "reproduced",
+      "cells": 6,
+      "equal": 6,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "density by region of holdings (people's shown closing raises, each player once)",
+          "cells": 6,
+          "equal": 6,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22: every hand with a person pulled a second time with pull.sql as committed (1,189 hands) and refitted: the output file is identical; the Horse-only hands (last 8 days, used by the pooling tests only) were not pulled twice"
+    },
     "src/engine/HorseHoldemCashPreflopJamRanges.json": {
       "fit": "holdem-cash-preflop-jam-ranges",
       "generator": "scripts/ops/holdem-cash-preflop-jam-fit.mjs",
@@ -12,7 +39,7 @@
         "to": "2026-12-22T06:00:00.000Z"
       },
       "windowHow": "the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
-      "storedSha256": "2d64e9d97e3ed352605f59abc511cf4cb84d761483c757439c2e47cfad3db975",
+      "storedSha256": "93f4cbbd2df992974e1b100bc0af95584b93185ecf1c7c6a18ba6cb874276f3d",
       "status": "reproduced",
       "cells": 24,
       "equal": 24,
@@ -635,6 +662,32 @@
         }
       ]
     },
+    "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+      "fit": "omaha-river-who-continues-by-pot",
+      "generator": "server/scripts/omaha-river-who-continues-by-pot-fit.ts",
+      "window": {
+        "from": "2026-12-11T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit and before any option code (lane record riverbet31/BARS.md; the cells split by the half of the band are its amendment A2, before any window hand): the 14 Chicago days Dec 11 - Dec 24, all of it development data; reproduced with --reproduce on a second pull through horse-measured-table-pull.mjs (36,766 pulled rows, 26,802 PLO4 hands); the pools section is identical on both pulls",
+      "storedSha256": "ba5d6e37249c1785af6578761413230672094ce3cbde41028739522bc487a4dd",
+      "status": "reproduced",
+      "cells": 718,
+      "equal": 718,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 718,
+          "equal": 718,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
       "fit": "omaha-river-who-continues",
       "generator": "server/scripts/omaha-river-who-continues-fit.ts",
@@ -744,6 +797,22 @@
         }
       ],
       "note": "its window was found by search at hourly resolution (2026-11-30 02:00Z leaves all 75 cells equal; 01:00Z leaves 64)"
+    },
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts": {
+      "fit": "holdem-tournament-opener-rejam-rate",
+      "generator": "server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-23T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-short-handed-rejam, 53 day pages, Nov 1 00:00 to Dec 23 00:00 Chicago; lane spinsfix26 LOG 2026-12-22); the table's window field holds the same instants and its source field the counts (7,018 hands, 1,334 opportunities)",
+      "storedSha256": "6185d1b11a937f4055822e926a321f1f1ba3c718209c00597a7e781f28aac22d",
+      "status": "reproduced",
+      "cells": 26,
+      "equal": 26,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     },
     "src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts": {
       "fit": "holdem-tournament-reraised-opener-all-in",
@@ -874,6 +943,107 @@
         }
       ],
       "note": "2026-12-22 satshort24: the committed samples were built from 264 satellites and 27,052 hands read through the SQL connector, then rebuilt from a second pull of the whole window by the pull kind's own SQL (72 six-hour pages): both samples byte-identical, and the fit gives this table"
+    },
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json": {
+      "fit": "holdem-facing-bet-people-prior-recent",
+      "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",
+      "window": {
+        "from": "2026-12-07T06:00:00.000Z",
+        "to": "2026-12-21T18:00:00.000Z"
+      },
+      "windowHow": "declared before the fit (holdemfb24 LOG, 2026-12-21 12:04 PM Chicago): Dec 7 00:00 .. Dec 21 12:00 Chicago; fitted by horse-measured-table-refit.mjs --table holdem-facing-bet-people-prior-recent on that window (--each-person-once) and reproduced with --reproduce on a second run",
+      "storedSha256": "03bfb5698888bcabdce73776cf2bd16eca85721aab220e08453f3c09aefcf10b",
+      "status": "reproduced",
+      "cells": 258,
+      "equal": 258,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 258,
+          "equal": 258,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseAllInOrFoldRanges.data.ts": {
+      "fit": "all-in-or-fold-ranges",
+      "generator": "server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py",
+      "window": {
+        "from": "2026-11-06T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the generated header: every All-In-Or-Fold hand on file at 2026-12-22",
+      "storedSha256": "f997c74d053d0c4c567295b46cf6d1dbbdf7494389da4f3690e9b87a846601c5",
+      "status": "reproduced",
+      "cells": 504,
+      "equal": 504,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "first in",
+          "cells": 207,
+          "equal": 207,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "over one",
+          "cells": 243,
+          "equal": 243,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "over two or more",
+          "cells": 54,
+          "equal": 54,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22 aof24: built from the whole window read through the SQL connector; the pull kind's own SQL returned the same rows for one full hour of play (2,214 hands of 2026-12-21, 0 differences), and the fit run twice on the pages gives this table"
+    },
+    "src/engine/HorseHoldemTournamentAllInFourBetRange.json": {
+      "fit": "holdem-tournament-all-in-four-bet-range",
+      "generator": "scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago; lane nlh32 LOG 2026-12-25); the table's source field holds the first and last hand read and the counts (70,781 hands, 42 people's all-in 4-bets at the node, 22 shown from 14 people)",
+      "storedSha256": "d31eb6c48cbe65065cbb29cef044674a6d5970ed3f8acc98893401b9285275c0",
+      "status": "reproduced",
+      "cells": 3,
+      "equal": 3,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json": {
+      "fit": "holdem-tournament-raise-defence-people-priors",
+      "generator": "scripts/ops/holdem-tournament-raise-defence-people-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago: the pages of lane nlh32, re-read by lane jamrole36 2026-12-25); the table's source field holds the first and last hand read and the counts (44,943 tournament hands, 52,250 answers by people, 407,946 by the Horses beside them)",
+      "storedSha256": "cc1f115083f14677e17767b309a3833a26daa060238b7a7c034e27f92847544b",
+      "status": "reproduced",
+      "cells": 103,
+      "equal": 103,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

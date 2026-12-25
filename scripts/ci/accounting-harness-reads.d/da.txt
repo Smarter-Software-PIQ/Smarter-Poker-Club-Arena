@@ -1,0 +1,12 @@
+scripts/ci/fixtures/club-promo-journal-seed.sql
+scripts/ci/fixtures/existing-transfer-discharge/original-clawback-guards.json
+scripts/ci/fixtures/original69-nonpaying-probe/scope.json
+scripts/ci/fixtures/weekly-fee-preparation/original-owners.json
+scripts/ci/probes/f06-shared-hand-lane/retained_mtt_qualification.py
+scripts/ci/satellite_bubble_handoff.py
+scripts/qualification/fixtures/tournament-finish-storm/known-closure.json
+supabase/migrations/20261004221303_union_risk_uses_player_keyed_chip_flow_indexes.sql
+supabase/migrations/20261010215645_agent_wallet_changes_emit_private_roster_signals.sql
+supabase/migrations/20261114161610_a_guarantee_moves_no_chips_until_every_entry_window_closes.sql
+tests/fixtures/dual-eco/regression.sql
+tests/fixtures/rabbit-hunt-enhancements/assertions.sql

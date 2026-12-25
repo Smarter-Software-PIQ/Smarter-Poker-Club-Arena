@@ -358,10 +358,62 @@
   inset: 0;
   z-index: 5;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
   background: rgb(2 4 7 / 88%);
+}
+
+/* The friend transfer, in the Cashier's own field wells and keys. */
+[data-cashier-dialog-frame] .diamond-wallet-transfer,
+[data-cashier-action-form] .diamond-wallet-transfer {
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+:is([data-cashier-dialog-frame], [data-cashier-action-form])
+  .diamond-wallet-transfer
+  :is(form, label) {
+  gap: 8px;
+  font-size: 15px;
+}
+
+:is([data-cashier-dialog-frame], [data-cashier-action-form]) .diamond-wallet-transfer p {
+  font-size: 14px;
+}
+
+:is([data-cashier-dialog-frame], [data-cashier-action-form]) .diamond-wallet-transfer input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 10px !important;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  box-shadow: none !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
+}
+
+:is([data-cashier-dialog-frame], [data-cashier-action-form]) .diamond-wallet-transfer button,
+[role='dialog']
+  :is([data-cashier-dialog-frame], [data-cashier-action-form])
+  .diamond-wallet-transfer
+  button:not(.promo-chip-rules button) {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 4px solid transparent !important;
+  border-image: url('../lobby/console-art/chrome-stat.webp') 11 / 5px stretch !important;
+  background: #081625 !important;
+  color: #dce5ef !important;
+  -webkit-text-fill-color: currentcolor;
+  font:
+    700 15px/1.15 'Rajdhani',
+    'Roboto Condensed',
+    sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
 }

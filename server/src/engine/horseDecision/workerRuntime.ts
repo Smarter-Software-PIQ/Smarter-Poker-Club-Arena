@@ -18,7 +18,11 @@ import {
   omahaBetReadLongBuilder,
   type OmahaBetReadLifetimeGame,
 } from '../HorseOmahaBetRead.js';
-import { holdemBetReadLearn, holdemBetReadLongBuilder } from '../HorseHoldemBetRead.js';
+import {
+  holdemBetReadEveryHandGivenUp,
+  holdemBetReadLearn,
+  holdemBetReadLongBuilder,
+} from '../HorseHoldemBetRead.js';
 import {
   opponentRecordWindowOf,
   ownRecordRowOf,
@@ -934,6 +938,9 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
     const t = (a as { timestamp?: unknown })?.timestamp;
     if (typeof t === 'number' && Number.isFinite(t) && t > holdemHandAtMs) holdemHandAtMs = t;
   }
+  // opponentMemoryCountsEveryHand: a hand its boot layer held that is told to this worker again leaves the layer
+  // (HorseHoldemBetRead "ONE IDENTITY OF A LEARNED HAND"); counted, so the floor shows how often it happens.
+  const everyHandGivenUp0 = holdemBetReadEveryHandGivenUp();
   holdemBetReadLearn(
     {
       handKey: request.handKey,
@@ -959,6 +966,8 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
         }
       : undefined
   );
+  if (holdemBetReadEveryHandGivenUp() !== everyHandGivenUp0)
+    noteFire('opponent_memory_every_hand_told_again');
 }
 
 /**
@@ -3224,6 +3233,13 @@ export class HorseDecisionWorkerRuntime {
       Object.entries(tournament.bountyByUser).some(
         ([userId, bounty]) => userId.length === 0 || !nonNegative(bounty)
       ) ||
+      (tournament.bountyByUserAfterKnockouts !== undefined &&
+        (!tournament.bountyByUserAfterKnockouts ||
+          typeof tournament.bountyByUserAfterKnockouts !== 'object' ||
+          Array.isArray(tournament.bountyByUserAfterKnockouts) ||
+          Object.entries(tournament.bountyByUserAfterKnockouts).some(
+            ([userId, bounty]) => userId.length === 0 || !nonNegative(bounty)
+          ))) ||
       !nonNegative(tournament.bountyFactor) ||
       !nonNegative(tournament.mysteryChestsLeft) ||
       !nonNegative(tournament.mysteryMeanCents) ||
@@ -4690,6 +4706,8 @@ export class HorseDecisionWorkerRuntime {
         this.deps.noteFeature('observer_memory_fell_in_view');
       if (memoryFindings.includes('observer_memory_not_own_view'))
         this.deps.noteFeature('observer_memory_not_own_view');
+      if (memoryFindings.includes('observer_memory_no_count'))
+        this.deps.noteFeature('observer_memory_no_count');
       const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),
@@ -4701,6 +4719,8 @@ export class HorseDecisionWorkerRuntime {
         observerView,
         governorScale,
         computeMs,
+        // THE DRAW SEED (2026-12-25, replay35): record only, the value this decision's stream was restored to above.
+        rngSeed: rngBefore,
       });
       // Reserve before promising issuance. The synchronous lane cannot run a
       // commit until send returns; a failed send relinquishes only this reservation.
@@ -6311,6 +6331,8 @@ export class HorseDecisionWorkerRuntime {
         // were stored on 710 decisions Dec 20-22).
         opponentRecords: retained.opponentRecords,
         observerView: retained.observerView,
+        // THE DRAW SEED (2026-12-25, replay35): record only; the second look ran on the fast look's own value.
+        rngSeed: request.rngBefore,
       });
       this.send({
         type: 'DEEP_RESULT',

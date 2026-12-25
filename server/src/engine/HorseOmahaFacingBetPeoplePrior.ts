@@ -655,3 +655,40 @@ export function omahaRiverOnlyPeoplePriorActs(
 ): boolean {
   return String(stage) === 'river' && !omahaRiverBettorRaisedEarlier(history);
 }
+
+/**
+ * omahaPeoplePriorTurnCallIsPricedOverTwoStreets (default OFF; PLO lead-25 worker plo28, 2026-12-24): the one spot
+ * its two-street price reads. A heads-up TURN decision facing a bet or a raise whose call leaves chips behind (not
+ * final): there is a river bet to face, so the call's showdown equity is not what it earns. Measured on the live
+ * record of the people-measured share (Dec 14-24 2026, hands with a person): the 34 turn calls that share added
+ * realised -29.5 +/- 10.6 bb each with all-in luck removed while the call itself priced break-even on known cards
+ * (equity .342 against a price of .303); 14 of the 34 folded the river. The river, a final call and a pot with a
+ * caller, an all-in player or a player still to act are not this spot. Public shape only: no card, no identity.
+ */
+export function omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot: {
+  street: string;
+  final: boolean;
+  callers: number;
+  allIns: number;
+  behind: number;
+}): boolean {
+  return (
+    spot.street === 'turn' &&
+    spot.final !== true &&
+    spot.callers === 0 &&
+    spot.allIns === 0 &&
+    spot.behind === 0
+  );
+}
+
+/**
+ * omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default OFF; PLO lead-25 worker plo28, 2026-12-24): whether the
+ * bettor's OWN record carries a turn call the people-measured share adds. The share blends the pooled people cell with
+ * his shown bets of this street, size and line at OMAHA_PEOPLE_PRIOR_RECORD_BETS pseudo-bets; from that many shown bets
+ * on, his own bets outweigh the pool. Under it the added call rests on the pool alone, and on the known-card control
+ * (Horse-only hands, Dec 16-22 2026) such added turn calls held equity .294 against a price of .311 and realised
+ * -23.4 +/- 8.0 bb each (n 105). A count of his own public shown bets: the same for every bettor, no identity.
+ */
+export function omahaPeoplePriorTurnAddIsCarriedByHisRecord(shown: number): boolean {
+  return Number.isFinite(shown) && shown >= OMAHA_PEOPLE_PRIOR_RECORD_BETS;
+}

@@ -1,0 +1,9 @@
+scripts/ci/fixtures/hand-submission-retention-disposal/sp_prune_hand_history_before.sql
+scripts/ci/fixtures/private-record-gateway-access-proof.sql
+scripts/ci/fixtures/weekly-linked-window-proof/kind-after.txt
+scripts/ci/test-lightning-funded-population.py
+supabase/components/direct-operational-source-legacy-envelope.sql
+supabase/migrations/20261221163822_bankroll_challenge_vip_promo_1500_and_bubbaflex.sql
+tests/fixtures/club-data-player-totals/setup.sql
+tests/fixtures/club-data-report-db/history-scenario.sql
+tests/fixtures/ledger-invariant/stores-bootstrap.sql

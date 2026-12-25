@@ -1,0 +1,13 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemThinViewBandReadsThePlatformRecord (do not edit by hand)",
+  "option": "holdemThinViewBandReadsThePlatformRecord",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "none_declared",
+    "keys": [],
+    "prefixes": [],
+    "unlessOn": [],
+    "reason": "an input option: its per-decision receipts (thin_view_band_read, thin_view_band_read_moved) are decision-record rule receipts; the read changes a band the equity estimate samples from, never an action by itself"
+  }
+}

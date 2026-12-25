@@ -16,6 +16,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { signUpDialog } from '../components/tournament/signUpDialog';
+import { preloadSignUpArtwork } from '../components/tournament/signUpArtwork';
 import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
 import { formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 import { useToast } from '../components/common/Toast';
@@ -147,6 +148,8 @@ export function useTournamentRegistration(onHold?: () => void) {
       if (registeringRef.current) return;
       registeringRef.current = true;
       const signal = promptOwner.current?.signal;
+      // Beside the reads below, so the card opens with its picture in place.
+      if (!t.startsWhenFull) preloadSignUpArtwork(t.artworkTournament);
 
       if (getEntryFreeze().frozen) {
         const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);

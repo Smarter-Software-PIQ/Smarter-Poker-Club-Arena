@@ -131,6 +131,21 @@ function assertSealedWheel(receipt: WheelSpinResult): void {
     fail();
 }
 
+/** A chip prize worth less than one cent, which its sealed rounding draw made nothing:
+ * half of a one-diamond spin is half a cent, paid as 0.01 or as 0. It is a real answer
+ * (one was dealt on 2026-12-21), not a broken one. No larger prize may be nothing. */
+function paidUnderACent(receipt: WheelSpinResult): boolean {
+  const { kind, amount, value_chips, multiplier } = receipt.outcome;
+  return (
+    kind === 'chips' &&
+    amount === 0 &&
+    value_chips === 0 &&
+    typeof multiplier === 'number' &&
+    multiplier > 0 &&
+    ((receipt.entry_value_diamonds ?? Infinity) * multiplier * 100) / receipt.diamonds_per_chip < 1
+  );
+}
+
 /** A reveal must never invent a missing game, secondary result, or funded award. */
 export function assertWheelAward(receipt: WheelSpinResult): void {
   const { outcome, bonus, secondary } = receipt;
@@ -241,7 +256,9 @@ export function assertWheelAward(receipt: WheelSpinResult): void {
           s.multiplier === outcome.multiplier
       ) ||
       outcome.kind === 'nothing' ||
-      (!['bonus', 'upgrade'].includes(outcome.kind) && outcome.amount <= 0)
+      (!['bonus', 'upgrade'].includes(outcome.kind) &&
+        outcome.amount <= 0 &&
+        !paidUnderACent(receipt))
     )
       fail();
   }

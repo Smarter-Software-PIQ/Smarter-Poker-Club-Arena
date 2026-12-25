@@ -1,0 +1,7 @@
+scripts/ci/fixtures/accounting-migration-admission/qualify.py
+scripts/ci/fixtures/existing-transfer-discharge/original-ledger-invoice.sql
+scripts/ci/fixtures/f06-movement-admission/g8-generation-dependency-functions-1234.json
+scripts/ci/fixtures/spin-owner-command/current-financial-owners.json
+supabase/migrations/20260921202834_diamond_spins_daily_settlement_burns_twenty_percent_of_a_pro.sql
+supabase/migrations/20260927221452_journaled_model_finish_and_claim_are_engine_only.sql
+tests/sql/run-diamond-cross-format-conservation.py

@@ -45,6 +45,7 @@ import {
   clubBankRecipientWallets,
   type ClubBankRecipientWallet,
 } from '../wallet/cashierModes';
+import { sendKindLine } from '../wallet/sendKind';
 import { normaliseRole } from '../../types/clubRoles';
 import {
   assertChipAmount,
@@ -549,6 +550,10 @@ function TransferForm({
       ? previewDestination !== 'player_wallet'
       : source === previewDestination || source === 'promo_wallet');
   const destinationLabel = SEND_DESTINATION_LABELS[previewDestination];
+  const sendKind =
+    selectedRecipientData && senderKnown && !invalidSelf
+      ? sendKindLine({ source, destination: previewDestination, toSelf: self })
+      : null;
   // Every wallet the recipient holds, with its current balance, from the same
   // cashier read the Send Out screen uses (Dan 2026-10-15: "AND IT SHOULD HAVE
   // THERE CURRENT CHIP BALANCES AS WELL").
@@ -1013,6 +1018,11 @@ function TransferForm({
                 Max
               </button>
             </div>
+            {sendKind && (
+              <span className="form-label" data-testid="send-kind">
+                {sendKind}
+              </span>
+            )}
           </div>
 
           {/* Preview */}
@@ -1052,7 +1062,11 @@ function TransferForm({
               placeholder="E.G., Weekly Allocation, Player Funding..."
             />
           </div>
+        </div>
 
+        {/* Held under the scrolling form: a refusal or a receipt is read beside the
+            button that caused it, on any screen height (2026-12-24). */}
+        <div className="chip-transfer-foot">
           {/* Messages */}
           {error && <div className="message error">{error}</div>}
           {success && <div className="message success">{success}</div>}

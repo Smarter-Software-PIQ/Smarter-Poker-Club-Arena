@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { cssDecls, cssRules } from '../helpers/cssDecls';
 
 /**
  * The Cashier's Send Out / Send Ticket amount field is a transparent input on
@@ -9,25 +10,46 @@ import { describe, expect, it } from 'vitest';
  * its text stays where the plate paints it.
  */
 const css = readFileSync('src/pages/CashierTradePage.module.css', 'utf8');
+const FIELDS = ['.console input.entryInput', '.console select.entrySelect'];
 
-function block(selector: string): string {
-  const start = css.indexOf(`${selector} {`);
-  expect(start, `${selector} must exist`).toBeGreaterThanOrEqual(0);
-  return css.slice(start, css.indexOf('}', start));
-}
-
+/* PARSED, NOT SEARCHED (2026-12-24): this read the first rule with the name and
+   never the ones after it, which included the rule the live dress uses. */
 describe('the Cashier amount field is a 44px touch target', () => {
-  it('the field and its select keep a 44px minimum height on the plate', () => {
-    const field = block('.console input.entryInput,\n.console select.entrySelect');
-    expect(field).toMatch(/\n\s*min-height:\s*44px;/);
-    expect(field).not.toMatch(/\n\s*min-height:\s*0;/);
+  it.each(FIELDS)('%s keeps a 44px minimum height on every screen', (field) => {
+    expect(cssDecls(css, field)['min-height']).toBe('44px');
+  });
+
+  it('the live #SmarterDesign dress keeps it too', () => {
+    const live = cssDecls(
+      css,
+      '.console:global(.sc--sd) .entryRow :is(input.entryInput, select.entrySelect, select.walletSelect)'
+    );
+    expect(live['min-height']).toBe('44px');
+  });
+
+  it('no rule in any media block shrinks it', () => {
+    const rules = cssRules(
+      css,
+      (s) => /\.(entryInput|entrySelect)\b[^ ]*$/.test(s) || /\.entryInput,/.test(s)
+    );
+    expect(rules.length).toBeGreaterThan(2);
+    for (const { decls, media, selectors } of rules)
+      for (const prop of ['min-height', 'max-height', 'height']) {
+        const px = /^([\d.]+)(px)?$/.exec(decls[prop] ?? '');
+        if (px)
+          expect(
+            Number(px[1]),
+            `${media.join()} ${selectors.join()} ${prop}`
+          ).toBeGreaterThanOrEqual(44);
+      }
   });
 
   it('the plate still centres the field, so the taller target paints nothing new', () => {
-    const plate = css.match(/\.console \.entryRowPlate \{\s*display: flex;\s*align-items: center;/);
-    expect(plate).not.toBeNull();
-    const field = block('.console input.entryInput,\n.console select.entrySelect');
-    expect(field).toMatch(/background:\s*transparent !important;/);
-    expect(field).toMatch(/border:\s*0 !important;/);
+    expect(cssDecls(css, '.console .entryRowPlate')).toMatchObject({
+      display: 'flex',
+      'align-items': 'center',
+    });
+    for (const field of FIELDS)
+      expect(cssDecls(css, field)).toMatchObject({ background: 'transparent', border: '0' });
   });
 });

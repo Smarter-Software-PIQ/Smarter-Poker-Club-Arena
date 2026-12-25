@@ -29,6 +29,8 @@ import { gzipSync } from 'node:zlib';
 import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
 import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
+import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-range-fit.mjs';
+import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -233,6 +235,25 @@ export async function loadTableFile(file, scratchDir) {
 }
 
 // --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemClosingRaiseRange.json: the density of each region, its error with a player as one observation. */
+export function closingRaiseCells(m) {
+  const { players, topPlayerShare, raises } = m.fit;
+  return Object.fromEntries(
+    m.density.map((value, i) => [
+      m.regions.names[i],
+      {
+        value,
+        n: raises,
+        players,
+        se: m.densitySE[i],
+        unit: 'person',
+        topShare: topPlayerShare,
+        dominated: topPlayerShare > ONE_PLAYER_SHARE_MAX,
+      },
+    ])
+  );
+}
+
 /** HorseHoldemTournamentShortStackReshoveOverCalls.data.ts as one number per cell: a fold / call / realisation rate
  *  (count: its events or calls), a range's share of each hand class (count: the cell's hands), and each multiway
  *  share (computed: count 1). */
@@ -568,6 +589,48 @@ const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
  * dominated, unit } }; rowAdapter: a drift-lib adapter whose answers give the per-person error directly.
  */
 export const MEASURED_TABLE_FITS = Object.freeze({
+  'all-in-or-fold-ranges': {
+    table: 'src/engine/HorseAllInOrFoldRanges.data.ts',
+    kind: 'nlh-all-in-or-fold',
+    unit: 'person (each player once in a cell)',
+    generator: 'server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-06T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'the generated header: every All-In-Or-Fold hand on file at 2026-12-22 (lane aof24)',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py',
+          '--pages',
+          ctx.pages,
+          '--out',
+          join(ctx.work, 'out.data.ts'),
+          '--nodes',
+          join(ctx.work, 'nodes.txt'),
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) => allInOrFoldCells(m),
+    // a cell is the share of all hands that go all in there: the error of a share over its players
+    recent: (ctx, refit, cells) =>
+      Object.fromEntries(
+        Object.entries(cells).map(([k, c]) => [
+          k,
+          {
+            n: c.n,
+            players: c.players,
+            value: c.value,
+            se: Math.sqrt(Math.max(0.01, c.value * (1 - c.value)) / Math.max(1, c.n)),
+            unit: 'person',
+          },
+        ])
+      ),
+  },
   'holdem-facing-bet-people-prior': {
     table: 'src/engine/HorseHoldemFacingBetPeoplePriorTables.json',
     kind: 'nlh-shown',
@@ -597,6 +660,42 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => notTopOfRegions(t.cells),
     rowAdapter: 'holdem-facing-bet-people-prior',
+  },
+  // holdemfb24 (2026-12-21): the ROLLING refit of the table above, each person counted once, read by the default-off
+  // holdemRiverFacingBetPriorIsRecentPeopleMeasured. Its window is the 14 days before the fit (never a fixed window
+  // that straddles a change): the next refit is `--table holdem-facing-bet-people-prior-recent --rolling-days 14`, the
+  // table copied into server/src/engine, its reproduction recorded, and a PR. originalWindow = THIS build's window.
+  'holdem-facing-bet-people-prior-recent': {
+    table: 'src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+    rollingDays: 14,
+    originalWindow: {
+      from: '2026-12-07T06:00:00Z',
+      to: '2026-12-21T18:00:00Z',
+      how: 'declared before the fit (holdemfb24 LOG, 2026-12-21 12:04 PM Chicago): the 14.5 days to the pull, Dec 7 00:00 .. Dec 21 12:00 Chicago; the table source.from / source.to are the first and last hand read inside it',
+    },
+    prepare: (ctx) => {
+      mkdirSync(join(ctx.work, 'in'), { recursive: true });
+      writeFileSync(join(ctx.work, 'in', 'pages.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages)));
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--each-person-once',
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => notTopOfRegions(t.cells),
+    rowAdapter: 'holdem-facing-bet-people-prior-recent',
   },
   'holdem-people-river-fold': {
     table: 'src/engine/HorseHoldemPeopleRiverFoldTables.json',
@@ -705,6 +804,37 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => leafCells(m.HOLDEM_TOURNAMENT_RAISE_DEFENCE_PRIORS, ['p']),
     recent: (ctx, refit, cells) => byHand(cells),
   },
+  // jamrole36 (2026-12-25): the raise-defence priors measured on PEOPLE only (the stored priors above are about nine
+  // parts in ten Horse play); the Horses at the same tables are counted beside each cell and never mixed in. No option
+  // reads it yet (docs/horse-root-causes.d/a-pooled-fit-priced-people-with-the-horses-own-play.md).
+  'holdem-tournament-raise-defence-people-priors': {
+    table: 'src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-raise-defence-people-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: 'the window the table was pulled on (Nov 7 00:00 to Dec 24 end, Chicago; 192 six-hour pages of kind nlh-shown, the pages of lane nlh32, LOG 2026-12-25); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-raise-defence-people-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => raiseDefencePeopleCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',
     kind: 'nlh-cash-horse-cards',
@@ -732,6 +862,37 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => fourBetRangeCells(t),
     recent: (ctx, refit, cells) => byHand(cells),
+  },
+  // nlh32 (2026-12-25): what a person's all-in 4-bet holds at 25 to 40 big blinds in hold'em tournaments, shown hands
+  // only (the money went in preflop); read by the default-off
+  // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange. A Horse's 4-bet is counted and never read.
+  'holdem-tournament-all-in-four-bet-range': {
+    table: 'src/engine/HorseHoldemTournamentAllInFourBetRange.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: 'the window the table was pulled on (Nov 7 00:00 to Dec 24 end, Chicago; lane nlh32 LOG 2026-12-25, 192 six-hour pages of kind nlh-shown); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => allInFourBetRangeCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
   },
   'omaha-defend-prior': {
     table: 'src/engine/HorseOmahaDefendPrior.data.ts',
@@ -1142,6 +1303,44 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     notReproduced:
       'straddle (the row of a straddling hand inside the band) is measured by a replay of the built code (the lane\u2019s defend-v2 straddle.py), not by this fit; the refit carries cells and record only',
   },
+  'holdem-tournament-opener-rejam-rate': {
+    table: 'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',
+    kind: 'nlh-short-handed-rejam',
+    unit: 'person',
+    generator: 'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-01T05:00:00Z',
+      to: '2026-12-23T06:00:00Z',
+      how: "the window the table was pulled on (Nov 1 00:00 to Dec 22 end, Chicago; lane spinsfix26 LOG); the table's window field holds the same two instants and its source field the first and last hand read",
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-tournament-opener-rejam-rate-fit/fit.py',
+          '--pages',
+          ctx.pages,
+          '--from',
+          ctx.from,
+          '--to',
+          ctx.to,
+          '--out',
+          join(ctx.work, 'out.data.ts'),
+        ],
+      },
+    ],
+    output: 'out.data.ts',
+    cells: (m) =>
+      Object.fromEntries(
+        Object.entries(m.OPENER_REJAM_RATE_DATA?.cells ?? {}).map(([k, c]) => [
+          `cells:${k}`,
+          { value: c.rate, n: c.n },
+        ])
+      ),
+    recent: (ctx, refit, cells) =>
+      byPersonInTable(cells, refit.OPENER_REJAM_RATE_DATA, (t) => t.se),
+  },
   'holdem-cash-preflop-jam-ranges': {
     table: 'src/engine/HorseHoldemCashPreflopJamRanges.json',
     kind: 'nlh-cash-preflop',
@@ -1241,6 +1440,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-closing-raise': {
+    table: 'src/engine/HorseHoldemClosingRaiseRange.json',
+    kind: 'nlh-closing-raise',
+    unit: 'person (the region of holdings shown for the raise: each player once)',
+    generator: 'server/scripts/holdem-closing-raise-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-01T05:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared by the fit (raisefold24, 2026-12-22): Nov 1 00:00 to Dec 22 00:00 Chicago; hands without a person exist only for the last 8 days of it',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-closing-raise-fit/fit.py',
+          ctx.pages,
+          join(ctx.work, 'out.json'),
+        ],
+      },
+    ],
+    output: 'out.json',
+    cells: (m) => closingRaiseCells(m),
+    recent: (ctx, refit) => closingRaiseCells(refit),
   },
   'holdem-tournament-reraised-opener-all-in': {
     table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts',
@@ -1347,6 +1571,38 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     steps: (ctx) => [
       nodeTsx([
         'scripts/omaha-river-who-continues-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => whoContinuesCells(t),
+    recent: (ctx, refit, cells) => byHand(cells),
+  },
+  // riverbet31 (2026-12-25): the successor table of the one above, PLO4 hands only and with the pot at the decision
+  // in big blinds as a cell dimension (the first table's grade failed on three games in one table and on no pot size),
+  // read by the default-off omahaRiverOpeningBetIsPricedOnWhoContinuesByPot. ROLLING: the next refit is this fit on the
+  // newest two weeks (hand_history keeps Horse-only hands about 14 days).
+  'omaha-river-who-continues-by-pot': {
+    table: 'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
+    kind: 'plo-river-openings',
+    unit: 'hand',
+    generator: 'server/scripts/omaha-river-who-continues-by-pot-fit.ts',
+    originalWindow: {
+      from: '2026-12-11T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: "declared in the option's bars before the fit and before any option code (lane record riverbet31/BARS.md): the 14 Chicago days Dec 11 - Dec 24, all of it development data; the table's fitWindow records it",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-river-who-continues-by-pot-fit.ts',
         '--out',
         join(ctx.work, 'out.json'),
         '--version',
@@ -1478,6 +1734,34 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       ),
   },
 });
+
+/** The cells of HorseAllInOrFoldRanges.data.ts: the share of all hands that go all in from each place. */
+export function allInOrFoldCells(m) {
+  const combos = Array.from({ length: 169 }, (_, i) => {
+    const [r, c] = [Math.floor(i / 13), i % 13];
+    return r === c ? 6 : r < c ? 4 : 12;
+  });
+  const out = {};
+  for (const [name, bytes, key] of [
+    ['first', m.ALL_IN_OR_FOLD_FIRST_IN, 'firstIn'],
+    ['one', m.ALL_IN_OR_FOLD_ANSWER_ONE, 'answerOne'],
+    ['two', m.ALL_IN_OR_FOLD_ANSWER_TWO, 'answerTwo'],
+  ]) {
+    const buf = Buffer.from(bytes, 'base64');
+    for (let c = 0; c < buf.length / 169; c++) {
+      let sum = 0;
+      for (let k = 0; k < 169; k++) sum += (buf[c * 169 + k] / 250) * combos[k];
+      const n = m.ALL_IN_OR_FOLD_CELL_DECISIONS[key][c];
+      if (n > 0)
+        out[`${name}:${c}`] = {
+          value: sum / 1326,
+          n,
+          players: m.ALL_IN_OR_FOLD_CELL_COUNTS[key][c],
+        };
+    }
+  }
+  return out;
+}
 
 /** The cells of HorseSatelliteSeatPrice.data.ts: the seat curve's four numbers and the 36 answer shares. */
 export function satelliteSeatPriceCells(m) {

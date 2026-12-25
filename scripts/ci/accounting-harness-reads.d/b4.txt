@@ -1,0 +1,6 @@
+scripts/ci/fixtures/phase-three-current-thaw-authority.sql
+scripts/qualification/lightning-rejoin/behavior.sql
+supabase/components/spin-history-retention.sql
+supabase/migrations/20261007040648_solver_platform_ids_validate_uuid_shape.sql
+supabase/migrations/20261116195435_pko_predecessor_evidence_is_read_in_one_bounded_joined_query.sql
+tests/fixtures/ledger-invariant/cashout-regression.sql

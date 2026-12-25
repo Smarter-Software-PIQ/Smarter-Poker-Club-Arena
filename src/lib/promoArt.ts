@@ -25,6 +25,16 @@ export const PROMO_BANNERS = [
 ] as const;
 export type PromoBanner = (typeof PROMO_BANNERS)[number];
 
+/** Paintings for the page's own doors. Not in PROMO_BANNERS: the server names
+ *  the banners an operator may pick for a promo, and these are not among them. */
+export type PromoDoorBanner =
+  | 'club-trivia'
+  | 'daily-challenges'
+  | 'bankroll-challenge'
+  | 'achievements'
+  | 'leaderboards'
+  | 'micro-tasks';
+
 export const PROMO_ICONS = [
   'first-deposit',
   'daily-bonus',
@@ -43,10 +53,19 @@ export type PromoEmblem = (typeof PROMO_EMBLEMS)[number];
 const VERSION = 'v1';
 const file = (name: string) => mediaUrl(`assets/promotions/${name}-${VERSION}.webp`);
 
-export const promoBannerUrl = (key: PromoBanner) =>
+export const promoBannerUrl = (key: PromoBanner | PromoDoorBanner) =>
   file(key === 'header' ? 'promo-header-hero' : `promo-banner-${key}`);
 export const promoIconUrl = (key: PromoIcon) => file(`promo-icon-${key}`);
 export const promoEmblemUrl = (key: PromoEmblem) => file(`promo-emblem-${key}`);
+
+/** A picture that will not load shows the club's own art, never a broken image. */
+export function showFallbackArt(event: { currentTarget: HTMLImageElement }) {
+  const img = event.currentTarget;
+  if (img.dataset.fallback === 'true') return;
+  img.dataset.fallback = 'true';
+  img.removeAttribute('srcset');
+  img.src = promoBannerUrl('fallback');
+}
 
 /** A Free Buy wears the banner of its time of day; any other free event the ticket fan. */
 export function freeBuyBanner(name: string | null | undefined): PromoBanner {

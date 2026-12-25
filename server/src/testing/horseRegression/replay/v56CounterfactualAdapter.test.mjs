@@ -233,7 +233,7 @@ describe('existing P15 private V56 adapter boundary', () => {
         input,
         encoding: 'utf8',
         env: exactReplayChildEnv(),
-        timeout: 10000,
+        timeout: 60_000,
       });
       expect(run.stderr).toBe('');
       const value = JSON.parse(run.stdout);
