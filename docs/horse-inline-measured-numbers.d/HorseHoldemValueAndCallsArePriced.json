@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseHoldemValueAndCallsArePriced.ts",
+  "measured": {
+    "HOLDEM_PRICED_REFERENCE_PRICE": {
+      "whose": "horses",
+      "measures": "Mean price (wager / (pot + wager)) of the Horses' postflop bets in Auditor D's slice"
+    }
+  },
+  "assumed": {
+    "HOLDEM_PRICED_REALIZATION_OOP": "The audit's stated realization out of position on the flop and turn (1 in position and on the river)."
+  },
+  "rules": {
+    "HOLDEM_PRICED_FOLD_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

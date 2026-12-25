@@ -1,0 +1,45 @@
+{
+  "source": "src/engine/HorseMind.ts",
+  "measured": {
+    "BREAK_EVEN_FOLD_CURVE": {
+      "whose": "pooled",
+      "measures": "its size, measured on the accepted hands of the read calibration (2026-07-22 .. 2026-11-07, every seat pooled, no labels)",
+      "populations": "untested"
+    },
+    "HUD_EV_FOLD_CALIBRATION": {
+      "whose": "pooled",
+      "measures": "OPPONENT HUD, MEASURED 2026-11-21 (lane OPPONENT-HUD-2, CRITERIA-OPPONENT-HUD-2-MEASURED sha 3cba1dd5)",
+      "populations": "untested"
+    },
+    "OMAHA_EV_FOLD_MODEL": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    },
+    "OMAHA_EV_FOLD_MODEL_HEADS_UP": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "RESPONSE_READ_PRIOR": {
+      "whose": "pooled",
+      "measures": "share of river bets folded to and of flop c-bets folded to, per card family, every player counted together",
+      "options": ["readShrinkResponse"],
+      "populations": "refuted"
+    },
+    "SCOPED_SHRINK_PRIOR": {
+      "whose": "pooled",
+      "measures": "VPIP, raise, fold, c-bet fold, 4-bet fold, river fold and aggression rates per card family and table size, every player counted together",
+      "options": ["readScopedShrink"],
+      "populations": "refuted"
+    }
+  },
+  "assumed": {
+    "V83_VALUE_SHARE": "V83. share of those shown as a strong hand at which aggression is value."
+  },
+  "rules": {
+    "BREAK_EVEN_MOD_MAX": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "BREAK_EVEN_REFERENCE_MOD": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "BREAK_EVEN_REFERENCE_SIZE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
+    "measuredReRaise": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaMathCoreWire.ts",
+  "rules": {
+    "BAND_REP": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

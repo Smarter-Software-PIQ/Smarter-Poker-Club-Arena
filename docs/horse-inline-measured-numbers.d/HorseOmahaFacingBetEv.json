@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetEv.ts",
+  "measured": {
+    "OMAHA_EV_PRIOR_BLUFF": {
+      "whose": "people",
+      "measures": "POPULATION PRIOR for the share of a bet that is not value (river"
+    }
+  },
+  "assumed": {
+    "OMAHA_EV_ALL_IN_SHARE": "a rate about how players act that a decision reads, with no measurement on record",
+    "OMAHA_EV_BEHIND_SHARE": "a rate about how players act that a decision reads, with no measurement on record",
+    "OMAHA_EV_CALLER_SHARE": "The field. a caller of this bet, an earlier all-in, a player still to act (who continues with this share).",
+    "OMAHA_EV_VALUE_SHARE": "VALUE REGION: the share of all holdings (strongest first) the bettor bets for value at this size"
+  }
+}

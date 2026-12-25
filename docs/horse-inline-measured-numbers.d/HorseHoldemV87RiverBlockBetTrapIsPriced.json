@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemV87RiverBlockBetTrapIsPriced.ts",
+  "assumed": {
+    "V87_BLOCK_BET_BASE_RAISE_RATE": "Baseline river raise rate facing a 0.30x pot block bet with stack leverage behind."
+  }
+}

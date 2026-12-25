@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseHoldemFirstInShortStackPrice.ts",
+  "rules": {
+    "FIRST_IN_NEAR_MONEY_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "FIRST_IN_SHOVE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "source": "src/engine/HorseOmahaStrongHandCheck.ts",
+  "measured": {
+    "OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    },
+    "OMAHA_STRONG_HAND_CHECK_FOLD_PRIOR_OPPS": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    },
+    "OMAHA_STRONG_HAND_CHECK_STAB_SIZE_PRIOR_STABS": {
+      "whose": "pooled",
+      "measures": "HIS STAB SIZE (STAB-DEFENCE-3 2026-11-20; VERIFIER V47)",
+      "populations": "untested"
+    },
+    "OMAHA_STRONG_HAND_CHECK_STAB_SIZE_TABLE": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    },
+    "OMAHA_STRONG_HAND_CHECK_TURN_RESPONSE": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  }
+}

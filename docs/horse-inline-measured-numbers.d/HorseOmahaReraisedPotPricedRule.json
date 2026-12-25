@@ -1,0 +1,17 @@
+{
+  "source": "src/engine/HorseOmahaReraisedPotPricedRule.ts",
+  "measured": {
+    "RERAISED_POT_PEOPLE_PRIOR": {
+      "whose": "people",
+      "measures": "THE PEOPLE PRIOR of omahaReraisedPotFoldReraiseIsPriced (lead-8 lane preflop, 2026-11-27; owner order 2026-11-26 12:21 Chicago"
+    },
+    "RERAISED_POT_PRIOR": {
+      "whose": "mixed",
+      "measures": "THE PRIOR ANCHOR (docs/horse-option-authority.d/omahaReraisedPotCallIsPriced.md, \"## Prior anchor\")",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "hasMoneyIn": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

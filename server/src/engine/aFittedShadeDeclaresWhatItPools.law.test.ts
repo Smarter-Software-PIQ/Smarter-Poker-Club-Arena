@@ -97,6 +97,9 @@ const POPULATION_REFUTED = [
   // pooled39, 2026-12-25: tested in their own keys before their options' grades are read
   'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
+  // sweepD, 2026-12-25: measured numbers typed into source, found when they got a record; pooled since November
+  'src/engine/HorseMind.ts#RESPONSE_READ_PRIOR',
+  'src/engine/HorseMind.ts#SCOPED_SHRINK_PRIOR',
 ];
 /** Options that are on while they read a refuted table, each with its reason on record. Only shrinks. */
 const POPULATION_ACCEPTED_ON = ['holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole'];
@@ -211,6 +214,18 @@ function measuredTableRecords(): Record<string, TableRecord> {
       measuredTables?: Record<string, TableRecord>;
     };
     for (const [path, rec] of Object.entries(d.measuredTables ?? {})) out[path] = rec;
+  }
+  // a measured number typed into source that the data refute is held to the same clause as a refuted table (the
+  // others carry their own state: tests/a-measured-number-typed-into-source-is-on-record.law.test.ts)
+  const inline = join(ROOT, 'docs/horse-inline-measured-numbers.d');
+  for (const f of readdirSync(inline).filter((x) => x.endsWith('.json'))) {
+    const d = JSON.parse(readFileSync(join(inline, f), 'utf8')) as {
+      source: string;
+      measured?: Record<string, { whose?: string; options?: string[]; populations?: string }>;
+    };
+    for (const [name, rec] of Object.entries(d.measured ?? {}))
+      if (rec.populations === 'refuted')
+        out[`${d.source}#${name}`] = { whose: rec.whose, options: rec.options };
   }
   return out;
 }

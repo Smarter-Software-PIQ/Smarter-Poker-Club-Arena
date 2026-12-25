@@ -1,5 +1,5 @@
 {
-  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law (27: 26 on 2026-12-25 06:00 and the river who-continues table by pot size, merged at 07:10 the same morning), never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason.",
+  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law (27: 26 on 2026-12-25 06:00 and the river who-continues table by pot size, merged at 07:10 the same morning), never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason. A key of the form <source>#<NAME> is a measured number typed into source (docs/horse-inline-measured-numbers.d, sweepD 2026-12-25): same rules, same switch-tool check.",
   "untestedFrozen": [
     "V61_RIVER_SHADE_CAP",
     "V61_RIVER_SHADE_SHAPE",
@@ -664,6 +664,192 @@
             "HorseLogic.ts": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"]
           }
         }
+      },
+      "src/engine/HorseMind.ts#RESPONSE_READ_PRIOR": {
+        "options": ["readShrinkResponse"],
+        "found": "2026-12-25 (sweepD): 33,255 cash hands with a person dealt in, Nov 19 to Dec 22, standard errors by player: people fold less than the rate this read shrinks toward, Horses about as often or more.",
+        "closes": "a new option whose prior is measured on people for every bettor alike, with its own grade; the number is never edited in place",
+        "readers": {
+          "symbols": ["RESPONSE_READ_PRIOR"],
+          "modules": {
+            "HorseMind.ts": ["readShrinkResponse"]
+          }
+        },
+        "pools": [
+          {
+            "what": "fold to a flop c-bet, No Limit Hold'em cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1264,
+                "mean": 0.389,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 2403,
+                "mean": 0.514,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a flop c-bet, Omaha cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 4793,
+                "mean": 0.302,
+                "se": 0.02
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 6229,
+                "mean": 0.484,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, No Limit Hold'em cash (stored 0.55): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 654,
+                "mean": 0.476,
+                "se": 0.025
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 1544,
+                "mean": 0.606,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, Omaha cash (stored 0.66): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2580,
+                "mean": 0.617,
+                "se": 0.022
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 4038,
+                "mean": 0.676,
+                "se": 0.009
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseMind.ts#SCOPED_SHRINK_PRIOR": {
+        "options": ["readScopedShrink"],
+        "found": "2026-12-25 (sweepD): 33,255 cash hands with a person dealt in, Nov 19 to Dec 22, standard errors by player: people fold less than the rate this read shrinks toward, Horses about as often or more. Its c-bet and river cells (0.45 to 0.47 and 0.53 to 0.67 by table size) are the same pooled rates; its other cells (VPIP, raise, 4-bet fold, aggression) were not tested here",
+        "closes": "a new option whose prior is measured on people for every bettor alike, with its own grade; the number is never edited in place",
+        "readers": {
+          "symbols": ["SCOPED_SHRINK_PRIOR"],
+          "modules": {
+            "HorseMind.ts": ["readScopedShrink"]
+          }
+        },
+        "pools": [
+          {
+            "what": "fold to a flop c-bet, No Limit Hold'em cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1264,
+                "mean": 0.389,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 2403,
+                "mean": 0.514,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a flop c-bet, Omaha cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 4793,
+                "mean": 0.302,
+                "se": 0.02
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 6229,
+                "mean": 0.484,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, No Limit Hold'em cash (stored 0.55): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 654,
+                "mean": 0.476,
+                "se": 0.025
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 1544,
+                "mean": 0.606,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, Omaha cash (stored 0.66): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2580,
+                "mean": 0.617,
+                "se": 0.022
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 4038,
+                "mean": 0.676,
+                "se": 0.009
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ]
       }
     }
   }
