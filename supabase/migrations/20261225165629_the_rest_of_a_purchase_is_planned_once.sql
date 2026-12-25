@@ -45,11 +45,9 @@ BEGIN
       RAISE EXCEPTION 'planned-once: % is not one LANGUAGE sql function', r.sig;
     END IF;
     EXECUTE replace(v_def, E'\n LANGUAGE sql\n', E'\n LANGUAGE plpgsql\n') || 'AS $function$' || v_new || '$function$';
-    IF r.sig LIKE 'public.fn_ca_%' AND split_part(split_part(r.sig, '.', 2), '(', 1) = ANY (public.fn_ca_guard_watchlist()) THEN
-      PERFORM public.fn_ca_declare_guard_redefinition(split_part(split_part(r.sig, '.', 2), '(', 1),
-        'migration 20261225165629_the_rest_of_a_purchase_is_planned_once');
-    END IF;
   END LOOP;
+  -- The one of the five on fn_ca_guard_watchlist().
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_felt_counts_table', 'migration 20261225165629_the_rest_of_a_purchase_is_planned_once');
 END $wrap$;
 
 -- Already closed to browsers; stated again so this file says who may ask.
