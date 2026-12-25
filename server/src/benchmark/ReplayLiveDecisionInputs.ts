@@ -24,6 +24,8 @@
  * live path imports this file.
  */
 import { setGtoCharts, type GtoChartRow } from '../engine/GtoCharts.js';
+import { calculateContestablePot, calculatePots } from '../engine/PokerEngine.js';
+import { horseVariantRulesFor } from '../engine/VariantRules.js';
 import { replaceGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   HorseMind,
@@ -260,4 +262,34 @@ export class ReplayStoredHudProfiles {
     }
     return { ...packet, opp };
   }
+}
+
+/**
+ * THE CHIP FIELDS OF A LIVE SNAPSHOT THE STORED NODE DOES NOT CARRY (replay33, 2026-12-25). The table engine and the
+ * Lightning hand host hand every decision `pots` (HandController.computeLivePots), `contestablePot`
+ * (getContestablePotForCall) and `variantRules` (horseVariantRulesFor). The stored public node keeps none of them, so
+ * the replayed state had none and every price that reads the contestable pot fell back to "the pot less the bets the
+ * call does not match", which counts side pots a short stack can never win (the bar of the same branch differed from
+ * the live record's on 4 to 13% of priced Omaha decisions, Dec 21-25). All three are pure functions of what the node
+ * does carry (each seat's chips, folds and the variant), so they are rebuilt here with the engine's own functions:
+ * nothing is estimated. Call it on the state whose seats carry the ids the decision will read (after withSeatIds).
+ */
+export function withLiveChipState<T extends { hero: { user_id: string }; gs: unknown }>(st: T): T {
+  const gs = st.gs as Record<string, unknown> & {
+    players: Parameters<typeof calculatePots>[0];
+    toCall?: unknown;
+    gameVariant?: string | null;
+  };
+  return {
+    ...st,
+    gs: {
+      ...gs,
+      variantRules: horseVariantRulesFor(gs.gameVariant),
+      pots: calculatePots(gs.players).map((pot) => ({
+        ...pot,
+        eligiblePlayers: [...pot.eligiblePlayers],
+      })),
+      contestablePot: calculateContestablePot(gs.players, st.hero.user_id, Number(gs.toCall) || 0),
+    },
+  };
 }
