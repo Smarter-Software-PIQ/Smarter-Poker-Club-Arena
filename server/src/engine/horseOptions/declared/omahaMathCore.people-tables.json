@@ -19,7 +19,7 @@
         "omahaMathCorePlo5River"
       ],
       "whose": "people",
-      "measures": "PLO4 and PLO5 cash, on hands with a person seated, each game apart: PEOPLE's answers to a postflop wager by street, line, size and players, their wager frequency with no wager yet on the street by line and players, the share of their shown first wagers that was not value, their preflop action frequencies by position and level, their answers to a preflop raise by level, size and players, and their fold share by board texture; a cell is written only with 40 or more opportunities from 8 or more people and no person over a third; no Horse decision is counted in any cell (the Horses at the same keys are in docs/horse-measured-table-records/omaha-math-core-horses.v1.json, which no engine module loads). Read for every opponent, no label",
+      "measures": "PLO4 and PLO5 cash, on hands with a person seated, each game apart: PEOPLE's answers to a postflop wager by street, line, size and players, their wager frequency with no wager yet on the street by line and players, the share of their shown first wagers that was not value, their preflop action frequencies by position and level, their answers to a preflop raise by level, size and players, and their fold share by board texture; a cell is written only with 40 or more opportunities from 8 or more people and no person over a third; no action the clock made for a player and no Horse decision is counted in any cell (the Horses at the same keys are in docs/horse-measured-table-records/omaha-math-core-horses.v1.json, which no engine module loads). Read for every opponent, no label",
       "fitWindow": {
         "from": "2026-11-01",
         "to": "2026-12-10",

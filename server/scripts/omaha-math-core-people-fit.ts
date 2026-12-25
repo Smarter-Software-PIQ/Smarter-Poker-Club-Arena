@@ -22,6 +22,7 @@
  *   when its maker checked first on this street, else raise. Band: bet = added / pot, raise = (added - toCall) /
  *   (pot + toCall): small <= .4, half <= .6, twothirds <= .8, pot; allin when the maker is all-in. hu = two players
  *   live when the wager is made, mw = more.
+ * An action the clock made (origin 'forced') is no decision and is counted nowhere; a seat it folded is out of the hand.
  * SECTIONS (each cell: n opportunities, people, top = the largest person's share of n):
  *   resp   game|street|line|band|players      each player's FIRST action after a wager while it is still the level:
  *          fold / raise share. line also `bet` (every first wager) and `reraise` (every later wager); band also `all`.
@@ -74,6 +75,8 @@ export interface RawAction {
   action: string;
   amount?: number | string | null;
   dead?: boolean | null;
+  /** who made the action: 'forced' = the clock (or a post), not the player */
+  origin?: string | null;
 }
 export interface RawHand {
   gv: string;
@@ -219,22 +222,33 @@ export function observationsOfHand(h: RawHand): PeopleObservation[] {
       const pl = liveSeats.length === 2 ? 'hu' : 'mw';
       const prevT = tot.get(s) ?? 0;
       const isW = WAGER.has(act) && Math.max(prevT, amt) > level + 0.005;
+      // THE CLOCK IS NOT A DECISION (lead ruling 2026-12-25): an action the clock made for him (origin 'forced': he ran
+      // out of time or was away) is counted in no cell. It still happened: a seat folded by the clock is out of the hand
+      // for every later count, and the wager it did not answer is no longer owed by it.
+      const byClock = a.origin === 'forced';
       // the answer to the standing wager
       if (cur && cur.owe.has(s)) {
         cur.owe.delete(s);
-        const v = { fold: act === 'fold' ? 1 : 0, raise: isW ? 1 : 0 };
-        if (st === 'preflop') {
-          for (const b of [cur.band, 'all'])
-            for (const p of [cur.pl, 'all']) add('pfresp', `${cur.lv}|${b}|${p}`, s, v);
-        } else {
-          const cls = cur.line === 'raise' || cur.line === 'check_raise' ? 'reraise' : 'bet';
-          for (const ln of [cur.line, cls])
-            for (const b of [cur.band, 'all']) add('resp', `${st}|${ln}|${b}|${cur.pl}`, s, v);
-          for (const t of [textureOf(board), 'all']) add('tex', `${st}|${t}|${cur.pl}`, s, v);
+        if (!byClock) {
+          const v = { fold: act === 'fold' ? 1 : 0, raise: isW ? 1 : 0 };
+          if (st === 'preflop') {
+            for (const b of [cur.band, 'all'])
+              for (const p of [cur.pl, 'all']) add('pfresp', `${cur.lv}|${b}|${p}`, s, v);
+          } else {
+            const cls = cur.line === 'raise' || cur.line === 'check_raise' ? 'reraise' : 'bet';
+            for (const ln of [cur.line, cls])
+              for (const b of [cur.band, 'all']) add('resp', `${st}|${ln}|${b}|${cur.pl}`, s, v);
+            for (const t of [textureOf(board), 'all']) add('tex', `${st}|${t}|${cur.pl}`, s, v);
+          }
         }
       }
       // a voluntary preflop decision
-      if (st === 'preflop' && pos.has(s) && ['fold', 'call', 'check', ...WAGER].includes(act)) {
+      if (
+        !byClock &&
+        st === 'preflop' &&
+        pos.has(s) &&
+        ['fold', 'call', 'check', ...WAGER].includes(act)
+      ) {
         const lvl = Math.min(wagers, 3);
         const kind = act === 'fold' ? 'fold' : isW ? 'raise' : act === 'check' ? 'check' : 'call';
         const lv =
@@ -253,7 +267,7 @@ export function observationsOfHand(h: RawHand): PeopleObservation[] {
         if (lvl === 0 && kind === 'call') limpers += 1;
       }
       // a turn with nothing to call and no wager yet on a postflop street
-      if (st !== 'preflop' && wagers === 0 && (act === 'check' || WAGER.has(act))) {
+      if (!byClock && st !== 'preflop' && wagers === 0 && (act === 'check' || WAGER.has(act))) {
         const allIn = act === 'all_in' || act === 'allin';
         const b = isW ? sizeBand((Math.max(prevT, amt) - prevT) / Math.max(1e-9, pot), allIn) : '';
         const v: Record<string, number> = { b: isW ? 1 : 0 };

@@ -40,7 +40,7 @@ interface RawHand {
   gv: string;
   cc: string[];
   pl: { seat: number; userId: string; isHorse: boolean }[];
-  ba: { seat: number; stage: string; action: string; amount: number }[];
+  ba: { seat: number; stage: string; action: string; amount: number; origin?: string }[];
 }
 interface PeopleObservation {
   section: string;
@@ -207,6 +207,37 @@ describe('LAW: the math core prices an opponent on people cells, never on a pool
           .resp as Record<string, unknown>
       )[key]
     ).toBeUndefined();
+  });
+
+  it('3b: what the clock did for a player is no decision, and a seat the clock folded is out of the hand', () => {
+    // three players: seat 1 bets, seat 2 runs out of time and is folded, seat 3 calls; on the turn two are left
+    const hand = (origin: string): RawHand => ({
+      gv: 'plo4',
+      cc: ['Kspades', '9diamonds', '5hearts', '2clubs'],
+      pl: [1, 2, 3].map((seat) => ({ seat, userId: `p${seat}`, isHorse: false })),
+      ba: [
+        { seat: 1, stage: 'preflop', action: 'sb', amount: 1, origin: 'forced' },
+        { seat: 2, stage: 'preflop', action: 'bb', amount: 2, origin: 'forced' },
+        { seat: 3, stage: 'preflop', action: 'call', amount: 2, origin: 'player' },
+        { seat: 1, stage: 'preflop', action: 'call', amount: 1, origin: 'player' },
+        { seat: 2, stage: 'preflop', action: 'check', amount: 0, origin: 'player' },
+        { seat: 1, stage: 'flop', action: 'bet', amount: 6, origin: 'player' },
+        { seat: 2, stage: 'flop', action: 'fold', amount: 0, origin },
+        { seat: 3, stage: 'flop', action: 'call', amount: 6, origin: 'player' },
+        { seat: 1, stage: 'turn', action: 'bet', amount: 18, origin: 'player' },
+        { seat: 3, stage: 'turn', action: 'fold', amount: 0, origin: 'player' },
+      ],
+    });
+    const keys = (origin: string, section: string, folds: boolean) =>
+      observationsOfHand(hand(origin))
+        .filter((o) => o.section === section && (!folds || o.v.fold === 1))
+        .map((o) => o.key);
+    expect(keys('player', 'resp', true).some((k) => k.startsWith('plo4|flop|'))).toBe(true);
+    expect(keys('forced', 'resp', true).some((k) => k.startsWith('plo4|flop|'))).toBe(false);
+    // the seat is gone either way: the turn is played heads-up, its counts the same
+    const turn = (o: string) => keys(o, 'resp', false).filter((k) => k.startsWith('plo4|turn|'));
+    expect(turn('forced')).toContain('plo4|turn|barrel|pot|hu');
+    expect(turn('forced')).toEqual(turn('player'));
   });
 
   it('4: a measured people cell is the fold prior; with none it is the indifference point', () => {
