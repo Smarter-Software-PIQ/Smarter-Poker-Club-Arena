@@ -20,10 +20,19 @@ export const UNKNOWN_SEAT_SETTLE_MS = 2_000;
 export interface ClosedTable {
   /** Date.now() at which the seat row is believed over the close. */
   trustSeatAt: number;
+  /** A closed Lightning room: its seat row is an anchor table of this game. */
+  clusterId?: string;
 }
 
-export function closedTableFor(seat: number | null | undefined, now: number): ClosedTable {
-  return { trustSeatAt: now + (seat === 0 ? UNKNOWN_SEAT_SETTLE_MS : RELEASED_SEAT_SETTLE_MS) };
+export function closedTableFor(
+  seat: number | null | undefined,
+  now: number,
+  clusterId?: string
+): ClosedTable {
+  return {
+    trustSeatAt: now + (seat === 0 ? UNKNOWN_SEAT_SETTLE_MS : RELEASED_SEAT_SETTLE_MS),
+    ...(clusterId ? { clusterId } : {}),
+  };
 }
 
 /** Should this still-present seat row keep its table closed on this device? */

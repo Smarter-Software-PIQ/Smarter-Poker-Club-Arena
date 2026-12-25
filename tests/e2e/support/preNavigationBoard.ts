@@ -128,6 +128,21 @@ export async function refreshPreNavigationSelection<T extends ProgressBaseline>(
   return true; // Readmission is never next-hand proof.
 }
 
+/**
+ * True when the time ran out on a replacement, not on a table: a watched board
+ * was proven to end during the poll, another board is still waiting for its next
+ * hand, and no board stopped dealing or was parked. Anything else is the
+ * caller's failure.
+ */
+export function replacementOwedItsOwnTime(poll: {
+  endedDuringPoll: number;
+  waiting: number;
+  failed: number;
+  retired: number;
+}): boolean {
+  return poll.endedDuringPoll > 0 && poll.waiting > 0 && poll.failed === 0 && poll.retired === 0;
+}
+
 export function nextHandAdvanced(
   baseline: ProgressBaseline,
   current: ProgressBaseline | null

@@ -17,7 +17,7 @@ describe('TableSettingsPanel background refresh', () => {
     );
 
     expect(screen.getByText('Refreshing Settings In Background...')).toBeInTheDocument();
-    const showStack = screen.getByRole('switch', { name: 'Show Stack In Big Blinds' });
+    const showStack = screen.getByRole('switch', { name: 'Cash Games In Big Blinds' });
     await waitFor(() => expect(showStack).toBeVisible());
     fireEvent.click(showStack);
     expect(onToggle).toHaveBeenCalledWith('show_stack_in_bb');

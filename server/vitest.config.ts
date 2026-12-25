@@ -15,7 +15,7 @@ import {
 } from './src/testing/measuredShards';
 import { readersOnly, repositoryReaderFiles } from './src/testing/repositoryReaders';
 import { timingLawFiles, timingLawsMode } from './src/testing/timingLaws';
-import { TEST_TIMEOUT_MS } from './src/testing/waitBudget';
+import { HOOK_TIMEOUT_MS, TEST_TIMEOUT_MS } from './src/testing/waitBudget';
 
 // This directory, from the module's own address as text (a URL object is not Node's own under every test
 // environment that loads this file, and fileURLToPath refuses one that is not).
@@ -131,6 +131,7 @@ export default defineConfig({
     // with no cause attached. src/testing/waitBudget.ts holds the pair apart
     // and theWaitBudgetFitsUnderTheCeiling.law.test.ts keeps them apart.
     testTimeout: TEST_TIMEOUT_MS,
+    hookTimeout: HOOK_TIMEOUT_MS,
     // 68 files here read engine source through process.cwd(), which is right
     // only when vitest is started from inside `server/`. This refuses to run
     // from anywhere else and says so, instead of letting every one of them

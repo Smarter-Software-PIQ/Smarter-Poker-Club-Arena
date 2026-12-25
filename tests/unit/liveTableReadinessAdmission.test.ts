@@ -73,6 +73,7 @@ import { createProgressSilenceGuard } from '../e2e/support/progressSilence';
 import {
   refreshPreNavigationSelection,
   nextHandAdvanced,
+  replacementOwedItsOwnTime,
   retirePausedPreNavigationSubjects,
 } from '../e2e/support/preNavigationBoard';
 import { SelectionObservationDeadline } from '../e2e/support/selectionDeadline';
@@ -92,7 +93,7 @@ function actualProgress(
     join(__dirname, '../e2e/production-live-table-realtime.spec.ts'),
     'utf8'
   );
-  const start = source.indexOf('  const progressDeadline =');
+  const start = source.indexOf('  let progressDeadline =');
   const end = source.indexOf('  if (!beforeTable || !afterTable)', start);
   const absence = source.slice(
     source.indexOf('class AbsentCertifiableSubject'),
@@ -124,6 +125,7 @@ function actualProgress(
     SelectionObservationDeadline,
     refreshPreNavigationSelection,
     retirePausedPreNavigationSubjects,
+    replacementOwedItsOwnTime,
     readinessObservation,
     readEngineHealth: read,
     healthyRunningTable: (health: { tableLiveness: unknown[] }) => health.tableLiveness[0],
@@ -134,7 +136,7 @@ function actualProgress(
     gameFormat,
     CAUSAL_HAND_TIMEOUT_MS: 90_000,
     MAX_GAMEPLAY_SILENCE_MS: 45_000,
-    testInfo: { attach: vi.fn(async () => undefined) },
+    testInfo: { attach: vi.fn(async () => undefined), timeout: 0, setTimeout: vi.fn() },
     expect: {
       poll: (callback: () => Promise<unknown> | boolean) => ({ toBe: () => poll(callback) }),
     },
