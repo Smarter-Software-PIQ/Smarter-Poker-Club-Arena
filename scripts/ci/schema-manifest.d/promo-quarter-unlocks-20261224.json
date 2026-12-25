@@ -1,0 +1,17 @@
+{
+  "_owner": "20261224210848 to 20261224234056, promo quarter unlocks (Dan 2026-12-24). Installed 2026-12-25 04:12 UTC.",
+  "functions": [
+    "fn_ca_give_up_promo",
+    "fn_ca_net_deposits",
+    "fn_ca_promo_add_daily_prize",
+    "fn_ca_promo_deposit_notice",
+    "fn_ca_promo_fees_spent",
+    "fn_ca_promo_pool_start",
+    "fn_ca_promo_return_locked_winnings",
+    "fn_ca_promo_unlock_is_due",
+    "fn_ca_promo_unlock_needs_receipt",
+    "fn_ca_promo_unlock_paid",
+    "fn_ca_promo_winnings_need_receipt"
+  ],
+  "tables": ["ca_promo_daily_prizes", "ca_promo_unlock_receipts"]
+}
