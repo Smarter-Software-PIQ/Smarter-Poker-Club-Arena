@@ -32,8 +32,8 @@ Scope: no-limit hold'em cash, table and Lightning (never tournaments, Short Deck
 ## Prior anchor
 
 - Baseline: with no record his fold at the reference price is 0.337, so his fold to any bet equals the bettor's break-even price B / (B + P) (equilibrium minimum defence): a pure bluff with no blockers is worth exactly nothing; his bet share when checked to (line shape only) is anchored at one half.
-- Population weight (since 2026-12-25): the PEOPLE-ONLY fold tables of the two live options (turn by line and size, 746 answers; river by line and size), each cell shrunk to equilibrium by their measured prior strength; never the Horse field.
-- Own record (since 2026-12-25): his lifetime public turn or river answers of that size scale people's cell and dominate as they grow; without one, his decayed counters read the same way; with neither, people's cell stands.
+- Population weight: since 2026-12-25 the PEOPLE-ONLY fold tables of the two live options (turn by line and size, 746 answers; river by line and size), each cell shrunk to equilibrium by their measured prior strength; never the Horse field.
+- Own record: since 2026-12-25 his lifetime public turn or river answers of that size scale people's cell and dominate as they grow; without one, his decayed counters read the same way; with neither, people's cell stands.
 - No unshown cards: nothing was fitted; his range is read from public actions only and the only hole cards read are the deciding Horse's own.
 
 ## How To Trial It (Live Shadow Stage)

@@ -57016,9 +57016,13 @@ export class HorseLogic {
           return decision;
         }
         if (tele) {
-          const receipt = peopleOn ? 'holdem_river_people_bluff_bet' : 'holdem_opening_bluff_bet';
-          noteFire(receipt);
-          noteDecisionRuleReceipt(receipt, decision, bluffed);
+          if (peopleOn) {
+            noteFire('holdem_river_people_bluff_bet');
+            noteDecisionRuleReceipt('holdem_river_people_bluff_bet', decision, bluffed);
+          } else {
+            noteFire('holdem_opening_bluff_bet');
+            noteDecisionRuleReceipt('holdem_opening_bluff_bet', decision, bluffed);
+          }
         }
         return bluffed;
       }
@@ -57182,11 +57186,13 @@ export class HorseLogic {
         }
         const bluffed: HorseDecision = { ...(legal.get(pick.bet.to) as HorseDecision), thinkTime };
         if (tele) {
-          const receipt = turnPeopleOwns
-            ? 'holdem_turn_people_bluff_bet'
-            : 'holdem_opening_bluff_bet';
-          noteFire(receipt);
-          noteDecisionRuleReceipt(receipt, decision, bluffed);
+          if (turnPeopleOwns) {
+            noteFire('holdem_turn_people_bluff_bet');
+            noteDecisionRuleReceipt('holdem_turn_people_bluff_bet', decision, bluffed);
+          } else {
+            noteFire('holdem_opening_bluff_bet');
+            noteDecisionRuleReceipt('holdem_opening_bluff_bet', decision, bluffed);
+          }
         }
         return bluffed;
       }

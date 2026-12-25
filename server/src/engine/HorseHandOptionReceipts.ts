@@ -82,7 +82,6 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_reraised_flop_realised_call: 'omahaReraisedFlopFoldIsRealisedPrice',
   holdem_river_people_bluff_bet: 'holdemRiverBluffIsPricedOnPeople',
   holdem_turn_people_bluff_bet: 'holdemTurnBluffIsPricedOnPeople',
-  holdem_opening_bluff_bet: 'holdemOpeningBluffIsPriced',
   holdem_bluff_roll_people_bet: 'holdemBluffRollIsPricedOnPeople',
   holdem_bluff_roll_people_check: 'holdemBluffRollIsPricedOnPeople',
   holdem_flop_first_bet_priced_bet: 'holdemFlopFirstBetIsPriced',
