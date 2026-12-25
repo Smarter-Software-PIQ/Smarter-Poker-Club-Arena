@@ -69,6 +69,19 @@ TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unc
 # that migration's own test, not skipped on error here).
 _DDL = re.compile(r'^\s*(create|alter|drop|grant|revoke|truncate)\b', re.IGNORECASE | re.MULTILINE)
 _INSERTS_CLASS = re.compile(r'insert\s+into\s+smarter_private\.reliability_alert_classes\s*\(([^)]*)\)', re.IGNORECASE)
+# A file may also edit an installed function through pg_get_functiondef and EXECUTE. That is DDL no line starts with, and
+# the function is not on this chain (20261224221525, 2026-12-25: every later pull request with an alert class failed
+# here). Of such a file only the classification statement runs.
+_EDITS_FUNCTION = re.compile(r'pg_get_functiondef\s*\(', re.IGNORECASE)
+_CLASS_STATEMENT = re.compile(r'^insert\s+into\s+smarter_private\.reliability_alert_classes\b.*?;\s*$', re.IGNORECASE | re.MULTILINE | re.DOTALL)
+
+
+def classification_sql(text: str) -> str:
+    if not _EDITS_FUNCTION.search(text):
+        return text
+    statements = _CLASS_STATEMENT.findall(text)
+    assert statements, 'a file that edits a function has no classification statement of its own'
+    return '\n'.join(statements)
 
 
 def follow_on_classifications(table_columns: set[str]) -> list[str]:
@@ -156,14 +169,18 @@ def main() -> None:
     os.environ.setdefault('LANG', 'C')
     scratch = Path(tempfile.mkdtemp(prefix='pg17-alert-classes-', dir=scratch_root()))
     data = scratch / 'data'
+    # PostgreSQL refuses to run as root, which is what a cloud agent session is.
+    as_owner = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
+    if as_owner:
+        shutil.chown(scratch, 'postgres')
     subprocess.run(
-        [pg_bin('initdb'), '-D', str(data), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'],
+        as_owner + [pg_bin('initdb'), '-D', str(data), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'],
         check=True,
         capture_output=True,
     )
     port = str(free_port())
     subprocess.run(
-        [
+        as_owner + [
             pg_bin('pg_ctl'),
             '-D', str(data),
             '-o', f"-h 127.0.0.1 -p {port} -c unix_socket_directories=''",
@@ -353,7 +370,7 @@ def main() -> None:
         missing = [n for n in FOLLOW_ON_CLASSIFICATIONS_PINNED if n not in follow_ons]
         assert not missing, f'discovery lost a known follow-on classification: {missing}'
         for name in follow_ons:
-            r = psql(['-f', str(MIGRATIONS / name)])
+            r = psql(['-f', '-'], text=classification_sql((MIGRATIONS / name).read_text(encoding='utf-8')))
             assert r.returncode == 0, f'Follow-on classification {name} failed:\n{r.stderr}'
             ok(f'follow-on classification {name} installed cleanly on PG17')
 
@@ -417,7 +434,7 @@ def main() -> None:
 
         print(f'PASS ({len(passed)} checks)')
     finally:
-        subprocess.run([pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
+        subprocess.run(as_owner + [pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
         shutil.rmtree(scratch, ignore_errors=True)
 
 
