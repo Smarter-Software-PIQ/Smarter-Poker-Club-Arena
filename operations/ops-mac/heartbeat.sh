@@ -100,6 +100,14 @@ for name, v in d.get("checks", {}).items():
     touch "$CM"
   fi
 fi
+# EVERY OTHER CREDENTIAL, AND WHO CAN READ THE FILES (2026-12-25). Once per
+# Chicago day: each provider is asked whether it still accepts the .env's
+# credential, 14 days ahead where it says when it ends, and no .env file may be
+# readable by the Mac's other accounts. It keeps its own marker and its own
+# alerts (credential_watch.py), and can never fail this heartbeat.
+if [ -f "$O/credential_watch.py" ]; then
+  python3 -B "$O/credential_watch.py" --record >> $L 2>&1 || true
+fi
 # DATABASE INFRASTRUCTURE SAMPLE (cost review 2026-12-10): CPU, memory, swap,
 # disk operations and space, connections and realtime from the project's
 # metrics endpoint, plus (at most hourly) the Management API's compute tier,

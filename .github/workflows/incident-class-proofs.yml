@@ -93,6 +93,8 @@ jobs:
           python3 -B operations/ops-mac/ssd-watch/test-ssd-paths.py
           python3 -B operations/ops-mac/ssd-watch/test-ssd-watch.py
           python3 -B operations/ops-mac/test_heartbeat_snapshot.py
+          python3 -B operations/ops-mac/test_env_credentials.py
+          python3 -B operations/ops-mac/test_credential_watch.py
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
