@@ -36,6 +36,7 @@ import {
   installReplaySolverStore,
   replayPhaseModeOpts,
   withLiveChipState,
+  withRecordedTournamentContext,
   replayPlanContext,
   type ReplaySolverStore,
   type ReplayStoredHudProfiles,
@@ -692,6 +693,8 @@ export interface ReplayJob {
         el?: unknown;
         /** the live decision's own draw seed (HorseDecisionRecord `rs`): the live arm is replayed once more on it */
         rs?: unknown;
+        /** the tournament context the live decision read (HorseDecisionRecord `tc`, its block resolved by the job) */
+        tc?: unknown;
       };
     }>;
   }>;
@@ -709,6 +712,10 @@ export interface ReplayLine {
    *  (no floor, or a record from before the field); 'no_record' = the node carries no live record; 'unreadable' = the
    *  record carries an `ov` the pin refuses (the job altered it: never replayed as if the table had no figure) */
   ownVpip?: 'recorded' | 'none_recorded' | 'no_record' | 'unreadable';
+  /** tournament nodes: how the replayed decision got its tournament context (ReplayLiveDecisionInputs, record `tc`) */
+  tournamentContext?: import('./ReplayLiveDecisionInputs.js').ReplayTournamentContext;
+  /** recorded_inexact only: which recorded input is past a cap or was not storable */
+  tournamentContextInexact?: string[];
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
   liveHud?: boolean;
   /** the live decision was a Lightning early look (record `el`): the actions it saw and the actions the replayed state
@@ -1026,8 +1033,13 @@ export function replayJob(
             ? 'unreadable'
             : 'none_recorded';
       if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
-      line.bounty = st0.bounty;
-      if (st0.bounty === 'missing') {
+      // A record that carries the tournament context block holds the bounty figures the decision read (tc40).
+      const tcBlock =
+        !!n.record?.tc &&
+        typeof (n.record.tc as { k?: unknown }).k === 'object' &&
+        (n.record.tc as { k?: unknown }).k !== null;
+      line.bounty = st0.bounty === 'missing' && tcBlock ? 'recorded' : st0.bounty;
+      if (st0.bounty === 'missing' && !tcBlock) {
         line.refused = 'bounty_figures_missing';
         opts.onLine(line);
         continue;
@@ -1057,7 +1069,23 @@ export function replayJob(
       }
       const hud = opts.memory.hud ?? null;
       // the chip fields a live snapshot carries and the stored node does not, rebuilt by the engine's own functions
-      const st = withLiveChipState(history || hud ? withSeatIds(st0, hand) : st0);
+      // THE RECORDED TOURNAMENT CONTEXT IS PINNED (tc40, 2026-12-25): the projection the live decision read, from its
+      // record `tc`, replaces the context stateAt built from the stored stage (counts and flags only).
+      const tcPin =
+        st0.pn.mode === 'tournament'
+          ? withRecordedTournamentContext(
+              history || hud ? withSeatIds(st0, hand) : st0,
+              n.record,
+              hand.tournamentId
+            )
+          : null;
+      if (tcPin) {
+        line.tournamentContext = tcPin.context;
+        if (tcPin.inexact) line.tournamentContextInexact = [...tcPin.inexact];
+      }
+      const st = withLiveChipState(
+        tcPin ? tcPin.st : history || hud ? withSeatIds(st0, hand) : st0
+      );
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
       // the memory this decision reads: the deciding Horse's own observer view composed as the live worker composes
       // it, or (without --observer-memory) the one floor memory

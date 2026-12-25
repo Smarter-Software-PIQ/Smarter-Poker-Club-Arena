@@ -35,7 +35,7 @@ const { buildSql, declaredFields, judge, RECORD_SOURCE, VAGUE_MAX_RATE, VAGUE_SQ
   judge: (
     fields: Field[],
     counts: unknown,
-    opts?: { min?: number }
+    opts?: { min?: number; expectTc?: boolean }
   ) => { verdict: string; exit: number };
   RECORD_SOURCE: string;
   VAGUE_MAX_RATE: number;
@@ -141,11 +141,63 @@ describe('the record-field read-back reads every declared field', () => {
       Date.parse('2026-12-21T02:00:00Z')
     ) as string;
     expect(
-      sql.startsWith('WITH r AS (SELECT decisions FROM public.ca_horse_decision_records')
+      sql.startsWith(
+        'WITH r AS (SELECT decisions, tournament FROM public.ca_horse_decision_records'
+      )
     ).toBe(true);
     expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|ALTER|user_id)\b/i);
     // a hand id only joins the record table to the hand table inside the database (D); it is never selected
     expect(sql.replace(/r\.hand_id = h\.id/g, '')).not.toMatch(/\bhand_id\b/i);
     expect(sql).toMatch(/SELECT json_build_object\('hands'/);
+  });
+
+  it('E: the tournament context (tc) is read on tournament decisions alone, and judged only when the release carries it', () => {
+    const sql = buildSql(
+      fields,
+      Date.parse('2026-12-21T01:00:40Z'),
+      Date.parse('2026-12-21T02:00:00Z')
+    ) as string;
+    expect(sql).toMatch(
+      /'tournament_context', \(SELECT json_build_object\('decisions', count\(\*\), 'tc'/
+    );
+    expect(sql).toMatch(/WHERE r\.tournament AND x \? 'o'\)/);
+    const base = {
+      hands: 900,
+      decisions: 5000,
+      cut: 0,
+      vague: 0,
+      fields: Object.fromEntries(fields.map((f) => [f.field, 5000])),
+    };
+    const tc = (t: Record<string, number>) => ({ ...base, tournament_context: t });
+    const none = tc({ decisions: 2000, tc: 0, block: 0, ref: 0, left_out: 0, inexact: 0 });
+    // an engine older than the field: reported, never failed, unless the caller says the release carries it
+    expect(judge(fields, none).exit).toBe(0);
+    expect(judge(fields, none, { expectTc: true })).toMatchObject({ verdict: 'FAIL', exit: 11 });
+    const full = tc({ decisions: 2000, tc: 2000, block: 700, ref: 1300, left_out: 0, inexact: 0 });
+    expect(judge(fields, full, { expectTc: true })).toMatchObject({ verdict: 'PASS', exit: 0 });
+    const lossy = tc({
+      decisions: 2000,
+      tc: 2000,
+      block: 600,
+      ref: 1300,
+      left_out: 100,
+      inexact: 0,
+    });
+    expect(judge(fields, lossy, { expectTc: true })).toMatchObject({ verdict: 'WATCH', exit: 10 });
+    const partial = tc({
+      decisions: 2000,
+      tc: 1500,
+      block: 500,
+      ref: 1000,
+      left_out: 0,
+      inexact: 0,
+    });
+    expect(judge(fields, partial, { expectTc: true })).toMatchObject({
+      verdict: 'WATCH',
+      exit: 10,
+    });
+    // too few tournament decisions: not judged yet, never a FAIL
+    const few = tc({ decisions: 20, tc: 0, block: 0, ref: 0, left_out: 0, inexact: 0 });
+    expect(judge(fields, few, { expectTc: true }).exit).toBe(0);
   });
 });

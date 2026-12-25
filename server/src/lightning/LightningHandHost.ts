@@ -2543,6 +2543,8 @@ export class LightningHandHost {
           ownVpip,
           knowledgeHeld,
           earlyLookActions,
+          // a Lightning hand is a cash hand: it has no tournament context (record `tc`; record-field pass-through only)
+          tournamentContext: undefined,
         });
         return;
       }
