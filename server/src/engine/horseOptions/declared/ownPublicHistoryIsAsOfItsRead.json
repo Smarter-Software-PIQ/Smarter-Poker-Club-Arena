@@ -78,6 +78,12 @@
         "consumer": "horseDecision/workerRuntime.ts opponentMemoryContinuity (filed with ownPublicHistoryIsAsOfItsRead, the observer view's history option; fires whatever its state)",
         "note": "a Horse decision ran in another player's observer view: never expected; counted after the decision is final",
         "since": "2026-12-22"
+      },
+      {
+        "key": "observer_memory_no_count",
+        "consumer": "horseDecision/workerRuntime.ts opponentMemoryContinuity (filed with ownPublicHistoryIsAsOfItsRead, the observer view's history option; fires whatever its state)",
+        "note": "a dealt opponent who has not folded is missing from the decision's opponent counts (the record's `or`): never expected (docs/horse-root-causes.d/a-dealt-opponent-who-sat-out-was-left-out-of-the-count.md); counted after the decision is final",
+        "since": "2026-12-25"
       }
     ]
   },
@@ -103,6 +109,7 @@
   "referenceDecisionSources": {
     "src/engine/horseDecision/ownHistoryAsOfReadReceipt.ts": "the per-hand receipt mark of ownPublicHistoryIsAsOfItsRead (determ21, 2026-12-17): telemetry only, never the action",
     "src/engine/horseDecision/ownPublicHistoryAsOfReadSwitch.ts": "the main thread's read of ownPublicHistoryIsAsOfItsRead from the delivered switch (determ21, 2026-12-17): what the own-history caches serve and stamp",
-    "src/engine/horseDecision/opponentMemoryContinuity.ts": "the runtime invariant of a Horse's opponent memory (membug25, 2026-12-22): counts a fall of an opponent's hand count after the decision is final; never read to decide"
+    "src/engine/horseDecision/opponentMemoryContinuity.ts": "the runtime invariant of a Horse's opponent memory (membug25, 2026-12-22): counts a fall of an opponent's hand count after the decision is final; never read to decide",
+    "src/engine/horseDecision/countedOpponentSeats.ts": "which opponents a decision record counts (memfix34, 2026-12-25): every dealt seat that has not folded, by the public dealt census; record only (`or`), read after the decision is final, never read to decide"
   }
 }
