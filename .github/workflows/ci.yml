@@ -115,6 +115,20 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
+# A FETCH THAT GOES SILENT IS ABANDONED AND ASKED FOR AGAIN (2026-12-25).
+#
+# Run 51824541460, accounting shard 4: `git fetch` sent its request at 17:51:16
+# and received nothing until a person cancelled the run at 18:30:25. git waits
+# for ever on a connection that is open and silent. With these two variables it
+# gives up on a transfer that has moved less than one byte a second for two
+# minutes, and actions/checkout, which retries a failed fetch twice, asks
+# again. Every checkout below also carries its own time limit, so no fetch can
+# hold a job for longer whatever the reason. A normal checkout takes 25 to 90
+# seconds. tests/a-failed-run-ends-at-once.law.test.ts.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
   # WHICH CHECKS CAN THIS DIFF ACTUALLY BREAK?
@@ -169,6 +183,7 @@ jobs:
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -258,6 +273,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
@@ -295,6 +311,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -340,6 +357,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No bare stubs — TODO and FIXME must have issue references
@@ -390,6 +408,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -436,6 +455,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           persist-credentials: false
@@ -487,6 +507,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The new-migration gate diffs this branch against its base, so it
@@ -513,23 +534,13 @@ jobs:
       # every lockfile entry must come from https://registry.npmjs.org with a
       # sha512 hash or from inside this repository; and a pull request that
       # touches a path in .github/CODEOWNERS must carry a filled
-      # "Security review:" section in its body. Exit 2 means "could not tell"
+      # "Security review:" section in its body (the last step of this job). Exit 2 means "could not tell"
       # and fails the step like a violation (CLAUDE.md 10.86).
       - name: Every action is pinned to a commit SHA and every lockfile entry is sound
         run: |
           node scripts/ci/check-actions-pinned.mjs
           node scripts/ci/check-lockfile-integrity.mjs
           node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs
-
-      - name: sensitive-paths-reviewed
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/check-sensitive-paths-reviewed.mjs
 
       - name: Agent policy integrity and delivery scenarios
         run: |
@@ -1419,6 +1430,23 @@ jobs:
             exit 1
           fi
 
+      # LAST ON PURPOSE (2026-12-25). It was the third step: a missing
+      # "Security review:" section ended this job, and with it the run, about
+      # eighty seconds in, before its author could have read anything. It cost
+      # a whole run each time. The Ownership map check now says so within
+      # seconds of the description being opened or edited, and this required
+      # step re-reads the live description here, minutes later, after every
+      # code check has given its answer.
+      - name: sensitive-paths-reviewed
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/check-sensitive-paths-reviewed.mjs
+
   # ─────────────────────────────────────────────────────────────────────────────
   # STEP 2: Full production build + bundle metrics (depends on typecheck)
   # ─────────────────────────────────────────────────────────────────────────────
@@ -1451,6 +1479,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1507,6 +1536,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1628,6 +1658,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1857,6 +1888,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -4327,6 +4359,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The retained-original qualification compiles one exact historical
@@ -4506,6 +4539,7 @@ jobs:
         shard: [1, 2]
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Some of these tests read a file as an older commit had it.
@@ -4607,7 +4641,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        timeout-minutes: 8
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -4666,6 +4700,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           persist-credentials: false
       - name: Setup Node 22
@@ -4701,6 +4736,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           persist-credentials: false
       - name: Restore BuildKit cache for server/Dockerfile
@@ -4878,6 +4914,7 @@ jobs:
     needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           sparse-checkout: docs/agent-policy
           sparse-checkout-cone-mode: false
@@ -4923,6 +4960,8 @@ jobs:
               echo "fast gates ran; the heavy matrix ran for the head that"
               echo "replaced it. Required checks are evaluated against that head."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$UNIT" = "failure" ] || [ "$SERVER" = "failure" ] || [ "$TYPECHECK" = "failure" ]; then
+            echo "::notice title=NOT VERIFIED::A required suite did not pass. When a required job fails the rest of the run is cancelled, so a suite shown as failed here may only have been stopped: the jobs marked failed, not those marked cancelled, are the cause."
           elif [ "$UNIT" = "skipped" ] && [ "$SERVER" = "skipped" ]; then
             echo "::warning title=NO TESTS RAN::This run executed neither test suite. It is green because nothing was checked, not because everything passed. On a push to main that is expected - every job here is gated on pull_request - and it is exactly why the daily scheduled run against main exists."
             {
@@ -4962,20 +5001,27 @@ jobs:
     # shown all green doing it. That is precisely the silent failure this estate
     # exists to prevent, introduced by the change meant to save money.
     #
-    # `always()` makes the job evaluate even when `changes` did not succeed, and
-    # `needs.changes.result != 'success'` then RUNS it. An undetermined diff is
-    # treated as "could break anything", never as "nothing to do".
+    # `!cancelled()` makes the job evaluate even when `changes` did not succeed,
+    # and `needs.changes.result != 'success'` then RUNS it. An undetermined diff
+    # is treated as "could break anything", never as "nothing to do".
+    #
+    # It was `always()`, and carried the required name `Production Build`
+    # itself, until 2026-12-25: a job on `always()` ignores the cancellation of
+    # its run and kept a stopped run open for its remaining eight minutes. The
+    # required name and `always()` moved to `build_gate` below, which reads
+    # this job's result and is red when it was cancelled or skipped.
     if: >-
-      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Production Build
+    name: Client build, bundle and performance checks
     # Its locked performance-browser installer also requires the proven image.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -4984,6 +5030,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5167,6 +5220,203 @@ jobs:
         if: success()
         run: npm run test:a11y
 
+  # The required check `Production Build`. It carries the name and the verdict
+  # of `build` above, admitted exactly when that job is, and stays on
+  # `always()` so that a stopped run reports red here, never skipped-as-green.
+  build_gate:
+    needs: [changes, build]
+    if: >-
+      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.head_current != 'false' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
+    name: Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The client build and its budgets passed
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          echo "Client build, bundle and performance checks: $BUILD_RESULT"
+          if [ "$BUILD_RESULT" != success ]; then
+            echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
+            exit 1
+          fi
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  #  A RUN THAT CAN NO LONGER PASS ENDS AT ONCE (2026-12-25)
+  # ═══════════════════════════════════════════════════════════════════════════
+  #
+  # A required job that failed settles the run, but the other 40 to 60 jobs ran
+  # on, and GitHub refuses to re-run a failed job while its run is still going.
+  # Of the last 74 failed runs, 39 failed first in one of the seven jobs named
+  # here (21 of them in compilation) and then went on for a median of 23 more
+  # minutes and 249 machine minutes, at most 54 and 557.
+  #
+  # Each job below waits for ONE of those jobs. It does nothing, and takes no
+  # machine, unless that job failed; then it asks GitHub to cancel this run and
+  # no other. Jobs on `!cancelled()` stop. The required checks are on
+  # `always()`, so they still report, and red: a cancelled suite is not a pass
+  # in any of them. "Re-run failed jobs" then runs the failed and the cancelled
+  # jobs again and keeps what had passed.
+  #
+  # It waits for `changes` too, so the jobs that depend on it have been admitted
+  # and are cancelled, never skipped. The matrices that hold accounting and the
+  # engine shards are not here: a failure there comes last (8 machine minutes
+  # were left, at the median), and their other shards are often the second half
+  # of the diagnosis.
+  #
+  # The write token is this job's alone. It checks out nothing, runs no code of
+  # the pull request and reads no secret, and a fork's run never gets here.
+  # tests/a-failed-run-ends-at-once.law.test.ts.
+  stop_on_compilation:
+    needs: [changes, typecheck_compile]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_compile.result == 'failure'
+    name: End this run (compilation failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript compilation and repository checks
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_credential:
+    needs: [changes, credential_gate]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.credential_gate.result == 'failure'
+    name: End this run (credential failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: No live credential in the change
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_chip_journal:
+    needs: [changes, typecheck_chip_journal]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_chip_journal.result == 'failure'
+    name: End this run (chip journal failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript runtime probe (Chip journal)
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_fleet_throughput:
+    needs: [changes, typecheck_fleet_throughput]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_fleet_throughput.result == 'failure'
+    name: End this run (fleet throughput failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript runtime probe (Fleet throughput)
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_native_fixture:
+    needs: [changes, fixture_native]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.fixture_native.result == 'failure'
+    name: End this run (native fixture failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Native fixture prerequisites
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_unit:
+    needs: [changes, unit_shards]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.unit_shards.result == 'failure'
+    name: End this run (unit failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Client Unit Tests
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_build:
+    needs: [changes, build]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.build.result == 'failure'
+    name: End this run (build failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Client build, bundle and performance checks
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
   # ───────────────────────────────────────────────────────────────────────────
   # LIVE PRODUCTION E2E (split out of `Production Build` 2026-08-22).
   #
@@ -5206,6 +5456,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -5461,6 +5712,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5469,6 +5721,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5640,17 +5899,15 @@ jobs:
     # the beats, on one worker for 7.1 of the job's 16 test minutes (run
     # 36886817861); it builds its own bundle and needs neither this build nor
     # the shared preview, so it runs beside this job instead of after it.
-    name: CSS Beat ${{ matrix.partition }} shard ${{ matrix.shard }}/10 (multi-table, animations, Table Studio)
-    # Hosted VMs run disjoint Playwright shards. The required aggregate waits for
-    # every shard; independent real-component gates execute once across them.
-    # Separate the measured expensive portrait cluster before sharding so its
-    # sixteen cases spread across workers instead of remaining contiguous.
-    # General and portrait are disjoint; every case and independent gate stays.
+    name: CSS Beat built client shard ${{ matrix.shard }}/4 (multi-table, animations, Table Studio)
+    # Four machines, one step group each, balanced on the measured step times of
+    # #14417: 1 Studio, Lightning and rebuy cards (292 s); 2 the moved seat and
+    # push opt-in (258 s); 3 the phone row and the cash street (279 s); 4 the
+    # beats that open the built client and the 375px decisions (266 s).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        partition: [general, portrait]
+        shard: [1, 2, 3, 4]
     # Free standard hosted runners retain every browser shard and the disk-capacity guard.
     runs-on: ubuntu-24.04
     # Run35289214041 needed 9.6m for beats, 7m for Studio, plus 3.3m
@@ -5682,6 +5939,7 @@ jobs:
           df -h /
 
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5690,6 +5948,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5769,28 +6034,6 @@ jobs:
       # and retries on a different mirror (scripts/ci/ubuntu-apt.sh).
       - name: Install Chromium and WebKit
         run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
-
-      - name: Verify bounded table reloads in Linux WebKit
-        if: matrix.partition == 'general' && matrix.shard == 1
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          probe=scripts/ci/webkit-table-reload.mjs
-          # The daily run on main has no base to compare: qualify main's worker.
-          if [ -z "${CI_BASE_SHA:-}" ]; then
-            node "$probe"
-            exit 0
-          fi
-          if git diff --quiet "$CI_BASE_SHA" HEAD -- public/sw-bus.js "$probe"; then
-            exit 0
-          fi
-          # Replay the archived worker when introducing the case. Later edits
-          # need only qualify the worker that this branch actually ships.
-          if ! git cat-file -e "$CI_BASE_SHA:$probe" 2>/dev/null; then
-            node "$probe" --archived
-          fi
-          node "$probe"
 
       # Same content-addressed media cache as Production Build, same key, so
       # whichever of the two runs first warms it for the other.
@@ -5926,15 +6169,286 @@ jobs:
           exit 1
 
       - name: Run the beats against this commit's CSS
+        if: matrix.shard == 4
         id: css-beats
         env:
-          # Image-heavy observer canvases share this one shard. Keep their 60s test budgets.
-          PLAYWRIGHT_WORKERS: ${{ matrix.partition == 'general' && matrix.shard == 7 && '2' || '' }}
-          CSS_BEAT_GREP: ${{ matrix.partition == 'portrait' && 'occupied portrait rings keep the board clear, bets on the rail and controls at their approved sizes at' || '^(?!.*occupied portrait rings keep the board clear, bets on the rail and controls at their approved sizes at)' }}
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           ARENA_BASE_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}/hub/club-arena
           BASE_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}/hub/club-arena/
+        # Only the specs that open the built client or read its files. The other
+        # 24, and the rule that a spec named in no job runs in no job, are in
+        # css-beats-components.
+        #
+        # ── THE PREVIEW OUTLIVES THIS STEP NOW (2026-09-05) ─────────────────
+        # It used to be started here under `trap ... EXIT`, so it died with the
+        # step and the two harness suites below each had to start a Vite DEV
+        # server of their own and compile the app again. That second compile
+        # was 141-200s of every merge. The preview is started in its own step
+        # above and torn down in an always() step below; all three suites share
+        # it. See the note on "Serve one build to every suite".
+        run: |
+          # The JSON report beside the line reporter feeds the flaky-case
+          # summary step below: these suites have run with one retry since
+          # before 2026-09-26, and a case that passed only on retry is named.
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/footer-route.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1
+
+      # The CSS Beat suites run with one retry: a case that passed only on
+      # retry is named, never counted as clean.
+      - name: Name every CSS Beat case that passed only on retry
+        if: ${{ always() && (steps.css-beats.outcome == 'success' || steps.css-beats.outcome == 'failure') }}
+        env:
+          PLAYFIELD_REPORT: ${{ runner.temp }}/css-beats-report.json
+          SUITE_OUTCOME: ${{ steps.css-beats.outcome }}
+          SUITE_LABEL: CSS Beat suites (Chromium and WebKit, one retry)
+        run: node scripts/ci/playwright-flaky-summary.mjs
+
+      # Capture the failed fixture before a later suite can clear its output.
+      # These tests use the local build and synthetic data, without a login.
+      - name: Preserve failed CSS beat browser evidence
+        if: ${{ failure() && steps.css-beats.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: css-beats-failure-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: warn
+
+      # Unlike the CSS fixtures above, this mounts the production Studio and
+      # drives its real Supabase client through a deterministic browser mock.
+      # Its dedicated route redirects unless the test-harness flag is enabled -
+      # which the shared build below now carries, so this needs no server.
+      - name: Table Studio real-component purchase, sync, and accessibility gate
+        if: matrix.shard == 1
+        id: table-studio
+        env:
+          ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
+        run: npm run test:e2e:customization
+
+      # These traces contain the throwaway Studio mock, not authenticated
+      # production journeys. Preserve failures before the next suite can clear
+      # Playwright's output directory; keep the original gate failure intact.
+      - name: Preserve failed Table Studio browser evidence
+        if: ${{ failure() && steps.table-studio.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: table-studio-failure-${{ github.sha }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Insurance and Rabbit Hunt 375px decision gate
+        if: matrix.shard == 4
+        env:
+          ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
+        run: npm run test:e2e:financial-decisions
+
+      # Push opt-in in a real Chromium: the real prompt host, push client and
+      # nudge policy against a local recorded stand-in for the hub API. No
+      # login and no production data. Guards the shared /push/ registration,
+      # the Not Now cool-down and the owner receipt exception (2026-09-27).
+      - name: Push enrollment opt-in browser gate
+        if: matrix.shard == 2
+        run: npm run test:e2e:push-enrollment
+
+      # Reuse this exact build for the isolated cash action/card regression.
+      # It never reaches a live service or uses a player's account.
+      - name: Cash street decision and board image gate
+        if: matrix.shard == 3
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts
+
+      # The same build, in a phone viewport, in a Lightning pool room: the
+      # hero's cards after a seat change, a muted deal, reordered frames, a
+      # delivery before the page knows its player, and a lost delivery
+      # (2026-11-09, Lightning hand 58167350). Answered in the browser.
+      - name: Lightning hero cards gate
+        if: matrix.shard == 1
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts
+
+      # The same build at a tournament table: bust, paid rebuy, the seat
+      # restored, then the next hand's cards in order, reordered, lost and
+      # recovered, and a stale frame from the busted hand; plus a bust that
+      # is not rebought (2026-11-10, MichaelJordan). Answered in the browser.
+      - name: Tournament rebuy hero cards gate
+        if: matrix.shard == 1
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/tournament-rebuy-hero-cards.pw.ts --project=chromium
+
+      # Dan 2026-11-11: the phone table's doubled action row reaches up to just
+      # under the bottom-center seat, Previous Hand rises with it, the hero's
+      # avatar is never the smaller one, the action pill shows cards only and
+      # the notch is cleared in device px. Real phone viewports, the built app.
+      - name: Phone table bottom row, hero seat and notch gate
+        if: matrix.shard == 3
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium
+
+      # The same build, watched frame by frame while the engine moves the
+      # player's seat: the old felt gives way to the whole new one, once, in a
+      # tournament and a must-move game, whichever answer lands first
+      # (2026-12-22, TheRake). Answered in the browser.
+      - name: Moved seat never flashes gate
+        if: matrix.shard == 2
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
+
+      # if: always() because the preview is now started outside the step that
+      # uses it, so nothing else will reap it - and an orphaned --strictPort
+      # server would fail every later job on this runner. The port-reserve step
+      # above frees it defensively for the same reason; this is the tidy path.
+      - name: Stop the shared preview
+        if: always()
+        run: |
+          pid=$(cat /tmp/arena-preview.pid 2>/dev/null || echo "")
+          [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+          exit 0
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # THE BEATS THAT NEED NO BUILD (2026-12-25).
+  #
+  # 24 of the 33 CSS Beat specs mount the real components and stylesheets
+  # themselves, with esbuild and page.route, and never open the built client.
+  # They ran on the same 20 machines as the nine that do, so every one of those
+  # machines first built the whole client (337 to 454 seconds, #14417), ten of
+  # them to run two or three cases of 32 seconds in all. They run here, beside
+  # css-beats-e2e, which keeps the nine and the gates that open the built client.
+  #
+  # The cases are dealt to the machines by how long they take
+  # (scripts/ci/css-beat-shards.mjs), not by count: one machine used to carry
+  # 811 seconds of cases and another 55. css-beats-gate requires this job.
+  # tests/the-browser-cases-build-only-what-they-open.law.test.ts.
+  # ───────────────────────────────────────────────────────────────────────────
+  css-beats-components:
+    needs: changes
+    if: >-
+      !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+       ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+        needs.changes.outputs.head_current != 'false' &&
+        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
+    name: CSS Beat components shard ${{ matrix.shard }}/8 (real components, no client build)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Reserve disk for browser checks
+        run: |
+          set -euo pipefail
+          df -h /
+          FREE_KB=$(df -Pk / | awk 'NR == 2 { print $4 }')
+          if [[ "$FREE_KB" =~ ^[0-9]+$ ]] && (( 10#$FREE_KB >= 40 * 1024 * 1024 )); then
+            echo 'At least 40 GiB is free; browser checks need no SDK cleanup.'
+          else
+            if [ -d /usr/local/lib/android/sdk ]; then
+              sudo rm -rf -- /usr/local/lib/android/sdk
+            fi
+          fi
+          df -h /
+
+      - name: Checkout
+        timeout-minutes: 10
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Validate this event's exact merge/base/head with full ancestry.
+          # Main may advance while queued; this disposable PR build never
+          # qualifies as a publishable current-main artifact.
+          fetch-depth: 0
+          # Commits only (2026-12-24): this job asks about ancestry, never an old file.
+          filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+
+      - name: Setup Node 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Restore node_modules (vite + tsbuildinfo ride along)
+        id: nm-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules
+          key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Dependencies
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+
+      # BROWSERS COME FROM MAIN (2026-11-19): restore the Playwright browsers and
+      # the Ubuntu packages they need from the entry the scheduled
+      # playwright_browser_cache job saves on main, so the install below finds
+      # them present (scripts/ci/playwright-browser-cache.sh). Restore only:
+      # a pull request never writes its own copy.
+      - name: Key the Playwright browser cache
+        id: pw-key
+        run: bash scripts/ci/playwright-browser-cache.sh key >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright browsers and Ubuntu packages from main
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/ca-browser-debs
+          key: ${{ steps.pw-key.outputs.key }}
+          restore-keys: ${{ steps.pw-key.outputs.prefix }}
+
+      - name: Seed the cached Ubuntu packages
+        run: bash scripts/ci/playwright-browser-cache.sh seed
+
+      # Azure's Ubuntu mirror exhausted this job's budget before tests began.
+      # Keep the signed Ubuntu archive and exact browser dependencies unchanged;
+      # the one entry point selects the shared mirror list, bounds each attempt
+      # and retries on a different mirror (scripts/ci/ubuntu-apt.sh).
+      - name: Install Chromium and WebKit
+        run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
+
+      - name: Verify bounded table reloads in Linux WebKit
+        if: matrix.shard == 1
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          probe=scripts/ci/webkit-table-reload.mjs
+          # The daily run on main has no base to compare: qualify main's worker.
+          if [ -z "${CI_BASE_SHA:-}" ]; then
+            node "$probe"
+            exit 0
+          fi
+          if git diff --quiet "$CI_BASE_SHA" HEAD -- public/sw-bus.js "$probe"; then
+            exit 0
+          fi
+          # Replay the archived worker when introducing the case. Later edits
+          # need only qualify the worker that this branch actually ships.
+          if ! git cat-file -e "$CI_BASE_SHA:$probe" 2>/dev/null; then
+            node "$probe" --archived
+          fi
+          node "$probe"
+
+      - name: Run the beats against this commit's CSS
+        id: css-beats
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          # Nothing answers here. A case that needs the built client fails
+          # instead of testing the deployed site, which is these specs' default.
+          ARENA_BASE_URL: http://127.0.0.1:9/hub/club-arena
+          BASE_URL: http://127.0.0.1:9/hub/club-arena/
         # hero-card-row.spec.ts was written to gate bug list item 11 and then
         # ran in NO job at all - 40 pure-geometry assertions that nobody ever
         # executed, which is why PR #178 could sit for 39 commits proposing
@@ -6012,19 +6526,11 @@ jobs:
         # uppercase transform, AA contrast. Self-contained in this gate's sense:
         # no login, no deployed site, no network. It runs in Chromium and in
         # WebKit (webkit-footer), the Safari proxy.
-        #
-        # ── THE PREVIEW OUTLIVES THIS STEP NOW (2026-09-05) ─────────────────
-        # It used to be started here under `trap ... EXIT`, so it died with the
-        # step and the two harness suites below each had to start a Vite DEV
-        # server of their own and compile the app again. That second compile
-        # was 141-200s of every merge. The preview is started in its own step
-        # above and torn down in an always() step below; all three suites share
-        # it. See the note on "Serve one build to every suite".
         run: |
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/8
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -6042,106 +6548,10 @@ jobs:
         if: ${{ failure() && steps.css-beats.outcome == 'failure' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: css-beats-failure-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.partition }}-${{ matrix.shard }}
+          name: css-beats-components-failure-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: test-results/
           retention-days: 3
           if-no-files-found: warn
-
-      # Unlike the CSS fixtures above, this mounts the production Studio and
-      # drives its real Supabase client through a deterministic browser mock.
-      # Its dedicated route redirects unless the test-harness flag is enabled -
-      # which the shared build below now carries, so this needs no server.
-      - name: Table Studio real-component purchase, sync, and accessibility gate
-        if: matrix.partition == 'general' && matrix.shard == 1
-        id: table-studio
-        env:
-          ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
-        run: npm run test:e2e:customization
-
-      # These traces contain the throwaway Studio mock, not authenticated
-      # production journeys. Preserve failures before the next suite can clear
-      # Playwright's output directory; keep the original gate failure intact.
-      - name: Preserve failed Table Studio browser evidence
-        if: ${{ failure() && steps.table-studio.outcome == 'failure' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: table-studio-failure-${{ github.sha }}-${{ github.run_attempt }}
-          path: test-results/
-          retention-days: 3
-          if-no-files-found: warn
-
-      - name: Insurance and Rabbit Hunt 375px decision gate
-        if: matrix.partition == 'general' && matrix.shard == 2
-        env:
-          ARENA_SHARED_PREVIEW_URL: http://127.0.0.1:${{ steps.preview-port.outputs.port }}
-        run: npm run test:e2e:financial-decisions
-
-      # Push opt-in in a real Chromium: the real prompt host, push client and
-      # nudge policy against a local recorded stand-in for the hub API. No
-      # login and no production data. Guards the shared /push/ registration,
-      # the Not Now cool-down and the owner receipt exception (2026-09-27).
-      - name: Push enrollment opt-in browser gate
-        if: matrix.partition == 'general' && matrix.shard == 5
-        run: npm run test:e2e:push-enrollment
-
-      # Reuse this exact build for the isolated cash action/card regression.
-      # It never reaches a live service or uses a player's account.
-      - name: Cash street decision and board image gate
-        if: matrix.partition == 'general' && matrix.shard == 1
-        env:
-          LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts
-
-      # The same build, in a phone viewport, in a Lightning pool room: the
-      # hero's cards after a seat change, a muted deal, reordered frames, a
-      # delivery before the page knows its player, and a lost delivery
-      # (2026-11-09, Lightning hand 58167350). Answered in the browser.
-      - name: Lightning hero cards gate
-        if: matrix.partition == 'general' && matrix.shard == 1
-        env:
-          LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts
-
-      # The same build at a tournament table: bust, paid rebuy, the seat
-      # restored, then the next hand's cards in order, reordered, lost and
-      # recovered, and a stale frame from the busted hand; plus a bust that
-      # is not rebought (2026-11-10, MichaelJordan). Answered in the browser.
-      - name: Tournament rebuy hero cards gate
-        if: matrix.partition == 'general' && matrix.shard == 1
-        env:
-          LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/tournament-rebuy-hero-cards.pw.ts --project=chromium
-
-      # Dan 2026-11-11: the phone table's doubled action row reaches up to just
-      # under the bottom-center seat, Previous Hand rises with it, the hero's
-      # avatar is never the smaller one, the action pill shows cards only and
-      # the notch is cleared in device px. Real phone viewports, the built app.
-      - name: Phone table bottom row, hero seat and notch gate
-        if: matrix.partition == 'general' && matrix.shard == 3
-        env:
-          LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium
-
-      # The same build, watched frame by frame while the engine moves the
-      # player's seat: the old felt gives way to the whole new one, once, in a
-      # tournament and a must-move game, whichever answer lands first
-      # (2026-12-22, TheRake). Answered in the browser.
-      - name: Moved seat never flashes gate
-        if: matrix.partition == 'general' && matrix.shard == 2
-        env:
-          LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium
-
-      # if: always() because the preview is now started outside the step that
-      # uses it, so nothing else will reap it - and an orphaned --strictPort
-      # server would fail every later job on this runner. The port-reserve step
-      # above frees it defensively for the same reason; this is the tidy path.
-      - name: Stop the shared preview
-        if: always()
-        run: |
-          pid=$(cat /tmp/arena-preview.pid 2>/dev/null || echo "")
-          [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-          exit 0
 
   # ───────────────────────────────────────────────────────────────────────────
   # THE DIAMOND PLAYFIELD, BESIDE THE BEATS (2026-10-01).
@@ -6177,7 +6587,16 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -6276,7 +6695,7 @@ jobs:
   # tests/the-css-beat-gate-requires-both-halves.law.test.ts pins all of it.
   # ───────────────────────────────────────────────────────────────────────────
   css-beats-gate:
-    needs: [changes, css-beats-e2e, diamond-playfield-e2e]
+    needs: [changes, css-beats-e2e, css-beats-components, diamond-playfield-e2e]
     if: >-
       always() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
@@ -6289,12 +6708,14 @@ jobs:
       - name: Both halves passed
         env:
           BEATS_RESULT: ${{ needs.css-beats-e2e.result }}
+          COMPONENTS_RESULT: ${{ needs.css-beats-components.result }}
           PLAYFIELD_RESULT: ${{ needs.diamond-playfield-e2e.result }}
         run: |
           echo "CSS Beat suites: $BEATS_RESULT"
+          echo "CSS Beat components: $COMPONENTS_RESULT"
           echo "Diamond playfield: $PLAYFIELD_RESULT"
-          if [ "$BEATS_RESULT" != "success" ] || [ "$PLAYFIELD_RESULT" != "success" ]; then
-            echo "::error title=CSS Beat E2E::both halves must pass (CSS Beat suites: $BEATS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
+          if [ "$BEATS_RESULT" != "success" ] || [ "$COMPONENTS_RESULT" != "success" ] || [ "$PLAYFIELD_RESULT" != "success" ]; then
+            echo "::error title=CSS Beat E2E::every part must pass (CSS Beat suites: $BEATS_RESULT, components: $COMPONENTS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
             exit 1
           fi
 
@@ -6320,6 +6741,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
