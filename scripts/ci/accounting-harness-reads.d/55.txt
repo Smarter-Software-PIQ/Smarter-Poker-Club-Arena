@@ -1,0 +1,11 @@
+scripts/ci/fixtures/backed-payout-scan/reviewed-return-native.py
+scripts/ci/fixtures/f06-movement-admission/current-private-authorities.json
+scripts/ci/fixtures/original69-nonpaying-probe/canonical-provenance.json
+scripts/ci/probes/production-alert-core/inputs/received-reconcile.sql
+scripts/dev/fixtures/departure-postgres.sql
+supabase/migrations/20261012181905_scoped_club_launch_reset_and_guarded_recovery.sql
+supabase/migrations/20261102190727_complete_pre_adoption_guarantee_terms.sql
+supabase/migrations/20261203204845_weekly_club_invoices_apply_each_advance_once.sql
+supabase/migrations/20261224034350_diamond_spins_contract_seven_goes_live.sql
+tests/fixtures/cash-source-refusals/schema.sql
+tests/fixtures/club-settlement-floor-behaviour/seed.sql

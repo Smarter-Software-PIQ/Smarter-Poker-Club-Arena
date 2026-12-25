@@ -1,0 +1,6 @@
+scripts/ci/fixtures/club-operations-overview/installed.sql
+scripts/qualification/fixtures/rake-repair-record-evidence/images.json
+supabase/migrations/20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql
+supabase/migrations/20261222204245_the_ten_chip_referral_reward_is_for_players_only.sql
+tests/fixtures/dual-eco/owners-before.json
+tests/sql/run-diamond-club-commerce-earnings.py

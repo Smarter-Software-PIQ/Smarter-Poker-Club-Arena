@@ -1,0 +1,6 @@
+scripts/ci/fixtures/private-record-credentials-postgres.mjs
+scripts/operational-alerts/cash-pot-failed-run-intake.sql
+scripts/qualification/fixtures/spin-history-retention/sequence-authority.sql
+scripts/qualification/spin-history-retention-completed.manifest.json
+server/scripts/qualify-terminal-intent-transport.ts
+tests/sql/bounty-guarantee-before-check.sql

@@ -1,0 +1,4 @@
+scripts/ci/test-terms-revision-postgres.py
+supabase/migrations/20260909065458_poker_diamond_custody.sql
+supabase/migrations/20260914060325_chip_statement_complete_page_cursor.sql
+supabase/migrations/20261012144105_player_command_history_reads_sanitized_staff_scope.sql

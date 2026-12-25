@@ -352,6 +352,35 @@ describe('GameServer holds a refused cash table and says so once', () => {
     expect(server.getRetainedHandHolds().has(TABLE)).toBe(false);
   });
 
+  it('a hand whose chair left is asked again when the door may dispose it, then every ten minutes', async () => {
+    starts.push(
+      refuse('HAND_SUBMISSION_HANDOFF_STATE_CHANGED'),
+      refuse('HAND_SUBMISSION_HANDOFF_STATE_CHANGED'),
+      succeed
+    );
+    const server = bareServer();
+    await server.ensureCashTableEngineAdmission(TABLE);
+    for (let n = 0; n < 40; n++) await Promise.resolve();
+
+    // The door disposes the refused hand once it is two minutes old, not before.
+    vi.advanceTimersByTime(2 * 60_000);
+    await server.ensureCashTableEngineAdmission(TABLE);
+    expect(created).toHaveLength(1);
+    vi.advanceTimersByTime(5_001);
+    await server.ensureCashTableEngineAdmission(TABLE);
+    for (let n = 0; n < 40; n++) await Promise.resolve();
+    expect(created).toHaveLength(2);
+    expect(reports()).toHaveLength(1);
+
+    // Still refused: the disposal is not the way out, so the slow clock applies.
+    vi.advanceTimersByTime(2 * 60_000 + 5_001);
+    await server.ensureCashTableEngineAdmission(TABLE);
+    expect(created).toHaveLength(2);
+    vi.advanceTimersByTime(8 * 60_000);
+    await expect(server.ensureCashTableEngineAdmission(TABLE)).resolves.toBe('ready');
+    expect(server.getRetainedHandHolds().has(TABLE)).toBe(false);
+  });
+
   it('discovery neither starts nor spends a budget slot on a held table', () => {
     const src = readFileSync(new URL('../GameServer.ts', import.meta.url), 'utf8');
     const skip = src.indexOf('if (this.retainedHandHeld(row.table_id)) continue;');

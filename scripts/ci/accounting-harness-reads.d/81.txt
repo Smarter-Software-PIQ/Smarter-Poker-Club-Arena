@@ -1,0 +1,11 @@
+scripts/ci/fixtures/existing-transfer-discharge/original-guard-declaration.json
+scripts/ci/fixtures/lightning-folded-uncalled-refund.sql
+scripts/ci/fixtures/tournament-equal-share/current-financial-owners.json
+scripts/ci/probes/production-alert-core/notification/inputs/policies.sql
+scripts/ci/probes/spin-expiry/spin-catalog-observer.sql
+scripts/qualification/fixtures/class4-hand-outcome-evidence.candidate.sql
+supabase/migrations/20260926043127_a_column_added_after_a_movement_proof_was_taken_is_not_a_cha.sql
+supabase/migrations/20261020170644_adaptive_legacy_digest_probe_index.sql
+supabase/migrations/20261101005048_operator_closure_records_a_stopped_unsettled_hand_dispositio.sql
+tests/fixtures/ledger-invariant/ticket-refund-bootstrap.sql
+tests/fixtures/test-funded-vip-void/assertions.sql

@@ -1,0 +1,12 @@
+scripts/ci/fixtures/backed-payout-scan/conservation-set-native.py
+scripts/ci/fixtures/club-operations-overview/activity-installed.sql
+scripts/ci/fixtures/hand-submission-retention-disposal/world.sql
+scripts/ci/fixtures/reporting-rollup-cutoffs.sql
+scripts/ci/probes/spin-expiry/inputs/catalog-sequence-exact.json
+scripts/ci/test-push-receipt.py
+supabase/migrations/20260908032311_reconnect_allowance_survives_maintenance.sql
+supabase/migrations/20261003001112_post_reset_cleanup_follows_the_real_spin_return_lineage.sql
+supabase/migrations/20261111132958_reliability_push_device_receipts.sql
+supabase/migrations/20261130132056_a_lock_queue_never_stalls_the_schema_cache_and_an_internal_e.sql
+supabase/migrations/20261224042900_primetime_phase7_push_outbox_indexes.sql
+tests/fixtures/horse-reads-db/scenario.sql

@@ -1,0 +1,6 @@
+scripts/ci/fixtures/private-record-bootstrap-linux.mjs
+scripts/qualification/fixtures/direct-operational-source-intake/engine-preimage.sql
+scripts/qualification/fixtures/horse-cash-november/delayed-guarantees.sql
+supabase/migrations/20260929031311_an_accrual_shares_the_weekly_lane_the_close_owns_it.sql
+supabase/migrations/20261029182443_private_record_gateway_checks_only_its_authenticated_session.sql
+tests/fixtures/stats-exact-cash-sessions/bootstrap.sql

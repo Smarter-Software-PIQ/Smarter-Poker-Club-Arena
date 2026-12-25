@@ -60,6 +60,7 @@ import {
   markSeatAsLeft,
   atomicCashout,
   processLeavePending,
+  isOccupancyCashedOut,
   readSeatWalletBalances,
   type KnownLeavingSeat,
   type LeavePendingTrailingArgs,
@@ -1403,6 +1404,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // is liveness (2026-10-19): see waitOneDealHoldSlice.
         if (this.dealHoldUntilMs > Date.now()) {
           await this.waitOneDealHoldSlice();
+          await this.restUnderLaunchHold();
           continue;
         }
 
@@ -2135,6 +2137,41 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     }
     if (!this.lifecycleCanMutate()) return;
     this.markProgress();
+  }
+
+  /**
+   * A TABLE HELD FOR ITS LAUNCH DOES NOT PREPARE A HAND EVERY SECOND
+   * (2026-12-25).
+   *
+   * A prepared launch seats its tables about five minutes before the start.
+   * After each one-second slice the loop ran the whole next-hand preparation
+   * again: the roster, the operator floor and everything behind them. The 52
+   * tables of the 02:30 UTC Free Buy sent 13,207 floor reads in the five
+   * minutes before it, against 1,298 in the five before that, and calls
+   * between hands at tables that were playing waited for a database slot.
+   *
+   * The hold is waited out here in the same slices, each still proof of life.
+   * The loop prepares again every LAUNCH_HOLD_REREAD_MS, at once when a seat
+   * arrival is signalled or any other authority stops the table, and always
+   * inside the last LAUNCH_HOLD_FINAL_PASS_MS, so the first hand is dealt from
+   * a fresh roster at the same instant as before. Only a tournament table that
+   * has not dealt yet rests here: a Spin reveal or a break later in the event
+   * keeps its one-second passes.
+   */
+  private static readonly LAUNCH_HOLD_REREAD_MS = 5_000;
+  private static readonly LAUNCH_HOLD_FINAL_PASS_MS = 3_000;
+  protected async restUnderLaunchHold(): Promise<void> {
+    if (!this.isTournamentTable() || this.handCount > 0 || this.handsDealtThisSession > 0) return;
+    const rereadAt = Date.now() + ServerTableEngineDealing.LAUNCH_HOLD_REREAD_MS;
+    while (
+      this.lifecycleCanMutate() &&
+      !this.isNextHandPaused() &&
+      Date.now() < rereadAt &&
+      this.dealHoldUntilMs - Date.now() > ServerTableEngineDealing.LAUNCH_HOLD_FINAL_PASS_MS &&
+      seatArrivalGeneration(this.tableId) === this.seatArrivalGenerationAtRoster
+    ) {
+      await this.waitOneDealHoldSlice();
+    }
   }
 
   /**
@@ -4343,7 +4380,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             this.isBlindedOff(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
             !this.isHeldForSwap(p.user_id) &&
-            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
+            // Paid and gone, whatever an older roster read says (2026-12-25).
+            !isOccupancyCashedOut(p.occupancy_id)))
     );
   }
 

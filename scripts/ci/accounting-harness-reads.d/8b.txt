@@ -1,0 +1,15 @@
+scripts/ci/fixtures/highlighted-level-clock/installed-trigger.sql
+scripts/ci/fixtures/original-paid-custody/races.spec
+scripts/ci/fixtures/tournament-entry-boundary/close-before.sql
+scripts/ci/legacy-digest-replay-probe.sql
+scripts/ci/test-test-funded-vip-void.sh
+scripts/ci/test-thaw-preserves-retired-clubs.py
+scripts/dev/fixtures/played-mtt-launch/installed.json
+scripts/qualification/fixtures/horse-cash-november/cluster-before.sql
+server/scripts/privateRecordGatewayCaddy.mts
+supabase/migrations/20260909203940_an_expiring_credit_is_spent_before_an_allowance_that_renews.sql
+supabase/migrations/20261012143829_lightning_operator_request_ownership_is_global.sql
+supabase/migrations/20261013024122_weekly_shaped_hands_start_from_original_unaccepted.sql
+supabase/migrations/20261112204754_promo_tickets_batch_allowance_receipts_and_redeem_names_its_.sql
+tests/fixtures/cashier-statements/plan.sql
+tests/sql/diamond-plinko-drop-release.sql

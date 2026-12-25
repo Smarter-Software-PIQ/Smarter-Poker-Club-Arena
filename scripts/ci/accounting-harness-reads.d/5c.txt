@@ -1,0 +1,13 @@
+scripts/ci/fixtures/chip-wallet-choice/selected-setup.sql
+scripts/ci/fixtures/hand-continuation/chip_funded_addon_qualification.py
+scripts/ci/fixtures/hand-continuation/maintenance_lane_qualification.py
+scripts/ci/fixtures/messenger-notification/delivery.sql
+scripts/ci/fixtures/mtt-format-preparation/satellite-restart-future.sql
+scripts/ci/probes/f06-shared-hand-lane/prepared_cancellation_qualification.py
+scripts/ci/probes/satellite-full-terminal-native.sql
+scripts/ci/test-net-guarantee-completed.py
+scripts/qualification/fixtures/spin-receipt-lane/provider.sql
+supabase/migrations/20261010074219_player_downline_reads_exact_retained_hand_totals.sql
+supabase/migrations/20261022120109_club_data_chicago_days_load_september.sql
+supabase/migrations/20261028034523_restore_role_credit_line_choice.sql
+supabase/migrations/20261116153059_promo_principal_follows_its_original_grant_through_wallet_an.sql

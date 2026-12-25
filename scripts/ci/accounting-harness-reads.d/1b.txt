@@ -1,0 +1,6 @@
+supabase/components/tournament-finish-storm-members.sql
+supabase/migrations/20261010035655_stable_admin_emergency_stops.sql
+supabase/migrations/20261010073005_player_command_retained_play_totals_advance_atomically.sql
+supabase/migrations/20261010090330_player_ranges_and_statistics_read_exact_daily_facts.sql
+supabase/migrations/20261027034254_existing_player_transfers_discharge_the_same_week_once.sql
+tests/fixtures/dual-eco/weekly-collection-bootstrap.sql

@@ -1,0 +1,11 @@
+scripts/ci/fixtures/backed-payout-scan/diamond-book-cases.sql
+scripts/ci/fixtures/financial-alerts-proven-over/resolver-preimage.sql
+scripts/ci/fixtures/never-dealt-rebuy/arrival-before.sql
+scripts/ci/probes/hand-submission-disposition.spec
+scripts/ci/probes/spin-expiry/empty-provider-check.sql
+scripts/ci/test-foreign-certificate-allocations-once-postgres.py
+supabase/migrations/20260911062048_a_bust_is_ranked_by_when_it_happened.sql
+supabase/migrations/20261019214727_a_cash_source_call_fits_the_engines_patience.sql
+supabase/migrations/20261021172832_never_dealt_arrivals_keep_their_committed_move.sql
+tests/fixtures/credit-request-authority/regression.sql
+tests/sql/fixtures/horse-daily-counts/schema.sql

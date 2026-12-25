@@ -1,0 +1,5 @@
+scripts/qualification/fixtures/direct-operational-source-intake/authority.json
+scripts/qualification/fixtures/spin-repair-evidence/preimage.sql
+supabase/migrations/20260913193221_bounded_horse_adaptive_retention.sql
+tests/fixtures/cash-source-refusals/seed.sql
+tests/fixtures/club-settlement-floor-behaviour/installed-run-journal.sql

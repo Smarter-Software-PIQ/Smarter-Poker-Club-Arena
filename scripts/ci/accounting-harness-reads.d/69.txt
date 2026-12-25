@@ -1,0 +1,14 @@
+scripts/ci/fixtures/existing-transfer-discharge/native-seed.sql
+scripts/ci/fixtures/roster-cash-batch/manifest.json
+scripts/ci/probes/production-alert-core/notification/empty-provider-check.sql
+scripts/dev/probe-cash-game-admission-lock.py
+scripts/verification-harness/cashier-release-contract.sql
+supabase/migrations/20261007043945_solver_v4_nodes_prove_complete_public_state.sql
+supabase/migrations/20261027174948_stat_comparisons_use_exact_asset_scoped_cohorts.sql
+supabase/migrations/20261029081924_original_continuation_preserves_funded_addons.sql
+supabase/migrations/20261029092119_original_continuations_accept_proven_chip_funded_addons.sql
+supabase/migrations/20261106025529_committed_tournament_addon_purchases_notify_the_break_counte.sql
+supabase/migrations/20261109184743_operational_alert_events_always_carry_a_destination.sql
+supabase/migrations/20261217215729_a_refused_stage_bag_is_held_as_a_durable_blocked_stage_with_.sql
+tests/fixtures/cash-commission-sources/allocator.sql
+tests/fixtures/credit-invoice-generation/baseline.sql

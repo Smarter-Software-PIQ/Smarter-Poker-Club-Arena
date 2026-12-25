@@ -1,0 +1,8 @@
+scripts/ci/fixtures/never-dealt-rebuy/diamond-boundaries.sql
+scripts/ci/test-original69-nonpaying-probe.py
+server/scripts/gen-horse-option-switch-sql.ts
+supabase/migrations/20261024020328_agents_can_watch_every_live_downline_table.sql
+supabase/migrations/20261106141636_cash_batches_admit_profile_rows_before_processing_hands.sql
+supabase/migrations/20261112050118_agent_promo_sends_are_capped_at_fifty_chips_per_downline_in_.sql
+supabase/migrations/20261224112851_a_finished_spins_game_is_never_paid_short_unseen.sql
+tests/fixtures/club-data-report-db/legacy-rake-scope.sql

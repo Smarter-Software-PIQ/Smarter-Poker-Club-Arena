@@ -1,0 +1,10 @@
+scripts/ci/fixtures/settlement-attribution/qualify-receipt-visibility.py
+scripts/ci/probes/retired-cash-custody-native.sql
+scripts/qualification/class4-hand-outcome-evidence.concurrency.spec
+supabase/migrations/20260823_engine_leadership.sql
+supabase/migrations/20260909170039_v31_hand_keys_reject_impossible_decks.sql
+supabase/migrations/20260917113717_the_finish_lane_is_exclusive_among_finishes.sql
+supabase/migrations/20261115011401_member_history_player_and_funding_filters.sql
+supabase/migrations/20261207193153_members_who_joined_from_an_invite_read_as_joined.sql
+tests/fixtures/satellite-value-awards/redeem-ranked-reconnect-ticket.sql
+tests/sql/fixtures/horse-observation-window/schema.sql

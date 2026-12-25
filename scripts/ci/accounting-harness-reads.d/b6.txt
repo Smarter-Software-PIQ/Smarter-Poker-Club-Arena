@@ -1,0 +1,14 @@
+scripts/ci/fixtures/hand-submission/current-cash-postcommit-20260918.json
+scripts/ci/fixtures/nov3-zero-guarantee/offers.json
+scripts/ci/fixtures/original-paid-custody/felt-guard.json
+scripts/ops/build-bbj-contribution-cover-concurrently.sql
+scripts/qualification/spin-receipt-lane.py
+supabase/migrations/20260908201302_the_solver_raise_bucket_uses_the_raisers_call.sql
+supabase/migrations/20260914101745_cash_pending_moves_carry_original_occupancy.sql
+supabase/migrations/20261003134650_stats_facts_outbox_and_corrections.sql
+supabase/migrations/20261009111728_leaderboard_complete_basis_and_promo_funding.sql
+supabase/migrations/20261016132743_midway_weekly_horse_promo_distribution.sql
+supabase/migrations/20261018140428_successful_stripe_webhook_receipts_are_completed_for_digest_.sql
+supabase/migrations/20261020143955_never_dealt_diamond_rebuy_proves_original_custody.sql
+supabase/migrations/20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql
+tests/fixtures/messenger-private-accounting/captured-preimages.sql

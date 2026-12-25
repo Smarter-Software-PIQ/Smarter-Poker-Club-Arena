@@ -1,0 +1,9 @@
+scripts/ci/fixtures/agent-data-boundary/columns.json
+scripts/ci/fixtures/daily-mission-outbox-lock/bump_daily_challenge_dashboard_revision.sql
+scripts/ci/fixtures/historical-rakeback-guard-declaration-preimages.json
+scripts/ci/fixtures/member-daily-rewards/schema.sql
+scripts/ci/test-spin-conservation-postgres.py
+scripts/dev/fixtures/lightning-canonical-retirement-schema.sql
+scripts/dev/fixtures/lightning-private-discovery.sql
+supabase/migrations/20261010063541_daily_bonus_varies_each_day_and_claims_all_rewards.sql
+supabase/migrations/20261107190511_fixed_sng_satellite_target_expiry.sql

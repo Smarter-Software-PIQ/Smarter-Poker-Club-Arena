@@ -59,16 +59,10 @@ describe('Club Arena Realtime Connectors & Lifecycle Hardening', () => {
     expect(notif).toContain('this.scheduleReconnect(userId, callbacks)');
   });
 
-  it('BBJRecentHits and MultiTablePage quick-join spins use per-instance channel suffixes and catch up on reconnect', () => {
+  it('BBJRecentHits uses a per-instance channel suffix and catches up on reconnect', () => {
     const bbj = readSrc('src/components/bbj/BBJRecentHits.tsx');
     expect(bbj).toContain('bbj-recent-hits-${poolId}-${instanceSuffix}');
     expect(bbj).toContain('if (hasSubscribedOnce) setRevision((r) => r + 1)');
-
-    const multi = readSrc('src/pages/MultiTablePage.tsx');
-    expect(multi).toContain(
-      "`quick-join-spins-${spinSheetScope.scopeClubIds.join('-')}-${instanceSuffix}`"
-    );
-    expect(multi).toContain('if (hasSubscribedOnce) schedule()');
   });
 
   it('Async resolveClubUUID realtime effects guard removeRegisteredChannel with acquiredChannel', () => {

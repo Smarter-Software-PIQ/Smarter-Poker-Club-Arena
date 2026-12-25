@@ -396,6 +396,38 @@ export function __resetCashoutDestinationMissingBackoffForTest(): void {
   cashoutDestinationMissingBackoff.clear();
 }
 
+/**
+ * A STAY THAT WAS CASHED OUT IS NEVER DEALT AGAIN (2026-12-25).
+ *
+ * Every cash departure ends in `atomicCashout`, and its receipt is final: the
+ * occupancy named there has left and its chips are paid. An occupancy id is
+ * one stay, so it can never sit down again. A roster read that was SENT before
+ * the cash-out committed can still be answered with that stay in it, and on
+ * 2026-12-25 01:36 UTC one was: table 3517278a pre-read the next roster 0.4 s
+ * before a horse's bank-the-win exit was paid, adopted that older answer after
+ * it, dealt the paid seat, and the database refused the whole hand.
+ *
+ * The receipt is recorded here, at the one door, so no caller can forget it.
+ * The deal asks this set, not the age of the roster. Only the newest stays are
+ * kept: a read answered this late has long since hit its timeout.
+ */
+const CASHED_OUT_OCCUPANCIES_KEPT = 4_096;
+const cashedOutOccupancies = new Set<string>();
+
+function recordCashedOutOccupancy(occupancyId: string): void {
+  cashedOutOccupancies.delete(occupancyId);
+  cashedOutOccupancies.add(occupancyId);
+  if (cashedOutOccupancies.size > CASHED_OUT_OCCUPANCIES_KEPT) {
+    const oldest = cashedOutOccupancies.values().next().value;
+    if (oldest !== undefined) cashedOutOccupancies.delete(oldest);
+  }
+}
+
+/** True once this process holds the committed cash-out receipt for this exact stay. */
+export function isOccupancyCashedOut(occupancyId: string | null | undefined): boolean {
+  return typeof occupancyId === 'string' && cashedOutOccupancies.has(occupancyId);
+}
+
 export async function atomicCashout(
   userId: string,
   tableId: string,
@@ -458,6 +490,7 @@ export async function atomicCashout(
     }
 
     const receipt = confirmedCashout(data, { userId, tableId, seatNumber, occupancyId });
+    recordCashedOutOccupancy(occupancyId);
     clearCashoutDestinationMissingBackoff(occupancyId);
     void notifyWaitlistSeatOpen(tableId);
     // A ruled Lightning pool refills on the departure, not the next cycle.

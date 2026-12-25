@@ -50,6 +50,7 @@ import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js'
 import { reportError } from './errorReporter.js';
 import { HUMAN_ARRIVAL_MAX_MS, SPIN_LADDER } from '../config/seatFirstLadder.js';
 import { spinSeatFirstBookingRefusalPrometheusLines } from './seatFirstPrecheckMetrics.js';
+import { horseReservePrometheusLines } from './cashRoomReserve.js';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -489,6 +490,7 @@ export class SpinMetrics {
     );
 
     out.push(...spinSeatFirstBookingRefusalPrometheusLines());
+    out.push(...horseReservePrometheusLines());
 
     return out;
   }
