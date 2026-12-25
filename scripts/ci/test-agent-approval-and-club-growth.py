@@ -173,7 +173,9 @@ try:
     check('undoing that moves the players back and leaves the agent an agent', r['success'] and not r['was_made_agent'] and state(OTHER) == 'agent:active:0.25', r)
 
     # 5. The growth page. The December dates are moved to end around today, so
-    # this proves the same thing on any day it runs.
+    # this proves the same thing at any hour it runs: meg was approved 25 hours
+    # ago, which is two dates back in the first hour of a day, so the rake from
+    # before that is three dates back.
     def signup(name, phone=True, email=True, inviter='NULL', verified_ago=None):
         u = q('SELECT gen_random_uuid()')
         q(f"INSERT INTO auth.users VALUES('{u}',now()-interval '4 days'); INSERT INTO profiles VALUES('{u}','{name}',now()-interval '4 days',{phone},{email}); INSERT INTO smarter_private.sp_real_humans VALUES('{u}');"
@@ -184,7 +186,7 @@ try:
     signup('noemail', email=False, verified_ago='1 hour')
     waits, fresh, paid = signup('waits', verified_ago='3 days'), signup('fresh', verified_ago='2 hours'), signup('paid', verified_ago='3 days')
     q(f"INSERT INTO sp_signup_welcome_back_awards VALUES('{paid}','awarded')")
-    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}',current_date-2,10,500),('{CLUB}','{paid}',current_date-1,10,500),('{CLUB}','{waits}',current_date-1,1,10)")
+    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}',current_date-3,10,500),('{CLUB}','{paid}',current_date-1,10,500),('{CLUB}','{waits}',current_date-1,1,10)")
     g = growth()
     check('the unverified are named with who invited them and what is missing', g['unverified_count'] == 2 and len(g['unverified']) == 2
           and any(x['user_id'] == late and x['invited_by'] == 'meg' and not x['phone_verified'] for x in g['unverified']), g['unverified'])
