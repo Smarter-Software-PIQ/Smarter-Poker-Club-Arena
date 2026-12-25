@@ -1,4 +1,20 @@
 {
+  "agentFollowUpListAudit20261225": {
+    "reason": "The agent dashboard now opens with the Follow Up Today list, which reads its own function on mount. Both tests stand it in with one mock line, as they already do for the score card and back office. No assertion, expected value or cashout step changes.",
+    "verification": "Each diff was read in full and both files pass on these bytes. Source identity only, not financial execution or production proof.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "previousSHA256": "8a1696165805e78f7cd94167ebdf3c0eedf902ede234c6e072db7e6ffe7644b6",
+        "currentSHA256": "35f382304dd09c6df83fedd8f70a9ba2f125a35253b408a69c0aae572270fe97"
+      },
+      {
+        "path": "tests/components/cashout-own-event-acknowledgment.test.tsx",
+        "previousSHA256": "23de79e53bdba5f921d3491f6958cdf6f7fc724f28d4e386829d37af4de40ba7",
+        "currentSHA256": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316"
+      }
+    ]
+  },
   "promoQuarterWordsAudit20261224": {
     "reason": "Owner request 2026-12-24 (docs/changelog/2026-12-24-promo-screens-say-the-new-rules.md): the promo cashout refusal says the quarter unlock rule. The two tests change only the expected sentences. In CashoutService the mocked winnings figure is 225 instead of 75, because that field now counts from today, so it includes the 175 still owed on the chips. No refusal code, retry, receipt, escrow or idempotency assertion changed.",
     "verification": "Each diff was read in full and both files pass on these bytes. Source identity only, not financial execution or production proof.",
@@ -416,7 +432,7 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "8a1696165805e78f7cd94167ebdf3c0eedf902ede234c6e072db7e6ffe7644b6",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "35f382304dd09c6df83fedd8f70a9ba2f125a35253b408a69c0aae572270fe97",
     "tests/unit/CashoutRequestModal.test.tsx": "ec32af3d9a46abae298a6465a5bb46180b25e4b7d00ee3e955388d3b6624c0a8",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
@@ -449,7 +465,7 @@
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
     "tests/components/cashier-cashout-generations.test.tsx": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
-    "tests/components/cashout-own-event-acknowledgment.test.tsx": "23de79e53bdba5f921d3491f6958cdf6f7fc724f28d4e386829d37af4de40ba7",
+    "tests/components/cashout-own-event-acknowledgment.test.tsx": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
     "tests/fixtures/correction-writer-authority/README.md": "9ac3f0c9954e25e93d357df32611e4cc08dd40d6b7a81df68537481a27c1a4b2",
