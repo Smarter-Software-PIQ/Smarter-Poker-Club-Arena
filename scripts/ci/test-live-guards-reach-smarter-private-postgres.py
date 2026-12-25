@@ -9,6 +9,10 @@ transaction:
   *_a_manual_session_never_locks_smarter_private.sql
   *_the_writer_lock_sentinel_guards_every_schema_and_ends_an_idl.sql
 
+and of its 2026-12-23 successor, installed last:
+
+  *_the_writer_lock_sentinel_ends_a_session_that_holds_rows.sql
+
 The 2026-11-19 guard migration is installed exactly as written, then both new
 files exactly as written, by a superuser (as test-manual-ddl-guard-postgres.py
 does). Every case runs as the login role postgres through TCP.
@@ -26,6 +30,8 @@ Cases:
     CONCURRENTLY still work; the public rules answer exactly as before;
   * the applier's bound transaction installs a trigger on a smarter_private
     table, and its no-op ADD COLUMN IF NOT EXISTS is refused before the lock;
+  * (2026-12-23) the sentinel ends a direct session holding rows a live request
+    waits on, and leaves cron, live requests and unwaited holders alone;
   * the sentinel cancels an active holder and terminates an idle one on
     smarter_private tables, and leaves alone a holder nobody waits on and a
     holder in a schema this project does not own.
@@ -50,6 +56,7 @@ def one(pattern):
 
 FIXTURE = r"""
 CREATE ROLE postgres LOGIN;
+CREATE ROLE authenticator LOGIN;
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 ALTER DATABASE postgres OWNER TO postgres;
 CREATE SCHEMA smarter_private AUTHORIZATION postgres;
@@ -68,6 +75,9 @@ CREATE TABLE public.tournaments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), 
 CREATE TABLE public.tables (id uuid PRIMARY KEY DEFAULT gen_random_uuid());
 CREATE TABLE public.hand_history (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), table_id uuid, created_at timestamptz);
 CREATE TABLE public.scratch_notes (id integer);
+CREATE TABLE public.union_wallets (union_id integer PRIMARY KEY, chip_balance numeric NOT NULL DEFAULT 0);
+INSERT INTO public.union_wallets SELECT g, 100 FROM generate_series(1, 6) g;
+GRANT SELECT, UPDATE ON public.union_wallets TO authenticator;
 CREATE TABLE public.ca_writer_lock_sentinel_cancels (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, cancelled_at timestamptz NOT NULL DEFAULT now(), pid integer,
   usename text, application_name text, lock_mode text, relation text, xact_age interval, waiting boolean,
@@ -100,6 +110,7 @@ def main():
         sys.exit(f'FAIL  no PostgreSQL at {pg}')
     registry = one('*_a_manual_session_never_locks_smarter_private.sql')
     sentinel = one('*_the_writer_lock_sentinel_guards_every_schema_and_ends_an_idl.sql')
+    rows_too = one('*_the_writer_lock_sentinel_ends_a_session_that_holds_rows.sql')
     root = os.geteuid() == 0
     as_server = ['runuser', '-u', 'postgres', '--'] if root else []
     work = Path(tempfile.mkdtemp(prefix='smarter-private-guard-'))
@@ -145,9 +156,9 @@ def main():
         code, out, err, secs = psql(sql, app=app)
         check(name, code == 0, {'exit': code, 'seconds': round(secs, 3), 'error': err[-600:]})
 
-    def session(app, sql, state):
+    def session(app, sql, state, user='postgres'):
         """A psql session left open on `sql`, once pg_stat_activity shows it in `state`."""
-        e = dict(env, PGUSER='postgres', PGAPPNAME=app)
+        e = dict(env, PGUSER=user, PGAPPNAME=app)
         p = subprocess.Popen([str(pg / 'psql'), '-XAtq'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, env=e)
         sessions.append(p)
@@ -349,6 +360,48 @@ def main():
               and su("SELECT count(*) FROM pg_stat_activity WHERE application_name='auth-read' AND wait_event_type='Lock'") == '1',
               su("SELECT string_agg(application_name || ':' || state, ',') FROM pg_stat_activity WHERE application_name LIKE 'probe-%'"))
         su("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name IN ('probe-alone','probe-foreign','probe-active')")
+
+        # 6. Rows (2026-12-23, alerts 463186-463188): a money block that wrote a
+        # wallet row and then ran a slow read kept a satellite from paying.
+        write = 'BEGIN; UPDATE public.union_wallets SET chip_balance = chip_balance + 1 WHERE union_id = {};'
+        slow = "state='active' AND query LIKE '%pg_sleep%'"
+        waiting = "wait_event_type='Lock'"
+        session('rows-active', write.format(1) + ' SELECT pg_sleep(120);', slow)
+        session('rows-idle', write.format(2), "state='idle in transaction'")
+        session('pg_cron', write.format(3) + ' SELECT pg_sleep(120);', slow)
+        session('rows-alone', write.format(4) + ' SELECT pg_sleep(120);', slow)
+        session('rows-direct', write.format(5) + ' SELECT pg_sleep(120);', slow)
+        session('rows-live', write.format(6) + ' SELECT pg_sleep(120);', slow, user='authenticator')
+        for n in (1, 2, 3, 6):
+            session(f'settle-{n}', write.format(n) + ' COMMIT;', waiting, user='authenticator')
+        session('settle-5', write.format(5) + ' COMMIT;', waiting)
+        time.sleep(6)
+        before = su('SELECT public.fn_ca_writer_lock_sentinel(5)->>\'cancelled\'')
+        check('before this migration the sentinel does not see a session that holds rows (the incident)', before == '0', before)
+        su(rows_too.read_text())
+        early = su("SELECT public.fn_ca_writer_lock_sentinel(120)->>'cancelled'")
+        check('inside the ceiling a session that holds rows is left alone', early == '0', early)
+        ended = su("SELECT public.fn_ca_writer_lock_sentinel(5)->>'cancelled'")
+        check('past the ceiling the two direct sessions whose rows live play waits on are ended, and only those', ended == '2', ended)
+        paid = ''
+        for _ in range(50):
+            paid = su("SELECT string_agg(union_id::text, ',' ORDER BY union_id) FROM public.union_wallets WHERE chip_balance = 101")
+            if paid == '1,2':
+                break
+            time.sleep(0.1)
+        check('both waiting settlements commit, once each, and the ended sessions wrote nothing', paid == '1,2', paid)
+        rows = su("SELECT string_agg(application_name || '|' || lock_mode || '|' || cancelled || '|' || blocked || '|' || (query LIKE '[terminated: idle in transaction] %'), ' ; ' ORDER BY application_name) "
+                  "FROM public.ca_writer_lock_sentinel_cancels WHERE lock_mode='RowLocks'")
+        check('each is recorded as a row holder', rows == 'rows-active|RowLocks|true|1|false ; rows-idle|RowLocks|true|1|true', rows)
+        kept = su(f"SELECT string_agg(application_name, ',' ORDER BY application_name) FROM pg_stat_activity WHERE {slow} AND application_name <> 'fixture'")
+        check('a cron job, a live request, a holder nobody waits on and one only a direct session waits on are left alone',
+              kept == 'pg_cron,rows-alone,rows-direct,rows-live', kept)
+        session('table-again', 'BEGIN; LOCK TABLE smarter_private.f06_hand_permits IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(120);', slow)
+        session('table-wait', 'SELECT count(*) FROM smarter_private.f06_hand_permits;', waiting)
+        time.sleep(6)
+        again = su("SELECT public.fn_ca_writer_lock_sentinel(5)->>'cancelled'")
+        check('a table holder is still ended under its own mode, once',
+              again == '1' and su("SELECT lock_mode FROM public.ca_writer_lock_sentinel_cancels WHERE application_name='table-again'") == 'AccessExclusiveLock', again)
     finally:
         for p in sessions:
             try:
