@@ -23,4 +23,4 @@ PLO4/PLO5 cash flop (table, and Lightning when `omahaPricedInLightning` opens it
 
 ## Off Status
 
-- Off status: needs a test. Bet against check on fresh PLO flops with a person. The bench passed as no harm; no real hand was read.
+- Off status: needs a test. Too rare to grade today: about 6 changed decisions a day in hands with a person, so an effect of 10 bb a change needs about 13 weeks of hands (sweep41, 2026-12-25). Bet against check on PLO flops; the bench passed as no harm.
