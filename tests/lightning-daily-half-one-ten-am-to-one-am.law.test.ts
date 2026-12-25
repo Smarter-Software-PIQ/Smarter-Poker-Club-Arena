@@ -37,6 +37,9 @@ const HARDENED_CONFIG_NAME = '20261221174128_lightning_config_peak_afk_and_ring_
 const HARDENED_STATE_NAME = '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql';
 const WAVE2_STATE_NAME =
   '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql';
+/** 2026-12-25: the same bodies as plpgsql, so they are planned once a session. */
+const PLANNED_ONCE_NAME =
+  '20261225162410_a_lightning_clock_asked_by_every_cash_check_is_planned_once.sql';
 const WAVE3_STATE_NAME = '20261222061318_lightning_wave3_audit_fixes_and_crons.sql';
 const MIGRATION = readFileSync(join(ROOT, 'supabase/migrations', NAME), 'utf8');
 const CODE = MIGRATION.replace(/--[^\n]*/g, '');
@@ -73,7 +76,13 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(CODE).toContain('+ (ramp_minutes + taper_minutes) * 60 < 86400');
 
     const state = newestBody('fn_lightning_prime_time_state');
-    expect([NAME, HARDENED_STATE_NAME, WAVE2_STATE_NAME, WAVE3_STATE_NAME]).toContain(state.name);
+    expect([
+      NAME,
+      HARDENED_STATE_NAME,
+      WAVE2_STATE_NAME,
+      WAVE3_STATE_NAME,
+      PLANNED_ONCE_NAME,
+    ]).toContain(state.name);
     expect(state.body).toContain('86400.0 - c.s_sec + c.e_sec');
     expect(state.body).toContain("'since_start_s'");
     expect(state.body).toContain("'in_ramp_s'");
@@ -103,6 +112,7 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
       NAME,
       HARDENED_CONFIG_NAME,
       '20261222204500_lightning_wave4_audit_hardening.sql',
+      PLANNED_ONCE_NAME,
     ]).toContain(demand.name);
     // Holds demand while taper_target > OFF threshold so pool does not shut down instantly at 01:00
     expect(demand.body).toContain('AS taper_hold');

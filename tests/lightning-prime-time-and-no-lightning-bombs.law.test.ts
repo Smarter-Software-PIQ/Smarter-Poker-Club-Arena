@@ -39,6 +39,8 @@ const CARRIERS = new Set([
   '20261221174229_lightning_prime_time_dst_alerts_and_scoreboard.sql',
   '20261222003641_lightning_wave2_peak24_wait_pool_taper_health_and_rake_backf.sql',
   '20261222003742_lightning_wave2_state_alert_dedupe_and_lobby_telemetry.sql',
+  // 2026-12-25: the same bodies as plpgsql, so they are planned once a session.
+  '20261225162410_a_lightning_clock_asked_by_every_cash_check_is_planned_once.sql',
 ]);
 
 /** Newest migration that writes `marker` into `fn` (by CREATE or by patching its text). */
