@@ -105,7 +105,7 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     const rail = read('src/components/navigation/ArenaSectionRail.tsx');
     expect(rail).toContain('const { routeClubId } = useClubWorkspace();');
     expect(rail).toContain('to={withClubContext(item.path, routeClubId)}');
-    expect(grid).toContain('const { routeClubId } = useClubWorkspace();');
+    expect(grid).toContain('const { routeClubId, canControlClub } = useClubWorkspace();');
     expect(grid).toContain('to={withClubContext(item.path, routeClubId)}');
     expect(grid).not.toContain('to={item.path}');
     expect(workspaces).toContain(
@@ -128,31 +128,11 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     expect(withClubContext('/challenges', null)).toBe('/challenges');
   });
 
-  it('the challenge completion toast is a door to Daily Challenges in the current club', () => {
-    const listener = read('src/components/notifications/ChallengeToastListener.tsx');
-
-    expect(listener).toContain("import { useLocation, useNavigate } from 'react-router-dom';");
-    // The club a club page carries in its path, else the ?club= a
-    // club-scoped global page carries.
-    expect(listener).toContain(
-      'clubIdFromPath(location.pathname) ?? readClubContextParam(location.search)'
-    );
-    // Owner update 2026-10-20: every attention alert is a door on an explicit tap,
-    // including at a live table. Draft protection still owns leaving a page.
-    expect(listener).not.toContain('AT_LIVE_TABLE');
-    expect(listener).toContain('openDailyChallengesRef.current = () => {');
-    expect(listener).toContain('if (!mayLeaveCurrentPage()) return;');
-    expect(listener).toMatch(
-      /toastRef\.current\.success\(\s*`Challenge Complete: \$\{completion\.name\}\.\$\{rewardCopy\}`,\s*undefined,\s*openDailyChallenges\s*\)/
-    );
-    expect(listener).not.toContain(
-      'toastRef.current.success(`Challenge Complete: ${completion.name}.${rewardCopy}`);'
-    );
-
-    // Router hooks need a router: App.tsx mounts the listener, and main.tsx
-    // renders App inside BrowserRouter.
-    expect(read('src/App.tsx')).toContain('<ChallengeToastListener />');
-    expect(read('src/main.tsx')).toMatch(/<BrowserRouter[^>]*>\s*<App \/>\s*<\/BrowserRouter>/);
+  it('keeps challenge rewards available without announcing them over play', () => {
+    const app = read('src/App.tsx');
+    expect(app).not.toContain('<ChallengeToastListener');
+    expect(app).not.toContain('<MilestoneToast');
+    expect(app).toContain('path="challenges/:cycle?"');
   });
 
   it('the route shell paints the live schema accent the page resolves, not hard-coded colours', () => {
@@ -160,7 +140,7 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
 
     expect(css).toContain('--cycle-color: var(--realism-cyan, #55e8ff);');
     expect(css).toContain('--cycle-glow: color-mix(in srgb, var(--cycle-color) 20%, transparent);');
-    expect(css).toContain('--cycle-color: var(--realism-gold, #ffc93c);');
+    expect(css).toContain('--cycle-color: var(--realism-chrome, #b8c4c9);');
     expect(css).toContain('--cycle-glow: color-mix(in srgb, var(--cycle-color) 24%, transparent);');
     expect(css).not.toContain('--cycle-color: #55e8ff');
     expect(css).not.toContain('--cycle-color: #ffc93c');
@@ -172,7 +152,7 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     // The tokens are live: declared on :root in the schema main.tsx loads.
     expect(read('src/main.tsx')).toContain("import './styles/club-engine.css';");
     const schema = read('src/styles/club-engine.css');
-    for (const token of ['--realism-cyan:', '--realism-gold:']) {
+    for (const token of ['--realism-cyan:', '--realism-chrome:']) {
       const at = schema.indexOf(token);
       expect(at, token).toBeGreaterThan(-1);
       const opener = schema.lastIndexOf('{', at);
@@ -246,7 +226,7 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     }
     const hero = read('src/components/challenges/dashboard/MissionHero.tsx');
     expect(hero).toContain('title={TIER_PRESENTATION[tier].title}');
-    expect(hero).toContain('titleId="missions-title"');
+    expect(hero).toContain('id="missions-title"');
     expect(hero).toContain('aria-labelledby="missions-title"');
   });
 

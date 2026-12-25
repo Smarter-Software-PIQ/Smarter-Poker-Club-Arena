@@ -113,6 +113,17 @@ vi.mock('../../src/services/ClubRosterService', async () => {
 
 import MemberManagementPage from '../../src/pages/MemberManagementPage';
 import PlayerStatisticsPage from '../../src/pages/PlayerStatisticsPage';
+import { playerRecordRefreshPolicy } from '../../src/lib/flooredRefresh';
+
+// These cases pin WHAT a refresh does. WHEN it may run (once per 180 seconds,
+// never while hidden) is pinned with real numbers by
+// tests/player-record-automatic-refreshes-wait-for-the-floor.law.test.tsx.
+const FLOOR = { ...playerRecordRefreshPolicy };
+beforeEach(() => {
+  playerRecordRefreshPolicy.minIntervalMs = 0;
+  playerRecordRefreshPolicy.settleMs = 0;
+});
+afterEach(() => Object.assign(playerRecordRefreshPolicy, FLOOR));
 
 const memberDetail = {
   identity: {
@@ -391,6 +402,7 @@ it('coalesces performance bursts without aborting the active read or applying cu
     variant: 'plo',
     hands: 143,
   });
+  await waitFor(() => expect(state.broadcasts.has(statisticsTopic)).toBe(true));
   act(() => state.broadcasts.get(statisticsTopic)!.onPayload({}));
   await waitFor(() => expect(state.getMemberStatistics).toHaveBeenCalledTimes(3));
   const signal = state.getMemberStatistics.mock.calls[2][4] as AbortSignal;
@@ -413,6 +425,7 @@ it('reconciles performance after rejoin and focus, retaining verified values on 
   render(<PlayerStatisticsPage />);
   await screen.findByText('100');
   state.getMemberStatistics.mockRejectedValueOnce(new Error('Temporary outage'));
+  await waitFor(() => expect(state.broadcasts.has(statisticsTopic)).toBe(true));
   act(() => state.broadcasts.get(statisticsTopic)!.onSubscriptionStatus?.('SUBSCRIBED'));
   await screen.findByRole('alert');
   expect(screen.getByText('100')).toBeInTheDocument();
@@ -432,6 +445,9 @@ it('withdraws performance after the viewer record reports a permission change', 
     variants: [],
   });
   const viewerTopic = 'member-record:22222222-2222-4222-8222-222222222222:viewer-1';
+  // The viewer channel subscribes once the viewer's own record resolves, which can
+  // land after the first statistics paint on a loaded runner.
+  await waitFor(() => expect(state.broadcasts.get(viewerTopic)).toBeDefined());
   act(() => state.broadcasts.get(viewerTopic)!.onPayload({}));
   await screen.findByText('Statistics Restricted');
   expect(screen.getByRole('combobox', { name: 'Game' }).querySelectorAll('option')).toHaveLength(1);
@@ -449,6 +465,7 @@ it('ignores the old performance read when the viewer changes during a queued ref
         finish = resolve;
       })
   );
+  await waitFor(() => expect(state.broadcasts.has(statisticsTopic)).toBe(true));
   act(() => state.broadcasts.get(statisticsTopic)!.onPayload({}));
   await waitFor(() => expect(state.getMemberStatistics).toHaveBeenCalledTimes(2));
   const oldSignal = state.getMemberStatistics.mock.calls[1][4] as AbortSignal;
@@ -598,6 +615,7 @@ it.each(['player', 'agent'])(
       })
     );
     received = true;
+    await waitFor(() => expect(state.broadcasts.has(statisticsTopic)).toBe(true));
     act(() => state.broadcasts.get(statisticsTopic)!.onPayload({ user_id: state.params.userId }));
     await screen.findByText('Sent To River');
   }

@@ -19,7 +19,7 @@ import sys
 import time
 
 STATE = Path('/var/lib/club-arena-perf-install')
-CONTROLLER_SHA = '020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72'
+CONTROLLER_SHA = 'ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9'
 OP = re.compile(r'[1-9][0-9]{0,19}')
 SHA = re.compile(r'[0-9a-f]{64}')
 UNIT_SECONDS = 180

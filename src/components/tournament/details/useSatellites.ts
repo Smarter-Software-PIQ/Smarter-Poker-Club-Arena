@@ -1,11 +1,12 @@
 import { isRetiredTournament } from '../../../lib/retiredTournamentVisibility';
+import { sanitizePostgrestFilterValue } from '../../../utils/postgrestFilter';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  SATELLITES — one loader, one mapper, one registration query
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * Two surfaces show the satellites feeding a tournament: the Satellites tab and
- * Band 4 of the Detail tab. Until 2026-08-29 each had its own copy of the fetch
+ * The Satellites tab lists the events feeding a tournament. The former Details
+ * listing and this tab once had separate copies of the fetch
  * and its own byte-identical copy of the mapper, and every bug below was
  * therefore present twice.
  *
@@ -54,6 +55,7 @@ import {
   getTournamentEntryCapacity,
   tournamentStartsWhenFull,
 } from '../../../utils/tournamentPresentation';
+import { tournamentInPlay } from '../../../utils/tournamentEntryWindow';
 import { totalBuyIn, type BookedBuyInContext } from '../../../utils/buyIn';
 import { TOURNAMENT_ARENA_EMBED } from '../../../services/TournamentService';
 import type { TournamentArenaEmbed } from './types';
@@ -74,6 +76,7 @@ export const SATELLITE_COLUMNS = [
   'tournament_type',
   'variant',
   'game_type',
+  'free_buy',
   'satellite_target_id',
   'satellite_target',
   /* NOT `buy_in`. There is no such column: the price is stored split, as
@@ -99,6 +102,10 @@ export const SATELLITE_COLUMNS = [
   'prize_pool_finalized',
   'late_reg_mins',
   'addon_levels',
+  'add_on_available',
+  'addon_from_start',
+  'addon_period_started_at',
+  'addon_period_ends_at',
   'is_rebuy',
   'is_reentry',
   'is_bounty',
@@ -144,8 +151,8 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
 
   let status: CardStatus = 'finished';
   const rawStatus = String(sat.status || '').toUpperCase();
-  if (['ANNOUNCED', 'REGISTERING', 'LATE_REG'].includes(rawStatus)) status = 'registering';
-  else if (rawStatus === 'RUNNING') status = 'running';
+  if (['ANNOUNCED', 'REGISTERING'].includes(rawStatus)) status = 'registering';
+  else if (tournamentInPlay(rawStatus)) status = 'running';
   // Between days, never "finished" by default.
   else if (rawStatus === 'BAGGED') status = 'bagged';
   else if (['CANCELLED', 'ABORTED'].includes(rawStatus)) status = 'cancelled';
@@ -161,6 +168,7 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     union_id: typeof sat.union_id === 'string' ? sat.union_id : null,
     buy_in_amount: num(sat.buy_in_amount),
     buy_in_fee: num(sat.buy_in_fee),
+    free_buy: typeof sat.free_buy === 'boolean' ? sat.free_buy : null,
     storedStatus: rawStatus,
     arena: sat.arena,
     variant: typeof sat.variant === 'string' ? sat.variant : null,
@@ -190,6 +198,10 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     format_contract: readTournamentFormat(sat),
     maxPlayers: getTournamentEntryCapacity(sat),
     registeredPlayers: num(sat.current_players),
+    fieldKnown:
+      sat.current_players != null &&
+      Number.isSafeInteger(Number(sat.current_players)) &&
+      Number(sat.current_players) >= 0,
     startsAt: sat.start_time as string | undefined,
     startsWhenFull: tournamentStartsWhenFull(sat),
     started_at: sat.started_at as string | undefined,
@@ -205,6 +217,12 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     late_reg_mins: num(sat.late_reg_mins) || undefined,
     current_level: sat.current_level == null ? null : Number(sat.current_level),
     addon_levels: num(sat.addon_levels) || undefined,
+    add_on_available: sat.add_on_available === true,
+    addon_from_start: sat.addon_from_start === true,
+    addon_period_started_at:
+      typeof sat.addon_period_started_at === 'string' ? sat.addon_period_started_at : null,
+    addon_period_ends_at:
+      typeof sat.addon_period_ends_at === 'string' ? sat.addon_period_ends_at : null,
     isRebuy: Boolean(sat.is_rebuy),
     is_reentry: Boolean(sat.is_reentry),
     isBounty: Boolean(sat.is_bounty),
@@ -268,12 +286,15 @@ export function useSatellites(
 
     (async () => {
       try {
+        const safeTournamentId = sanitizePostgrestFilterValue(tournamentId);
         const { data, error: fetchErr } = await runWithRequestDeadline(
           (signal) =>
             supabase
               .from('tournaments')
               .select(`${SATELLITE_COLUMNS}, ${TOURNAMENT_ARENA_EMBED}`)
-              .or(`satellite_target_id.eq.${tournamentId},satellite_target.eq.${tournamentId}`)
+              .or(
+                `satellite_target_id.eq.${safeTournamentId},satellite_target.eq.${safeTournamentId}`
+              )
               .in('status', LIVE_STATUSES as unknown as string[])
               .order('start_time', { ascending: true })
               .limit(SATELLITE_LIMIT)

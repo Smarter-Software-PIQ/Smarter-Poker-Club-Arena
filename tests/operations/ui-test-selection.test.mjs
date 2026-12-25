@@ -4,7 +4,7 @@ import '../helpers/agentExecutionCases.mjs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -19,6 +19,10 @@ import {
   consumedInputs,
   contractTests,
   browserSpecs,
+  parseShardArg,
+  vitestUnitFiles,
+  estimateTestWeight,
+  balanceTestShard,
 } from '../../scripts/ci/ui-test-selection.mjs';
 import {
   classifyChangedPaths,
@@ -697,7 +701,11 @@ test('isolated simulations accept exact CSS and binary artwork without narrowing
       write(root, file, content);
       git('add', '.');
       git('commit', '-qm', 'mixed');
-      assert.equal(selectionInputs(root, base, git('rev-parse', 'HEAD'), true).focused, false, file);
+      assert.equal(
+        selectionInputs(root, base, git('rev-parse', 'HEAD'), true).focused,
+        false,
+        file
+      );
       git('reset', '--hard', head);
     }
     git('rm', 'public/assets/table.png');
@@ -854,58 +862,113 @@ test('a complete client diff outside every simulation input omits only the unrel
     assert.equal(isolatedSimulationsUnchanged(root, base, git('rev-parse', 'HEAD')), false);
   }));
 
+test('isolated delivery tools retain readers and omit only proved unchanged simulations', () =>
+  owned((root) => {
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: root,
+        env: gitEnvironmentForCwd(),
+        encoding: 'utf8',
+      }).trim();
+    git('init', '-q');
+    git('config', 'user.name', 'Tool Selection Fixture');
+    git('config', 'user.email', 'fixture@example.invalid');
+    write(root, '.gitignore', 'node_modules/\ncalls.jsonl\nscope.out\n');
+    write(root, '.husky/pre-push', '# before\n');
+    write(
+      root,
+      'tests/direct.test.ts',
+      "import {readFileSync} from 'node:fs'; import {test} from 'vitest'; test('hook',()=>readFileSync('.husky/pre-push'));\n"
+    );
+    write(
+      root,
+      'tests/dynamic.test.ts',
+      "import {readFileSync} from 'node:fs'; import {test} from 'vitest'; test('dynamic',()=>readFileSync(process.env.TARGET));\n"
+    );
+    write(
+      root,
+      'tests/unrelated.test.ts',
+      "import {test,expect} from 'vitest'; test('unrelated',()=>expect(1).toBe(1));\n"
+    );
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    write(root, '.husky/pre-push', '# after\n');
+    git('add', '.');
+    git('commit', '-qm', 'tool');
+    const head = git('rev-parse', 'HEAD');
+    assert.equal(selectionInputs(root, base, head).focused, false);
+    assert.equal(selectionInputs(root, base, head, false, true).focused, true);
+    assert.equal(isolatedSimulationsUnchanged(root, base, head), true);
+    assert.deepEqual(contractTests(root, ['.husky/pre-push']), [
+      'tests/direct.test.ts',
+      'tests/dynamic.test.ts',
+    ]);
+    const scope = join(root, 'scope.out');
+    runSelection(root, ['scope'], {
+      ...process.env,
+      CI_BASE_SHA: base,
+      CI_HEAD_SHA: head,
+      GITHUB_OUTPUT: scope,
+    });
+    assert.match(readFileSync(scope, 'utf8'), /presentation_only=false/);
+    assert.match(readFileSync(scope, 'utf8'), /isolated_simulations_unchanged=true/);
+    write(
+      root,
+      'node_modules/.bin/vitest',
+      `#!${process.execPath}\nimport('node:fs').then(fs=>fs.appendFileSync('calls.jsonl',JSON.stringify(process.argv.slice(2))+'\\n'));\n`
+    );
+    execFileSync('chmod', ['+x', join(root, 'node_modules/.bin/vitest')]);
+    runSelection(root, ['unit'], { ...process.env, CI_BASE_SHA: base, CI_HEAD_SHA: head });
+    const calls = readFileSync(join(root, 'calls.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.ok(calls[0].includes('tests/direct.test.ts'));
+    assert.ok(calls[0].includes('tests/dynamic.test.ts'));
+    assert.ok(!calls[0].includes('tests/unrelated.test.ts'));
+    assert.ok(calls[1].includes('--exclude'));
+    write(root, 'untracked-test-input.json', '{}');
+    assert.equal(selectionInputs(root, base, head, false, true).focused, false);
+    rmSync(join(root, 'untracked-test-input.json'));
+    write(root, '.github/workflows/ci.yml', 'jobs: {}\n');
+    git('add', '.');
+    git('commit', '-qm', 'mixed delivery controls');
+    assert.equal(selectionInputs(root, base, git('rev-parse', 'HEAD'), false, true).focused, false);
+    assert.equal(isolatedSimulationsUnchanged(root, base, git('rev-parse', 'HEAD')), false);
+  }));
 
-test('isolated delivery tools retain readers and omit only proved unchanged simulations', () => owned(root => {
-  const git = (...args) => execFileSync('git', args, { cwd: root, env: gitEnvironmentForCwd(), encoding: 'utf8' }).trim();
-  git('init', '-q');
-  git('config', 'user.name', 'Tool Selection Fixture');
-  git('config', 'user.email', 'fixture@example.invalid');
-  write(root, '.gitignore', 'node_modules/\ncalls.jsonl\nscope.out\n');
-  write(root, '.husky/pre-push', '# before\n');
-  write(root, 'tests/direct.test.ts', "import {readFileSync} from 'node:fs'; import {test} from 'vitest'; test('hook',()=>readFileSync('.husky/pre-push'));\n");
-  write(root, 'tests/dynamic.test.ts', "import {readFileSync} from 'node:fs'; import {test} from 'vitest'; test('dynamic',()=>readFileSync(process.env.TARGET));\n");
-  write(root, 'tests/unrelated.test.ts', "import {test,expect} from 'vitest'; test('unrelated',()=>expect(1).toBe(1));\n");
-  git('add', '.'); git('commit', '-qm', 'base');
-  const base = git('rev-parse', 'HEAD');
-  write(root, '.husky/pre-push', '# after\n');
-  git('add', '.'); git('commit', '-qm', 'tool');
-  const head = git('rev-parse', 'HEAD');
-  assert.equal(selectionInputs(root, base, head).focused, false);
-  assert.equal(selectionInputs(root, base, head, false, true).focused, true);
-  assert.equal(isolatedSimulationsUnchanged(root, base, head), true);
-  assert.deepEqual(contractTests(root, ['.husky/pre-push']), ['tests/direct.test.ts', 'tests/dynamic.test.ts']);
-  const scope = join(root, 'scope.out');
-  runSelection(root, ['scope'], { ...process.env, CI_BASE_SHA: base, CI_HEAD_SHA: head, GITHUB_OUTPUT: scope });
-  assert.match(readFileSync(scope, 'utf8'), /presentation_only=false/);
-  assert.match(readFileSync(scope, 'utf8'), /isolated_simulations_unchanged=true/);
-  write(root, 'node_modules/.bin/vitest', `#!${process.execPath}\nimport('node:fs').then(fs=>fs.appendFileSync('calls.jsonl',JSON.stringify(process.argv.slice(2))+'\\n'));\n`);
-  execFileSync('chmod', ['+x', join(root, 'node_modules/.bin/vitest')]);
-  runSelection(root, ['unit'], { ...process.env, CI_BASE_SHA: base, CI_HEAD_SHA: head });
-  const calls = readFileSync(join(root, 'calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.ok(calls[0].includes('tests/direct.test.ts'));
-  assert.ok(calls[0].includes('tests/dynamic.test.ts'));
-  assert.ok(!calls[0].includes('tests/unrelated.test.ts'));
-  assert.ok(calls[1].includes('--exclude'));
-  write(root, 'untracked-test-input.json', '{}');
-  assert.equal(selectionInputs(root, base, head, false, true).focused, false);
-  rmSync(join(root, 'untracked-test-input.json'));
-  write(root, '.github/workflows/ci.yml', 'jobs: {}\n');
-  git('add', '.'); git('commit', '-qm', 'mixed delivery controls');
-  assert.equal(selectionInputs(root, base, git('rev-parse', 'HEAD'), false, true).focused, false);
-  assert.equal(isolatedSimulationsUnchanged(root, base, git('rev-parse', 'HEAD')), false);
-}));
-
-test('re-exported helper readers retain uncertainty instead of dropping a source contract', () => owned(root => {
-  write(root, 'tests/forwarder.ts', "export {reader} from './reader';\n");
-  write(root, 'tests/reader.ts', "import {readFileSync} from 'node:fs'; export const reader=()=>readFileSync(process.env.INPUT);\n");
-  write(root, 'tests/case.test.ts', "import {reader} from './forwarder'; reader();\n");
-  assert.equal(consumedInputs(root, 'tests/case.test.ts').unknown, true);
-}));
+test('re-exported helper readers retain uncertainty instead of dropping a source contract', () =>
+  owned((root) => {
+    write(root, 'tests/forwarder.ts', "export {reader} from './reader';\n");
+    write(
+      root,
+      'tests/reader.ts',
+      "import {readFileSync} from 'node:fs'; export const reader=()=>readFileSync(process.env.INPUT);\n"
+    );
+    write(root, 'tests/case.test.ts', "import {reader} from './forwarder'; reader();\n");
+    assert.equal(consumedInputs(root, 'tests/case.test.ts').unknown, true);
+  }));
 
 test('qualification execution/admission projections preserve their actual dependency boundaries', () => {
-  execFileSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/ci', '-p', 'test_qualification_input_projections.py'], {
-    cwd: process.cwd(), env: gitEnvironmentForCwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'python3',
+    [
+      '-m',
+      'unittest',
+      'discover',
+      '-s',
+      'scripts/ci',
+      '-p',
+      'test_qualification_input_projections.py',
+    ],
+    {
+      cwd: process.cwd(),
+      env: gitEnvironmentForCwd(),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
 });
 
 test('projection and lifecycle fixture inputs admit their real native consumers', () => {
@@ -921,52 +984,251 @@ test('projection and lifecycle fixture inputs admit their real native consumers'
     assert.equal(flags.server, true, path);
     assert.equal(flags.tests, true, path);
   }
-  assert.equal(classifyChangedPaths(['scripts/qualification/fixtures/tournament-opening-blinds/README.md']).server, false);
+  assert.equal(
+    classifyChangedPaths(['scripts/qualification/fixtures/tournament-opening-blinds/README.md'])
+      .server,
+    false
+  );
 });
 
-
-test('instruction and routing catalogs use one unit shard while unknown/runtime inputs keep the full budget', () => {
-  for (const path of ['README.md', 'AGENTS.md', 'docs/changelog/2026-11-06-actual-note.md', 'tests/unit/fixtureNativeCi.test.ts']) {
+test('instruction and routing catalogs stay focused candidates and every unit run keeps the full shard budget', () => {
+  for (const path of [
+    'README.md',
+    'AGENTS.md',
+    'docs/changelog/2026-11-06-actual-note.md',
+    'tests/unit/fixtureNativeCi.test.ts',
+  ]) {
     assert.equal(nonRuntimeCandidatePaths([path]), true, path);
-    assert.deepEqual(clientUnitShards({ complete: true, paths: [path] }), [1]);
+    // #12697 (job 145749731644): one shard ran a changelog's retained
+    // source-contract set alone and hit the 30-minute timeout twice.
+    assert.deepEqual(clientUnitShards({ complete: true, paths: [path] }), [1, 2, 3, 4, 5, 6, 7, 8]);
     const flags = classifyChangedPaths([path]);
     assert.equal(flags.tests, true, path);
     assert.equal(flags.server, false, path);
     assert.equal(flags.fixture, false, path);
   }
-  for (const paths of [[], ['README.md', 'supabase/migrations/money.sql'], ['docs/evidence/qualification.md'], ['.github/workflows/ci.yml']])
-    assert.deepEqual(clientUnitShards({ complete: true, paths }), [1,2,3,4,5,6,7,8]);
-  assert.deepEqual(clientUnitShards({ complete: false, paths: ['README.md'] }), [1,2,3,4,5,6,7,8]);
+  for (const paths of [
+    [],
+    ['README.md', 'supabase/migrations/money.sql'],
+    ['docs/evidence/qualification.md'],
+    ['.github/workflows/ci.yml'],
+  ])
+    assert.deepEqual(clientUnitShards({ complete: true, paths }), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(
+    clientUnitShards({ complete: false, paths: ['README.md'] }),
+    [1, 2, 3, 4, 5, 6, 7, 8]
+  );
+  assert.deepEqual(clientUnitShards(), [1, 2, 3, 4, 5, 6, 7, 8]);
+  // A caller cannot shrink the shared budget by mutating a returned list.
+  clientUnitShards().pop();
+  assert.equal(clientUnitShards().length, 8);
 });
 
-test('a real documentation-only immutable diff omits unchanged simulations without calling it presentation', () => owned(root => {
-  const git = (...args) => execFileSync('git', args, { cwd: root, env: gitEnvironmentForCwd(), encoding: 'utf8' }).trim();
-  git('init', '-q'); git('config', 'user.name', 'Documentation Fixture'); git('config', 'user.email', 'fixture@example.invalid');
-  write(root, 'README.md', 'Before\n'); git('add', '.'); git('commit', '-qm', 'before');
-  const base = git('rev-parse', 'HEAD');
-  write(root, 'README.md', 'After\n'); git('add', '.'); git('commit', '-qm', 'after');
-  const head = git('rev-parse', 'HEAD');
-  assert.equal(selectionInputs(root, base, head).focused, false);
-  assert.equal(isolatedSimulationsUnchanged(root, base, head), true);
-  write(root, 'docs/changelog/2026-11-06-actual-note.md', '# Actual change\n'); git('add', '.'); git('commit', '-qm', 'record');
-  assert.equal(isolatedSimulationsUnchanged(root, head, git('rev-parse', 'HEAD')), true);
-}));
+test('a changelog-only diff in this repository retains most of the suite, so one shard could never carry it', () => {
+  // The reason the budget above is fixed, measured on the real inventory: the
+  // focused route keeps every test whose footprint cannot be closed. If this
+  // ever drops below a single shard's share, a smaller budget can be proved.
+  const root = process.cwd();
+  const changelog = readdirSync(join(root, 'docs/changelog')).find((name) =>
+    /^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/.test(name)
+  );
+  assert.ok(changelog, 'a dated changelog exists');
+  const retained = contractTests(root, ['docs/changelog/' + changelog]).length;
+  assert.ok(retained > 1000, `retained ${retained}`);
+});
 
-test('the actual required unit aggregate rejects unexplained skip, empty matrix and cancelled work', () => owned(root => {
-  const workflow = parse(readFileSync(' .github/workflows/ci.yml'.trim(), 'utf8'));
-  const script = workflow.jobs.unit.steps.find(step => step.name === 'Every shard passed').run;
-  const evaluate = ({ result, changes = 'success', src = 'false', tests = 'false', event = 'pull_request' }) => {
-    const values = { 'needs.unit_shards.result': result, 'needs.changes.result': changes,
-      'needs.changes.outputs.src': src, 'needs.changes.outputs.tests': tests, 'github.event_name': event };
-    const expanded = script.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_, name) => {
-      assert.ok(Object.hasOwn(values, name), name); return values[name];
+test('a real documentation-only immutable diff omits unchanged simulations without calling it presentation', () =>
+  owned((root) => {
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: root,
+        env: gitEnvironmentForCwd(),
+        encoding: 'utf8',
+      }).trim();
+    git('init', '-q');
+    git('config', 'user.name', 'Documentation Fixture');
+    git('config', 'user.email', 'fixture@example.invalid');
+    write(root, 'README.md', 'Before\n');
+    git('add', '.');
+    git('commit', '-qm', 'before');
+    const base = git('rev-parse', 'HEAD');
+    write(root, 'README.md', 'After\n');
+    git('add', '.');
+    git('commit', '-qm', 'after');
+    const head = git('rev-parse', 'HEAD');
+    assert.equal(selectionInputs(root, base, head).focused, false);
+    assert.equal(isolatedSimulationsUnchanged(root, base, head), true);
+    write(root, 'docs/changelog/2026-11-06-actual-note.md', '# Actual change\n');
+    git('add', '.');
+    git('commit', '-qm', 'record');
+    assert.equal(isolatedSimulationsUnchanged(root, head, git('rev-parse', 'HEAD')), true);
+  }));
+
+test('the actual required unit aggregate rejects unexplained skip, empty matrix and cancelled work', () =>
+  owned((root) => {
+    const workflow = parse(readFileSync(' .github/workflows/ci.yml'.trim(), 'utf8'));
+    const script = workflow.jobs.unit.steps.find((step) => step.name === 'Every shard passed').run;
+    const evaluate = ({
+      result,
+      changes = 'success',
+      src = 'false',
+      tests = 'false',
+      event = 'pull_request',
+    }) => {
+      const values = {
+        'needs.unit_shards.result': result,
+        'needs.changes.result': changes,
+        'needs.changes.outputs.src': src,
+        'needs.changes.outputs.tests': tests,
+        'github.event_name': event,
+      };
+      const expanded = script.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_, name) => {
+        assert.ok(Object.hasOwn(values, name), name);
+        return values[name];
+      });
+      try {
+        execFileSync('bash', ['-c', expanded], {
+          env: { ...process.env, GITHUB_STEP_SUMMARY: join(root, 'summary') },
+          stdio: 'pipe',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    assert.equal(evaluate({ result: 'success', tests: 'true' }), true);
+    assert.equal(evaluate({ result: 'skipped' }), true);
+    for (const state of [
+      { result: 'skipped', tests: 'true' },
+      { result: 'skipped', changes: 'failure' },
+      { result: 'skipped', event: 'schedule' },
+      { result: 'cancelled' },
+      { result: 'failure' },
+    ])
+      assert.equal(evaluate(state), false, JSON.stringify(state));
+  }));
+
+test('weight-balanced client shard allocator partitions every test exactly once and removes alphabetical skew', () => {
+  assert.deepEqual(parseShardArg(['--shard=2/8', '--reporter=dot']), {
+    shard: { index: 2, total: 8 },
+    rest: ['--reporter=dot'],
+  });
+  assert.deepEqual(parseShardArg(['--shard', '3/8', '--bail=1']), {
+    shard: { index: 3, total: 8 },
+    rest: ['--bail=1'],
+  });
+  assert.deepEqual(parseShardArg(['--shard=9/8']), { shard: null, rest: ['--shard=9/8'] });
+  assert.deepEqual(parseShardArg(['--reporter=verbose']), {
+    shard: null,
+    rest: ['--reporter=verbose'],
+  });
+
+  // Synthetic skewed suite: 16 heavy .tsx files under tests/components/ and 16 light .law files at root.
+  owned((root) => {
+    for (let i = 0; i < 16; i++) {
+      const idx = String(i).padStart(2, '0');
+      write(root, `tests/a-law-${idx}.law.test.ts`, 'x'.repeat(500));
+      write(root, `tests/components/Widget${idx}.test.tsx`, 'y'.repeat(12_000));
+    }
+    write(root, 'tests/_archive/ignored.test.ts', 'x');
+    const discovered = vitestUnitFiles(root);
+    assert.equal(discovered.length, 32);
+    assert.ok(!discovered.some((p) => p.includes('_archive')));
+
+    const seen = new Set();
+    for (let s = 1; s <= 8; s++) {
+      const shard = balanceTestShard(root, discovered, s, 8);
+      const tsx = shard.filter((p) => p.endsWith('.tsx')).length;
+      const law = shard.filter((p) => p.includes('.law.test.')).length;
+      // Every shard receives an even 2 .tsx + 2 .law split instead of 4 .tsx on half the shards.
+      assert.equal(tsx, 2, `shard ${s} tsx count`);
+      assert.equal(law, 2, `shard ${s} law count`);
+      for (const p of shard) {
+        assert.ok(!seen.has(p), `duplicate assignment: ${p}`);
+        seen.add(p);
+      }
+    }
+    assert.equal(seen.size, discovered.length);
+
+    // Verify runSelection passes the balanced file subset without forwarding --shard twice.
+    write(
+      root,
+      'node_modules/.bin/vitest',
+      `#!${process.execPath}\nimport('node:fs').then(fs=>fs.appendFileSync('calls.jsonl',JSON.stringify(process.argv.slice(2))+'\\n'));\n`
+    );
+    execFileSync('chmod', ['+x', join(root, 'node_modules/.bin/vitest')]);
+    runSelection(root, ['unit', '--shard=2/8', '--reporter=dot'], {
+      ...process.env,
+      CI_BASE_SHA: '',
+      CI_HEAD_SHA: '',
+      GITHUB_STEP_SUMMARY: '',
     });
-    try { execFileSync('bash', ['-c', expanded], { env: { ...process.env, GITHUB_STEP_SUMMARY: join(root, 'summary') }, stdio: 'pipe' }); return true; }
-    catch { return false; }
-  };
-  assert.equal(evaluate({ result: 'success', tests: 'true' }), true);
-  assert.equal(evaluate({ result: 'skipped' }), true);
-  for (const state of [{ result: 'skipped', tests: 'true' }, { result: 'skipped', changes: 'failure' },
-    { result: 'skipped', event: 'schedule' }, { result: 'cancelled' }, { result: 'failure' }])
-    assert.equal(evaluate(state), false, JSON.stringify(state));
-}));
+    const calls = readFileSync(join(root, 'calls.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'run');
+    assert.ok(!calls[0].some((arg) => arg.startsWith('--shard')));
+    assert.ok(calls[0].includes('--reporter=dot'));
+    assert.equal(
+      calls[0].filter((arg) => arg.endsWith('.test.ts') || arg.endsWith('.test.tsx')).length,
+      4
+    );
+  });
+
+  // Real repository inventory: exact partition across 8 shards with <5% weight spread.
+  const root = process.cwd();
+  const realFiles = vitestUnitFiles(root);
+  assert.ok(realFiles.length > 1000, `expected >1000 test files, got ${realFiles.length}`);
+  const seenReal = new Set();
+  const weights = [];
+  for (let s = 1; s <= 8; s++) {
+    const shard = balanceTestShard(root, realFiles, s, 8);
+    assert.ok(shard.length > 0, `shard ${s} must be non-empty`);
+    let totalWeight = 0;
+    for (const p of shard) {
+      assert.ok(!seenReal.has(p), `duplicate real test: ${p}`);
+      seenReal.add(p);
+      totalWeight += estimateTestWeight(root, p);
+    }
+    weights.push(totalWeight);
+  }
+  assert.equal(seenReal.size, realFiles.length);
+  const ratio = Math.max(...weights) / Math.min(...weights);
+  assert.ok(ratio < 1.05, `expected balanced shard weight ratio < 1.05, got ${ratio.toFixed(4)}`);
+});
+
+test('consumedInputs resolves template literals, import.meta.dirname, @/ alias, function readers, and static dynamic imports', () => {
+  owned((root) => {
+    write(root, 'src/example/Target.ts', 'export const target = 1;\n');
+    write(root, 'src/example/Dynamic.ts', 'export const dyn = 2;\n');
+    write(root, 'src/example/Helper.ts', 'export const helper = 3;\n');
+    write(
+      root,
+      'tests/unit/templateAndAliasReader.test.ts',
+      `import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'vitest';
+import { helper } from '@/example/Helper';
+const ROOT = join(import.meta.dirname, '../..');
+function readSource(rel: string) {
+  return readFileSync(\`\${ROOT}/\${rel}\`, 'utf8');
+}
+describe('resolved contract reader', () => {
+  it('reads static targets', async () => {
+    void helper;
+    readSource('src/example/Target.ts');
+    await import('../../src/example/Dynamic');
+  });
+});
+`
+    );
+
+    const footprint = consumedInputs(root, 'tests/unit/templateAndAliasReader.test.ts');
+    assert.equal(footprint.unknown, false);
+    assert.ok(footprint.paths.includes('src/example/Target.ts'));
+    assert.ok(footprint.paths.includes('src/example/Helper.ts'));
+    assert.ok(footprint.paths.includes('src/example/Dynamic.ts'));
+  });
+});

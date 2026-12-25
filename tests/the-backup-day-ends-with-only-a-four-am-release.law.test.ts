@@ -24,7 +24,14 @@ function planShell(script: string, env: NodeJS.ProcessEnv, cwd?: string) {
     const result = spawnSync('bash', ['-c', script], {
       encoding: 'utf8',
       cwd,
-      env: { ...hookFreeEnv(), ...env, GITHUB_OUTPUT: output },
+      env: {
+        ...hookFreeEnv(),
+        GH_RETRY_BASE_SLEEP_SEC: '0',
+        GH_RETRY_MAX_JITTER_SEC: '0',
+        GH_RETRY_SLEEP: '0',
+        ...env,
+        GITHUB_OUTPUT: output,
+      },
     });
     let emitted = '';
     try {
@@ -166,13 +173,13 @@ python3() {
   });
   it('checks the host clock before checkpoint, certificate and actual replacement', () => {
     expect(transaction).toContain(
-      'maintenance_certificate() {\n  daily_cutover_clock || nov7_owner_admitted || return 1'
+      'maintenance_certificate() {\n  daily_cutover_clock || nov7_owner_admitted || { [ "${CANARY_RECOVERY:-0}" = 1 ] && canary_recovery_window_admitted; } || return 1'
     );
     expect(transaction).toContain(
       'legacy_checkpoint_countdown() {\n  daily_cutover_clock || return 1'
     );
     expect(transaction).toContain(
-      "PREPARED=1\nrequire_backup_certificate || die 'exact target Backup certificate is not currently successful; no replacement authorized'\ndaily_cutover_clock || nov7_owned_countdown || die 'engine replacement requires the daily window or the reserved Nov 7 countdown'"
+      "PREPARED=1\nrequire_backup_certificate || die 'exact target Backup certificate is not currently successful; no replacement authorized'\ndaily_cutover_clock || nov7_owned_countdown || { [ \"${CANARY_RECOVERY:-0}\" = 1 ] && canary_recovery_window_admitted; } || die 'engine replacement requires the daily window, the reserved Nov 7 countdown, or an admitted canary recovery rollback'"
     );
     expect(transaction).toContain('request_recovery_window() {\n  nov7_owner_admitted || return 0');
   });
@@ -315,10 +322,10 @@ curl() { echo '${JSON.stringify({ running: true, releaseSha: sha, instanceId: sc
         '${{ github.token }}'
       );
       expect(backup.jobs.refresh.if).toBe(
-        "needs.plan.outputs.sha != '' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
+        "needs.plan.outputs.sha != '' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '') || (github.event_name == 'workflow_dispatch' && inputs.wakeup_reason != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
       );
       expect(backup.jobs.certify.if).toBe(
-        "always() && needs.plan.outputs.sha != '' && needs.refresh.outputs.deferred != '1' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
+        "always() && needs.plan.outputs.sha != '' && needs.refresh.outputs.deferred != '1' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '') || (github.event_name == 'workflow_dispatch' && inputs.wakeup_reason != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
       );
     });
     it('skips when a newer push run exists: empty sha, no status, exit 0', () => {
@@ -506,6 +513,128 @@ git() { echo unexpected-main-read >&2; return 99; }
         expect(result.stdout).not.toContain('ALREADY CERTIFIED');
       }
     );
+    // O37b (2026-11-27): plan must never retarget onto a newer server commit
+    // whose Engine release prequalification already completed with a
+    // non-success conclusion. Retargeting sets control_sha != GITHUB_SHA,
+    // which causes refresh -> due's step-down to refuse (producer provenance)
+    // and defer, starving the good pushed commit below it.
+    describe('O37b: plan never retargets onto a head whose Engine release prequalification already failed', () => {
+      const fakeGhWithPrequal = (prequalReply: string | 'FAIL') =>
+        `gh() {
+  echo "gh $*" >> "$CALLS"
+  case "$2" in
+    *actions/workflows/backup-engine.yml/runs*) echo 0 ;;
+    *actions/workflows/engine-release-prequalification.yml/runs*) ${
+      prequalReply === 'FAIL'
+        ? 'echo "HTTP 502" >&2; return 1'
+        : `printf '%s\\n' ${JSON.stringify(prequalReply)}`
+    } ;;
+    *'/commits?sha=main&path=server&per_page=1') echo '${newest}' ;;
+    *'/compare/'*) echo 'ahead' ;;
+    *'/statuses'*) echo missing ;;
+    *) return 1 ;;
+  esac
+}
+git() { echo unexpected-main-read >&2; return 99; }
+`;
+      const prequalRun = (overrides: Record<string, unknown> = {}) =>
+        JSON.stringify({
+          workflow_runs: [
+            {
+              id: 46052191027,
+              head_sha: newest,
+              head_branch: 'main',
+              event: 'push',
+              path: '.github/workflows/engine-release-prequalification.yml',
+              repository: { full_name: 'o/r' },
+              head_repository: { full_name: 'o/r' },
+              status: 'completed',
+              conclusion: 'failure',
+              ...overrides,
+            },
+          ],
+        });
+
+      it('does not invoke scripts/release/step-down-past-held-migration.py in plan (no checkout yet)', () => {
+        expect(plan).not.toContain('step-down-past-held-migration.py');
+        expect(plan).toContain(
+          'actions/workflows/engine-release-prequalification.yml/runs?branch=main&head_sha=$head&per_page=1'
+        );
+      });
+
+      it.each([
+        ['failure (push)', 'failure', 'push', 46052191027],
+        ['cancelled (push)', 'cancelled', 'push', 46052191028],
+        ['timed_out (workflow_dispatch)', 'timed_out', 'workflow_dispatch', 46052191029],
+      ])(
+        'skips retarget and keeps pushed sha with no control_sha override when head prequalification is %s',
+        (_label, conclusion, event, runId) => {
+          const result = run(fakeGhWithPrequal(prequalRun({ id: runId, event, conclusion })), {
+            ...base,
+            EVENT: 'push',
+          });
+          expect(result.status, result.stderr).toBe(0);
+          expect(result.stdout).toContain(
+            `SKIPPED RETARGET: main's newest server commit ${newest} already failed Engine release prequalification (${conclusion}, run ${runId}); keeping ${pushed}.`
+          );
+          expect(result.stdout).toContain('sha=' + pushed);
+          expect(result.stdout).not.toContain('sha=' + newest);
+          expect(result.stdout).not.toContain('control_sha=');
+          expect(result.stdout).not.toContain('RETARGETED:');
+          expect(result.stdout).toContain('refresh=auto');
+          expect(result.stdout).toContain('inherit_eligible=true');
+          expect(result.calls).toContain(
+            `actions/workflows/engine-release-prequalification.yml/runs?branch=main&head_sha=${newest}&per_page=1`
+          );
+          expect(result.calls).toContain(`/commits/${pushed}/statuses`);
+          expect(result.calls).not.toContain(`/commits/${newest}/statuses`);
+        }
+      );
+
+      it.each([
+        ['success', prequalRun({ status: 'completed', conclusion: 'success' })],
+        ['in_progress', prequalRun({ status: 'in_progress', conclusion: null })],
+        ['queued', prequalRun({ status: 'queued', conclusion: null })],
+        ['absent', JSON.stringify({ workflow_runs: [] })],
+        ['API error (CLAUDE.md 10.86)', 'FAIL' as const],
+        ['unparseable JSON (CLAUDE.md 10.86)', 'not json'],
+        [
+          'mismatched head_sha',
+          prequalRun({ head_sha: 'c'.repeat(40), status: 'completed', conclusion: 'failure' }),
+        ],
+        [
+          'non-main head_branch',
+          prequalRun({ head_branch: 'feature', status: 'completed', conclusion: 'failure' }),
+        ],
+        [
+          'non-push/dispatch event',
+          prequalRun({ event: 'pull_request', status: 'completed', conclusion: 'failure' }),
+        ],
+        [
+          'wrong workflow path',
+          prequalRun({
+            path: '.github/workflows/other.yml',
+            status: 'completed',
+            conclusion: 'failure',
+          }),
+        ],
+        [
+          'foreign head_repository',
+          prequalRun({
+            head_repository: { full_name: 'evil/fork' },
+            status: 'completed',
+            conclusion: 'failure',
+          }),
+        ],
+      ])('retargets as before when head prequalification is %s', (_label, reply) => {
+        const result = run(fakeGhWithPrequal(reply), { ...base, EVENT: 'push' });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`RETARGETED: pushed ${pushed} is superseded by ${newest}`);
+        expect(result.stdout).toContain('sha=' + newest);
+        expect(result.stdout).toContain('control_sha=' + newest);
+        expect(result.stdout).not.toContain('SKIPPED RETARGET');
+      });
+    });
   });
   // 2026-11-14: on the off-cycle cutover the booked candidate waited about
   // 50 minutes behind an unrelated push, and the release owner dispatched a
@@ -568,7 +697,7 @@ ssh() { echo "ssh $*" >> "$CALLS"; cat > /dev/null; }
       const ids = backup.jobs.refresh.steps.map((s: any) => s.id ?? s.name);
       expect(ids.indexOf('late_priority')).toBe(ids.length - 1);
       expect(backup.jobs.refresh.outputs.deferred).toBe(
-        "${{ (steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}"
+        "${{ (steps.dedupe.outputs.deferred == '1' || steps.control_yield.outputs.deferred == '1' || steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}"
       );
       expect(backup.jobs.certify.if).toContain("needs.refresh.outputs.deferred != '1'");
     });
@@ -1004,6 +1133,211 @@ gh() {
           expect(none.calls).toContain('never held the Backup host turn');
         }
       );
+      // 2026-11-29, runs 46307999770 and 46309935114: the rig broke its own auth
+      // service, two healthy builds were published as refused, and the 16:00
+      // cycle kept serving. A fault the rig names as its own is no verdict.
+      describe('a rig fault is no verdict', () => {
+        const rig = (cause: string, reasons = ['rollback_rehearsal_failed_to_287742ac2a16']) =>
+          JSON.stringify({
+            verdict: 'fail',
+            reasons,
+            rehearsalFailure: { cause, direction: 'rollback' },
+          });
+        const ran = {
+          ...env,
+          PENDING: 'success',
+          POLICY: 'success',
+          REFRESH: 'success',
+          TURN: '1',
+          RC: '1',
+        };
+        it.each([
+          ['rollback', ['rollback_rehearsal_failed_to_287742ac2a16']],
+          ['forward', ['swap_rehearsal_failed_from_287742ac2a16']],
+        ])(
+          'a %s rehearsal the rig could not sign in for is error, never a refusal',
+          (_name, reasons) => {
+            const result = shell(fakeGh('pending') + publish.run, ran, {
+              'certificate.json': rig('rig_auth_unavailable', reasons as string[]),
+            });
+            expect(result.calls).toContain('-f state=error');
+            expect(result.calls).not.toContain('-f state=failure');
+            expect(result.calls).toContain('rig fault, not this build');
+            expect(result.calls).not.toContain('Backup Engine refused');
+            const written = /description=(.*?) -f target_url/.exec(result.calls)?.[1] ?? '';
+            expect(written.length).toBeGreaterThan(0);
+            expect(written.length).toBeLessThanOrEqual(140);
+          }
+        );
+        it('never replaces a success this run did not overwrite', () => {
+          const result = shell(
+            fakeGh('success') + publish.run,
+            { ...ran, PENDING: 'skipped' },
+            { 'certificate.json': rig('rig_auth_unavailable') }
+          );
+          expect(result.calls).not.toContain('-f state=');
+          expect(result.stdout).toContain('stands');
+        });
+        it.each([
+          ['the build never dealt', rig('from_never_dealt')],
+          [
+            'the player could not be signed in and the rig did not blame itself',
+            rig('player_session_unavailable'),
+          ],
+          [
+            'a second reason stands beside it',
+            rig('rig_auth_unavailable', [
+              'rollback_rehearsal_failed_to_287742ac2a16',
+              'restarted_during_soak',
+            ]),
+          ],
+          ['a reason that is not a rehearsal', rig('rig_auth_unavailable', ['memory_growth'])],
+          [
+            'no cause is recorded',
+            JSON.stringify({ reasons: ['rollback_rehearsal_failed_to_287742ac2a16'] }),
+          ],
+          ['the certificate is unreadable', '{not json'],
+        ])('stays a refusal when %s', (_name, certificate) => {
+          const result = shell(fakeGh('pending') + publish.run, ran, {
+            'certificate.json': certificate,
+          });
+          expect(result.calls).toContain('-f state=failure');
+          expect(result.calls).not.toContain('-f state=error');
+        });
+        it.each([
+          ['the release policy failed', { POLICY: 'failure' }],
+          ['the refresh did not succeed', { REFRESH: 'failure' }],
+        ])('stays a refusal when %s', (_name, change) => {
+          const result = shell(
+            fakeGh('pending') + publish.run,
+            { ...ran, ...change },
+            {
+              'certificate.json': rig('rig_auth_unavailable'),
+            }
+          );
+          expect(result.calls).toContain('-f state=failure');
+        });
+        it('a deterministic-refusal repeat check cannot match it, and the owner note names the test runner', () => {
+          // FM4 only matches "Backup Engine refused: ..." on a failure status.
+          expect(publish.run).toContain("rig fault, not this build). See run.'");
+          const note = readFileSync('scripts/release/next-candidate-after-cycle.py', 'utf8');
+          expect(note).toContain(
+            "('backup certificate is error', 'the test runner hit an error before finishing the safety test')"
+          );
+          // The trial script is the only writer of the cause.
+          expect(readFileSync('server/standby/standby-trials.sh', 'utf8')).toContain(
+            '"reason":"rig_auth_unavailable"'
+          );
+        });
+      });
+      // 2026-12-18, run 50415063175: 75d6c3a9eaf's forward swap asked for its
+      // break at 01:00:00Z inside the rehearsal engine's own 7 PM CST routine
+      // break and was published as refused. The exact rejected row of that run.
+      describe("the rehearsal engine's own routine break is no verdict", () => {
+        const observation = {
+          activeReleaseAt: null,
+          announcedAt: '2026-12-19T00:58:00+00:00',
+          count: 74,
+          declaredBy: '7f6294f9',
+          evidenceKind: 'active',
+          fingerprint: '6132d2c465b77450cb808df6521018bf',
+          frozen: true,
+          observationStartedAt: '2026-12-19T01:00:00.010215+00:00',
+          observedAt: '2026-12-19T01:00:00.018145+00:00',
+          phase: 'last_hand',
+          reason: 'Scheduled Engine Maintenance',
+          releaseAt: null,
+          startedAt: null,
+          token: 'e8fc7ead-8553-487e-8e3b-fa0266f68785',
+        };
+        const met = (
+          change: Record<string, unknown> = {},
+          reasons = ['swap_rehearsal_failed_from_7f6294f9a3e3'],
+          cause = 'frozen_seat_capture_failed'
+        ) =>
+          JSON.stringify({
+            verdict: 'fail',
+            reasons,
+            rehearsalFailure: {
+              at: '2026-12-19T01:00:00Z',
+              cause,
+              direction: 'forward',
+              rejectedSeatObservation: {
+                observation: { ...observation, ...change },
+                reason: 'frozen_seat_boundary:active_freeze_row_unavailable',
+              },
+            },
+          });
+        const ran = {
+          ...env,
+          PENDING: 'success',
+          POLICY: 'success',
+          REFRESH: 'success',
+          TURN: '1',
+          RC: '1',
+        };
+        it.each([
+          ['forward, as in run 50415063175', ['swap_rehearsal_failed_from_7f6294f9a3e3']],
+          ['rollback', ['rollback_rehearsal_failed_to_7f6294f9a3e3']],
+        ])('a %s rehearsal that met it is error, never a refusal', (_name, reasons) => {
+          const result = shell(fakeGh('pending') + publish.run, ran, {
+            'certificate.json': met({}, reasons as string[]),
+          });
+          expect(result.calls).toContain('-f state=error');
+          expect(result.calls).not.toContain('-f state=failure');
+          expect(result.calls).toContain('own routine break (not this build)');
+          expect(result.calls).not.toContain('Backup Engine refused');
+          const written = /description=(.*?) -f target_url/.exec(result.calls)?.[1] ?? '';
+          expect(written.length).toBeGreaterThan(0);
+          expect(written.length).toBeLessThanOrEqual(140);
+        });
+        it('never replaces a success this run did not overwrite', () => {
+          const result = shell(
+            fakeGh('success') + publish.run,
+            { ...ran, PENDING: 'skipped' },
+            {
+              'certificate.json': met(),
+            }
+          );
+          expect(result.calls).not.toContain('-f state=');
+        });
+        it.each([
+          [
+            "the rejected row is the trial's own Deployment Recovery break",
+            met({ reason: 'Deployment Recovery' }),
+          ],
+          ['the row was not frozen', met({ frozen: false })],
+          [
+            'the row was a certified tail, not an active break',
+            met({ evidenceKind: 'certified_tail' }),
+          ],
+          [
+            'another cause',
+            met({}, ['swap_rehearsal_failed_from_7f6294f9a3e3'], 'frozen_seat_boundary_failed'),
+          ],
+          [
+            'a second reason stands beside it',
+            met({}, ['swap_rehearsal_failed_from_7f6294f9a3e3', 'restarted_during_soak']),
+          ],
+          ['a reason that is not a rehearsal', met({}, ['memory_growth'])],
+        ])('stays a refusal when %s', (_name, certificate) => {
+          const result = shell(fakeGh('pending') + publish.run, ran, {
+            'certificate.json': certificate,
+          });
+          expect(result.calls).toContain('-f state=failure');
+          expect(result.calls).not.toContain('-f state=error');
+        });
+        it('stays a refusal when the refresh did not succeed', () => {
+          const result = shell(
+            fakeGh('pending') + publish.run,
+            { ...ran, REFRESH: 'failure' },
+            {
+              'certificate.json': met(),
+            }
+          );
+          expect(result.calls).toContain('-f state=failure');
+        });
+      });
       it('a certified run still writes success', () => {
         const result = shell(fakeGh('missing') + publish.run, {
           ...env,
@@ -1199,6 +1533,54 @@ gh() {
         expect(lines.some((l) => l.includes('kernel.node'))).toBe(false);
         expect(f.identity(f.shas.c1).stdout.trim()).toBe(identity);
       });
+      it('checks each directory prefix once while preserving ignored descendants and adjacent runtime paths', () => {
+        const result = spawnSync(
+          'python3',
+          [
+            '-c',
+            `import ast, json, re, sys
+program = sys.stdin.read().split("python3 -B - <<'PY'\\n", 1)[1].rsplit("\\nPY", 1)[0]
+functions = [node for node in ast.parse(program).body if isinstance(node, ast.FunctionDef) and node.name == 'is_ignored']
+examined = []
+pattern = re.compile(r'^src/ignored$')
+class CountingPattern:
+    def match(self, path):
+        examined.append(path)
+        return pattern.match(path)
+scope = {'re': re, 'ignored_prefixes': {}}
+exec(compile(ast.Module(body=functions, type_ignores=[]), 'engine-source-identity.sh', 'exec'), scope)
+check = scope['is_ignored']
+patterns = [CountingPattern()]
+paths = [
+    'src/runtime/deep/one.ts',
+    'src/runtime/deep/two.ts',
+    'src/runtime/deep/one.ts',
+    'src/ignored/nested/one.ts',
+    'src/ignored/nested/two.ts',
+    'src/ignored-extra/keep.ts',
+    'src/runtime/deep/three.ts',
+]
+print(json.dumps({'values': [check(path, patterns) for path in paths], 'examined': examined}))
+`,
+          ],
+          { input: identityScript, encoding: 'utf8' }
+        );
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+          values: [false, false, false, true, true, false, false],
+          examined: [
+            'src',
+            'src/runtime',
+            'src/runtime/deep',
+            'src/runtime/deep/one.ts',
+            'src/runtime/deep/two.ts',
+            'src/ignored',
+            'src/ignored-extra',
+            'src/ignored-extra/keep.ts',
+            'src/runtime/deep/three.ts',
+          ],
+        });
+      });
       it('stays identical when only .dockerignore-excluded test, testing-helper or sparring files change', () => {
         const id = (s: string) => f.identity(s).stdout.trim();
         expect(id(f.shas.c0)).not.toBe(id(f.shas.c1));
@@ -1336,15 +1718,25 @@ gh() {
           return false;
         };
 
-        // Every TypeScript-relevant .dockerignore pattern must also be in tsconfig.runtime.json exclude.
+        // Two-way symmetry between server/.dockerignore and server/tsconfig.runtime.json "exclude" (X-M5):
+        // (1) Every TypeScript-relevant .dockerignore pattern must also be in tsconfig.runtime.json exclude.
+        const dockerignoreRuleSet = new Set(rawRules);
         for (const rule of rawRules) {
-          if (/\.(js|mjs|cjs)$/.test(rule)) continue;
+          if (/\.(js|mjs|cjs|gz)$/.test(rule) || /\.fixture\.json$/.test(rule)) continue;
           const expectedTsExclude =
             !rule.includes('*') && !/\.[a-z]+$/i.test(rule) ? `${rule}/**` : rule;
           const dirFormCovered = rule.endsWith('/__tests__') && tsconfigExcludes.has(`${rule}/**`);
           expect(
             tsconfigExcludes.has(expectedTsExclude) || dirFormCovered,
             `server/tsconfig.runtime.json "exclude" is missing ${expectedTsExclude} (from server/.dockerignore rule ${rule})`
+          ).toBe(true);
+        }
+        // (2) Reverse check: every src/ exclude in server/tsconfig.runtime.json must also be ignored in server/.dockerignore.
+        for (const tsRule of tsconfigExcludes) {
+          if (!tsRule.startsWith('src/')) continue;
+          expect(
+            dockerignoreRuleSet.has(tsRule),
+            `server/.dockerignore is missing ${tsRule} (from server/tsconfig.runtime.json "exclude")`
           ).toBe(true);
         }
 
@@ -1367,11 +1759,15 @@ gh() {
           'src/benchmark/SparringLeague.ts',
           'src/benchmark/sparringRun.ts',
           'src/benchmark/fixtures/sparring-live-switches-20261120.json',
+          'src/engine/HorseOmahaCheckedToBet.fixture.json',
+          'src/engine/sample.fixture.json.gz',
+          'src/engine/HorseOptionTailCost.states.ndjson.gz',
         ]) {
           expect(isIgnored(mustIgnore), `${mustIgnore} must be ignored`).toBe(true);
         }
 
-        // Walk every non-ignored TypeScript runtime source and prove ZERO relative imports target an ignored path.
+        // Walk every non-ignored TypeScript runtime source and prove ZERO relative imports (including side-effect
+        // `import './foo.js'`) target an ignored path (X-m5).
         const walk = (dir: string, out: string[] = []): string[] => {
           for (const entry of readdirSync(dir, { withFileTypes: true })) {
             if (entry.name === 'node_modules' || entry.name === 'dist') continue;
@@ -1381,7 +1777,14 @@ gh() {
           }
           return out;
         };
-        const importRe = /(?:from\s+|import\s*\(|require\s*\()\s*['"]([^'"]+)['"]/g;
+        const importRe =
+          /(?:from\s+|import\s*\(|require\s*\(|(?:^|[;\n])\s*import\s+)\s*['"]([^'"]+)['"]/gm;
+        // Self-check: importRe must capture side-effect `import './foo.js'` as well as from/import()/require().
+        expect(
+          [..."import './sideEffect.js';\nexport { a } from './b.js';\n".matchAll(importRe)].map(
+            (m) => m[1]
+          )
+        ).toEqual(['./sideEffect.js', './b.js']);
         const violations: string[] = [];
         for (const full of walk(join(serverRoot, 'src'))) {
           const rel = relative(serverRoot, full).split(sep).join('/');
@@ -1652,7 +2055,7 @@ ${Object.entries(states)
         expect(ids.indexOf('late_retarget')).toBeLessThan(ids.indexOf('late_inherit'));
         expect(ids.indexOf('late_inherit')).toBeLessThan(ids.indexOf('due'));
         expect(lateRetarget.if).toBe(
-          "github.event_name == 'push' && steps.turn.outputs.acquired == '1' && needs.plan.outputs.freeze_baseline != '1' && needs.plan.outputs.priority != 'booking'"
+          "(github.event_name == 'push' || github.event_name == 'schedule') && steps.turn.outputs.acquired == '1' && needs.plan.outputs.freeze_baseline != '1' && needs.plan.outputs.priority != 'booking'"
         );
         expect(lateInherit.if).toBe(
           "github.event_name == 'push' && steps.turn.outputs.acquired == '1' && needs.plan.outputs.freeze_baseline != '1' && needs.plan.outputs.inherit_eligible == 'true'"
@@ -1924,7 +2327,10 @@ gh() {
         expect(r.calls).not.toContain('actions/workflows/backup-engine.yml/runs');
       });
 
-      it.each(['workflow_dispatch', 'schedule', 'repository_dispatch'])(
+      // FM3 (2026-11-28): non-freeze schedule runs now participate in pre-lease
+      // supersession; manual workflow_dispatch (without after_cycle), non-post-seal
+      // repository_dispatch, and freeze_baseline schedule runs never supersede.
+      it.each(['workflow_dispatch', 'repository_dispatch'])(
         '%s runs are NEVER superseded while waiting',
         (event) => {
           const r = runTurn({ event, newerShas: ['e'.repeat(40)] });
@@ -2008,11 +2414,47 @@ gh() {
           controlSha?: string;
           head: string;
           headState?: string;
+          headPrequal?: 'passed' | 'failed' | 'pending' | 'absent' | 'FAIL';
           livePriority?: string;
         }
       ) {
         const dir = mkdtempSync(resolve(tmpdir(), 'backup-late-retarget-'));
+        const binDir = resolve(dir, 'bin');
+        mkdirSync(binDir, { recursive: true });
+        const prequalReply = (() => {
+          switch (opts.headPrequal) {
+            case 'failed':
+              return `print(json.dumps({'workflow_runs': [{'id': 46052191027, 'head_sha': sha, 'status': 'completed', 'conclusion': 'failure'}]}))`;
+            case 'passed':
+              return `print(json.dumps({'workflow_runs': [{'id': 46050162216, 'head_sha': sha, 'status': 'completed', 'conclusion': 'success'}]}))`;
+            case 'pending':
+              return `print(json.dumps({'workflow_runs': [{'id': 46052191028, 'head_sha': sha, 'status': 'in_progress', 'conclusion': None}]}))`;
+            case 'absent':
+              return `print(json.dumps({'workflow_runs': []}))`;
+            default:
+              return `sys.exit(1)`;
+          }
+        })();
+        writeFileSync(
+          resolve(binDir, 'gh'),
+          `#!/usr/bin/env python3
+import json, re, sys
+url = sys.argv[2] if len(sys.argv) > 2 else ''
+m = re.search(r'head_sha=([0-9a-f]{40})', url)
+if 'engine-release-prequalification.yml/runs' in url and m:
+    sha = m.group(1)
+    ${prequalReply}
+    sys.exit(0)
+sys.exit(1)
+`,
+          { mode: 0o755 }
+        );
         const calls = resolve(dir, 'calls');
+        const realStepDown = resolve(
+          __dirname,
+          '..',
+          'scripts/release/step-down-past-held-migration.py'
+        );
         const harness = `
 gh() {
   echo "gh $*" >> "$CALLS"
@@ -2033,11 +2475,20 @@ gh() {
     *) return 1 ;;
   esac
 }
+python3() {
+  if [ "$1" = -B ] && [ "$2" = scripts/release/step-down-past-held-migration.py ]; then
+    shift 2
+    command python3 -B ${JSON.stringify(realStepDown)} "$@"
+    return
+  fi
+  command python3 "$@"
+}
 `;
         try {
           const result = planShell(
             harness + lateRetarget.run,
             {
+              PATH: `${binDir}:${process.env.PATH ?? ''}`,
               CALLS: calls,
               HOME: dir,
               SHA: opts.sha,
@@ -2195,6 +2646,44 @@ gh() {
           expect(wfBlocked.stdout).toContain('preserve producer provenance');
           expect(wfBlocked.stdout).toContain(`sha=${f.shas.c1}`);
           expect(wfBlocked.stdout).toContain('retargeted=0');
+        } finally {
+          origin.cleanup();
+          rmSync(f.dir, { recursive: true, force: true });
+        }
+      });
+
+      it('O37: late_retarget refuses to retarget in-place onto a head whose prequalification already failed, and keeps existing behavior on pending/absent/passed/unknown', () => {
+        const f = fixture();
+        const origin = withOriginRemote(f);
+        try {
+          f.git('checkout', '-q', f.shas.c1);
+          const refused = runLateRetarget(f, {
+            sha: f.shas.c1,
+            head: f.shas.c3,
+            headState: 'missing',
+            headPrequal: 'failed',
+          });
+          expect(refused.status, refused.stderr).toBe(0);
+          expect(refused.stdout).toContain(
+            `SKIPPED RETARGET: main's newest commit ${f.shas.c3} already failed Engine release prequalification; keeping ${f.shas.c1}.`
+          );
+          expect(refused.stdout).toContain(`sha=${f.shas.c1}`);
+          expect(refused.stdout).toContain('retargeted=0');
+          expect(f.git('rev-parse', 'HEAD')).toBe(f.shas.c1);
+
+          for (const headPrequal of ['pending', 'absent', 'passed', 'FAIL'] as const) {
+            f.git('checkout', '-q', f.shas.c1);
+            const allowed = runLateRetarget(f, {
+              sha: f.shas.c1,
+              head: f.shas.c3,
+              headState: 'missing',
+              headPrequal,
+            });
+            expect(allowed.status, allowed.stderr).toBe(0);
+            expect(allowed.stdout).toContain(`RETARGETED IN-PLACE: ${f.shas.c1} -> ${f.shas.c3}`);
+            expect(allowed.stdout).toContain(`sha=${f.shas.c3}`);
+            expect(allowed.stdout).toContain('retargeted=1');
+          }
         } finally {
           origin.cleanup();
           rmSync(f.dir, { recursive: true, force: true });
@@ -2414,9 +2903,64 @@ ssh() { echo "ssh $*" >> "$CALLS"; cat > /dev/null; }
           breakRemote?: boolean;
           // O16: what production's installed set says about the soaking copy.
           copyState?: 'stale' | 'definitions' | 'current' | 'unreadable' | 'no-evidence';
+          // O37: Engine release prequalification state for opts.sha.
+          prequalState?: 'passed' | 'failed' | 'pending' | 'absent' | 'FAIL';
         }
       ) {
         const dir = mkdtempSync(resolve(tmpdir(), 'backup-o1-certify-'));
+        const binDir = resolve(dir, 'bin');
+        mkdirSync(binDir, { recursive: true });
+        const prequalReply = (() => {
+          switch (opts.prequalState) {
+            case 'failed':
+              return `print(json.dumps({'workflow_runs': [{'id': 46052191027, 'head_sha': sha, 'status': 'completed', 'conclusion': 'failure'}]}))`;
+            case 'passed':
+              return `print(json.dumps({'workflow_runs': [{'id': 46050162216, 'head_sha': sha, 'status': 'completed', 'conclusion': 'success'}]}))`;
+            case 'pending':
+              return `print(json.dumps({'workflow_runs': [{'id': 46052191028, 'head_sha': sha, 'status': 'in_progress', 'conclusion': None}]}))`;
+            case 'absent':
+              return `print(json.dumps({'workflow_runs': []}))`;
+            default:
+              return `sys.exit(1)`;
+          }
+        })();
+        writeFileSync(
+          resolve(binDir, 'gh'),
+          `#!/usr/bin/env python3
+import json, re, sys
+url = sys.argv[2] if len(sys.argv) > 2 else ''
+m = re.search(r'head_sha=([0-9a-f]{40})', url)
+if 'engine-release-prequalification.yml/runs' in url and m:
+    sha = m.group(1)
+    ${prequalReply}
+    sys.exit(0)
+sys.exit(1)
+`,
+          { mode: 0o755 }
+        );
+        // The runner's fallback lookup is part of this isolated shell fixture.
+        // Represent unavailable health explicitly; never contact a serving engine.
+        writeFileSync(
+          resolve(binDir, 'curl'),
+          `#!/usr/bin/env bash
+set -eu
+if [ "$#" -eq 6 ] &&
+   [ "$1" = -fsS ] && [ "$2" = --max-time ] && [ "$3" = 10 ] &&
+   [ "$4" = -H ] && [ "$5" = 'Cache-Control: no-cache' ] &&
+   [ "$6" = 'https://engine.smarter.poker/health' ]; then
+  printf '%s\\n' FIXTURE_ENGINE_HEALTH_UNAVAILABLE >> "$CALLS"
+  exit 7
+fi
+printf '%s\\n' UNEXPECTED_CURL >> "$CALLS"
+exit 97
+`,
+          { mode: 0o755 }
+        );
+        const realStepDown = resolve(
+          __dirname,
+          '..',
+          'scripts/release/step-down-past-held-migration.py'
+        );
         const copyState = opts.copyState ?? 'no-evidence';
         const A64 = 'a'.repeat(64);
         const toolOut: Record<string, string> = {
@@ -2458,6 +3002,16 @@ ssh() {
   esac
 }
 python3() {
+  if [ "$1" = -B ] && [ "$2" = scripts/release/step-down-past-held-migration.py ]; then
+    shift 2
+    command python3 -B ${JSON.stringify(realStepDown)} "$@"
+    return
+  fi
+  if [ "$1" = -B ] && [ "$2" = scripts/release/backup-step-helpers.py ]; then
+    shift 2
+    command python3 -B ${JSON.stringify(resolve(process.cwd(), 'scripts/release/backup-step-helpers.py'))} "$@"
+    return
+  fi
   if [ "$1" = -B ] && [ "$2" = server/scripts/engine-release-installed-migrations.py ] && [ "$3" = refresh-due ]; then
     echo "TOOL $*" >> "$CALLS"
     [ -n "\${DATABASE_URL:-}" ] || { echo "TOOL_WITHOUT_DATABASE_URL" >> "$CALLS"; }
@@ -2490,6 +3044,7 @@ gh() {
           const result = planShell(
             harness + certifyStep.run,
             {
+              PATH: `${binDir}:${process.env.PATH ?? ''}`,
               CALLS: calls,
               HOME: dir,
               GITHUB_STEP_SUMMARY: summary,
@@ -2510,9 +3065,14 @@ gh() {
             },
             repo.dir
           );
+          const recordedCalls = existsSync(calls) ? readFileSync(calls, 'utf8') : '';
+          // The workflow may tolerate an unavailable read, but a new request must
+          // fail this fixture even if the production shell tolerates its exit code.
+          expect(recordedCalls).not.toContain('UNEXPECTED_CURL');
+          expect(recordedCalls.match(/^FIXTURE_ENGINE_HEALTH_UNAVAILABLE$/gm)).toHaveLength(1);
           return {
             ...result,
-            calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
+            calls: recordedCalls,
             summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '',
           };
         } finally {
@@ -2527,6 +3087,9 @@ gh() {
         expect(cmdCertify).not.toContain('git fetch');
         expect(certifyCheckout.with['sparse-checkout']).toContain(
           'scripts/ci/read-engine-prequalification.py'
+        );
+        expect(certifyCheckout.with['sparse-checkout']).toContain(
+          'scripts/release/step-down-past-held-migration.py'
         );
         expect(certifyCheckout.with['sparse-checkout-cone-mode']).toBe(false);
         expect(certifyStep.env.EVENT).toBe('${{ github.event_name }}');
@@ -2608,7 +3171,7 @@ gh() {
         try {
           const soakingSha = f.shas.c1;
           f.write('supabase/migrations/20261122023000_new.sql', 'select 1;\n');
-          f.commit('c4: migration merged on main');
+          const mainSha = f.commit('c4: migration merged on main');
           origin.pushMain();
           f.git('checkout', '-q', soakingSha);
 
@@ -2620,8 +3183,11 @@ gh() {
             expect(r.stdout).toContain('yielded=1');
             expect(r.calls).toContain('CLEANUP_CALLED');
             expect(r.calls).toContain(
-              `TOOL -B server/scripts/engine-release-installed-migrations.py refresh-due --copy-evidence o1-copy-evidence.json --copy-evidence-sha ${'c'.repeat(64)}`
+              `TOOL -B server/scripts/engine-release-installed-migrations.py refresh-due --copy-evidence o1-copy-evidence.json --copy-evidence-sha ${'c'.repeat(64)} --control ${mainSha}`
             );
+            // O37/O35: o1_copy_state MUST judge against main_sha, never the old soaking CONTROL_SHA
+            // (otherwise O23's tree_versions(control) treats the newly merged+installed migration as foreign).
+            expect(r.calls).not.toContain(`--control ${soakingSha}`);
             expect(r.calls).not.toContain('TOOL_WITHOUT_DATABASE_URL');
           }
         } finally {
@@ -2735,7 +3301,7 @@ gh() {
         }
       });
 
-      it('NEVER yields booking, freeze_baseline, workflow_dispatch, schedule, or repository_dispatch runs, and keeps soaking on unreadable checks (CLAUDE.md 10.86)', () => {
+      it('NEVER yields booking, freeze_baseline, manual workflow_dispatch, freeze schedule, or non-post-seal repository_dispatch runs, and keeps soaking on unreadable checks (CLAUDE.md 10.86)', () => {
         const f = fixture();
         const origin = withOrigin(f);
         try {
@@ -2749,7 +3315,7 @@ gh() {
             { planPriority: 'booking' },
             { freezeBaseline: '1' },
             { event: 'workflow_dispatch' },
-            { event: 'schedule' },
+            { event: 'schedule', freezeBaseline: '1' },
             { event: 'repository_dispatch' },
           ]) {
             const r = runCertifyStep(f, { sha: soakingSha, soakSeconds: 1, ...cfg });
@@ -2785,6 +3351,62 @@ gh() {
           origin.cleanup();
           rmSync(f.dir, { recursive: true, force: true });
         }
+      });
+
+      it('O37: yields cleanly mid-soak as YIELDED_OBSOLETE: prequalification_failed even with ZERO newer push runs waiting, and keeps soaking on pending/absent/passed/unknown', () => {
+        const f = fixture();
+        const origin = withOrigin(f);
+        try {
+          const soakingSha = f.shas.c1;
+          f.git('checkout', '-q', soakingSha);
+
+          // Even with newerWaiting='0' (no newer push arrived yet), prequal=failed yields immediately.
+          const yielded = runCertifyStep(f, {
+            sha: soakingSha,
+            newerWaiting: '0',
+            soakSeconds: 10,
+            prequalState: 'failed',
+          });
+          expect(yielded.status, yielded.stderr).toBe(0);
+          expect(yielded.stdout).toContain('YIELDED_OBSOLETE: prequalification_failed');
+          expect(yielded.stdout).toContain('yielded=1');
+          expect(yielded.stdout).not.toContain('rc=1');
+          expect(yielded.calls).toContain('CLEANUP_CALLED');
+          expect(yielded.calls).toContain('stop_for_restore');
+          expect(yielded.summary).toContain('prequalification_failed');
+
+          // CLAUDE.md 10.86: pending, absent, passed, or unreadable (FAIL) never yields.
+          for (const prequalState of ['pending', 'absent', 'passed', 'FAIL'] as const) {
+            const kept = runCertifyStep(f, {
+              sha: soakingSha,
+              newerWaiting: '0',
+              soakSeconds: 2,
+              prequalState,
+            });
+            expect(kept.status, kept.stderr).toBe(0);
+            expect(kept.stdout).toContain('rc=0');
+            expect(kept.stdout).not.toContain('yielded=1');
+            expect(kept.stdout).not.toContain('YIELDED_OBSOLETE');
+            expect(kept.calls).not.toContain('CLEANUP_CALLED');
+          }
+        } finally {
+          origin.cleanup();
+          rmSync(f.dir, { recursive: true, force: true });
+        }
+      });
+
+      it('O37: engine-release-prequalification.yml schedules RetainedHistoricalCheckpointQualification on shard 7 (fastest shard) and keeps npm run build on all shards', () => {
+        const prequalWf = parse(read('.github/workflows/engine-release-prequalification.yml'));
+        const steps = prequalWf.jobs.qualify.steps as any[];
+        const compileStep = steps.find((s) => s.name === 'Compile and test the exact server tree');
+        expect(compileStep).toBeTruthy();
+        expect(compileStep.run).toContain('npm run build');
+        expect(compileStep.run).toContain('if [ "$RELEASE_TEST_SHARD" = 7 ]; then');
+        expect(compileStep.run).not.toContain('if [ "$RELEASE_TEST_SHARD" = 1 ]; then');
+        expect(compileStep.run).not.toContain('if [ "$RELEASE_TEST_SHARD" = 2 ]; then');
+        expect(compileStep.run).toContain(
+          'src/engine/RetainedHistoricalCheckpointQualification.test.ts'
+        );
       });
     });
 
@@ -2952,6 +3574,8 @@ git() { echo "2026-11-22T07:00:00Z"; }
       const pendingStep = certify.steps.find((s: any) => s.id === 'pending');
       const publishStep = certify.steps.find((s: any) => /Publish the verdict/.test(s.name));
       const sha = 'e'.repeat(40);
+      const liveServing = 'd'.repeat(40);
+      const oldServing = '1'.repeat(40);
       const compDigest = 'b'.repeat(64);
       const otherDigest = '9'.repeat(64);
 
@@ -2959,18 +3583,50 @@ git() { echo "2026-11-22T07:00:00Z"; }
         verdictOut: string,
         standingLine: string | 'FAIL',
         overrides: Partial<Record<string, string>> = {},
-        dateStub = 'date() { echo "2026-11-22"; }'
+        dateStub = 'date() { echo "2026-11-22"; }',
+        opts: {
+          liveServing?: string | 'FAIL';
+          rehearsedServing?: string | 'FAIL' | 'NO_ARTIFACT';
+          standingRunId?: string;
+        } = {}
       ) {
         const dir = mkdtempSync(resolve(tmpdir(), 'backup-due-o10-'));
         const calls = resolve(dir, 'calls');
         const summary = resolve(dir, 'summary.md');
-        const ghBody =
+        const runId = opts.standingRunId ?? '45032836371';
+        const effectiveLive = opts.liveServing ?? liveServing;
+        const effectiveRehearsed = opts.rehearsedServing ?? liveServing;
+        const pipeLine =
           standingLine === 'FAIL'
+            ? 'FAIL'
+            : standingLine === ''
+              ? ''
+              : standingLine.includes('\t')
+                ? `${standingLine.split('\t')[0]}|https://github.com/o/r/actions/runs/${runId}|${standingLine.split('\t').slice(1).join('\t')}`
+                : standingLine;
+        const statusBody =
+          pipeLine === 'FAIL'
             ? 'echo "HTTP 502" >&2; return 1'
-            : standingLine.includes('\t')
-              ? `printf '%s\\t%s\\n' ${JSON.stringify(standingLine.split('\t')[0])} ${JSON.stringify(standingLine.split('\t').slice(1).join('\t'))}`
-              : `printf '%s\\n' ${JSON.stringify(standingLine)}`;
+            : `printf '%s\\n' ${JSON.stringify(pipeLine)}`;
+        const artifactListBody =
+          effectiveRehearsed === 'NO_ARTIFACT'
+            ? 'echo ""'
+            : effectiveRehearsed === 'FAIL'
+              ? 'echo "HTTP 502" >&2; return 1'
+              : 'echo "777001"';
+        const artifactZipBody =
+          effectiveRehearsed === 'FAIL' || effectiveRehearsed === 'NO_ARTIFACT'
+            ? 'echo "HTTP 502" >&2; return 1'
+            : `command python3 -c 'import io,json,sys,zipfile; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr("certificate.json", json.dumps({"rehearsedServingSha": sys.argv[1]})); z.close(); sys.stdout.buffer.write(b.getvalue())' ${JSON.stringify(effectiveRehearsed)}`;
+        const curlBody =
+          effectiveLive === 'FAIL'
+            ? 'echo "curl: connection refused" >&2; return 1'
+            : `printf '%s\\n' ${JSON.stringify(JSON.stringify({ running: true, releaseSha: effectiveLive }))}`;
         const harness = `sha256sum() { echo "0000000000000000000000000000000000000000000000000000000000000000  $1"; }
+curl() {
+  echo "curl $*" >> "$CALLS"
+  ${curlBody}
+}
 ssh() {
   echo "ssh $*" >> "$CALLS"
   case "$*" in
@@ -2988,7 +3644,12 @@ ssh() {
 }
 gh() {
   echo "gh $*" >> "$CALLS"
-  ${ghBody}
+  case "$*" in
+    *'/actions/artifacts/'*'/zip'*) ${artifactZipBody} ;;
+    *'/actions/runs/'*'/artifacts'*) ${artifactListBody} ;;
+    *'/commits/'*'/statuses'*) ${statusBody} ;;
+    *) return 1 ;;
+  esac
 }
 python3() {
   if [ "$1" = -B ] && [ "$2" = server/scripts/engine-release-installed-migrations.py ]; then
@@ -3155,6 +3816,34 @@ git() { echo "2026-11-22T10:15:00Z"; }
         expect(r.calls).not.toContain('LEASE_RELEASED');
       });
 
+      it.each([
+        [
+          'stale rehearsedServingSha (certified against older serving engine)',
+          { rehearsedServing: oldServing },
+        ],
+        ['unreadable live /health (CLAUDE.md 10.86)', { liveServing: 'FAIL' as const }],
+        [
+          'missing certificate artifact (CLAUDE.md 10.86)',
+          { rehearsedServing: 'NO_ARTIFACT' as const },
+        ],
+        [
+          'unreadable certificate artifact (CLAUDE.md 10.86)',
+          { rehearsedServing: 'FAIL' as const },
+        ],
+      ])('O37b (BUG 1A): Layer 1 does NOT defer on %s', (_label, opts) => {
+        const r = runDueO10(
+          `due=false\nproduction=${compDigest}\npending=\ncomparable=${compDigest}`,
+          `success\tCertified on the Backup Engine; installed migrations ${compDigest}`,
+          { EVENT: 'push' },
+          'date() { echo "2026-11-22"; }',
+          opts
+        );
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).not.toContain('ALREADY CERTIFIED');
+        expect(r.stdout).not.toContain('deferred=1');
+        expect(r.calls).not.toContain('LEASE_RELEASED');
+      });
+
       it('Layer 2: pending step preserves standing success (and unreadable status) with wrote=0, and writes pending with wrote=1 otherwise', () => {
         for (const keep of ['success', 'FAIL'] as const) {
           const r = runPending(keep);
@@ -3273,7 +3962,7 @@ git() { echo "2026-11-22T10:15:00Z"; }
     expect(plan).toContain('sha="$SEALED_SHA"');
     expect(plan).toContain('refresh=force');
     expect(backup.jobs.certify.if).toBe(
-      "always() && needs.plan.outputs.sha != '' && needs.refresh.outputs.deferred != '1' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
+      "always() && needs.plan.outputs.sha != '' && needs.refresh.outputs.deferred != '1' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || (github.event_name == 'workflow_dispatch' && inputs.after_cycle != '') || (github.event_name == 'workflow_dispatch' && inputs.wakeup_reason != '')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
     );
     const certify = backup.jobs.certify.steps.find((s: any) => s.id === 'certify');
     expect(certify.env.REFRESH_RESULT).toBe('${{ needs.refresh.result }}');
@@ -3282,7 +3971,10 @@ git() { echo "2026-11-22T10:15:00Z"; }
     );
     expect(certify.run).toContain('database_refresh_failed');
     expect(backup.jobs.certify.steps.find((s: any) => s.id === 'certify').run).toContain(
-      'standby-engine certify $SHA 900'
+      'SOAK_SECONDS=900'
+    );
+    expect(backup.jobs.certify.steps.find((s: any) => s.id === 'certify').run).toContain(
+      'standby-engine certify $SHA \\"${SOAK_SECONDS:-900}\\"'
     );
   });
 });

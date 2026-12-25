@@ -43,8 +43,53 @@ import {
   OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX,
   omahaBlanketRowsOffListFromSettings,
 } from '../HorseOmahaBlanketRowsOffInPlo45Cash.js';
+import {
+  VPIP_FLOOR_TEN_HAND_WINDOW_GAMES,
+  VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX,
+  vpipFloorTenHandWindowGamesFromSettings,
+} from '../HorseVpipFloorTenHandWindowGames.js';
+import { OMAHA_RERAISED_FLOP_FOLD_FIELD_DEFAULT } from '../HorseOmahaReraisedFlopFoldPriced.js';
 import { RUNTIME_SETTINGS_REGISTRY } from './registry.js';
+import {
+  OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
+  OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
+  operatorEventsDatabaseFallbackFrom,
+} from '../../lightning/LightningOperatorEvents.js';
+import {
+  OPPONENT_RECORD_HALF_LIFE_DAYS_DEFAULT,
+  OPPONENT_RECORD_WINDOW_DAYS_DEFAULT,
+} from '../HorseOwnRecordLongWindow.js';
 import { COMPILED_RUNTIME_SETTINGS, parseRuntimeSettings } from './snapshot.js';
+import {
+  ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS,
+  ADAPTIVE_RETIREMENT_PASS_GAP_MAX_MS,
+  ADAPTIVE_RETIREMENT_PASS_GAP_MIN_MS,
+  ADAPTIVE_RETIREMENT_PASS_GAP_SETTING,
+  adaptiveRetirementPassGapMsFrom,
+} from '../../services/horseAdaptiveJournal/retirementPace.js';
+import {
+  PLAYER_HUD_ROLLOUT_COMPILED,
+  PLAYER_HUD_ROLLOUT_SETTING,
+  playerHudRolloutFrom,
+} from '../../services/playerHud/PlayerHudRollout.js';
+import {
+  GUARANTEED_MTT_WAITS_FOR_HUMAN_COMPILED,
+  GUARANTEED_MTT_WAITS_FOR_HUMAN_SETTING,
+  SPIN_WAITS_FOR_HUMAN_COMPILED,
+  SPIN_WAITS_FOR_HUMAN_SETTING,
+  MTT_NO_HUMAN_FIELD_FRACTION_COMPILED,
+  MTT_NO_HUMAN_FIELD_FRACTION_SETTING,
+  MTT_NO_HUMAN_FIELD_SCOPE_COMPILED,
+  MTT_NO_HUMAN_FIELD_SCOPE_SETTING,
+  SATELLITE_WAITS_FOR_HUMAN_COMPILED,
+  SATELLITE_WAITS_FOR_HUMAN_SETTING,
+  humanDemandSupplySettingsFrom,
+} from '../../services/humanDemandHorseSupply.js';
+import {
+  PLAYER_HUD_INTEGRITY_PUBLISH_COMPILED,
+  PLAYER_HUD_INTEGRITY_PUBLISH_SETTING,
+  playerHudIntegrityPublishFrom,
+} from '../../integrity/PublicCountEventSink.js';
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const read = (p: string) => readFileSync(join(REPO, p), 'utf8');
@@ -59,6 +104,11 @@ const GAME_SCOPE_KEYS: readonly string[] = OMAHA_OPTION_GAME_SCOPE_OPTIONS.map(
 /** The declared-list keys of omahaBlanketRowsOffInPlo45Cash, one per registry member. */
 const BLANKET_ROW_OFF_KEYS: readonly string[] = OMAHA_BLANKET_ROWS_OFF_REGISTRY.map(
   (option) => OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX + option
+);
+
+/** The game keys of vpipFloorLimpOnlyTenHandWindow (HorseVpipFloorTenHandWindowGames.ts), one per variant. */
+const TEN_HAND_WINDOW_GAME_KEYS: readonly string[] = VPIP_FLOOR_TEN_HAND_WINDOW_GAMES.map(
+  (game) => VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX + game
 );
 
 /** The constant the code reads for each key. */
@@ -77,10 +127,30 @@ const CODE_VALUE: Readonly<Record<string, number>> = {
   'horse.cashStackCeilingBB': HORSE_CASH_STACK_CEILING_COMPILED_BB,
   'horse.reraiseFoldShareCap': RERAISE_FOLD_SHARE_CAP_DEFAULT,
   'horse.openerAnswersPriorVersion': OPENER_ANSWERS_PRIOR_VERSION_DEFAULT,
+  'horse.opponentRecordWindowDays': OPPONENT_RECORD_WINDOW_DAYS_DEFAULT,
+  'horse.opponentRecordHalfLifeDays': OPPONENT_RECORD_HALF_LIFE_DAYS_DEFAULT,
+  'horse.reraisedFlopFoldField': OMAHA_RERAISED_FLOP_FOLD_FIELD_DEFAULT,
+  // PlayerHudRollout: 0 is off (the HUD routes answer 404 before authentication, nothing is recorded)
+  [PLAYER_HUD_ROLLOUT_SETTING]: PLAYER_HUD_ROLLOUT_COMPILED,
+  // PublicCountEventSink: 0 is off (public-count integrity flags log only and never write anti_cheat_events)
+  [PLAYER_HUD_INTEGRITY_PUBLISH_SETTING]: PLAYER_HUD_INTEGRITY_PUBLISH_COMPILED,
+  // humanDemandHorseSupply: satellites wait for a person, a no-guarantee MTT with nobody in it runs half a field
+  [SATELLITE_WAITS_FOR_HUMAN_SETTING]: SATELLITE_WAITS_FOR_HUMAN_COMPILED,
+  [MTT_NO_HUMAN_FIELD_SCOPE_SETTING]: MTT_NO_HUMAN_FIELD_SCOPE_COMPILED,
+  [MTT_NO_HUMAN_FIELD_FRACTION_SETTING]: MTT_NO_HUMAN_FIELD_FRACTION_COMPILED,
+  // humanDemandHorseSupply rule C: 0 is off (a guaranteed MTT nobody entered starts as it always has)
+  [GUARANTEED_MTT_WAITS_FOR_HUMAN_SETTING]: GUARANTEED_MTT_WAITS_FOR_HUMAN_COMPILED,
+  // humanDemandHorseSupply rule D: 0 is off (one horse opens a Spin and the ladder fills it)
+  [SPIN_WAITS_FOR_HUMAN_SETTING]: SPIN_WAITS_FOR_HUMAN_COMPILED,
+  [OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING]: OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED,
+  // retirementPace: 1000 ms is today's revisit delay after an adaptive retention pass
+  [ADAPTIVE_RETIREMENT_PASS_GAP_SETTING]: ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS,
   // HorseOmahaOptionGameScope: 0 is "no scope" (only 4 or 5 confines an option to a game)
   ...Object.fromEntries(GAME_SCOPE_KEYS.map((key) => [key, 0])),
   // HorseOmahaBlanketRowsOffInPlo45Cash: 0 is "not listed" (only 1 lists a blanket row)
   ...Object.fromEntries(BLANKET_ROW_OFF_KEYS.map((key) => [key, 0])),
+  // HorseVpipFloorTenHandWindowGames: 0 is "not listed" (no game listed = the switch as published)
+  ...Object.fromEntries(TEN_HAND_WINDOW_GAME_KEYS.map((key) => [key, 0])),
 };
 
 /**
@@ -92,8 +162,21 @@ const ADDED_AFTER_THE_SEED: readonly string[] = [
   'horse.cashStackCeilingBB',
   'horse.reraiseFoldShareCap',
   'horse.openerAnswersPriorVersion',
+  'horse.opponentRecordWindowDays',
+  'horse.opponentRecordHalfLifeDays',
+  'horse.reraisedFlopFoldField',
+  PLAYER_HUD_ROLLOUT_SETTING,
+  PLAYER_HUD_INTEGRITY_PUBLISH_SETTING,
+  SATELLITE_WAITS_FOR_HUMAN_SETTING,
+  MTT_NO_HUMAN_FIELD_SCOPE_SETTING,
+  MTT_NO_HUMAN_FIELD_FRACTION_SETTING,
+  GUARANTEED_MTT_WAITS_FOR_HUMAN_SETTING,
+  SPIN_WAITS_FOR_HUMAN_SETTING,
+  OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING,
+  ADAPTIVE_RETIREMENT_PASS_GAP_SETTING,
   ...GAME_SCOPE_KEYS,
   ...BLANKET_ROW_OFF_KEYS,
+  ...TEN_HAND_WINDOW_GAME_KEYS,
 ];
 
 function seed(): Record<string, unknown> {
@@ -141,6 +224,9 @@ describe('every runtime-tunable setting has a published default equal to its com
       LIGHTNING_HORSE_FAST_FOLD_COMPILED_TUNING
     );
     expect(horseCashStackCeilingBBFrom(parsed.snapshot)).toBe(0);
+    // and the Smarter HUD stays off: version 1 does not name its key, so the compiled 0 serves
+    expect(playerHudRolloutFrom(parsed.snapshot)).toBe(0);
+    expect(playerHudIntegrityPublishFrom(parsed.snapshot)).toBe(0);
   });
 
   it('every key has a reader', () => {
@@ -154,12 +240,55 @@ describe('every runtime-tunable setting has a published default equal to its com
         expect(omahaBlanketRowsOffListFromSettings({ [spec.key]: 1 }), spec.key).toEqual([
           spec.key.slice(OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX.length),
         ]);
+      else if (spec.consumer === 'horse_ten_hand_window_games')
+        // vpipFloorTenHandWindowGamesFromSettings (read by horseDecideOptsFromRuntimeSettings)
+        expect(vpipFloorTenHandWindowGamesFromSettings({ [spec.key]: 1 }), spec.key).toEqual([
+          spec.key.slice(VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX.length),
+        ]);
       else if (spec.consumer === 'horse_option_game_scope')
         // omahaOptionGameScopeFromSettings (read by horseDecideOptsFromRuntimeSettings)
         expect(omahaOptionGameScopeFromSettings({ [spec.key]: 5 }), spec.key).toEqual({
           [spec.key.slice(OMAHA_OPTION_GAME_SCOPE_SETTING_PREFIX.length)]: 5,
         });
-      else expect(spec.key.startsWith('lightning.fastFold'), spec.key).toBe(true);
+      else if (spec.consumer === 'player_hud_rollout') {
+        // playerHudRolloutFrom (read from the store's current snapshot by the HUD routes and recorder)
+        expect(spec.key, spec.key).toBe(PLAYER_HUD_ROLLOUT_SETTING);
+        expect(playerHudRolloutFrom({ values: { [spec.key]: 1 } })).toBe(1);
+      } else if (spec.consumer === 'player_hud_integrity_publish') {
+        // playerHudIntegrityPublishFrom (read from the store's current snapshot by PublicCountEventSink)
+        expect(spec.key, spec.key).toBe(PLAYER_HUD_INTEGRITY_PUBLISH_SETTING);
+        expect(playerHudIntegrityPublishFrom({ values: { [spec.key]: 1 } })).toBe(1);
+      } else if (spec.consumer === 'tournament_horse_supply') {
+        // humanDemandSupplySettingsFrom (read from the store's current snapshot at each registration decision)
+        expect(spec.key.startsWith('tournamentSupply.'), spec.key).toBe(true);
+        const on = humanDemandSupplySettingsFrom({
+          values: { ...COMPILED_RUNTIME_SETTINGS.values, [spec.key]: spec.max },
+        });
+        const off = humanDemandSupplySettingsFrom({
+          values: { ...COMPILED_RUNTIME_SETTINGS.values, [spec.key]: spec.min },
+        });
+        expect(on, spec.key).not.toEqual(off);
+      } else if (spec.consumer === 'lightning_operator_events') {
+        // operatorEventsDatabaseFallbackFrom (read by GameServer when the change feed's grace ends)
+        expect(spec.key, spec.key).toBe(OPERATOR_EVENTS_DATABASE_FALLBACK_SETTING);
+        expect(spec.compiledDefault).toBe(OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED);
+        expect(operatorEventsDatabaseFallbackFrom({ values: { [spec.key]: 1 } })).toBe(true);
+        expect(operatorEventsDatabaseFallbackFrom({ values: { [spec.key]: 0 } })).toBe(false);
+        expect(operatorEventsDatabaseFallbackFrom(COMPILED_RUNTIME_SETTINGS)).toBe(false);
+      } else if (spec.consumer === 'horse_adaptive_journal') {
+        // adaptiveRetirementPassGapMsFrom (posted by HorseAdaptiveJournalWorker to the journal worker thread)
+        expect(spec.key, spec.key).toBe(ADAPTIVE_RETIREMENT_PASS_GAP_SETTING);
+        expect([spec.min, spec.max]).toEqual([
+          ADAPTIVE_RETIREMENT_PASS_GAP_MIN_MS,
+          ADAPTIVE_RETIREMENT_PASS_GAP_MAX_MS,
+        ]);
+        expect(adaptiveRetirementPassGapMsFrom({ values: { [spec.key]: 1_800_000 } })).toBe(
+          1_800_000
+        );
+        expect(adaptiveRetirementPassGapMsFrom(COMPILED_RUNTIME_SETTINGS)).toBe(
+          spec.compiledDefault
+        );
+      } else expect(spec.key.startsWith('lightning.fastFold'), spec.key).toBe(true);
     }
     expect(
       Object.keys(horse).every((k) => RUNTIME_SETTINGS_REGISTRY.some((s) => s.key === k))

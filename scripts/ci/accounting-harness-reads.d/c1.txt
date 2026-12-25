@@ -1,0 +1,4 @@
+scripts/ci/fixtures/tournament-abort/equal-share-before-owner-deletion.sql
+scripts/ci/fixtures/tournament-cancellation-lane/accounting-dependencies.json
+supabase/components/duplicate-structure-record-evidence.sql
+tests/fixtures/agent-accounting-statements/regression.sql

@@ -167,6 +167,8 @@ function world(engine: any) {
               hand_number_high_water: '14633520',
             }
       );
+    if (name === 'fn_f06_begin_hand' && excluded())
+      return ok({ ok: false, reason: 'source_excluded' });
     if (name === 'fn_f06_table_state')
       return ok({
         ok: true,
@@ -287,7 +289,7 @@ const FAKE = {
 } as const;
 
 it('a park the probe missed stays parked past the expiry, never asks for a hand, and the sweep begins the break', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.manager.wireEliminationWake(engine);
@@ -337,7 +339,7 @@ it('a park the probe missed stays parked past the expiry, never asks for a hand,
 });
 
 it('after a restart with the break still open and no custody, the table starts parked and the break begins', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.seedBreak();
@@ -380,7 +382,7 @@ it('after a restart with the break still open and no custody, the table starts p
 });
 
 it('a dealer refused by its own break names it, is fenced for the break, and the break begins', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.manager.wireEliminationWake(engine);
@@ -406,4 +408,61 @@ it('a dealer refused by its own break names it, is fenced for the break, and the
   expect(engine.claimedTournamentMovePauseOwners.has(owner)).toBe(true);
   expect(w.state().state).toBe('begun');
   await finish(engine, owner, loop);
+});
+
+it.each(['fresh', 'expired', 'cleared', 'different number', 'another attempt'])(
+  'the dealer uses the allocation projection once, for its own preparation only (%s)',
+  async (scenario) => {
+    vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
+    const engine = tournamentEngine();
+    const w = world(engine);
+    w.manager.startManagedTableEngine(engine, 'law admission');
+    await w.settle();
+    live(engine, false);
+    const before = w.calls.length;
+    engine.ensurePreparedHandNumber();
+    engine.prefetchF06HandState();
+    await engine.settlePreparedHandNumber();
+    const n = engine.takePreparedHandNumber();
+    expect(n).toBe(14633521);
+    if (scenario === 'expired') await vi.advanceTimersByTimeAsync(10001);
+    if (scenario === 'cleared') engine.clearPrefetchedF06HandState();
+    if (scenario === 'another attempt') await engine.f06PermitFactory(String(n));
+    if (scenario === 'fresh') {
+      const permit = await engine.f06PermitFactory(String(n));
+      expect(permit.binding.hand_number).toBe(String(n));
+      expect(w.calls.slice(before)).toEqual(['fn_f06_allocate_hand_number']);
+    } else {
+      w.seedBreak();
+      await expect(
+        engine.f06PermitFactory(String(scenario === 'different number' ? n + 1 : n))
+      ).rejects.toThrow('f06_source_excluded_by_break');
+      expect(w.calls.at(-1)).toBe('fn_f06_hand_number_state');
+      expect(w.wakes).toContain('f06_source_excluded');
+    }
+    engine.running = false;
+    engine.preciseTimer?.dispose?.();
+  }
+);
+
+it('a break between allocation and BEGIN parks at the refusal without another allocation', async () => {
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
+  const engine = tournamentEngine();
+  const w = world(engine);
+  w.manager.startManagedTableEngine(engine, 'law admission');
+  await w.settle();
+  live(engine, false);
+  engine.ensurePreparedHandNumber();
+  engine.prefetchF06HandState();
+  await engine.settlePreparedHandNumber();
+  w.seedBreak();
+  await expect(engine.reserveF06Hand(engine.takePreparedHandNumber())).rejects.toThrow(
+    'f06_begin_refused:source_excluded'
+  );
+  expect(engine.f06PermitPhase()).toBe('none');
+  expect(w.wakes).toContain('f06_source_excluded');
+  expect(engine.tournamentMovePauseOwners.has(w.manager.tournamentMoveBoundaryOwner)).toBe(true);
+  expect(w.calls.filter((n) => n === 'fn_f06_allocate_hand_number')).toHaveLength(1);
+  engine.running = false;
+  engine.preciseTimer?.dispose?.();
 });

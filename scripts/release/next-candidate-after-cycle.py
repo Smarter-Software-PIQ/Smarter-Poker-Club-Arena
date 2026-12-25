@@ -44,6 +44,15 @@ O27b (2026-11-26), what was not true in O27 and the arithmetic that is:
     window exactly when the run took 25 to 124 minutes, which every real
     certification does.
 
+The estate App starts the next cycle (2026-11-27). Stage now sends that
+dispatch as the estate GitHub App (job start-backup-as-estate-app), and a run
+the App starts raises workflow_run like a person's, so the completion of a
+real certification lands inside the election window above and elects. When no
+App token can be had the dispatch goes out with the job token as before, and
+then, as O27b says, its completion does NOT start the next election. A run
+that ends before the window opens (it planned nothing, or handed the Backup
+host back) elects nothing under either identity.
+
 This script only decides. It never dispatches anything itself.
 
   plan    --cycle YYYY-MM-DD[THH] [--now EPOCH]
@@ -125,27 +134,135 @@ def cycle_label(epoch: int) -> str:
 
 
 # Plain reasons, most specific first. Matched against the selection's deferred
-# candidates and its reason (scripts/ci/select-daily-engine.py wording).
+# and refused candidates plus its reason (scripts/ci/select-daily-engine.py and
+# server/scripts/engine-release-installed-migrations.py wording).
 PLAIN_REASONS = (
     ('lacks installed migration', 'a database update landed after the new build was tested'),
-    ('installed or changed after certification', 'a database update landed after the new build was tested'),
+    ("does not hold production's definition of", 'a database update landed after the new build was tested'),
+    ('lacks the exact candidate migration', 'a database update landed after the new build was tested'),
+    ('holds migration production does not have', 'a database update landed after the new build was tested'),
+    ('holds a different name for', 'a database update landed after the new build was tested'),
+    ('database_refresh_failed', 'the Backup server could not refresh its database copy before the cutoff'),
+    ('hand_gap_unintended_delay_exceeded', 'the newest build tripped the hand-gap pacing check during its Backup test'),
+    ('rollback_rehearsal_failed', 'the newest build failed its rollback rehearsal on the Backup server'),
+    ('stale-pending', 'the Backup test runner stopped without finishing its verdict before the cutoff'),
+    ('uninstalled ordinary migration', 'a merged database migration did not finish installing in production before the cutoff'),
+    ('carries uninstalled', 'a merged database migration did not finish installing in production before the cutoff'),
+    ('control_inputs mismatch', 'release controls changed after the newest build was tested'),
     ('rollback rehearsal unavailable', 'the newest build had been tested against an older engine'),
+    ('protected release controls differ', 'release controls changed after the newest build was tested'),
+    ('backup certificate is pending', 'the newest build was still finishing its test at the cutoff'),
+    ('certified after the selection cutoff', 'the newest build finished its test just after the cutoff'),
+    ('finished after the selection cutoff', 'the newest build finished its test just after the cutoff'),
+    ('backup engine refused', 'the newest build failed its safety test before the cutoff'),
+    ('backup certificate is failure', 'the newest build failed its safety test before the cutoff'),
+    ('backup certificate is error', 'the test runner hit an error before finishing the safety test'),
+    ('prequalification unavailable', 'the newest build did not pass pre-release checks before the cutoff'),
     ('no newer protected candidate has complete current evidence', 'no new build passed its test in time'),
 )
+
+MIGRATION_VERSION_RE = re.compile(r'\b\d{14}\b')
+
+
+def _classify_reason(text: str) -> str | None:
+    lower = text.lower()
+    return next((plain for needle, plain in PLAIN_REASONS if needle in lower), None)
+
+
+def _entry_text(entry: dict) -> str:
+    reason = str(entry.get('reason') or '').strip()
+    detail = str(entry.get('detail') or '').strip()
+    if detail and detail.lower() not in reason.lower():
+        return f'{reason} ({detail})' if reason else detail
+    return reason
+
+
+def detail_summary(selection: dict) -> str:
+    """One-line operator summary for step summaries/logs naming the exact
+    blocking SHA (12-char), refusal reason, and any uninstalled migration
+    versions when present. Returns empty string when nothing blocked."""
+    if not isinstance(selection, dict):
+        return ''
+    deferred = [e for e in (selection.get('deferredCandidates') or []) if isinstance(e, dict)]
+    refused = [e for e in (selection.get('refusedCandidates') or []) if isinstance(e, dict)]
+    top_reason = str(selection.get('reason') or '').strip()
+    if top_reason == 'current' and not deferred and not refused:
+        return ''
+
+    primary = deferred[0] if deferred else (refused[0] if refused else None)
+    blocking_sha = ''
+    refusal_reason = ''
+    if primary is not None:
+        raw_sha = str(primary.get('sha') or '').strip()
+        if raw_sha:
+            blocking_sha = raw_sha[:12]
+        refusal_reason = _entry_text(primary)
+    if not refusal_reason:
+        refusal_reason = top_reason
+
+    migrations: list[str] = []
+    seen: set[str] = set()
+
+    def _add_versions(value: object) -> None:
+        if isinstance(value, str):
+            for ver in MIGRATION_VERSION_RE.findall(value):
+                if ver not in seen:
+                    seen.add(ver)
+                    migrations.append(ver)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                _add_versions(item)
+
+    _add_versions(selection.get('uninstalledMigrations'))
+    _add_versions(selection.get('missingMigrations'))
+    for entry in (*deferred, *refused):
+        _add_versions(entry.get('uninstalledMigrations'))
+        _add_versions(entry.get('missingMigrations'))
+        _add_versions(entry.get('reason'))
+        _add_versions(entry.get('detail'))
+    _add_versions(top_reason)
+
+    parts: list[str] = []
+    if blocking_sha:
+        parts.append(f'blocking_sha={blocking_sha}')
+    if refusal_reason:
+        parts.append(f'reason={refusal_reason}')
+    if migrations:
+        parts.append(f'migrations={",".join(migrations)}')
+    return '; '.join(parts)
 
 
 def note(cycle: str, selected: bool, selection: dict) -> str:
     start = cycle_start(cycle)
     when, nxt = cycle_label(start), cycle_label(start + 3 * 3600)
     deferred = selection.get('deferredCandidates') or []
+    refused = selection.get('refusedCandidates') or []
     reason = str(selection.get('reason') or '')
     if selected:
         why = 'the new build was chosen but the swap did not complete'
     else:
         if reason == 'current' and not deferred:
             return ''
-        text = ' '.join([str(d.get('reason') or '') for d in deferred if isinstance(d, dict)] + [reason]).lower()
-        why = next((plain for needle, plain in PLAIN_REASONS if needle in text), 'no new build was ready')
+        why = None
+        # Deferred candidates all passed Backup certification and hold the most
+        # specific post-certification cause (schema drift beats rollback rehearsal).
+        deferred_text = ' '.join(
+            _entry_text(entry) for entry in deferred if isinstance(entry, dict)
+        )
+        if deferred_text:
+            why = _classify_reason(deferred_text)
+        # Refused candidates are newest-first; classify from the newest candidate
+        # first so an older orphaned pending cannot hijack a newer failure.
+        if why is None:
+            for entry in refused:
+                if not isinstance(entry, dict):
+                    continue
+                matched = _classify_reason(_entry_text(entry))
+                if matched is not None:
+                    why = matched
+                    break
+        if why is None:
+            why = _classify_reason(reason) or 'no new build was ready'
     return (f'Engine cutover at {when} did not happen: {why}. The current engine keeps running, '
             f'and the next build is being tested for the {nxt} cutover.')
 
@@ -164,6 +281,8 @@ def main() -> int:
     n.add_argument('--cycle', required=True)
     n.add_argument('--selected', choices=['true', 'false'], required=True)
     n.add_argument('--selection', required=True)
+    det = sub.add_parser('detail')
+    det.add_argument('--selection', required=True)
     args = parser.parse_args()
     try:
         if args.command == 'plan':
@@ -179,6 +298,15 @@ def main() -> int:
             text = note(args.cycle, args.selected == 'true', selection if isinstance(selection, dict) else {})
             if text:
                 print(f'note={text}')
+        elif args.command == 'detail':
+            try:
+                with open(args.selection, encoding='utf-8') as source:
+                    selection = json.load(source)
+            except (OSError, json.JSONDecodeError):
+                selection = {}
+            summary = detail_summary(selection if isinstance(selection, dict) else {})
+            if summary:
+                print(f'detail={summary}')
         else:
             dispatch, reason = decide(args.selected == 'true', args.selection_serving, args.live_serving)
             print(f'dispatch={"true" if dispatch else "false"}')

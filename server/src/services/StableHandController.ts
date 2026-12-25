@@ -77,7 +77,7 @@ export interface TableSnapshot {
   seatedHorses: YieldCandidate[];
   status: string;
   /**
-   * A person played here within the table's own 20-30 minute dwell (Dan
+   * A person played here within the table's own 30-60 minute dwell (Dan
    * 2026-11-11: "a game never breaks right away after a human leaves").
    * Wind-down leaves such a table alone; undefined reads as not in dwell.
    */
@@ -136,6 +136,15 @@ export interface FloorSnapshot {
   chicagoMinute: number;
   hosts: HostSnapshot[];
   killed: boolean;
+  /** Active America/Chicago hour designed minimum tables from fn_cash_hourly_table_range. */
+  designedMinTables?: number | null;
+  /**
+   * True only when fn_cash_hourly_table_range answered table_cap 0 and
+   * target_min 0 for the present: the designed 04:00-05:59 Chicago closed
+   * window for horse-only cash (owner order 2026-12-10). False or absent on
+   * any failed read. See standDownForDesignedClosedWindow.
+   */
+  designedClosedWindow?: boolean;
   /**
    * Hosts whose floor could not be read COMPLETELY, and which are therefore
    * absent from `hosts` rather than present with short numbers.
@@ -600,11 +609,14 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
       if (p.mayOpen > 0 && !snap.killed && !clusteredVariants.has(variant)) {
         plan.open.push({ hostId: host.hostId, variant, band: 'low', count: p.mayOpen });
       }
-      ts.filter((t) => t.bb > 2).forEach((t) =>
-        plan.alerts.push(
-          `exotic_above_half host=${host.hostId} variant=${variant} table=${t.tableId} bb=${t.bb}`
-        )
-      );
+      /* A LIMIT GAME ABOVE 1/2 IS NOT AN ALERT (owner 2026-11-29): the <= 1/2
+         ceiling is the non-limit exotics' and never applies to a limit game. */
+      if (!isLimitGame(variant))
+        ts.filter((t) => t.bb > 2).forEach((t) =>
+          plan.alerts.push(
+            `exotic_above_half host=${host.hostId} variant=${variant} table=${t.tableId} bb=${t.bb}`
+          )
+        );
     }
 
     /* ── LATE NIGHT: FEWER TABLES, MORE PLAYERS AT EACH ────────────────
@@ -631,7 +643,10 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
            parked, and the host has nowhere to seat anybody. The number is
            derived from the cap rather than fixed - 29 bodies at up to 1.3
            seats each is 38 seats and needs seven full rings, not six. */
-    if (isNightWindow(snap.chicagoHour)) {
+    /* Not inside the designed closed window: the database closes every
+       horse-only table there itself, and a night park written now would hold a
+       table shut past 06:00, when the cap of 2 must reopen it. */
+    if (isNightWindow(snap.chicagoHour) && snap.designedClosedWindow !== true) {
       /* ...and never a cluster table: a must-move game thins itself (its
          controller breaks the newest table when everyone fits in the rest)
          and Main 1 is always open while the game is enabled (R3). */
@@ -641,7 +656,7 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
             t.humansSeated === 0 && t.humansWaiting === 0 && !t.clusterId && t.inHumanDwell !== true
         )
         .sort((a, b) => b.occupied - a.occupied);
-      const keepOpen = nightTablesNeeded(occ.max, snap.chicagoHour);
+      const keepOpen = nightTablesNeeded(occ.max, snap.chicagoHour, snap.designedMinTables);
       const keep = new Set(parkable.slice(0, keepOpen).map((t) => t.tableId));
       let parkedHere = 0;
       for (const t of parkable) {
@@ -708,6 +723,36 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
     plan.park = plan.park.filter((id) => !closing.has(id));
   }
 
+  return standDownForDesignedClosedWindow(snap, plan);
+}
+
+/**
+ * THE NIGHT FLOOR STANDS DOWN IN THE DESIGNED CLOSED WINDOW (owner order
+ * 2026-12-10). PURE. While fn_cash_hourly_table_range says table_cap 0, the
+ * plan opens no table and asks for no seat at a table with no human: horse-only
+ * cash is closed by design and its database admissions seat no Horse there.
+ * A table with a human seated, waiting, or inside its 30-60 minute departure
+ * dwell keeps every order (tables people play are added on top of the cap and
+ * never altered), and stands, closes and alerts are untouched. Any other
+ * snapshot, a failed read included, returns the plan unchanged.
+ */
+export function standDownForDesignedClosedWindow(snap: FloorSnapshot, plan: FloorPlan): FloorPlan {
+  if (snap.designedClosedWindow !== true) return plan;
+  const humanTables = new Set<string>();
+  for (const host of snap.hosts) {
+    for (const t of host.tables) {
+      if (t.humansSeated > 0 || t.humansWaiting > 0 || t.inHumanDwell === true)
+        humanTables.add(t.tableId);
+    }
+  }
+  const droppedSeats = plan.seat.filter((o) => !humanTables.has(o.tableId)).length;
+  if (plan.open.length > 0 || droppedSeats > 0) {
+    plan.alerts.push(
+      `designed_closed_window open_dropped=${plan.open.reduce((n, o) => n + o.count, 0)} seat_dropped=${droppedSeats}`
+    );
+  }
+  plan.open = [];
+  plan.seat = plan.seat.filter((o) => humanTables.has(o.tableId));
   return plan;
 }
 
@@ -830,6 +875,7 @@ export function seatsOnHostFrom(
  * A waiting person outranks the shape of the floor, every time.
  */
 export function hostAllowsNewBody(opts: {
+  isLightningStarter?: boolean;
   hostId: string;
   horseId: string;
   caps: ReadonlyMap<string, number>;
@@ -837,7 +883,8 @@ export function hostAllowsNewBody(opts: {
   humanNeedsRescue: boolean;
   /** Seats held on each host (seatsOnHostFrom), with the ceilings from
    *  stableHandHostSeatCeilings. A host at its seat ceiling takes no new
-   *  seat at all, not even a second table for a body already counted. */
+   *  seat at all, not even a second table for a body already counted,
+   *  unless seeding a prioritized Lightning feeder starter pool. */
   seatsOnHost?: ReadonlyMap<string, number>;
   seatCeilings?: ReadonlyMap<string, number>;
 }): boolean {
@@ -846,13 +893,14 @@ export function hostAllowsNewBody(opts: {
   if (cap === undefined) return true;
   const ceiling = opts.seatCeilings?.get(opts.hostId);
   if (
+    !opts.isLightningStarter &&
     ceiling !== undefined &&
     opts.seatsOnHost &&
     (opts.seatsOnHost.get(opts.hostId) ?? 0) >= ceiling
   )
     return false;
   const live = opts.bodiesOnHost.get(opts.hostId);
-  if (live?.has(opts.horseId)) return true;
+  if (live?.has(opts.horseId) || opts.isLightningStarter) return true;
   return (live?.size ?? 0) < cap;
 }
 

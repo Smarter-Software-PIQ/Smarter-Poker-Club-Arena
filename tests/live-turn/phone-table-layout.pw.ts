@@ -306,6 +306,124 @@ class TableEngine {
     for (const ws of this.sockets) this.send(ws);
   }
 
+  publicHandOnly(): void {
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+  }
+
+  /**
+   * The hero exactly as the engine's roster publishes a seat that holds no
+   * cards this hand (`includeOccupiedSeats`: `is_sitting_out: true`, no
+   * position), with the engine's own sit-out record beside it.
+   */
+  seatHeroNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): void {
+    this.state = {
+      ...this.state,
+      current_player: this.state.players.find((p) => p.user_id !== PLAYER)!.user_id,
+      players: this.state.players.map((p) =>
+        p.user_id === PLAYER ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true } : p
+      ),
+      disconnect_states: {
+        [PLAYER]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+  }
+
+  /** Another player published the same way: no cards this hand, with the engine's record for them. */
+  seatVillainNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): string {
+    const villainId = this.state.players.find((p) => p.user_id !== PLAYER)!.user_id;
+    this.state = {
+      ...this.state,
+      current_player: PLAYER,
+      players: this.state.players.map((p) =>
+        p.user_id === villainId
+          ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true }
+          : p
+      ),
+      disconnect_states: {
+        [PLAYER]: { state: 'CONNECTED', sinceMs: Date.now(), graceDeadlineMs: null },
+        [villainId]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+    return villainId;
+  }
+
+  /** One opponent acts and the next is up: the frames every ordinary turn sends. */
+  opponentActs(step: number): void {
+    const others = this.state.players.filter((p) => p.user_id !== PLAYER);
+    const actor = others[step % others.length];
+    const next = others[(step + 1) % others.length];
+    const event = (payload: Record<string, unknown>) =>
+      this.all({
+        type: 'EVENT',
+        tableId: this.id,
+        seq: ++this.eventSeq,
+        ts: Date.now(),
+        payload: {
+          table_id: this.id,
+          hand_number: this.state.hand_number,
+          timestamp: Date.now(),
+          ...payload,
+        },
+      });
+    if (step % others.length === 0) {
+      this.state = {
+        ...this.state,
+        hand_number: this.state.hand_number + 1,
+        stage: 'preflop',
+        community_cards: [],
+        players: this.state.players.map((p) => ({ ...p, bet: 0, is_folded: false })),
+      };
+      event({ type: 'hand_started', dealer_seat: this.state.dealer_seat });
+    }
+    const call = step % 3 === 0;
+    event({
+      type: 'player_action',
+      seat: actor.seat,
+      user_id: actor.user_id,
+      action: call ? 'call' : 'fold',
+      amount: call ? 5 : 0,
+      stage: this.state.stage,
+    });
+    const now = Date.now();
+    this.state = {
+      ...this.state,
+      current_player: next.user_id,
+      action_context: `h${this.state.hand_number}:${this.state.stage}:${step}:${next.seat}`,
+      turn_start_time_ms: now,
+      turn_duration_ms: 15_000,
+      turn_deadline_ms: now + 15_000,
+      server_time_ms: now,
+      players: this.state.players.map((p) =>
+        p.seat === actor.seat ? { ...p, is_folded: !call, bet: call ? 5 : p.bet } : p
+      ),
+    };
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+    event({
+      type: 'turn_change',
+      seat: next.seat,
+      user_id: next.user_id,
+      action_context: this.state.action_context,
+      turn_duration_ms: 15_000,
+    });
+  }
+
+  giveHeroTurn(): void {
+    this.state = { ...this.state, current_player: PLAYER };
+    this.publicHandOnly();
+  }
+
   nextLightningDeal(): void {
     const next = this.state.hand_number + 1;
     const id = '4a4d0000-0000-4000-8000-' + String(next).padStart(12, '0');
@@ -430,6 +548,11 @@ function backendFor(s: Scenario, heroSeat: number) {
   return newBackend({
     engineHttp: 'answered',
     rpc: {
+      /* A cash table with a VPIP floor, as production runs them, so the hero's
+         VPIP readout is on the felt where the corner tools must clear it. */
+      fn_cash_vpip_status: () => ({
+        body: { ok: true, seated: true, required: 20, window: 10, hands: 12, vpip: 50 },
+      }),
       ...(s.lightning && !s.feeder
         ? {
             fn_lightning_my_session: () => ({
@@ -1038,12 +1161,195 @@ for (const s of SCENARIOS) {
   });
 }
 
+/* The bottom-left tools (tag last hand, previous hand, and the time bank or
+   Rabbit Hunt beside them) never sit on the hero's own readouts: the VPIP
+   plaque, the name and stack plate or the hole cards. Measured on the built
+   app at every phone in SCENARIOS, on the hero's turn, when the time bank and
+   its count are up. */
+test.describe('the bottom-left tools', () => {
+  test.setTimeout(240_000);
+  for (const s of SCENARIOS.filter((x) => !x.lightning)) {
+    test(`never cover the hero's readouts - ${s.name}`, async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: { width: s.width, height: s.height },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 3,
+      });
+      const page = await context.newPage();
+      const engine = await openTable(page, s);
+      try {
+        engine.giveHeroTurn();
+        await expect(page.locator('.action-btn--fold')).toBeVisible();
+        await page.waitForTimeout(400);
+        const hits = await page.evaluate(() => {
+          const shown = (el: Element) => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return (
+              r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'
+            );
+          };
+          const tools = [
+            ...document.querySelectorAll(
+              '.hud-bl-row .tbc-widget, .hud-bl-row .tbc-count-overlay, .hud-bl-row .rabbit-hunt__button, .hud-bl-row .prev-hand-card, .hud-bl-row .lth__btn--hud'
+            ),
+          ].filter(shown);
+          const readouts = [
+            ...document.querySelectorAll(
+              '.hero-vpip [class*="vpipBadge__"], .seat-wrapper--hero .seat__info, .seat-wrapper--hero .seat__cards'
+            ),
+          ].filter((el) => shown(el) && (el as HTMLElement).innerText?.trim() !== '');
+          const out: string[] = [];
+          for (const t of tools) {
+            const a = t.getBoundingClientRect();
+            for (const r of readouts) {
+              const b = r.getBoundingClientRect();
+              const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (x > 0.5 && y > 0.5)
+                out.push(
+                  `${t.className.toString().split(' ')[0]} covers ${r.className.toString().split(' ')[0]} by ${x.toFixed(1)}x${y.toFixed(1)}`
+                );
+            }
+          }
+          return {
+            tools: tools.map((t) => t.className.toString().split(' ')[0]),
+            readouts: readouts.map((r) => r.className.toString().split(' ')[0]),
+            out,
+          };
+        });
+        expect(hits.tools.length, 'the corner tools rendered').toBeGreaterThan(1);
+        expect(hits.out).toEqual([]);
+      } finally {
+        engine.dispose();
+        await context.close();
+      }
+    });
+  }
+});
+
+test.describe('a player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  /* Dan 2026-12-13: "WHEN YOU SIT DOWN TO A GAME, IT SHOULD NEVER EVER EVER
+     MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR STATUS 'SITTING OUT' WHEN YOU FIRST
+     JOIN A GAME." The roster marks a seat with no cards `is_sitting_out`; only
+     the engine's own sit-out record makes it a sit-out (lib/heroSitOutTruth). */
+  test('is never shown Sitting Out or I Am Back, and a real sit-out still is', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2], true);
+    try {
+      engine.seatHeroNotDealtIn('CONNECTED');
+      const hero = page.locator('.seat-wrapper--hero');
+      await expect(hero).toBeVisible();
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+      await expect(page.getByText("Seat Reserved, You'll Be Dealt In Next Hand")).toBeVisible();
+      // Past any grace timer: the answer is a fact, not a countdown.
+      await page.waitForTimeout(17_000);
+      engine.seatHeroNotDealtIn('CONNECTED');
+      await expect(page.locator('[data-state="sitting-out"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: "I'm Back" })).toHaveCount(0);
+      await expect(hero.getByText(/Sitting Out/i)).toHaveCount(0);
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+
+      engine.seatHeroNotDealtIn('SAT_OUT');
+      await expect(page.locator('[data-state="sitting-out"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: "I'm Back" })).toBeVisible();
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
+test.describe('another player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  test('reads Joining to the table, and Sitting Out only when they sat out', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2]);
+    try {
+      engine.seatVillainNotDealtIn('CONNECTED');
+      const villains = page.locator('.seat-wrapper:not(.seat-wrapper--hero)');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(1);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(0);
+
+      engine.seatVillainNotDealtIn('SAT_OUT');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(0);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(1);
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
 test.describe('the action pill', () => {
   test.use({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
     deviceScaleFactor: 3,
+  });
+
+  test('pre-choices require this deal and match the live action buttons', async ({ page }) => {
+    const engine = await openTable(
+      page,
+      { ...SCENARIOS[0], plo5: true, pricedOffTurn: true },
+      true
+    );
+    const pre = page.locator('.pre-action-bar');
+    try {
+      engine.publicHandOnly();
+      await expect(page.locator('.seat-wrapper--hero')).toBeVisible();
+      await expect(page.locator('.table-page')).toHaveAttribute('data-hero-action', 'none');
+      await expect(pre).toHaveCount(0);
+      engine.deliverDealtHand();
+      await expect(pre).toBeVisible();
+      const paint = (selector: string) =>
+        page.locator(selector).evaluate((button) => {
+          const label = button.querySelector('[class$="__label"]')!;
+          const face = getComputedStyle(button, '::before');
+          const box = label.getBoundingClientRect();
+          const target = button.getBoundingClientRect();
+          if (
+            box.left < target.left ||
+            box.right > target.right ||
+            box.bottom > target.bottom ||
+            box.top < target.top
+          )
+            throw new Error('The action label extends beyond its button');
+          return {
+            size: getComputedStyle(label).fontSize,
+            weight: getComputedStyle(label).fontWeight,
+            art: face.backgroundImage,
+            filter: face.filter,
+          };
+        });
+      const fold = await paint('.pre-action-btn.fold');
+      const call = await paint('.pre-action-btn.call');
+      /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
+         chassis art's own colour). Same art, size and weight on all three. */
+      expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
+      expect(call.filter).toBe('hue-rotate(265deg)');
+      expect(fold.filter).toBe('hue-rotate(130deg)');
+      expect(fold.art).toContain('chassis-opt-v1.webp');
+      expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
+      engine.giveHeroTurn();
+      await expect(pre).toHaveCount(0);
+      await expect(page.locator('.action-btn--fold')).toBeVisible();
+      expect(await paint('.action-btn--fold')).toEqual(fold);
+      expect(await paint('.action-btn--call')).toEqual(call);
+    } finally {
+      engine.dispose();
+    }
   });
 
   test("shows the hero's cards only; the hero's action shows on the seat", async ({ page }) => {
@@ -1119,6 +1425,53 @@ test.describe('the Lightning start ticker', () => {
       engine.dispose();
     }
   });
+});
+
+/* A WEAK PHONE KEEPS UP WITH AN ORDINARY TABLE (2026-12-18, hand 62825620).
+   A new player on a low-end Android phone was timed out or folded in all eight
+   of his hands while he was tapping: one page-level `:has()` rule restyled the
+   whole page for every change on the felt. At a throttled CPU that build ran
+   one frame a second, with a median 3.6 s before the page could run a tap.
+   What is counted is the browser's own restyle passes that took in most of the
+   page, over eight ordinary turns: about 360 on that build, 2 after the fix.
+   A count, not a time, so the runner's speed has no part in it. */
+test('an ordinary turn does not restyle the whole page', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 780 });
+  const engine = await openTable(page, {
+    name: 'weak phone',
+    width: 393,
+    height: 780,
+    seats: 9,
+    art: { hero: 'photo', opponents: ['wolf', 'aztec', 'photo'] },
+  });
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const restyled: number[] = [];
+    cdp.on('Tracing.dataCollected', ({ value }) => {
+      for (const entry of value as Array<{ name?: string; args?: { elementCount?: number } }>)
+        if (entry.name === 'UpdateLayoutTree' && entry.args?.elementCount)
+          restyled.push(entry.args.elementCount);
+    });
+    const traced = new Promise<void>((done) => cdp.once('Tracing.tracingComplete', () => done()));
+    await cdp.send('Tracing.start', {
+      transferMode: 'ReportEvents',
+      traceConfig: { includedCategories: ['blink', 'devtools.timeline'] },
+    });
+    for (let step = 0; step < 8; step++) {
+      engine.opponentActs(step);
+      await page.waitForTimeout(1_500);
+    }
+    await cdp.send('Tracing.end');
+    await traced;
+    // The trace really saw the table play.
+    expect(restyled.length, 'restyle passes recorded').toBeGreaterThan(20);
+    expect(
+      restyled.filter((elements) => elements > 300).length,
+      'restyle passes that took in most of the page'
+    ).toBeLessThan(30);
+  } finally {
+    engine.dispose();
+  }
 });
 
 test('Lightning leave requested before the dealt snapshot waits for the hand', async ({ page }) => {

@@ -124,19 +124,18 @@ export function lightningParkedDealerSeat(input: {
  * Whether the hero's card-slide cue waits for the deal. The hero's hole cards
  * reach the client before the 700 ms button beat ends, so the cue played
  * first, then the shuffle, then the chime, then the deal: the cards were
- * announced before anyone dealt them. In a Lightning room, when the deal of
- * this hand has been scheduled and has not yet landed, the cue is held and
- * played when it lands (it is never dropped; CLAUDE.md 10.6).
+ * announced before anyone dealt them. When the deal of this hand has been scheduled and has not yet landed, the cue is held and
+ * played when it lands (it is never dropped; CLAUDE.md 10.6). Every table since
+ * 2026-12-21, when the hero's cards began waiting for the deal everywhere.
  */
 export function lightningHoldsHeroDealSound(input: {
-  lightningRoom: boolean;
   hand: number;
   /** The last hand whose deal presentation was scheduled. */
   presentedHand: number;
   /** The last hand whose deal animation landed. */
   settledHand: number;
 }): boolean {
-  if (!input.lightningRoom || !(input.hand > 0)) return false;
+  if (!(input.hand > 0)) return false;
   return input.presentedHand === input.hand && input.settledHand !== input.hand;
 }
 
@@ -166,6 +165,34 @@ export const LIGHTNING_ARRIVAL_FADE_MS = 180;
 export function lightningArrivalWindowMs(value: unknown): number {
   const ms = typeof value === 'number' ? value : Number.NaN;
   return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 2600) : 0;
+}
+
+/** The stable "roster not ready" value: one identity, so it never defeats DealAnimation's memo. */
+export const NO_DEAL_SEATS: number[] = [];
+
+/**
+ * True while a Lightning deal must not read the roster yet: the snapshot on
+ * screen is not the applied snapshot of the hand whose deal is being presented
+ * (a quick fold shows the previous table until the new hand's snapshot lands).
+ *
+ * `presentedHand` comes from a ref that TablePage writes when the deal's
+ * timer fires. A ref change re-runs no memo, so the caller evaluates this on
+ * every render and never inside useMemo (2026-12-17: memoized, it kept the
+ * answer from before the arrival-window timer and the deal never flew).
+ */
+export function lightningDealAwaitsItsRoster(input: {
+  lightningRoom: boolean;
+  presentedHand: number;
+  snapshotHand: number;
+  snapshotApplied: boolean;
+  tableHand: number | undefined;
+}): boolean {
+  return (
+    input.lightningRoom &&
+    (input.snapshotHand !== input.presentedHand ||
+      !input.snapshotApplied ||
+      input.tableHand !== input.presentedHand)
+  );
 }
 
 /** How the arrivals are spaced inside that window, or null for the old short ripple. */

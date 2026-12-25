@@ -8,16 +8,32 @@ import {
   buildWatchQueries,
   evaluateWatch,
   formatWatchReport,
+  gcRateCheck,
   histogramQuantile,
   parseWatchArgs,
 } from '../../scripts/ops/horse-option-shadow-watch-lib.mjs';
 import { runWatch } from '../../scripts/ops/horse-option-shadow-watch.mjs';
+import { evaluateHorseErrors } from '../../scripts/ops/horse-errors-lib.mjs';
 
 const SINCE = '2026-11-24T15:00:00Z';
 const HOLDEM = 'holdemValueAndCallsArePriced';
 const PLO = 'omahaMathCorePlo5Flop';
 
 const fire = (feature: string, fires: number) => ({ feature, fires: String(fires) });
+const METRICS_ZERO =
+  'process_start_time_seconds 1796745642\npoker_horse_decision_fallbacks_total{reason="expired"} 0\npoker_horse_legalizer_degraded_total{variant="nlh",mode="cash",reason="pot_or_cap_max_raise"} 0\n';
+/** the one shared three-source read (scripts/ops/horse-errors-lib.mjs), as the runner hands it to the watch */
+const horseErrorsOf = (
+  errorLogRows: Record<string, unknown>[] = [],
+  receiptRows: Record<string, unknown>[] = []
+) =>
+  evaluateHorseErrors({
+    since: SINCE,
+    errorLogRows,
+    receiptRows,
+    coverageRows: [{ receipts: '120', workers: '8', releases: '1' }],
+    metricsText: METRICS_ZERO,
+  });
 const lat = (scope: string, buckets: number[], maxMs: number) => ({
   scope,
   samples: String(buckets.reduce((a, b) => a + b, 0)),
@@ -48,7 +64,7 @@ function cleanHoldemRows() {
       lat('option_shadow_stage_redecide_game_nlh_cash', [0, 8, 40, 20, 8, 0, 0, 0, 0, 0], 14),
       lat('option_shadow_stage_redecide_game_nlh_lightning', [0, 2, 10, 10, 2, 0, 0, 0, 0, 0], 12),
     ],
-    errors: [],
+    horseErrors: horseErrorsOf(),
   };
 }
 
@@ -147,10 +163,23 @@ describe('the report and the VERDICT', () => {
   it('an acted leak, the breaker, a failed re-decision, an error or slow re-decisions make it DIRTY', () => {
     const cases: Array<[string, (r: ReturnType<typeof cleanHoldemRows>) => void]> = [
       ['acted_leak', (r) => r.fires.push(fire('holdem_priced_value_raise_deferred', 1))],
-      ['breaker', (r) => r.fires.push(fire('option_shadow_stage_self_disabled_seen', 1))],
+      ['breaker', (r) => r.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1))],
       ['breaker', (r) => r.fires.push(fire('option_shadow_inline_self_disabled_seen', 1))],
       ['redecide_failed', (r) => r.fires.push(fire('option_shadow_redecide_failed_seen', 1))],
-      ['errors', (r) => r.errors.push({ error_type: 'x', n: '1', last_at: SINCE } as never)],
+      [
+        'errors',
+        (r) => {
+          r.horseErrors = horseErrorsOf([
+            { error_type: 'decision_fallback', reason: 'expired', log_rows: '1', occurrences: '3' },
+          ]);
+        },
+      ],
+      [
+        'horse_errors_unread',
+        (r) => {
+          (r as { horseErrors: unknown }).horseErrors = null;
+        },
+      ],
       [
         'latency_over_100ms',
         (r) => r.latency.push(lat('option_shadow_redecide', [0, 0, 0, 0, 0, 0, 0, 0, 2, 0], 120)),
@@ -164,6 +193,36 @@ describe('the report and the VERDICT', () => {
       expect(rep.reasons, reason).toContain(reason);
       expect(formatWatchReport(rep).split('\n').at(-1)).toContain(`reasons=`);
     }
+  });
+  it("another option's breaker trip does not make this option DIRTY (the shared counter is every option's; 2026-12-13)", () => {
+    const OTHER = 'holdemTournamentBlindDefenceIsRobustlyPriced';
+    const rows = cleanHoldemRows();
+    rows.fires.push(
+      fire('option_shadow_stage_self_disabled_seen', 5),
+      fire(`option_shadow_${OTHER}_stage_self_disabled_seen`, 5),
+      fire(`option_shadow_${OTHER}_same_seen`, 40)
+    );
+    const rep = evaluateWatch({ option: HOLDEM, since: SINCE }, rows);
+    expect(rep.reasons).not.toContain('breaker');
+    expect(rep.verdict).toBe('CLEAN');
+    expect(rep.guards.breaker).toBe(0);
+    expect(rep.guards.sharedBreaker).toBe(5);
+    expect(formatWatchReport(rep)).toContain(
+      'breaker(self_disabled, this option)=0 all_options_breaker=5'
+    );
+    // its own trip is DIRTY whatever else is in the window
+    rows.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1));
+    expect(evaluateWatch({ option: HOLDEM, since: SINCE }, rows).reasons).toContain('breaker');
+  });
+  it('an inline breaker trip (shared counter only) is DIRTY when no other option re-decided, and reported otherwise', () => {
+    const rows = cleanHoldemRows();
+    rows.fires.push(
+      fire('option_shadow_inline_self_disabled_seen', 1),
+      fire('option_shadow_holdemOtherOption_changed_seen', 3)
+    );
+    const rep = evaluateWatch({ option: HOLDEM, since: SINCE }, rows);
+    expect(rep.reasons).not.toContain('breaker');
+    expect(formatWatchReport(rep)).toContain('not attributable');
   });
   it('no re-decision in the window is not CLEAN', () => {
     const rows = cleanHoldemRows();
@@ -187,7 +246,7 @@ describe('the report and the VERDICT', () => {
       latency: [
         lat('option_shadow_stage_redecide', [0, 0, 100, 300, 200, 100, 22, 0, 5, 0], 195.8),
       ],
-      errors: [],
+      horseErrors: horseErrorsOf(),
     };
     const rep = evaluateWatch({ option: PLO, since: SINCE }, rows);
     expect(rep.redecisions).toBe(727);
@@ -279,26 +338,89 @@ describe('the CLI', () => {
     const byQuery = (sql: string) => {
       sent.push(sql);
       if (sql.includes('ca_horse_style_switch')) return rows.switchRows;
+      // the shared Horse error read: no log row, no failing feature, 120 receipts in the window
+      if (sql.includes('FROM public.horse_error_log')) return [];
+      if (sql.includes("e->>'feature' ~ ")) return [];
       if (sql.includes('count(DISTINCT')) return rows.workers;
       if (sql.includes('r.fires')) return rows.fires;
       if (sql.includes('r.latency')) return rows.latency;
-      return rows.errors;
+      return [];
     };
+    const fetchMetricsText = async () => METRICS_ZERO;
+    // one hour of window: one page (a multi-day window is paged by day: aReadThatTimesOutIsUnknown.test.ts)
+    const now = () => Date.parse('2026-11-24T16:00:00Z');
     const ok = await runWatch([HOLDEM, '--since', SINCE], {
       queryDb: byQuery,
+      fetchMetricsText,
+      now,
       stdout: (s: string) => out.push(s),
     });
     expect(ok.exitCode).toBe(0);
-    expect(sent).toHaveLength(5);
+    // four of its own and the three of the shared Horse error read
+    expect(sent).toHaveLength(7);
+    expect(sent.filter((q) => q.includes('FROM public.horse_error_log'))).toHaveLength(1);
+    expect(out.join('\n')).toContain('1. horse_error_log: 0 occurrences in 0 rows');
+    expect(out.join('\n')).toContain('2. flush receipts: 0 failing fires');
+    expect(out.join('\n')).toContain('poker_horse_decision_fallbacks_total = 0');
     for (const s of sent) expect(s.startsWith('SELECT ')).toBe(true);
     expect(out.join('\n')).toMatch(/VERDICT=CLEAN/);
-    rows.fires.push(fire('option_shadow_stage_self_disabled_seen', 1));
+    rows.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1));
     const dirty = await runWatch([HOLDEM, '--since', SINCE], {
       queryDb: byQuery,
+      fetchMetricsText,
+      now,
       stdout: () => {},
     });
     expect(dirty.exitCode).toBe(1);
-    const bad = await runWatch([HOLDEM], { queryDb: byQuery, stdout: () => {} });
+    const bad = await runWatch([HOLDEM], { queryDb: byQuery, fetchMetricsText, stdout: () => {} });
     expect(bad.exitCode).toBe(2);
+  });
+});
+
+// A SLOW RE-DECISION IS A GC PAUSE, NOT BLINDLY (2026-12-02, lead-13 lane cost): an option whose re-decisions overlap
+// major collections more often than the acted decide does is flagged (its gc-only-slow re-decisions are not excused)
+describe('major-collection rate against the acted decide', () => {
+  const withGc = (optionMajor: number, optionProfiled: number, gcOnlySlow = 0) => {
+    const rows = cleanHoldemRows();
+    rows.fires.push(
+      fire(`option_shadow_${HOLDEM}_stage_gc_profiled_seen`, optionProfiled),
+      fire(`option_shadow_${HOLDEM}_stage_major_gc_seen`, optionMajor),
+      fire(`option_shadow_${HOLDEM}_stage_gc_only_slow_seen`, gcOnlySlow),
+      fire('decide_gc_profiled_seen', 24_000),
+      fire('decide_major_gc_seen', 24)
+    );
+    return evaluateWatch({ option: HOLDEM, since: SINCE }, rows);
+  };
+  it('at the live rate the option is not flagged and its gc-only-slow re-decisions are excused', () => {
+    const rep = withGc(2, 2_000, 1);
+    expect(rep.gc.flagged).toBe(false);
+    expect(rep.reasons).not.toContain('gc_rate_above_live');
+    expect(formatWatchReport(rep)).toContain('within the live rate');
+  });
+  it('above the live rate by more than 2 SE it is flagged and DIRTY', () => {
+    const rep = withGc(12, 2_000, 2);
+    expect(rep.gc.flagged).toBe(true);
+    expect(rep.verdict).toBe('DIRTY');
+    expect(rep.reasons).toContain('gc_rate_above_live');
+    expect(formatWatchReport(rep)).toContain('NOT excused');
+  });
+  it('needs both rates and at least three events', () => {
+    expect(
+      gcRateCheck({ optionMajor: 2, optionProfiled: 10, liveMajor: 0, liveProfiled: 1000 }).flagged
+    ).toBe(false);
+    expect(
+      gcRateCheck({ optionMajor: 3, optionProfiled: 10, liveMajor: 0, liveProfiled: 1000 }).flagged
+    ).toBe(true);
+    expect(
+      gcRateCheck({ optionMajor: 9, optionProfiled: 0, liveMajor: 1, liveProfiled: 10 }).flagged
+    ).toBe(false);
+    expect(
+      gcRateCheck({ optionMajor: 9, optionProfiled: 10, liveMajor: 0, liveProfiled: 0 }).flagged
+    ).toBe(false);
+  });
+  it('the SELECT reads the acted decide counters', () => {
+    expect(buildWatchQueries({ option: HOLDEM, since: SINCE }).fires).toContain(
+      'decide_major_gc_seen'
+    );
   });
 });

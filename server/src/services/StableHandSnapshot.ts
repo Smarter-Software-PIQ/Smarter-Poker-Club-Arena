@@ -47,6 +47,7 @@
 
 import { withinHumanDepartureDwellFor } from './HorseUnionCashPlan.js';
 import { supabase } from './supabase.js';
+import { classifyDesignedCashRange, noteDesignedCashRange } from './cashDesignedClosedWindow.js';
 import { fetchAllRows } from './supabase/pagination.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
 import {
@@ -57,7 +58,7 @@ import {
   humanDepartureDwellApplies,
   type TableSnapshot,
 } from './StableHandController.js';
-import { WALLETS_FOR_HOST, killed } from './StableHand.js';
+import { WALLETS_FOR_HOST, eligibleHorseBodiesForHost, killed } from './StableHand.js';
 import {
   loadGameWaitersByTable,
   servedKeys,
@@ -140,7 +141,9 @@ export async function eligibleBodies(hostId: string): Promise<number | null> {
   const wallets = WALLETS_FOR_HOST[hostId] ?? [];
   if (wallets.length === 0) return null;
 
-  const memberIds = new Set<string>();
+  /* Which of the host's wallets each member holds: the input of the one
+     population count the seeder shares (StableHand.eligibleHorseBodies). */
+  const clubsByMember = new Map<string, Set<string>>();
   for (const clubId of wallets) {
     /* Keyset-paged per wallet, on user_id. club_members has no `id` column;
        its key is (club_id, user_id), so user_id is unique WITHIN one club and
@@ -162,17 +165,22 @@ export async function eligibleBodies(hostId: string): Promise<number | null> {
     // Fail CLOSED. Half a membership is not a smaller club, and a short count
     // here becomes a low cap and then a wind-down order.
     if (!page.complete) return null;
-    page.rows.forEach((r) => memberIds.add(String(r.user_id)));
+    page.rows.forEach((r) => {
+      const id = String(r.user_id);
+      if (!clubsByMember.has(id)) clubsByMember.set(id, new Set());
+      clubsByMember.get(id)!.add(clubId);
+    });
   }
-  if (memberIds.size === 0) return 0;
+  if (clubsByMember.size === 0) return 0;
 
   const horses = await selectInChunks<{ id: string }>(
-    [...memberIds],
+    [...clubsByMember.keys()],
     (batch) => supabase.from('profiles').select('id').eq('is_horse', true).in('id', batch),
     'StableHand.eligibleBodies.horses'
   );
   if (!horses.complete) return null;
-  return horses.rows.length;
+  const horseIds = new Set(horses.rows.map((h) => String(h.id)));
+  return eligibleHorseBodiesForHost(hostId, clubsByMember, (id) => horseIds.has(id));
 }
 
 /**
@@ -207,6 +215,51 @@ export async function enabledGamesFor(hostId: string): Promise<EnabledGame[] | n
       bb: Number(g.bb),
     }))
     .filter((g) => g.variant.length > 0 && Number.isFinite(g.bb) && g.bb > 0);
+}
+
+/**
+ * Read the active America/Chicago hour's designed cash floor from
+ * `public.fn_cash_hourly_table_range` in one call: `designedMinTables` is the
+ * `target_min` (null when the RPC is unavailable, errors, or yields a value
+ * under 1; `nightTablesNeeded` honours any valid positive integer including `1`
+ * and fails closed to `NIGHT_MIN_OPEN_TABLES` via `resolveDesignedFleetFloorTables`), and
+ * `designedClosedWindow` is true only for a good answer with table_cap 0 and
+ * target_min 0 (the 04:00-05:59 Chicago closed window, owner order
+ * 2026-12-10; cashDesignedClosedWindow.ts). A failed read is never closed.
+ */
+export async function readDesignedCashFloor(): Promise<{
+  designedMinTables: number | null;
+  designedClosedWindow: boolean;
+}> {
+  try {
+    if (typeof supabase?.rpc !== 'function')
+      return { designedMinTables: null, designedClosedWindow: false };
+    const { data, error } = await supabase.rpc('fn_cash_hourly_table_range');
+    const designed = classifyDesignedCashRange(data, error);
+    noteDesignedCashRange(designed);
+    if (error) return { designedMinTables: null, designedClosedWindow: false };
+    const row = Array.isArray(data) ? data[0] : data;
+    const rawMin =
+      row && typeof row === 'object' ? Number((row as { target_min?: unknown }).target_min) : NaN;
+    return {
+      designedMinTables: Number.isInteger(rawMin) && rawMin >= 1 ? rawMin : null,
+      designedClosedWindow: designed.status === 'closed',
+    };
+  } catch {
+    noteDesignedCashRange({ status: 'unknown' });
+    return { designedMinTables: null, designedClosedWindow: false };
+  }
+}
+
+/**
+ * Read the active America/Chicago hour's designed `target_min` from
+ * `public.fn_cash_hourly_table_range`, failing closed to `null` when the RPC
+ * is unavailable, errors, or yields an invalid value. `nightTablesNeeded`
+ * honours any valid positive integer and falls back to `NIGHT_MIN_OPEN_TABLES`
+ * via `resolveDesignedFleetFloorTables`.
+ */
+export async function readDesignedMinTables(): Promise<number | null> {
+  return (await readDesignedCashFloor()).designedMinTables;
 }
 
 export async function buildFloorSnapshot(): Promise<FloorSnapshot> {
@@ -387,12 +440,16 @@ export async function buildFloorSnapshot(): Promise<FloorSnapshot> {
     });
   }
 
+  const { designedMinTables, designedClosedWindow } = await readDesignedCashFloor();
+
   return {
     cashActivityScale: now.cashActivityScale,
     chicagoHour: now.hour,
     chicagoMinute: now.minute,
     hosts,
     killed: killed(),
+    designedMinTables,
+    designedClosedWindow,
     unreadableHosts,
   };
 }

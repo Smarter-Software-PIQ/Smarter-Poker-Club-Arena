@@ -86,6 +86,7 @@ vi.mock('../../src/hooks/useStatsPulse', () => ({
     livePulse.onChange = options.onChange;
   },
 }));
+const openStatsRoute = vi.hoisted(() => vi.fn());
 const statsRouteState = vi.hoisted(() => ({ search: '' }));
 const toastApi = vi.hoisted(() => ({
   show: vi.fn(),
@@ -145,7 +146,7 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
  */
 vi.mock('react-router-dom', () => ({
   useParams: () => (routeUserId ? { userId: routeUserId } : {}),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => openStatsRoute,
   useSearchParams: () => [new URLSearchParams(statsRouteState.search), vi.fn()],
   useLocation: () => ({
     pathname: '/stats',
@@ -334,13 +335,21 @@ describe('PlayerStatsPage mounts', () => {
     };
     render(<PlayerStatsPage />);
     expect(
-      await screen.findByRole('tab', { name: 'Tournaments', exact: true }, { timeout: 6000 })
+      await screen.findByRole('heading', { name: 'Playing Statistics' }, { timeout: 6000 })
     ).toBeVisible();
+    // One section: no single-pill "Tournaments" bar repeats the mode switch
+    // (Dan, 2026-11-27), and the panel still has an accessible name.
+    expect(screen.queryByRole('tablist', { name: 'Statistics Sections' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Tournaments' })).toBeVisible();
     expect(
-      await screen.findByRole('heading', { name: 'Tournament Playing Statistics' })
-    ).toBeVisible();
+      screen.queryByText(
+        'Tournament Hands And Results Only. Tournament Stacks Are Not Cash Profit.'
+      )
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Page Help' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start Tutorial' }));
+    expect(screen.getByText(/Tournament Stacks Are Not Cash Profit/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('heading', { name: 'Tournament Window' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Close Help' }));
@@ -358,9 +367,7 @@ describe('PlayerStatsPage mounts', () => {
     try {
       render(<PlayerStatsPage />);
       expect(await screen.findByText("Couldn't Load Your Stats")).toBeVisible();
-      expect(
-        screen.queryByRole('heading', { name: 'Tournament Playing Statistics' })
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Playing Statistics' })).not.toBeInTheDocument();
     } finally {
       errors.mockRestore();
     }
@@ -399,9 +406,7 @@ describe('PlayerStatsPage mounts', () => {
     await act(async () => {
       resolveTournament({ data: tournament, error: null });
     });
-    expect(
-      await screen.findByRole('heading', { name: 'Tournament Playing Statistics' })
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Playing Statistics' })).toBeVisible();
     expect(screen.queryByText('111')).not.toBeInTheDocument();
   });
 
@@ -1221,6 +1226,12 @@ describe('PlayerStatsPage mounts', () => {
       expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'stats-panel-analysis');
       expect(scrollIntoView).toHaveBeenCalled();
     });
+    expect(screen.getByRole('heading', { name: 'Analysis', level: 1 })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }, { timeout: 6000 }));
+    expect(
+      screen.getByRole('heading', { name: 'Cash Sessions' }).closest('[data-review]')
+    ).toHaveFocus();
+    expect(analysisTab).toHaveAttribute('aria-selected', 'true');
   });
 
   it('lazy-loads the Analysis tab chunk and the coach reads the page payload through the seam (phase 2)', async () => {
@@ -1252,6 +1263,7 @@ describe('PlayerStatsPage mounts', () => {
     render(<PlayerStatsPage />);
     // The tab strip mounts with the payload, not with the heading; on a loaded
     // runner the two are visibly apart (the awaited-element law, 2026-09-04).
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     const analysisTab = await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 });
     // The payload has painted once the hand count is on the page. Two places
     // print it, the headline deck and (once its chunk resolves) an Overview
@@ -1393,6 +1405,7 @@ describe('PlayerStatsPage mounts', () => {
         expect.stringContaining('11111111-1111-4111-8111-111111111111')
       )
     );
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByText('Hands', { selector: '[role="tab"]' }));
     const grid = vi.mocked(StatsFactsService.getHandGrid);
     await waitFor(() => expect(grid.mock.calls.length).toBeGreaterThan(0), { timeout: 6000 });
@@ -1403,6 +1416,12 @@ describe('PlayerStatsPage mounts', () => {
       { timeout: 6000 }
     );
 
+    expect(screen.getByRole('heading', { name: 'Hands', level: 1 })).toBeVisible();
+    openStatsRoute.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Hands' }));
+    expect(openStatsRoute).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/hand-history\?source=stats&gameMode=cash&statsAsset=chips/)
+    );
     const before = grid.mock.calls.length;
     await sendActivity(2);
     expect(grid).toHaveBeenCalledTimes(before + 1);
@@ -1449,6 +1468,7 @@ describe('PlayerStatsPage mounts', () => {
 
     try {
       render(<PlayerStatsPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'More' }));
       fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 }));
       await waitFor(() =>
         expect(rpcMock).toHaveBeenCalledWith(

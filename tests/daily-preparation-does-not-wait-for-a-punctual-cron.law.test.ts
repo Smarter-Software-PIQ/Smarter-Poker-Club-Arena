@@ -518,8 +518,23 @@ describe('the workflow adds chances, not authority', () => {
       // O27 (2026-11-25): a cycle that did not seal starts the next one;
       // pinned by tests/a-cycle-that-did-not-seal-starts-the-next-one.law.test.ts.
       'next-candidate-after-cycle',
+      // 2026-12-07: a quiet cycle still starts the next one; pinned by
+      // tests/a-quiet-cycle-still-starts-the-next-one.law.test.ts.
+      'next-election-dispatch',
+      'next-election-evaluate',
+      // Wave J/L: bounded active self-healing at T-82m / T-45m readiness gates,
+      // split into read-only evaluator (no secrets) + tiny github-app-main
+      // dispatcher; dispatches at most one deduplicated rescue Backup per cycle
+      // when AT RISK with zero selectable candidate and >= 40m before cutoff.
+      'readiness-rescue-dispatch',
+      'readiness-rescue-evaluate',
       'selection',
       'signal',
+      // 2026-11-27: the keep-serving Backup is sent as the estate App so its
+      // completion is a workflow_run GitHub delivers; it sends what
+      // next-candidate-after-cycle recorded and decides nothing. Pinned by
+      // tests/the-estate-app-starts-the-next-cycle.law.test.ts.
+      'start-backup-as-estate-app',
       'window-migrations',
     ]);
     // cutover-outcome-record (CR1, 2026-11-24) is detection only: it reads
@@ -1527,6 +1542,21 @@ describe('the owner says what the cycle will find while there is still time (O25
     const table: [unknown, string][] = [
       [ready, 'READY a1b2c3d4e5f6'],
       [
+        report('AT_RISK', {
+          selectableSha: sha('f'),
+          summary:
+            'ffffffffffff is certified and selectable now, but an install is in flight that the Backup copy lacks: 20261127230642_x.sql (Apply Merged Migration run 9, in_progress)',
+        }),
+        'AT RISK ffffffffffff: ffffffffffff is certified and selectable now, but an install is in flight that the Backup copy lacks: 20261127230642_x.sql (Apply Merged Migration run 9, in_progress)',
+      ],
+      [
+        report('AT_RISK', {
+          selectableSha: sha('f'),
+          schedule: { preparationCutoffEpoch: cutoff + 10800 },
+        }),
+        'readiness unknown (the check read another cycle than this one)',
+      ],
+      [
         report('IN_FLIGHT', {
           summary:
             'no selectable candidate yet; bbbbbbbbbbbb is in flight (awaiting backup=in_progress (run 7), prequal=absent)',
@@ -1661,10 +1691,31 @@ describe('the owner says what the cycle will find while there is still time (O25
     // Nine: O27 (next-candidate-after-cycle) waits once after the selection,
     // never in the admission; CR1 (cutover-outcome-record) only records; O32
     // (cycle-look-back and its owner note) only reports, never waits, and
-    // neither is needed by detect, selection or signal.
-    expect(Object.keys(stage.jobs).length).toBe(9);
+    // neither is needed by detect, selection or signal. Ten since 2026-11-27:
+    // start-backup-as-estate-app sends the Backup O27 already sent, as the
+    // estate App; it runs after the cycle, and nothing needs it.
+    // Twelve since Wave L: readiness-rescue-evaluate (read-only) +
+    // readiness-rescue-dispatch (tiny github-app-main sender) run parallel
+    // bounded self-healing at T-82m / T-45m when AT RISK with zero candidate;
+    // nothing in the cutover path needs them and they add no trigger or timer.
+    // Fourteen since 2026-12-07: next-election-evaluate (read-only, holds
+    // once after the cutoff until the next election window opens) and
+    // next-election-dispatch (tiny github-app-main sender) start one quiet
+    // Backup when nothing else has started the next election. They run after
+    // the admission, nothing in the cutover path needs them, and they add no
+    // trigger, timer or election rule.
+    expect(Object.keys(stage.jobs).length).toBe(14);
     for (const job of ['detect', 'selection', 'signal', 'window-migrations'])
       expect([stage.jobs[job].needs ?? []].flat().join(' ')).not.toContain('cycle-');
+    for (const [name, job] of Object.entries(stage.jobs) as Array<
+      [string, { needs?: string | string[] }]
+    >) {
+      expect([job.needs ?? []].flat()).not.toContain('start-backup-as-estate-app');
+      expect([job.needs ?? []].flat()).not.toContain('readiness-rescue-dispatch');
+      if (name !== 'readiness-rescue-dispatch') {
+        expect([job.needs ?? []].flat()).not.toContain('readiness-rescue-evaluate');
+      }
+    }
     expect(stage.jobs.detect['timeout-minutes']).toBe(315);
   });
 });

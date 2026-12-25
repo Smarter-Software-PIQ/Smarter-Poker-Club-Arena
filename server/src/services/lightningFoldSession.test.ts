@@ -182,7 +182,7 @@ describe('dedicated original Lightning fold session', () => {
   );
 
   it('releases late acquisition without dispatch after the original HTTP route becomes eligible', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     await f.session.start();
     const late = deferred<LightningFoldClient>();
@@ -220,7 +220,7 @@ describe('dedicated original Lightning fold session', () => {
   });
 
   it('never falls back to a second route once the pipelined original is on the wire', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     await f.session.start();
     const begin = deferred<{ rows: Array<Record<string, unknown>> }>();
@@ -253,7 +253,7 @@ describe('dedicated original Lightning fold session', () => {
   });
 
   it('does not replay or acknowledge a COMMIT that completes after the request boundary', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     await f.session.start();
     const commit = deferred<{ rows: Array<Record<string, unknown>>; command?: string }>();
@@ -323,7 +323,7 @@ describe('dedicated original Lightning fold session', () => {
   });
 
   it('bounds the entire warmup and never advertises readiness after a late query', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const late = deferred<{ rows: Array<Record<string, unknown>> }>();
     const client = { query: vi.fn(() => late.promise), release: vi.fn() };
     const pool = { connect: vi.fn(async () => client), end: vi.fn(async () => {}), on: vi.fn() };

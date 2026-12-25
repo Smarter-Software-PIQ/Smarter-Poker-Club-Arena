@@ -18,26 +18,53 @@ import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { reportError } from '../errorReporter.js';
 import { stampOwnedDataActorHeaders } from './dataActorContext.js';
-import { currentTournamentIdOrNull } from './dataActorContext.js';
+import {
+  bindToProcessRoot,
+  currentTournamentDataAuthority,
+  currentTournamentIdOrNull,
+  isCashCriticalDbScope,
+} from './dataActorContext.js';
+import { tournamentLaneCoordinator } from './tournamentLaneCoordinator.js';
 import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.js';
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
+import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
+  classifyEventDbConcurrencyLane,
+  eventDbAdmissionPriority,
   classifyEventDbFailure,
   classifyEventDbOutcome,
-  classifyEventDbPriority,
   eventDatabaseBulkhead,
+  getEventDbPriorityOverride,
   type EventDbOutcome,
   type EventDbPermit,
 } from './eventDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  classifyServiceDbSource,
+  currentBackgroundDbLaneSource,
+  isInBackgroundDbLane,
+  serviceReadBulkhead,
+  type BackgroundDbPermit,
+  type ServiceDbPermit,
+} from './backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  type CashAndServiceDbAttempt,
+} from './cashAndServiceDbMetrics.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { resolveSupabaseSecretKey } from '../../config/supabaseSecretKey.js';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://kuklfnapbkmacvwxktbh.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx';
+// This app's own named secret key (SUPABASE_SECRET_KEY) is preferred over the
+// shared legacy service key (config/supabaseSecretKey.ts, 2026-12-11).
+const SUPABASE_SERVICE_ROLE_KEY = resolveSupabaseSecretKey(process.env).key;
 
 if (!SUPABASE_SERVICE_ROLE_KEY) {
   reportError(
@@ -103,6 +130,367 @@ const MAINTENANCE_DB_TIMEOUT_MS = resolveMaintenanceClientTimeoutMs();
  */
 const SEEDING_DB_TIMEOUT_MS = Number(process.env.SEEDING_SUPABASE_TIMEOUT_MS ?? 5_000);
 
+/**
+ * PERSISTENT HTTP/TLS KEEP-ALIVE POOL FOR SUPABASE (incident 1e532243 Phase 6).
+ *
+ * Node's default global undici dispatcher closes idle sockets after 4,000 ms.
+ * Across 70+ concurrent engine connections to PostgREST, sockets go idle for
+ * >4 s between hands/bursts, leaving ~210 sockets in TIME_WAIT and forcing
+ * ~3.65 fresh TLS 1.3 handshakes/sec on the main thread (+22 ms RTT + OpenSSL
+ * CPU per re-opened socket). Keeping warm sockets alive for 30 s (max 60 s)
+ * across up to 128 connections eliminates TLS churn without adding any external
+ * dependency.
+ */
+export const SUPABASE_KEEP_ALIVE_TIMEOUT_MS = 65_000;
+export const SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS = 90_000;
+export const SUPABASE_MAX_CONNECTIONS = 128;
+
+type UndiciDispatcherCtor = new (opts: {
+  keepAliveTimeout: number;
+  keepAliveMaxTimeout: number;
+  connections: number;
+}) => unknown;
+
+const UNDICI_GLOBAL_DISPATCHER_SYMBOL = Symbol.for('undici.globalDispatcher.1');
+
+/**
+ * A HEAD REQUEST KEEPS ITS SOCKET (2026-12-17).
+ *
+ * undici closes the connection after every HEAD request it sends
+ * (client-h1.js sets kReset for HEAD, undici issue 258: "interop with
+ * misbehaving servers that may send a body in the response"). Every
+ * supabase-js count read, `.select(col, { count: 'exact', head: true })`, is
+ * a HEAD, and the engine sends about 3,170 of them an hour (edge logs,
+ * 2026-12-17 18:00-19:00 UTC: tournament_players 2,132, hand_history 483,
+ * rake_records 200, wallet_transactions 129, ...). Each one threw its warm
+ * socket away, so the next call on the pool paid a fresh TCP and TLS
+ * handshake: about one a second all day, the churn incident 1e532243 Phase 6
+ * set this pool up to end. It also made the boot warm-up's HEAD probes warm
+ * nothing.
+ *
+ * Supabase answers through Cloudflare, which never sends a body on a HEAD
+ * answer (RFC 9110 section 9.3.2), and undici already tells its parser that
+ * an answer to HEAD has no body whatever its Content-Length says, so the
+ * socket is safe to reuse. A request's own `reset` is applied after the HEAD
+ * rule, so this pool sets `reset: false` on a HEAD that asks for nothing
+ * else. Only this pool, only Supabase's origin, only HEAD; nothing about the
+ * request or its answer changes. Pinned on the real undici pool by
+ * theEngineStartsWarmAndNeverWaitsOnAColdDatabase.law.test.ts.
+ */
+interface UndiciDispatchOptions {
+  method?: string;
+  reset?: boolean | null;
+}
+type UndiciDispatcherBase = new (...args: never[]) => {
+  dispatch(opts: UndiciDispatchOptions, handler: unknown): boolean;
+};
+
+export function keepSocketsAcrossHead(Base: UndiciDispatcherCtor): UndiciDispatcherCtor {
+  const DispatcherBase = Base as unknown as UndiciDispatcherBase;
+  class KeepSocketsAcrossHead extends DispatcherBase {
+    override dispatch(opts: UndiciDispatchOptions, handler: unknown): boolean {
+      if (opts && opts.method === 'HEAD' && opts.reset == null) {
+        return super.dispatch({ ...opts, reset: false }, handler);
+      }
+      return super.dispatch(opts, handler);
+    }
+  }
+  return KeepSocketsAcrossHead as unknown as UndiciDispatcherCtor;
+}
+
+export function createSupabaseKeepAliveDispatcher(
+  globalObj: Record<PropertyKey, unknown> = globalThis as unknown as Record<PropertyKey, unknown>
+): unknown | undefined {
+  try {
+    const existing = globalObj[UNDICI_GLOBAL_DISPATCHER_SYMBOL] as
+      | { constructor?: unknown }
+      | undefined;
+    const ctor = existing?.constructor;
+    if (typeof ctor !== 'function') return undefined;
+    const KeepAcrossHead = keepSocketsAcrossHead(ctor as UndiciDispatcherCtor);
+    return new KeepAcrossHead({
+      keepAliveTimeout: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeout: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
+      connections: SUPABASE_MAX_CONNECTIONS,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+let sharedSupabaseDispatcher: unknown | undefined;
+let supabaseDispatcherAttempted = false;
+
+export interface SupabaseKeepAlivePoolStats {
+  connected: number;
+  free: number;
+  pending: number;
+  queued: number;
+  running: number;
+  size: number;
+}
+
+export interface SupabaseKeepAliveStats {
+  active: boolean;
+  keepAliveTimeoutMs: number;
+  keepAliveMaxTimeoutMs: number;
+  maxConnections: number;
+  origins: Record<string, SupabaseKeepAlivePoolStats>;
+  totals: SupabaseKeepAlivePoolStats;
+}
+
+function readPoolStatsLike(value: unknown): SupabaseKeepAlivePoolStats | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const num = (k: string): number | null =>
+    typeof v[k] === 'number' && Number.isFinite(v[k]) && (v[k] as number) >= 0
+      ? (v[k] as number)
+      : null;
+  const connected = num('connected');
+  const free = num('free');
+  const pending = num('pending');
+  const queued = num('queued');
+  const running = num('running');
+  const size = num('size');
+  if (
+    connected === null &&
+    free === null &&
+    pending === null &&
+    queued === null &&
+    running === null &&
+    size === null
+  ) {
+    return null;
+  }
+  return {
+    connected: connected ?? 0,
+    free: free ?? 0,
+    pending: pending ?? 0,
+    queued: queued ?? 0,
+    running: running ?? 0,
+    size: size ?? 0,
+  };
+}
+
+function readUndiciClientsMap(dispatcher: object): Map<unknown, unknown> | null {
+  try {
+    const clientsSymbol = Object.getOwnPropertySymbols(dispatcher).find(
+      (sym) => sym.description === 'clients'
+    );
+    if (!clientsSymbol) return null;
+    const value = (dispatcher as Record<PropertyKey, unknown>)[clientsSymbol];
+    return value instanceof Map ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safely read live HTTP/TLS keep-alive pool statistics from the shared undici
+ * dispatcher for `/health` observability.
+ *
+ * Supports both undici v7+ (`dispatcher.stats`, Node 24+) and undici v6.x
+ * (Node 22 production, where `Agent.prototype.stats` is undefined and per-origin
+ * `Pool` instances live in the `Map<string, Pool>` stored under `Symbol(clients)`
+ * with per-pool `pool.stats`). Always returns `{ active: true, ... }` once the
+ * dispatcher is active even when no origin pools have been opened yet.
+ */
+export function getSupabaseKeepAliveStats(
+  dispatcherOverride?: unknown
+): SupabaseKeepAliveStats | null {
+  const dispatcher = (
+    dispatcherOverride !== undefined ? dispatcherOverride : sharedSupabaseDispatcher
+  ) as { stats?: unknown } | undefined;
+  if (!dispatcher || typeof dispatcher !== 'object') return null;
+  const origins: Record<string, SupabaseKeepAlivePoolStats> = {};
+  const totals: SupabaseKeepAlivePoolStats = {
+    connected: 0,
+    free: 0,
+    pending: 0,
+    queued: 0,
+    running: 0,
+    size: 0,
+  };
+  const addOrigin = (origin: string, parsed: SupabaseKeepAlivePoolStats): void => {
+    origins[origin] = parsed;
+    totals.connected += parsed.connected;
+    totals.free += parsed.free;
+    totals.pending += parsed.pending;
+    totals.queued += parsed.queued;
+    totals.running += parsed.running;
+    totals.size += parsed.size;
+  };
+  let raw: unknown;
+  try {
+    raw = dispatcher.stats;
+  } catch {
+    raw = undefined;
+  }
+  if (raw && typeof raw === 'object') {
+    const direct = readPoolStatsLike(raw);
+    if (direct) {
+      addOrigin('default', direct);
+    } else {
+      for (const [origin, entry] of Object.entries(raw as Record<string, unknown>)) {
+        const parsed = readPoolStatsLike(entry);
+        if (parsed) addOrigin(origin, parsed);
+      }
+    }
+    return {
+      active: true,
+      keepAliveTimeoutMs: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeoutMs: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
+      maxConnections: SUPABASE_MAX_CONNECTIONS,
+      origins,
+      totals,
+    };
+  }
+  const clientsMap = readUndiciClientsMap(dispatcher);
+  if (!clientsMap) return null;
+  for (const [originKey, pool] of clientsMap.entries()) {
+    if (!pool || typeof pool !== 'object') continue;
+    let poolRaw: unknown;
+    try {
+      poolRaw = (pool as { stats?: unknown }).stats;
+    } catch {
+      continue;
+    }
+    const parsed = readPoolStatsLike(poolRaw);
+    if (!parsed) continue;
+    const origin = typeof originKey === 'string' ? originKey : String(originKey);
+    addOrigin(origin, parsed);
+  }
+  return {
+    active: true,
+    keepAliveTimeoutMs: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
+    keepAliveMaxTimeoutMs: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
+    maxConnections: SUPABASE_MAX_CONNECTIONS,
+    origins,
+    totals,
+  };
+}
+
+function hasUndiciGlobalDispatcher(
+  globalObj: Record<PropertyKey, unknown> = globalThis as unknown as Record<PropertyKey, unknown>
+): boolean {
+  return globalObj[UNDICI_GLOBAL_DISPATCHER_SYMBOL] !== undefined;
+}
+
+function resolveSupabaseKeepAliveDispatcher(): unknown | undefined {
+  if (process.env.VITEST) return undefined;
+  if (sharedSupabaseDispatcher !== undefined) return sharedSupabaseDispatcher;
+  if (supabaseDispatcherAttempted) return undefined;
+  // Node initializes `undici.globalDispatcher.1` lazily on the first `fetch()`.
+  // Never latch `supabaseDispatcherAttempted` before undici has initialized, so
+  // the post-fetch hook or the next call can construct the shared Agent once
+  // the global dispatcher exists.
+  if (!hasUndiciGlobalDispatcher()) return undefined;
+  supabaseDispatcherAttempted = true;
+  const created = createSupabaseKeepAliveDispatcher();
+  if (created !== undefined) {
+    sharedSupabaseDispatcher = created;
+    return sharedSupabaseDispatcher;
+  }
+  return undefined;
+}
+
+export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;
+/** The warm-up probe: a GET (never HEAD, which undici closes after) that never reaches Postgres. */
+export const SUPABASE_KEEP_ALIVE_WARM_PATH = '/auth/v1/health';
+
+export interface WarmSupabaseKeepAlivePoolOptions {
+  /** Override base URL for unit testing; defaults to process SUPABASE_URL. */
+  url?: string;
+  /** Override fetch implementation for unit testing. */
+  fetchFn?: typeof fetch;
+  /** Override timeout budget (ms); defaults to 2,000 ms. */
+  timeoutMs?: number;
+  /** Override dispatcher resolution for unit testing. */
+  resolveDispatcher?: () => unknown | undefined;
+  /** Allow exercising the warm-up sequence inside Vitest. */
+  skipVitestGuard?: boolean;
+}
+
+/**
+ * Boot-time HTTP/TLS keep-alive pool pre-warm (Wave 7B, 2026-12-16).
+ *
+ * Fires 1 lightweight `GET /auth/v1/health` probe to trigger Node's lazy undici
+ * global dispatcher initialization, initializes `sharedSupabaseDispatcher` via
+ * `resolveSupabaseKeepAliveDispatcher()`, then opens `Math.max(1, connections - 1)`
+ * concurrent warm TLS keep-alive sockets on that dispatcher under a strict
+ * 2,000 ms deadline. Strictly best-effort: never throws and never blocks boot.
+ *
+ * A WARM SOCKET MUST SURVIVE ITS PROBE (2026-12-17). The probe was `HEAD
+ * /rest/v1/` until this date, and undici closes every connection after a HEAD
+ * request (client-h1.js sets kReset for HEAD, undici issue 258), so each of
+ * the four warm sockets was torn down the moment it answered and the first
+ * calls after every boot opened their own: the warm-up warmed nothing. The
+ * probe is now a GET, so its socket goes back to the pool, and its body is
+ * read to the end, because a body left unread or cancelled can cost the
+ * socket too. It is GoTrue's health check on the same origin (one pool per
+ * origin, so every Supabase call shares these sockets): a few bytes that never
+ * reach Postgres or its pre-request hook. GET /rest/v1/ is not an option: it
+ * builds the whole OpenAPI document (about 2.3 s at the edge on 2026-12-17).
+ * Pinned by theEngineStartsWarmAndNeverWaitsOnAColdDatabase.law.test.ts on
+ * the real undici pool.
+ */
+export async function warmSupabaseKeepAlivePool(
+  connections = 4,
+  opts?: WarmSupabaseKeepAlivePoolOptions
+): Promise<void> {
+  if (!opts?.skipVitestGuard && process.env.VITEST) return;
+  const rawUrl = opts?.url !== undefined ? opts.url : process.env.SUPABASE_URL || SUPABASE_URL;
+  if (!rawUrl || typeof rawUrl !== 'string') return;
+  let targetUrl: string;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+    targetUrl = new URL(SUPABASE_KEEP_ALIVE_WARM_PATH, parsed).toString();
+  } catch {
+    return;
+  }
+
+  const fetchFn = opts?.fetchFn ?? fetch;
+  const count = Math.max(1, Math.min(SUPABASE_MAX_CONNECTIONS, Math.floor(connections) || 4));
+  const timeoutMs =
+    typeof opts?.timeoutMs === 'number' && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS;
+  const headers: Record<string, string> = EFFECTIVE_SERVICE_ROLE_KEY
+    ? { apikey: EFFECTIVE_SERVICE_ROLE_KEY }
+    : {};
+
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const probe = async (dispatcher?: unknown): Promise<void> => {
+      try {
+        const res = await fetchFn(targetUrl, {
+          method: 'GET',
+          headers,
+          signal,
+          ...(dispatcher !== undefined ? { dispatcher } : {}),
+        } as RequestInit);
+        // Read to the end so the socket goes back to the pool (see above).
+        await res?.arrayBuffer?.();
+      } catch {
+        /* best-effort warm-up: ignore transport/timeout errors */
+      }
+    };
+
+    // Probe 1 initializes Node's lazy `undici.globalDispatcher.1`.
+    await probe();
+    if (signal.aborted) return;
+
+    const dispatcher = opts?.resolveDispatcher
+      ? opts.resolveDispatcher()
+      : resolveSupabaseKeepAliveDispatcher();
+    const parallelProbes = Math.max(1, count - 1);
+    await Promise.allSettled(Array.from({ length: parallelProbes }, () => probe(dispatcher)));
+  } catch {
+    /* strictly best-effort: never throw or block boot */
+  }
+}
+
 function preserveResponseMetadata(buffered: Response, original: Response): Response {
   const clone = buffered.clone.bind(buffered);
   Object.defineProperties(buffered, {
@@ -116,16 +504,30 @@ function preserveResponseMetadata(buffered: Response, original: Response): Respo
 
 /** What one answered attempt says about its event's lane. Only an error
  * answer is parsed, and its body is already buffered. Never throws. */
-async function eventOutcomeOf(answered: Response, elapsedMs: number): Promise<EventDbOutcome> {
+async function eventOutcomeOf(
+  answered: Response,
+  elapsedMs: number,
+  lane?: EventDbPermit['lane']
+): Promise<EventDbOutcome> {
   let code: unknown;
+  let message: unknown;
   if (answered.status >= 400) {
     try {
-      code = ((await answered.clone().json()) as { code?: unknown } | null)?.code;
+      const body = (await answered.clone().json()) as {
+        code?: unknown;
+        message?: unknown;
+      } | null;
+      code = body?.code;
+      message = body?.message;
     } catch {
       code = undefined;
+      message = undefined;
     }
   }
-  return classifyEventDbOutcome(answered.status, code, elapsedMs);
+  return classifyEventDbOutcome(answered.status, code, elapsedMs, {
+    errorMessage: message,
+    lane,
+  });
 }
 
 function createBoundedServiceClient(
@@ -139,9 +541,7 @@ function createBoundedServiceClient(
   eventBulkhead = true
 ): SupabaseClient {
   const bounded = eventBulkhead && !actorToken && !replacementSubject;
-  const clientKey = replacementSubject
-    ? 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
-    : EFFECTIVE_SERVICE_ROLE_KEY;
+  const clientKey = replacementSubject ? SUPABASE_PUBLISHABLE_KEY : EFFECTIVE_SERVICE_ROLE_KEY;
   const client = createClient(SUPABASE_URL, clientKey, {
     auth: {
       autoRefreshToken: false,
@@ -199,22 +599,63 @@ function createBoundedServiceClient(
              request ends exactly as a slow one always has. Outside an event's
              authority there is no key and nothing here runs. */
           const eventKey = bounded ? currentTournamentIdOrNull() : null;
+          const backgroundSource =
+            bounded && eventKey === null && isInBackgroundDbLane()
+              ? (currentBackgroundDbLaneSource() ?? 'background')
+              : null;
+          let laneRelease: (() => void) | null = null;
           let permit: EventDbPermit | null = null;
+          let backgroundPermit: BackgroundDbPermit | null = null;
+          let servicePermit: ServiceDbPermit | null = null;
+          let cashServiceAttempt: CashAndServiceDbAttempt | null = null;
+          let cashServiceFailed = false;
           let eventOutcome: EventDbOutcome = 'neutral';
+          // The database answered this attempt (any status under 500): only such
+          // an attempt measures the round trip for the background/service bulkheads.
+          let backgroundAnswered = false;
           let sentAt = 0;
           try {
             callerSignal?.addEventListener('abort', onAbort, { once: true });
             callerSignal?.throwIfAborted();
             if (eventKey !== null) {
+              const isTmActor = currentTournamentDataAuthority() !== null;
+              const lanePriority = tournamentLaneCoordinator.classifyTransportRpc(
+                eventKey,
+                attemptInput,
+                isTmActor
+              );
+              if (lanePriority !== null) {
+                const admittedLane = tournamentLaneCoordinator.acquireFromTransport(
+                  eventKey,
+                  lanePriority,
+                  ctl.signal
+                );
+                laneRelease = admittedLane instanceof Promise ? await admittedLane : admittedLane;
+              }
               const admitted = eventDatabaseBulkhead.acquire(
                 eventKey,
                 ctl.signal,
-                classifyEventDbPriority(attemptInput)
+                lanePriority === 0
+                  ? 'high'
+                  : eventDbAdmissionPriority(attemptInput, getEventDbPriorityOverride()),
+                classifyEventDbConcurrencyLane(attemptInput)
               );
               // Under the bound the permit is returned synchronously: no await.
               permit = admitted instanceof Promise ? await admitted : admitted;
-              sentAt = performance.now();
+            } else if (backgroundSource !== null) {
+              const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
+              backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
+            } else if (bounded) {
+              if (!isCashCriticalDbScope()) {
+                const admitted = serviceReadBulkhead.acquire(
+                  classifyServiceDbSource(attemptInput),
+                  ctl.signal
+                );
+                servicePermit = admitted instanceof Promise ? await admitted : admitted;
+              }
+              cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
+            sentAt = performance.now();
             const operation = measureLightningFoldFetch(async (timing) => {
               const requestHeaders =
                 typeof Request !== 'undefined' && attemptInput instanceof Request
@@ -288,11 +729,59 @@ function createBoundedServiceClient(
               } else {
                 authoritativeHeaders = stampOwnedDataActorHeaders(headers);
               }
-              const response = await fetch(attemptInput, {
+              if (!actorToken && !replacementSubject) {
+                const rawMethod = (
+                  init.method ??
+                  (typeof Request !== 'undefined' && attemptInput instanceof Request
+                    ? attemptInput.method
+                    : 'GET')
+                ).toUpperCase();
+                if (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'DELETE') {
+                  try {
+                    const reqUrl = new URL(
+                      typeof Request !== 'undefined' && attemptInput instanceof Request
+                        ? attemptInput.url
+                        : String(attemptInput)
+                    );
+                    if (
+                      reqUrl.pathname.startsWith('/rest/v1/') &&
+                      !reqUrl.pathname.startsWith('/rest/v1/rpc/') &&
+                      !reqUrl.searchParams.has('select')
+                    ) {
+                      const existingPrefer = authoritativeHeaders.get('Prefer');
+                      if (!existingPrefer) {
+                        authoritativeHeaders.set('Prefer', 'return=minimal');
+                      } else if (!/(?:^|[,\s])return=/i.test(existingPrefer)) {
+                        authoritativeHeaders.set('Prefer', `${existingPrefer},return=minimal`);
+                      }
+                    }
+                  } catch {
+                    /* non-URL test fixture input leaves headers unchanged */
+                  }
+                }
+              }
+              const dispatcher = resolveSupabaseKeepAliveDispatcher();
+              const req = fetch(attemptInput, {
                 ...init,
                 headers: authoritativeHeaders,
                 signal: ctl.signal,
+                ...(dispatcher !== undefined ? { dispatcher } : {}),
               });
+              if (
+                !process.env.VITEST &&
+                sharedSupabaseDispatcher === undefined &&
+                !supabaseDispatcherAttempted &&
+                hasUndiciGlobalDispatcher()
+              ) {
+                // Node initializes `undici.globalDispatcher.1` synchronously inside the
+                // first `fetch()` call, before returning its Promise. Construct the shared
+                // keep-alive Agent synchronously BEFORE `await req` so the entire boot burst
+                // shares the keep-alive pool instead of racing on the 4s default dispatcher.
+                const postInit = createSupabaseKeepAliveDispatcher();
+                supabaseDispatcherAttempted = true;
+                if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
+              }
+              const response = await req;
               timing.headers(response);
               if (ctl.signal.aborted) {
                 // Late completion cannot become success or start a replay.
@@ -318,24 +807,65 @@ function createBoundedServiceClient(
             // The race observes late failures without replaying ambiguous writes.
             try {
               const answered = await Promise.race([operation, boundary]);
-              if (permit) eventOutcome = await eventOutcomeOf(answered, performance.now() - sentAt);
+              const attemptDurationMs = performance.now() - sentAt;
+              recordDbRpcAttempt(attemptInput, attemptDurationMs);
+              if (permit)
+                eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
+              backgroundAnswered = answered.status < 500;
               return answered;
             } catch (error) {
+              const attemptDurationMs = performance.now() - sentAt;
+              recordDbRpcAttempt(attemptInput, attemptDurationMs);
               // A reply that never arrived is counted for DatabaseRepliesLost
               // (dbReplyMetrics.ts) and rethrown unchanged.
               recordDbAttemptFailure(error);
-              if (permit) eventOutcome = classifyEventDbFailure(error, performance.now() - sentAt);
+              if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
+              cashServiceFailed = true;
               throw error;
             }
           } finally {
             clearTimeout(t);
             callerSignal?.removeEventListener('abort', onAbort);
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
+            if (laneRelease) laneRelease();
+            if (backgroundPermit)
+              backgroundDatabaseBulkhead.release(backgroundPermit, backgroundAnswered);
+            if (servicePermit) serviceReadBulkhead.release(servicePermit, backgroundAnswered);
+            if (cashServiceAttempt) {
+              cashAndServiceDbMetrics.onEnd(
+                cashServiceAttempt,
+                backgroundAnswered,
+                cashServiceFailed,
+                sentAt > 0 ? performance.now() - sentAt : undefined
+              );
+            }
           }
         };
 
         const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
-        const DELAYS_MS = [300, 1200];
+        const MAX_RETRIES = 2;
+        const retryJitterMs = (retryAttempt: number): number =>
+          retryAttempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        const retryCallerSignal =
+          init.signal ??
+          (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);
+        const sleepWithSignal = (waitMs: number): Promise<void> => {
+          retryCallerSignal?.throwIfAborted();
+          return new Promise<void>((resolve, reject) => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const onAbortRetry = () => {
+              if (timer !== undefined) clearTimeout(timer);
+              reject(retryCallerSignal!.reason);
+            };
+            timer = setTimeout(() => {
+              retryCallerSignal?.removeEventListener('abort', onAbortRetry);
+              resolve();
+            }, waitMs);
+            retryCallerSignal?.addEventListener('abort', onAbortRetry, { once: true });
+          });
+        };
         let attempt = 0;
         for (;;) {
           const resp = await attemptOnce();
@@ -344,7 +874,7 @@ function createBoundedServiceClient(
           // still returned so the caller's own error handling runs once.
           if (resp.status === 403 && !replacementSubject) await observeFenceInResponse(resp);
           recordDbResponseStatus(resp.status);
-          if (resp.status !== 503 || attempt >= DELAYS_MS.length) return resp;
+          if (resp.status !== 503 || attempt >= MAX_RETRIES) return resp;
           let code: unknown;
           try {
             code = ((await resp.clone().json()) as { code?: unknown } | null)?.code;
@@ -352,7 +882,7 @@ function createBoundedServiceClient(
             return resp;
           }
           if (typeof code !== 'string' || !RETRYABLE.has(code)) return resp;
-          await new Promise((r) => setTimeout(r, DELAYS_MS[attempt] + Math.random() * 200));
+          await sleepWithSignal(retryJitterMs(attempt));
           attempt++;
         }
       },
@@ -397,13 +927,185 @@ export { SEEDING_DB_TIMEOUT_MS };
 // the game-state transport — engine WebSocket at /ws/table/:tableId is the
 // sole path, served by TableStateHub in server/src/transport/.
 
-/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid(). */
-export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+const PRIVATE_RECORD_TOPIC_PREFIX_RE = /^(member-record|club-roster):/;
+const inFlightPrivateRecordAclByFetch = new WeakMap<object, Map<string, Promise<boolean>>>();
+
+function getPrivateRecordInFlightMap(fetchFn: unknown): Map<string, Promise<boolean>> | null {
+  if (typeof fetchFn !== 'function' && (typeof fetchFn !== 'object' || fetchFn === null)) {
+    return null;
+  }
+  let map = inFlightPrivateRecordAclByFetch.get(fetchFn);
+  if (!map) {
+    map = new Map<string, Promise<boolean>>();
+    inFlightPrivateRecordAclByFetch.set(fetchFn, map);
+  }
+  return map;
+}
+
+async function executePrivateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
   const fn = topic.startsWith('member-record:')
     ? 'ca_member_record_can_subscribe'
     : 'ca_club_roster_can_subscribe';
-  const actor = createBoundedServiceClient(DB_TIMEOUT_MS, token);
-  const { data, error } = await actor.rpc(fn, { topic });
-  if (error) throw error;
-  return data === true;
+  const url = new URL(`/rest/v1/rpc/${fn}`, SUPABASE_URL).toString();
+  const body = JSON.stringify({ topic });
+  const RETRYABLE = new Set(['PGRST001', 'PGRST002', 'PGRST003']);
+  const DELAYS_MS = [300, 1200];
+
+  const attemptOnce = async (): Promise<Response> => {
+    const ctl = new AbortController();
+    let rejectBoundary!: (reason: unknown) => void;
+    const boundary = new Promise<never>((_, reject) => {
+      rejectBoundary = reject;
+    });
+    let settled = false;
+    const refuse = (reason: unknown): void => {
+      if (settled) return;
+      settled = true;
+      ctl.abort(reason);
+      rejectBoundary(reason);
+    };
+    const t = setTimeout(() => refuse(new Error('supabase_timeout')), DB_TIMEOUT_MS);
+    const sentAt = performance.now();
+    try {
+      const headers = new Headers({
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      });
+      const dispatcher = resolveSupabaseKeepAliveDispatcher();
+      const operation = (async () => {
+        const req = fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: ctl.signal,
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+        if (
+          !process.env.VITEST &&
+          sharedSupabaseDispatcher === undefined &&
+          !supabaseDispatcherAttempted &&
+          hasUndiciGlobalDispatcher()
+        ) {
+          const postInit = createSupabaseKeepAliveDispatcher();
+          supabaseDispatcherAttempted = true;
+          if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
+        }
+        const response = await req;
+        if (ctl.signal.aborted) {
+          void response.body?.cancel(ctl.signal.reason).catch(() => {});
+          ctl.signal.throwIfAborted();
+        }
+        const bytes = response.body === null ? null : await response.arrayBuffer();
+        ctl.signal.throwIfAborted();
+        if (bytes === null) return response;
+        return preserveResponseMetadata(
+          new Response(bytes, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          }),
+          response
+        );
+      })();
+      const answered = await Promise.race([operation, boundary]);
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      return answered;
+    } catch (error) {
+      settled = true;
+      recordDbRpcAttempt(url, performance.now() - sentAt);
+      recordDbAttemptFailure(error);
+      throw error;
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    const resp = await attemptOnce();
+    recordDbResponseStatus(resp.status);
+    let parsed: unknown = null;
+    let parsedOk = false;
+    try {
+      const text = await resp.text();
+      if (text.length > 0) {
+        parsed = JSON.parse(text);
+        parsedOk = true;
+      }
+    } catch {
+      parsedOk = false;
+    }
+    if (resp.status === 503 && attempt < DELAYS_MS.length) {
+      const code =
+        parsedOk && parsed && typeof parsed === 'object'
+          ? (parsed as { code?: unknown }).code
+          : undefined;
+      if (typeof code === 'string' && RETRYABLE.has(code)) {
+        const waitMs =
+          attempt === 0
+            ? 150 + Math.floor(Math.random() * 350)
+            : 600 + Math.floor(Math.random() * 1200);
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+    }
+    if (resp.status < 200 || resp.status >= 300) {
+      if (parsedOk && parsed && typeof parsed === 'object') {
+        const errBody = parsed as {
+          message?: unknown;
+          code?: unknown;
+          details?: unknown;
+          hint?: unknown;
+        };
+        throw Object.assign(
+          new Error(
+            typeof errBody.message === 'string'
+              ? errBody.message
+              : `private_record_acl_http_${resp.status}`
+          ),
+          {
+            status: resp.status,
+            ...(typeof errBody.code === 'string' ? { code: errBody.code } : {}),
+            ...(typeof errBody.details === 'string' ? { details: errBody.details } : {}),
+            ...(typeof errBody.hint === 'string' ? { hint: errBody.hint } : {}),
+          }
+        );
+      }
+      throw Object.assign(new Error(`private_record_acl_http_${resp.status}`), {
+        status: resp.status,
+      });
+    }
+    return parsed === true;
+  }
+}
+
+/** Fixed read-only private-topic ACL, evaluated with the socket JWT/auth.uid().
+ *  Executes a zero-client-allocation bounded PostgREST fetch at process root with the
+ *  publishable key and shared keep-alive dispatcher, coalescing concurrent identical
+ *  `(globalThis.fetch, token, topic)` checks with a strict 0ms TTL so sequential calls
+ *  always re-evaluate live authorization. */
+export async function privateRecordTopicAllowed(token: string, topic: string): Promise<boolean> {
+  if (typeof token !== 'string' || token.trim().length === 0) {
+    return false;
+  }
+  if (typeof topic !== 'string' || !PRIVATE_RECORD_TOPIC_PREFIX_RE.test(topic)) {
+    return false;
+  }
+  const currentFetch = globalThis.fetch;
+  const inFlightMap = getPrivateRecordInFlightMap(currentFetch);
+  const coalesceKey = `${token}\u0000${topic}`;
+  if (inFlightMap) {
+    const existing = inFlightMap.get(coalesceKey);
+    if (existing) return existing;
+  }
+  const runAtRoot = bindToProcessRoot(() => executePrivateRecordTopicAllowed(token, topic));
+  const tracked = runAtRoot().finally(() => {
+    if (inFlightMap?.get(coalesceKey) === tracked) {
+      inFlightMap.delete(coalesceKey);
+    }
+  });
+  inFlightMap?.set(coalesceKey, tracked);
+  return tracked;
 }

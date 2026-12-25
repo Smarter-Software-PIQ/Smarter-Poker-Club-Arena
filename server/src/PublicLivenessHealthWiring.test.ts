@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from './GameServer.js';
 import { createRouter } from './router.js';
@@ -8,10 +10,16 @@ import {
   __setEngineAlertJournal,
   raiseEngineAlert,
 } from './services/engineAlerts.js';
+import {
+  __resetPlayerExperienceTelemetry,
+  playerExperienceTelemetry,
+} from './observability/PlayerExperienceTelemetry.js';
+import { TableStateHub } from './transport/TableStateHub.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
   __resetEngineAlerts();
+  __resetPlayerExperienceTelemetry();
 });
 
 describe('public progress is bounded inside the real health snapshot', () => {
@@ -97,5 +105,94 @@ describe('public progress is bounded inside the real health snapshot', () => {
     expect(body.releaseSha).toBe(ordinary.releaseSha);
     expect(body.liveness).toBe(ordinary.liveness);
     expect(JSON.stringify(body.tableLiveness)).not.toMatch(/isTournament|settlementAgeMs|humans/);
+  });
+
+  it('cross-contract law: emits EVERY metric path consumed by scripts/release/post-cutover-baseline-diff.py on /health', async () => {
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const server = new GameServer();
+
+    // Feed real first-party player-experience signals through the production producers:
+    // WS connect/close + thaw resumeWaves.startedAt + TableStateHub hand_started.
+    playerExperienceTelemetry.recordWsConnected(42.5, now - 1000);
+    playerExperienceTelemetry.recordWsConnected(88.0, now - 900);
+    playerExperienceTelemetry.recordWsClosed({ code: 1000 }, now - 500);
+    playerExperienceTelemetry.observeThawStarted(now - 1200);
+    const hub = new TableStateHub();
+    hub.emitEvent('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { type: 'hand_started', hand_number: 1 });
+
+    const { res, captured } = mockRes();
+    await createRouter({ gameServer: server } as never)(
+      { method: 'GET', url: '/health', headers: {} } as IncomingMessage,
+      res
+    );
+    const body = parseJson(captured) as Record<string, any>;
+
+    // Read the authoritative CONSUMED_HEALTH_METRIC_PATHS directly from post-cutover-baseline-diff.py
+    // so adding a new consumer path without a server producer fails this test immediately.
+    const repoRoot = resolve(process.cwd(), '..');
+    const diffScript = resolve(repoRoot, 'scripts/release/post-cutover-baseline-diff.py');
+    const rawPaths = execFileSync(
+      'python3',
+      [
+        '-B',
+        '-c',
+        'import importlib.util, json, sys; spec = importlib.util.spec_from_file_location("m", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); print(json.dumps(mod.CONSUMED_HEALTH_METRIC_PATHS))',
+        diffScript,
+      ],
+      { encoding: 'utf8' }
+    );
+    const consumedPaths = JSON.parse(rawPaths) as string[][];
+    expect(consumedPaths.length).toBeGreaterThanOrEqual(15);
+
+    for (const pathParts of consumedPaths) {
+      let cur: any = body;
+      for (const key of pathParts) {
+        expect(
+          cur != null && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, key),
+          `missing /health producer path: ${pathParts.join('.')}`
+        ).toBe(true);
+        cur = cur[key];
+      }
+    }
+
+    // Verify all three playerExperience fields produce live numeric values once sampled.
+    expect(body.playerExperience.reconnectP95Ms).toBeGreaterThan(0);
+    expect(body.playerExperience.firstHandAfterThawMs).toBeGreaterThanOrEqual(0);
+    expect(body.playerExperience.wsDisconnectRatePct).toBe(0);
+  });
+
+  it('keeps GET /health pure read-only so resumeWaves.startedAt cannot overwrite firstHandAfterThawMs after >64 hands evict the first hand', async () => {
+    const t0 = Date.UTC(2026, 11, 1, 12, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(t0 + 100_000);
+    const server = new GameServer();
+
+    // MaintenanceBreak release observes thaw once; first hand deals 1,200 ms later.
+    playerExperienceTelemetry.observeThawStarted(t0);
+    playerExperienceTelemetry.recordHandDealt(t0 + 1200);
+    // Deal 70 subsequent hands (> HAND_DEAL_RING_CAPACITY = 64) to evict the first hand from the ring.
+    for (let i = 1; i <= 70; i += 1) {
+      playerExperienceTelemetry.recordHandDealt(t0 + 2000 + i * 1000);
+    }
+    expect(playerExperienceTelemetry.snapshot(t0 + 100_000).firstHandAfterThawMs).toBe(1200);
+
+    // Simulate resumeWaves.startedAt slightly later than breakEndedAtMs.
+    const maintenanceBreak = (
+      server as unknown as { maintenanceBreak: { snapshot: () => Record<string, unknown> } }
+    ).maintenanceBreak;
+    const realSnapshot = maintenanceBreak.snapshot.bind(maintenanceBreak);
+    vi.spyOn(maintenanceBreak, 'snapshot').mockImplementation(() => ({
+      ...realSnapshot(),
+      resumeWaves: { startedAt: t0 + 50 },
+    }));
+
+    const { res, captured } = mockRes();
+    await createRouter({ gameServer: server } as never)(
+      { method: 'GET', url: '/health', headers: {} } as IncomingMessage,
+      res
+    );
+    const body = parseJson(captured) as Record<string, any>;
+
+    expect(body.playerExperience.firstHandAfterThawMs).toBe(1200);
   });
 });

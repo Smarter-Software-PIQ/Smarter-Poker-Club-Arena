@@ -11,6 +11,12 @@ import { FAVORITE_DISPLAY_HORIZON_MS } from '../../src/components/lobby/tourname
 import { openLobbyGameSection } from './support/lobbyGameSections';
 import { createClient } from '@supabase/supabase-js';
 import {
+  missingFixtureError,
+  proveCashGameCountAbsence,
+  SPECTATOR_GAME_CAP,
+  spectatorGameTarget,
+} from './support/productionFixture';
+import {
   acknowledgePreferenceWelcome,
   logoutAndOpenFreshPreferenceDevice,
   openFreshPreferenceDevice,
@@ -20,15 +26,25 @@ import {
   createTemporaryCustomizationAccount,
   cleanupTemporaryCustomizationAccount,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { observeSetupFailure } from './support/setupFailureObservation';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { ensureClubMembership } from './support/ensureClubMembership';
-import { test, expect, devices, type Page, type Frame } from '@playwright/test';
+import {
+  test,
+  expect,
+  devices,
+  type Locator,
+  type Page,
+  type Frame,
+  type TestInfo,
+} from '@playwright/test';
 import { CASH_SPECTATOR_ACTION, CASH_TABLE_CARD_SELECTOR } from './support/cashTableCandidates';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
+import { settledClubAddress } from './support/settledRoute';
 import { observeCashierFailure } from './support/cashierFailureDiagnostics';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
 import {
@@ -36,7 +52,6 @@ import {
   selectLobbyPreference,
   observeLobbyPreferenceProof,
   readLobbyPreferenceOwner,
-  lobbyTabLabel,
   type LobbyPreferenceProof,
 } from './support/lobbyPreferenceProof';
 import {
@@ -45,7 +60,9 @@ import {
   lobbySaveAccepted,
   pageSaveAccepted,
   requestOwner,
+  readPreferenceAfterNavigation,
 } from './support/preferenceSaveProof';
+import { lobbySectionTabLabels, lobbyTabKeyOf, lobbyTabLabel } from './support/lobbyGameTabs';
 
 /**
  * THE THREE THINGS DAN PHOTOGRAPHED, ON THE LIVE LOBBY (2026-09-10).
@@ -110,6 +127,409 @@ test.use({
   timezoneId: 'America/Chicago',
   trace: 'retain-on-failure',
 });
+
+// Titles and the guarantee have independent sizes. Read painted glyphs rather
+// than line boxes: Roboto Condensed's unused ascender space extends past the
+// short line-height even when its visible text fits the native glass.
+function readPremiumHeadingGeometry(element: Element) {
+  const glyphs = (root: Element) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const painted: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const text = node.textContent ?? '';
+      if (!text.trim()) continue;
+      const style = getComputedStyle(node.parentElement!);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const metrics = canvas.measureText(
+        style.textTransform === 'uppercase' ? text.toUpperCase() : text
+      );
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height) continue;
+        painted.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent,
+          bottom: rect.top + metrics.fontBoundingBoxAscent + metrics.actualBoundingBoxDescent,
+        });
+      }
+    }
+    return painted;
+  };
+  const zone = element.querySelector<HTMLElement>('.lt-tournament-heading__name')!;
+  const title = zone.querySelector<HTMLElement>('.premium-lobby-title-fit')!;
+  const plate = element.querySelector<HTMLElement>('.lt-tournament-heading__guarantee')!;
+  const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
+  const headBox = element.getBoundingClientRect();
+  const titleBox = title.getBoundingClientRect();
+  const plateBox = plate.getBoundingClientRect();
+  const iconBox = icon.getBoundingClientRect();
+  const rule = zone.querySelector('.lt-tournament-heading__format');
+  const marks = [...zone.querySelectorAll('.lt-noted,.lt-tagged')].map((mark) =>
+    mark.getBoundingClientRect()
+  );
+  const titleInk = glyphs(title);
+  const plateInk = glyphs(plate);
+  const fields = [...titleInk, ...(rule ? glyphs(rule) : []), ...marks];
+  const container = element.closest<HTMLElement>('.arena-lobby-card-list,.lobby-table-wrap')!;
+  const containerStyle = getComputedStyle(container);
+  const contentWidth =
+    container.clientWidth -
+    parseFloat(containerStyle.paddingLeft) -
+    parseFloat(containerStyle.paddingRight);
+  const cash = element.getAttribute('data-kind') === 'cash';
+  const enlargedCash =
+    cash && element.matches('[data-lightning-format="true"],[data-cash-style="Madness"]');
+  const titleStyle = getComputedStyle(title);
+  const fit = parseFloat(titleStyle.getPropertyValue('--fit')) || 1;
+  const titleSize = parseFloat(titleStyle.fontSize);
+  const titleBase = enlargedCash
+    ? Math.min(48, Math.max(18, contentWidth * 0.064))
+    : Math.min(36, Math.max(15, contentWidth * 0.049));
+  const guaranteeSize = parseFloat(getComputedStyle(plate).fontSize);
+  // Desktop and compact headings have their own base type. The guarantee
+  // inherits that base, never the title's fitter scale or larger title size.
+  const guaranteeBase = parseFloat(getComputedStyle(plate.parentElement!).fontSize);
+  const iconRight = cash ? iconBox.left + iconBox.width * 0.853 : iconBox.right;
+  const inside = (
+    ink: { left: number; right: number; top: number; bottom: number },
+    box: DOMRect
+  ) =>
+    ink.left >= box.left - 1 &&
+    ink.right <= box.right + 1 &&
+    ink.top >= box.top - 1 &&
+    ink.bottom <= box.bottom + 1;
+  // Illustrated events place the guarantee, format and live controls below the picture.
+  // A title using display:contents has no plaque box of its own.
+  if (element.hasAttribute('data-mtt-artwork')) {
+    const scene = element.querySelector<HTMLElement>('.mtt-scene')!;
+    const frame = scene.getBoundingClientRect();
+    const footer = element.nextElementSibling!;
+    const foot = footer.getBoundingClientRect();
+    const panel = scene.querySelector('.lt-mtt-panel')!.getBoundingClientRect();
+    const photo = scene.querySelector(':scope > img')!.getBoundingClientRect();
+    const meta = scene.querySelector('.mtt-scene-meta')!;
+    const metaBox = meta.getBoundingClientRect();
+    const notes = [...scene.querySelectorAll('.lt-noted,.lt-tagged,.lt-mtt-context > strong')];
+    const width = frame.width - 4;
+    const base =
+      (title.textContent ?? '').length > 16
+        ? Math.min(34, Math.max(16, width * 0.055))
+        : Math.min(40, Math.max(19, width * 0.064));
+    const price = Math.min(32, Math.max(14, width * 0.052));
+    const cost = footer.querySelector<HTMLElement>('[data-label="Buy-In"]');
+    const star = footer.querySelector('.lt-fav')!.getBoundingClientRect();
+    const controls = ['.premium-lobby-start-toggle', '.lt-seats__num', '.lt-status'].map(
+      (selector) => footer.querySelector(selector)!.getBoundingClientRect()
+    );
+    return {
+      title: title.textContent,
+      titleSize,
+      titleBase: base,
+      fit,
+      guaranteeSize,
+      guaranteeBase: price,
+      lines: titleInk.length,
+      headingWidth: frame.width,
+      headingHeight: frame.height,
+      checks: {
+        independentSizes:
+          Math.abs(titleSize - base) < 0.15 && Math.abs(guaranteeSize - price) < 0.15,
+        fittedTitle:
+          titleInk.length > 0 &&
+          titleInk.every((ink) => inside(ink, titleBox)) &&
+          title.scrollWidth <= title.clientWidth + 1 &&
+          title.scrollHeight <= title.clientHeight + 1,
+        clearFrame:
+          frame.width >= headBox.width - 4 &&
+          inside(iconBox, panel) &&
+          inside(star, panel) &&
+          photo.bottom <= panel.top + 1 &&
+          fields.every((ink) => inside(ink, photo)) &&
+          [...plateInk, ...glyphs(meta)].every(
+            (ink) => inside(ink, panel) && ink.left >= iconBox.right && ink.right <= star.left + 1
+          ) &&
+          star.bottom <= foot.top + 1 &&
+          star.width >= 44 &&
+          star.height >= 44 &&
+          metaBox.bottom <= foot.top &&
+          Math.abs(foot.bottom - (frame.bottom - 2)) < 1 &&
+          footer.getAttribute('data-id') === element.getAttribute('data-game-heading') &&
+          ['::before', '::after'].every(
+            (side) => getComputedStyle(footer, side).display === 'none'
+          ) &&
+          !!cost &&
+          cost.offsetWidth === 0 &&
+          controls.every(
+            (box, i) =>
+              box.width > 0 &&
+              box.height > 0 &&
+              inside(box, foot) &&
+              box.left >= (i ? controls[i - 1].right : iconBox.right)
+          ),
+        clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
+        clearNotes: notes.every((note) => {
+          const box = note.getBoundingClientRect();
+          return inside(box, frame) && box.top >= metaBox.bottom - 1 && box.bottom <= foot.top;
+        }),
+        alignedPlate: Math.abs(plateBox.left - metaBox.left) < 1,
+        fittedPlate:
+          plateInk.length > 0 &&
+          plateInk.every((ink) => inside(ink, plateBox)) &&
+          plateBox.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 1 &&
+          plateBox.bottom <= metaBox.top + 1,
+      },
+    };
+  }
+  if (element.hasAttribute('data-board-scene')) {
+    const row = element.nextElementSibling!;
+    const panel = row.getBoundingClientRect();
+    const favorite = row.querySelector('.lt-fav')!.getBoundingClientRect();
+    const stats = row.querySelector('[data-label="Status"]')!.getBoundingClientRect();
+    const base = !cash
+      ? titleBase
+      : element.getAttribute('data-cash-layout') === 'compact'
+        ? Math.min(38, Math.max(17, contentWidth * 0.047))
+        : Math.min(44, Math.max(20, contentWidth * 0.0565));
+    const position = element.getAttribute('data-kind') === 'mtt' ? 0.22 : 0.52;
+    return {
+      title: title.textContent,
+      titleSize,
+      titleBase: base,
+      fit,
+      guaranteeSize,
+      guaranteeBase,
+      lines: titleInk.length,
+      headingWidth: headBox.width,
+      headingHeight: headBox.height,
+      checks: {
+        independentSizes:
+          fit >= 0.5 &&
+          fit <= 1 &&
+          Math.abs(titleSize - base * fit) < 0.15 &&
+          guaranteeSize >= 11 &&
+          guaranteeSize <= 26 &&
+          Math.abs(guaranteeSize - guaranteeBase) < 0.15,
+        fittedTitle:
+          titleInk.length > 0 &&
+          titleInk.length <= (cash ? 1 : 2) &&
+          titleInk.every((ink) => inside(ink, titleBox)) &&
+          title.scrollWidth <= title.clientWidth + 1,
+        clearFrame:
+          fields.every((field) => inside(field, headBox) && field.bottom <= panel.top - 1) &&
+          inside(iconBox, panel) &&
+          iconBox.width > 0 &&
+          Math.abs(iconBox.height - iconBox.width) < 1 &&
+          Math.abs(iconBox.left + iconBox.width / 2 - panel.left - panel.width * 0.11) < 1,
+        clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom,
+        clearNotes: marks.every(
+          (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom - 0.5
+        ),
+        alignedPlate:
+          Math.abs(plateBox.left - panel.left - panel.width * position) <= 1 &&
+          Math.abs(plateBox.top - panel.top) <= 1 &&
+          plateBox.right <= favorite.left + 1 &&
+          plateBox.bottom <= stats.top + 1,
+        fittedPlate:
+          plateInk.length > 0 &&
+          plateInk.every((ink) => inside(ink, plateBox)) &&
+          inside(plateBox, panel) &&
+          iconBox.right < plateBox.left,
+      },
+    };
+  }
+  return {
+    title: title.textContent,
+    titleSize,
+    titleBase,
+    fit,
+    guaranteeSize,
+    guaranteeBase,
+    lines: titleInk.length,
+    headingWidth: headBox.width,
+    headingHeight: headBox.height,
+    checks: {
+      independentSizes:
+        fit >= 0.5 &&
+        fit <= 1 &&
+        Math.abs(titleSize - titleBase * fit) < 0.15 &&
+        guaranteeSize >= 11 &&
+        guaranteeSize <= 26 &&
+        Math.abs(guaranteeSize - guaranteeBase) < 0.15,
+      fittedTitle:
+        titleInk.length > 0 &&
+        titleInk.length <= (cash ? 1 : 2) &&
+        (cash || fit === 1 || title.dataset.fitWrap === 'true') &&
+        titleInk.every((ink) => inside(ink, titleBox)) &&
+        title.scrollWidth <= title.clientWidth + 1 &&
+        title.scrollHeight <= zone.clientHeight + 1,
+      clearFrame: fields.every(
+        (field) =>
+          field.left >= iconRight + 2 &&
+          field.right <= headBox.left + headBox.width * 0.652 - 2 &&
+          field.top >= headBox.top + headBox.height * (0.026 / 0.1434) + 1 &&
+          field.bottom <= headBox.top + headBox.height * (0.133 / 0.1434) - 1
+      ),
+      clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
+      clearNotes: marks.every(
+        (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom + 1
+      ),
+      // The native plaque moves with the taller heading, not with card width.
+      alignedPlate:
+        Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
+          0.004 &&
+        Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.height - 0.5645) <
+          0.004,
+      fittedPlate:
+        plateInk.length > 0 &&
+        plateInk.every((ink) => inside(ink, plateBox)) &&
+        plateBox.left >= headBox.left + headBox.width * 0.672 - 1 &&
+        plateBox.right <= headBox.left + headBox.width * 0.928 + 1 &&
+        plateBox.top >= headBox.top + 2 &&
+        plateBox.bottom <= headBox.bottom - 2,
+    },
+  };
+}
+
+async function readPremiumHeadingPaint(element: Element) {
+  const overlayDisplay = getComputedStyle(element, '::after').display;
+  if (element.matches('.is-featured') && overlayDisplay !== 'none')
+    throw new Error('A format rail is covering the featured red perimeter');
+  const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
+  const board = element.hasAttribute('data-board-scene');
+  const chip = !board && icon.matches('[data-chip-icon="true"]');
+  const crestArt =
+    !board && icon.querySelector<HTMLImageElement>('img.lt-rebuy-addon-art, img.lt-format-badge');
+  const ring = getComputedStyle(icon, '::before');
+  const foreground = getComputedStyle(icon, '::after');
+  // A chip suppresses its parent background. Its square ring and foreground
+  // are separately painted layers, and both must decode from the deployed art.
+  const image = element.querySelector<HTMLImageElement>('.mtt-scene > img');
+  if (element.hasAttribute('data-mtt-artwork') && !image)
+    throw new Error('Missing tournament artwork');
+  const backgrounds = [
+    image
+      ? `url("${image.currentSrc || image.src}")`
+      : getComputedStyle(element, '::before').backgroundImage,
+    chip
+      ? foreground.backgroundImage
+      : crestArt
+        ? `url("${crestArt.currentSrc || crestArt.src}")`
+        : getComputedStyle(board ? icon : icon.querySelector('[data-atlas-width]') || icon)
+            .backgroundImage,
+    ...(chip ? [ring.backgroundImage] : []),
+  ];
+  const decoded = [];
+  for (const background of backgrounds) {
+    const url = /url\(["']?(.*?)["']?\)/.exec(background)?.[1];
+    if (!url) throw new Error('Premium chassis or format art is absent');
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Premium art did not load');
+    decoded.push({ url, width: image.naturalWidth, height: image.naturalHeight });
+  }
+  const headBox = element.getBoundingClientRect();
+  const iconBox = icon.getBoundingClientRect();
+  const foregroundSize = foreground.backgroundSize.split(' ');
+  const foregroundWidth = parseFloat(foregroundSize[0]);
+  const foregroundHeight = (foregroundWidth * decoded[1].height) / decoded[1].width;
+  const fillsIcon = (style: CSSStyleDeclaration) =>
+    [style.top, style.right, style.bottom, style.left].every((inset) => inset === '0px') &&
+    Math.abs(parseFloat(style.width) - iconBox.width) < 0.1 &&
+    Math.abs(parseFloat(style.height) - iconBox.height) < 0.1;
+  return {
+    heading: element.textContent,
+    backgrounds,
+    decoded,
+    symbol: element.querySelector('[data-lobby-symbol]')?.getAttribute('data-lobby-symbol'),
+    overlayDisplay,
+    icon: icon.getAttribute('data-tournament-icon'),
+    filter: getComputedStyle(element, '::before').filter,
+    chip: chip
+      ? {
+          width: iconBox.width,
+          height: iconBox.height,
+          foregroundWidth,
+          foregroundHeight,
+          checks: {
+            squareRing: Math.abs(iconBox.width - iconBox.height) < 0.1 && fillsIcon(ring),
+            centeredLayers:
+              fillsIcon(foreground) &&
+              foreground.backgroundPosition === '50% 50%' &&
+              Math.abs(
+                iconBox.left + iconBox.width / 2 - headBox.left - headBox.width * 0.1113371
+              ) < 0.75 &&
+              Math.abs(
+                iconBox.top + iconBox.height / 2 - headBox.top - (headBox.height * 162) / 282
+              ) < 0.75,
+            nativeForeground:
+              // A missing second computed value also means automatic height.
+              (foregroundSize.length === 1 || foregroundSize[1] === 'auto') &&
+              foregroundWidth > 0 &&
+              foregroundHeight > 0 &&
+              foregroundWidth < iconBox.width &&
+              foregroundHeight < iconBox.height,
+            singleForeground: !crestArt && getComputedStyle(icon).backgroundSize === '0px 0px',
+            clearFrame:
+              iconBox.left >= headBox.left + 2 &&
+              iconBox.right <= headBox.right - 2 &&
+              iconBox.top >= headBox.top + 2 &&
+              iconBox.bottom <= headBox.bottom - 2,
+          },
+        }
+      : null,
+  };
+}
+
+/**
+ * Press View Game on the open cash game card, and name what happened when it
+ * cannot be pressed (2026-12-04). Post-Deploy E2E 47247083652 spent its whole
+ * 120 s budget on "element was detached from the DOM, retrying": the card's
+ * View Game resolved once and was gone. GameLobbyPanel keeps the same button
+ * across live entry refreshes and busy toggles
+ * (tests/components/the-game-card-keeps-its-view-action.test.tsx), so a
+ * detach is the CARD leaving - the selected game dropping out of the board or
+ * the page remounting - and this records which, instead of a bare timeout.
+ */
+async function pressCashSpectatorAction(
+  page: Page,
+  panel: Locator,
+  gameId: string | null,
+  testInfo: TestInfo
+) {
+  try {
+    await panel.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click({ timeout: 20_000 });
+  } catch (error) {
+    const evidence = await page.evaluate((id) => {
+      const row = id
+        ? document.querySelector(`[data-testid="lobby-game-row"][data-id="${CSS.escape(id)}"]`)
+        : null;
+      return {
+        url: location.href,
+        gameId: id,
+        cardsInDialogs: document.querySelectorAll('[role="dialog"] .arena-game-card').length,
+        rowListed: Boolean(row),
+        detailsExpanded:
+          row?.querySelector('.compact-lobby__open')?.getAttribute('aria-expanded') ?? null,
+        navigationEntries: performance.getEntriesByType('navigation').length,
+      };
+    }, gameId);
+    await testInfo.attach('game-card-lost-its-view-action.json', {
+      body: Buffer.from(JSON.stringify(evidence)),
+      contentType: 'application/json',
+    });
+    throw new Error(
+      `The open cash game card lost its View action before it could be pressed: ${JSON.stringify(
+        evidence
+      )}. ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+}
 
 async function openLobby(page: Page, openSection = true) {
   // The Diamond Spins offer opens on the answer to this read. Listen before
@@ -187,7 +607,9 @@ test.describe('the mobile lobby chrome on production', () => {
     const certificateOwner = await openPreferenceLobby(page, 'original-open');
     const tabs = page.getByRole('tablist', { name: 'Game Type', exact: true });
     const original = (await tabs.getByRole('tab', { selected: true }).textContent())!.trim();
-    const target = ["MTT'S", 'SPINS', 'HEADS UP'].includes(original) ? 'PLO' : "MTT'S";
+    const target = ['MTT', 'SPIN', 'SNG', 'SATELLITE'].includes(lobbyTabKeyOf(original))
+      ? lobbyTabLabel('OMAHA')
+      : lobbyTabLabel('MTT');
     let returningPage: Page | undefined;
     let returningReady = false;
     const failures: unknown[] = [];
@@ -258,7 +680,7 @@ test.describe('the mobile lobby chrome on production', () => {
     if (failures.length === 1) throw failures[0];
   });
 
-  test('MY WALLETS lives in Cashier and keeps its count centred and unclipped', async ({
+  test('MY WALLETS lives in Cashier and keeps its count on the title line and unclipped', async ({
     page,
   }) => {
     await openLobby(page);
@@ -284,6 +706,11 @@ test.describe('the mobile lobby chrome on production', () => {
 
     const wallets = page.getByRole('region', { name: 'My Wallets', exact: true });
     const trigger = wallets.getByRole('button', { name: /^Wallet Balances/i });
+    /* The approved Balance Ledger (#12021, 5474be8e4) prints the title at the
+       left of the chrome and the count on the same line at the right, beside
+       the caret. That replaced the older centred title with the count under
+       it; the fixture twin in mobile-lobby-chrome.spec.ts moved to this same
+       geometry in that commit. This is the deployed half of that contract. */
     const m = await trigger.evaluate((button) => {
       const title = button.querySelector('strong')!;
       const count = button.querySelector('small')!;
@@ -293,6 +720,7 @@ test.describe('the mobile lobby chrome on production', () => {
       range.selectNodeContents(count);
       const countText = range.getBoundingClientRect();
       const frame = button.getBoundingClientRect();
+      const caret = button.querySelector('.lobby-wallets-trigger__chevron')!;
       return {
         clipped:
           countText.left < frame.left ||
@@ -300,15 +728,21 @@ test.describe('the mobile lobby chrome on production', () => {
           countText.top < frame.top ||
           countText.bottom > frame.bottom ||
           countText.width > count.getBoundingClientRect().width + 0.5,
-        titleOffset: Math.abs(titleText.left + titleText.width / 2 - frame.left - frame.width / 2),
-        countOffset: Math.abs(
-          countText.left + countText.width / 2 - titleText.left - titleText.width / 2
-        ),
+        titleInset: titleText.left - frame.left,
+        titleEnd: titleText.right,
+        countStart: countText.left,
+        caretGap: caret.getBoundingClientRect().left - countText.right,
+        verticalOverlap:
+          Math.min(titleText.bottom, countText.bottom) - Math.max(titleText.top, countText.top),
       };
     });
     expect(m.clipped, `${printed} is clipped`).toBe(false);
-    expect(m.titleOffset, 'Wallet Balances title is off-centre in its frame').toBeLessThan(1);
-    expect(m.countOffset, `${printed} is off-centre under Wallet Balances`).toBeLessThan(1);
+    expect(m.titleInset, 'Wallet Balances title starts inside its frame').toBeGreaterThanOrEqual(0);
+    expect(m.titleInset, 'Wallet Balances title is left aligned in its frame').toBeLessThan(10);
+    expect(m.titleEnd, `${printed} overlaps the Wallet Balances title`).toBeLessThan(m.countStart);
+    expect(m.caretGap, `${printed} sits beside the caret`).toBeGreaterThanOrEqual(2);
+    expect(m.caretGap, `${printed} sits beside the caret`).toBeLessThan(24);
+    expect(m.verticalOverlap, `${printed} shares the title's line`).toBeGreaterThan(0);
     const balances = wallets.getByRole('region', { name: 'Wallet Balances', exact: true });
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(balances).toBeVisible();
@@ -333,31 +767,81 @@ test.describe('the mobile lobby chrome on production', () => {
     page,
   }, testInfo) => {
     await openLobby(page);
+    // Live post-deploy top-chrome invariant: GlobalHeader owns viewport y = 0
+    // with --ca-global-header-height published and zero sibling/fixed bars above it.
+    const liveTopChrome = await page.evaluate(() => {
+      const header = document.getElementById('global-header');
+      if (!header) return null;
+      const hRect = header.getBoundingClientRect();
+      const cssVar = document.documentElement.style.getPropertyValue('--ca-global-header-height');
+      const spVar = document.documentElement.style.getPropertyValue('--sp-header-height');
+      const ticker = document.querySelector('.mtt-ticker') as HTMLElement | null;
+      const tabBar = document.querySelector(
+        '.multi-table-page__tab-bar-wrapper'
+      ) as HTMLElement | null;
+      return {
+        top: hRect.top,
+        bottom: hRect.bottom,
+        height: hRect.height,
+        cssVar,
+        spVar,
+        tickerTop:
+          ticker && ticker.getClientRects().length > 0 ? ticker.getBoundingClientRect().top : null,
+        tabBarTop:
+          tabBar && tabBar.getClientRects().length > 0 ? tabBar.getBoundingClientRect().top : null,
+      };
+    });
+    expect(liveTopChrome, 'live lobby must mount #global-header').not.toBeNull();
+    expect(liveTopChrome!.top, 'live #global-header must own viewport y = 0').toBeLessThanOrEqual(
+      1
+    );
+    expect(liveTopChrome!.height).toBeGreaterThan(40);
+    expect(liveTopChrome!.cssVar).toMatch(/^\d+(?:\.\d+)?px$/);
+    expect(liveTopChrome!.spVar).toBe(liveTopChrome!.cssVar);
+    if (liveTopChrome!.tickerTop !== null) {
+      expect(liveTopChrome!.tickerTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
+    if (liveTopChrome!.tabBarTop !== null) {
+      expect(liveTopChrome!.tabBarTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
     await openLobbyGameSection(page, 'ALL');
-    const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+    const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await allGames.click();
     await expect(allGames).toHaveAttribute('aria-selected', 'true');
     const row = page.getByTestId('lobby-game-row').first();
     await expect(row).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('.compact-lobby')).toBeVisible();
     await expect(page.locator('.ad-rotator--lobby-strip')).toHaveCount(0);
+    // STREAMLINED CHROME (#12582, approved 2026-12-02): on a phone the Sort
+    // line above the list replaces the table's column strip, so the strip is
+    // visually hidden (kept for assistive technology) and nothing sits above
+    // the Players column to line up with. What this guarded still holds: each
+    // count is centred in its own Players cell, and every row's Players cell
+    // is the same column, so the counts read as one straight column.
     const rowLayout = await page.locator('.compact-lobby').evaluate((table) => {
-      const header = table.querySelector('thead th:nth-child(3)')!;
       const center = (el: Element) => {
         const box = el.getBoundingClientRect();
         return box.left + box.width / 2;
       };
+      const strip = table.querySelector('thead')!.getBoundingClientRect();
+      const counts = [...table.querySelectorAll('.lt-seats__num, .lt-seats__tables')];
+      const cells = counts.map((el) => el.closest('td')!);
       return {
-        players: [...table.querySelectorAll('.lt-seats__num, .lt-seats__tables')].map((el) =>
-          Math.abs(center(el) - center(header))
-        ),
+        stripHidden: strip.width <= 1 && strip.height <= 1,
+        players: counts.map((el, i) => Math.abs(center(el) - center(cells[i]))),
+        columnDrift: cells.length
+          ? Math.max(...cells.map(center)) - Math.min(...cells.map(center))
+          : Infinity,
         detailsWrap: [...table.querySelectorAll('.compact-lobby__meta')].every(
           (el) => getComputedStyle(el).whiteSpace === 'normal'
         ),
       };
     });
+    expect(rowLayout.stripHidden).toBe(true);
+    await expect(page.getByRole('button', { name: /^Sort:/ })).toBeVisible();
     expect(rowLayout.players.length).toBeGreaterThan(0);
     expect(rowLayout.players.every((offset) => offset <= 1)).toBe(true);
+    expect(rowLayout.columnDrift).toBeLessThanOrEqual(1);
     expect(rowLayout.detailsWrap).toBe(true);
     await expect(page.locator('.lobby-refinements')).toBeVisible();
     await expect(page.locator('.lobby-sortbar')).toBeHidden();
@@ -390,34 +874,84 @@ test.describe('the mobile lobby chrome on production', () => {
     await expect(tournamentDoor).toHaveAttribute('aria-expanded', 'true');
     await expect(cashDoor).toHaveAttribute('aria-expanded', 'false');
     const gameTypes = page.getByRole('tablist', { name: 'Game Type', exact: true });
-    await expect(gameTypes.getByRole('tab')).toHaveText([
-      "MTT'S",
-      'SPINS',
-      "SIT N GO'S",
-      'SATELLITES',
-    ]);
-    await gameTypes.getByRole('tab', { name: "MTT'S", exact: true }).click();
-    await expect(gameTypes.getByRole('tab', { name: "MTT'S", exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    await expect(gameTypes.getByRole('tab')).toHaveText(lobbySectionTabLabels('tournaments'));
+    await gameTypes.getByRole('tab', { name: lobbyTabLabel('MTT'), exact: true }).click();
+    await expect(
+      gameTypes.getByRole('tab', { name: lobbyTabLabel('MTT'), exact: true })
+    ).toHaveAttribute('aria-selected', 'true');
     await page.evaluate(() => document.fonts.ready);
     const labels = page.locator('#lobby-game-section-controls .lobby-filter-label__text');
     expect(await labels.count()).toBeGreaterThanOrEqual(4);
-    for (const label of await labels.all()) {
-      const fits = await label.evaluate((el) => {
+    const labelMeasurements = await labels.evaluateAll((elements) => {
+      type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+      const bounds = (element: Element, paddingBox = false): Bounds => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          left: rect.left + (paddingBox ? parseFloat(style.borderLeftWidth) || 0 : 0),
+          right: rect.right - (paddingBox ? parseFloat(style.borderRightWidth) || 0 : 0),
+          top: rect.top + (paddingBox ? parseFloat(style.borderTopWidth) || 0 : 0),
+          bottom: rect.bottom - (paddingBox ? parseFloat(style.borderBottomWidth) || 0 : 0),
+        };
+      };
+      const contains = (ink: Bounds, face: Bounds, x = true, y = true) =>
+        (!x || (ink.left >= face.left - 1 && ink.right <= face.right + 1)) &&
+        (!y || (ink.top >= face.top - 1 && ink.bottom <= face.bottom + 1));
+      return elements.map((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
-        const ink = range.getBoundingClientRect();
-        const face = el.parentElement!.getBoundingClientRect();
-        return (
-          ink.left >= face.left - 1 &&
-          ink.right <= face.right + 1 &&
-          ink.top >= face.top - 1 &&
-          ink.bottom <= face.bottom + 1
-        );
+        const rect = range.getBoundingClientRect();
+        const ink = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        const controls = el.closest('.lobby-controls');
+        const streamlined = controls?.getAttribute('data-layout') === 'streamlined';
+        // Streamlined labels flow in a 44px painted button. The parent span is
+        // its line box; the legacy art layout still uses that parent's fixed face.
+        const painted = streamlined ? el.closest('button') : el.parentElement;
+        if (!painted) throw new Error('Lobby filter label has no painted face');
+        const face = bounds(painted, streamlined);
+        const clippedBy: string[] = [];
+        for (
+          let ancestor: Element | null = el;
+          ancestor && ancestor !== controls?.parentElement;
+          ancestor = ancestor.parentElement
+        ) {
+          const style = getComputedStyle(ancestor);
+          const clips = (value: string) => /^(hidden|clip|auto|scroll)$/.test(value);
+          if (
+            !contains(ink, bounds(ancestor, true), clips(style.overflowX), clips(style.overflowY))
+          )
+            clippedBy.push(ancestor.className || ancestor.tagName);
+        }
+        const overlappingIcons = streamlined
+          ? [...painted.querySelectorAll('svg')].filter((icon) => {
+              const box = bounds(icon);
+              return (
+                Math.min(ink.right, box.right) - Math.max(ink.left, box.left) > 1 &&
+                Math.min(ink.bottom, box.bottom) - Math.max(ink.top, box.top) > 1
+              );
+            }).length
+          : 0;
+        return {
+          label: el.textContent,
+          ink,
+          face,
+          streamlined,
+          fits: contains(ink, face),
+          clippedBy,
+          overlappingIcons,
+        };
       });
-      expect(fits, `${await label.textContent()} must fit its painted face`).toBe(true);
+    });
+    await testInfo.attach('live-filter-text-bounds.json', {
+      body: Buffer.from(JSON.stringify(labelMeasurements, null, 2)),
+      contentType: 'application/json',
+    });
+    for (const measurement of labelMeasurements) {
+      expect(measurement.fits, `${measurement.label} must fit its painted face`).toBe(true);
+      expect(measurement.clippedBy, `${measurement.label} must not be clipped`).toEqual([]);
+      expect(measurement.overlappingIcons, `${measurement.label} must not overlap its icon`).toBe(
+        0
+      );
     }
     await testInfo.attach('live-tournament-filters.png', {
       body: await page.locator('.lobby-controls').screenshot(),
@@ -428,7 +962,7 @@ test.describe('the mobile lobby chrome on production', () => {
     await expect(gameTypes).toHaveCount(1);
     await cashDoor.click();
     await expect(cashDoor).toHaveAttribute('aria-expanded', 'true');
-    await expect(gameTypes.getByRole('tab')).toHaveText(['ALL', 'NLH', 'PLO', 'LIMIT']);
+    await expect(gameTypes.getByRole('tab')).toHaveText(lobbySectionTabLabels('cash'));
     await testInfo.attach('live-cash-filters.png', {
       body: await page.locator('.lobby-controls').screenshot(),
       contentType: 'image/png',
@@ -437,7 +971,7 @@ test.describe('the mobile lobby chrome on production', () => {
     await expect(cashDoor).toHaveAttribute('aria-expanded', 'true');
     await expect(tournamentDoor).toHaveAttribute('aria-expanded', 'false');
     await expect(gameTypes).toHaveCount(1);
-    await expect(gameTypes.getByRole('tab')).toHaveText(['ALL', 'NLH', 'PLO', 'LIMIT']);
+    await expect(gameTypes.getByRole('tab')).toHaveText(lobbySectionTabLabels('cash'));
   });
 
   test('View Game opens four spectator games while preserving the lobby page', async ({
@@ -459,23 +993,108 @@ test.describe('the mobile lobby chrome on production', () => {
         await route.abort('blockedbyclient');
       }
     );
+    // The client's own cash catalogue: the independent read behind a lobby
+    // that shows fewer than four live cash games (support/productionFixture).
+    const cashCatalogue = page
+      .waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname.endsWith('/rest/v1/tables') &&
+            (url.searchParams.get('select') || '')
+              .replace(/\s+/g, '')
+              .startsWith('id,name,game_variant,') &&
+            url.searchParams.get('tournament_id') === 'is.null'
+          );
+        },
+        { timeout: 35_000 }
+      )
+      .then(async (response) => {
+        const rows: unknown = response.ok() ? await response.json() : null;
+        return Array.isArray(rows) ? rows : null;
+      })
+      .catch(() => null);
     await openLobby(page);
-    await openLobbyGameSection(page, 'ALL');
-    await page.getByRole('tab', { name: 'ALL', exact: true }).click();
-    const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
-    await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(4);
-    const ids = await cards.evaluateAll((rows) =>
-      rows.slice(0, 4).map((row) => row.getAttribute('data-id'))
+    // Live post-deploy top-chrome invariant: GlobalHeader owns viewport y = 0
+    // with --ca-global-header-height published and zero sibling/fixed bars above it.
+    const liveTopChrome = await page.evaluate(() => {
+      const header = document.getElementById('global-header');
+      if (!header) return null;
+      const hRect = header.getBoundingClientRect();
+      const cssVar = document.documentElement.style.getPropertyValue('--ca-global-header-height');
+      const spVar = document.documentElement.style.getPropertyValue('--sp-header-height');
+      const ticker = document.querySelector('.mtt-ticker') as HTMLElement | null;
+      const tabBar = document.querySelector(
+        '.multi-table-page__tab-bar-wrapper'
+      ) as HTMLElement | null;
+      return {
+        top: hRect.top,
+        bottom: hRect.bottom,
+        height: hRect.height,
+        cssVar,
+        spVar,
+        tickerTop:
+          ticker && ticker.getClientRects().length > 0 ? ticker.getBoundingClientRect().top : null,
+        tabBarTop:
+          tabBar && tabBar.getClientRects().length > 0 ? tabBar.getBoundingClientRect().top : null,
+      };
+    });
+    expect(liveTopChrome, 'live lobby must mount #global-header').not.toBeNull();
+    expect(liveTopChrome!.top, 'live #global-header must own viewport y = 0').toBeLessThanOrEqual(
+      1
     );
-    expect(new Set(ids).size).toBe(4);
+    expect(liveTopChrome!.height).toBeGreaterThan(40);
+    expect(liveTopChrome!.cssVar).toMatch(/^\d+(?:\.\d+)?px$/);
+    expect(liveTopChrome!.spVar).toBe(liveTopChrome!.cssVar);
+    if (liveTopChrome!.tickerTop !== null) {
+      expect(liveTopChrome!.tickerTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
+    if (liveTopChrome!.tabBarTop !== null) {
+      expect(liveTopChrome!.tabBarTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
+    await openLobbyGameSection(page, 'ALL');
+    await page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
+    const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
+    // Distinct live cash GAMES are this proof's fixture, one card per game.
+    // It opens every live game the client's own cash catalogue reports, up to
+    // the four-page cap and never fewer than two (spectatorGameTarget in
+    // support/productionFixture.ts): production runs low volume on purpose,
+    // and opening games beside a lobby that is never lost is proved on two.
+    // Fewer than two is a proved absence (a non-verdict) only when the
+    // catalogue agrees; a lobby showing fewer than the catalogue holds stays
+    // red as a selector miss.
+    const catalogueRows = await cashCatalogue;
+    const target = spectatorGameTarget(catalogueRows);
+    const shownCount = await expect
+      .poll(() => cards.count(), { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(target)
+      .then(
+        () => null,
+        async () => cards.count()
+      );
+    if (shownCount !== null) {
+      const shown = (
+        await cards.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-id')))
+      ).filter((id): id is string => Boolean(id));
+      throw missingFixtureError(proveCashGameCountAbsence(target, shown, catalogueRows), {
+        selector: 'View Game opens every live cash game up to four',
+        shown,
+      });
+    }
+    const ids = await cards.evaluateAll(
+      (rows, count) => rows.slice(0, count).map((row) => row.getAttribute('data-id')),
+      target
+    );
+    expect(new Set(ids).size).toBe(target);
+    await testInfo.attach('spectator-game-target.json', {
+      body: Buffer.from(JSON.stringify({ target, cap: SPECTATOR_GAME_CAP, ids })),
+      contentType: 'application/json',
+    });
     const actionBar = page.locator('.table-tab-bar:visible').first();
+    const opened: string[] = [];
     for (let i = 0; i < ids.length; i++) {
       if (i === 1) {
         await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-        await page
-          .getByRole('dialog', { name: 'Quick Join', exact: true })
-          .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-          .click();
       } else if (i > 1) {
         await actionBar.locator('[data-tabid^="lobby:"]').click();
       }
@@ -485,26 +1104,55 @@ test.describe('the mobile lobby chrome on production', () => {
           : page.locator('.multi-table-page__lobby-tab .club-home:visible');
       await expect(lobby).toBeVisible();
       await openLobbyGameSection(lobby, 'ALL');
-      await lobby.getByRole('tab', { name: 'ALL', exact: true }).click();
-      const row = lobby.locator(`tr[data-id="${ids[i]}"]:visible`);
+      await lobby.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
+      // Production's live cash tables open and close while this test runs
+      // (horse-only tables follow the hourly cap). So each game comes from the
+      // rows this lobby shows now: the planned one if it is still live, else
+      // the first live game not opened yet. On 2026-12-17 a planned table
+      // closed mid-run and the click waited 120 s for a row that was gone.
+      // tests/view-game-picks-from-the-live-lobby.law.test.ts
+      const unopened = async () =>
+        (
+          await lobby
+            .locator(`${CASH_TABLE_CARD_SELECTOR}:visible`)
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-id')))
+        ).filter((id): id is string => Boolean(id) && !opened.includes(id as string));
+      let pick: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            const live = await unopened();
+            const planned = ids[i];
+            pick = planned && live.includes(planned) ? planned : live[0];
+            return pick ?? null;
+          },
+          {
+            timeout: 20_000,
+            message: `a live cash game not opened yet for spectator page ${i + 1}`,
+          }
+        )
+        .not.toBeNull();
+      opened.push(pick!);
+      const row = lobby.locator(`tr[data-id="${pick!}"]:visible`);
       const details = row.getByRole('button', { name: /^Details:/ });
       // Bring this card into the readable area between the pinned controls.
       await details.evaluate((button) => button.scrollIntoView({ block: 'center' }));
       await details.click();
       await expect(details).toHaveAttribute('aria-expanded', 'true');
       const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
-      await panel.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
-      await expect(actionBar.locator(`[data-tabid="${ids[i]}"]`)).toHaveAttribute(
+      await pressCashSpectatorAction(page, panel, pick!, testInfo);
+      await expect(actionBar.locator(`[data-tabid="${pick!}"]`)).toHaveAttribute(
         'aria-current',
         'true',
         { timeout: 20_000 }
       );
       await expect(panel).toHaveCount(0);
     }
-    await expect(actionBar.locator('[data-tabid]')).toHaveCount(5);
+    // One page per opened game plus the one lobby page, which was never lost.
+    await expect(actionBar.locator('[data-tabid]')).toHaveCount(target + 1);
     await expect(actionBar.locator('[data-tabid^="lobby:"]')).toHaveCount(1);
     expect(participation).toEqual([]);
-    await testInfo.attach('four-spectator-games-and-lobby', {
+    await testInfo.attach('spectator-games-and-lobby', {
       body: await page.screenshot(),
       contentType: 'image/png',
     });
@@ -531,6 +1179,14 @@ test.describe('the mobile lobby chrome on production', () => {
     if (authError || !auth.user)
       throw new Error('Reserved admission witness could not authenticate');
     const forbidden: string[] = [];
+    const browserAdmissions: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith('/rpc/fn_cash_game_join')
+      )
+        browserAdmissions.push(request.postData() || '');
+    });
     await page.route(
       /\/(?:action|leave|buyin|addchips|rebuy|cashout|rest\/v1\/(?:table_seats|wallet_transactions|rpc\/(?:fn_table_waitlist_join|atomic_table_buyin|fn_take_seat_and_buy_in|fn_lightning_join|fn_lightning_buy_in)))(?:[/?#]|$)/,
       async (route) => {
@@ -551,7 +1207,11 @@ test.describe('the mobile lobby chrome on production', () => {
       expect(wallets.data?.length).toBeGreaterThan(0);
       expect(wallets.data?.every((row) => Number(row.chip_balance) === 0)).toBe(true);
       await openLobby(page);
-      const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+      // The UI must know this club's zero balance, not its still-loading placeholder.
+      await expect(
+        page.getByRole('link', { name: 'Player Wallet Balance 0.00', exact: true })
+      ).toBeVisible();
+      const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
       await allGames.click();
       await expect(allGames).toHaveAttribute('aria-selected', 'true');
       const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
@@ -561,7 +1221,9 @@ test.describe('the mobile lobby chrome on production', () => {
       );
       const catalogue = await client
         .from('tables')
-        .select('id,cluster_id,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)')
+        .select(
+          'id,cluster_id,min_buy_in,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)'
+        )
         .in('id', ids);
       expect(catalogue.error).toBeNull();
       const table = catalogue.data?.find((row) => {
@@ -575,41 +1237,58 @@ test.describe('the mobile lobby chrome on production', () => {
       });
       expect(table, 'A live clustered cash game must be available').toBeTruthy();
       gameId = table!.cluster_id!;
+      const minBuyIn = Number(table!.min_buy_in);
+      expect(Number.isFinite(minBuyIn)).toBe(true);
+      expect(minBuyIn).toBeGreaterThan(0);
       const openDetails = async () => {
         const row = page.locator(`tr[data-id="${table!.id}"]:visible`);
-        await row.getByRole('button', { name: /^Details:/ }).click();
         const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
+        if (!(await panel.isVisible()))
+          await row.getByRole('button', { name: /^Details:/ }).click();
         await expect(panel).toBeVisible();
+        expect(new URL(page.url()).searchParams.get('game')).toBe(table!.id);
         return panel;
+      };
+      const expectUnadmitted = async () => {
+        const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
+        expect(state.error).toBeNull();
+        expect(state.data?.game?.id).toBe(gameId);
+        expect(state.data?.me?.user_id).toBe(auth.user.id);
+        expect(state.data?.me?.seated).toBe(false);
+        expect(state.data?.me?.waitlist?.on_list).toBe(false);
+        expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
       };
       const panel = await openDetails();
       await expect(panel.getByRole('button', { name: /^(Join|Leave) Waitlist$/i })).toHaveCount(0);
-      const admission = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          new URL(response.url()).pathname.endsWith('/rpc/fn_cash_game_join')
-      );
-      await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
-      const response = await admission;
-      expect(response.request().postDataJSON()).toEqual({ p_game_id: gameId });
-      const refusal = await response.json();
-      expect(refusal.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
-      await expect(
-        page.getByText(/Not Enough Chips In Your Active Club Wallet/).first()
-      ).toBeVisible();
-      const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
-      expect(state.error).toBeNull();
-      expect(state.data?.game?.id).toBe(gameId);
-      expect(state.data?.me?.user_id).toBe(auth.user.id);
-      expect(state.data?.me?.seated).toBe(false);
-      expect(state.data?.me?.waitlist?.on_list).toBe(false);
-      expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
+      await expectUnadmitted();
+      await test.step('Known zero balance is refused locally without asking for admission', async () => {
+        await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
+        const minimum = minBuyIn.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        await expect(
+          page
+            .getByText(
+              `Not Enough Chips To Join Waitlist. Need At Least ${minimum} Chips - Reload Chips First.`,
+              { exact: true }
+            )
+            .first()
+        ).toBeVisible();
+        expect(browserAdmissions).toEqual([]);
+        await expectUnadmitted();
+      });
+      await test.step('The authoritative game door independently refuses the unfunded witness', async () => {
+        // Use the same reserved, proven-zero account; never fund it or bypass admission.
+        const refusal = await client.rpc('fn_cash_game_join', { p_game_id: gameId });
+        expect(refusal.data).toBeNull();
+        expect(refusal.error?.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
+        await expectUnadmitted();
+      });
       const view = await openDetails();
       await view.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
       await expect(
         page.locator(`.table-tab-bar:visible [data-tabid="${table!.id}"]`)
       ).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
       await expect(page.getByTestId('spectator-footer-bar')).toBeVisible({ timeout: 20_000 });
+      expect(browserAdmissions).toEqual([]);
       expect(forbidden).toEqual([]);
       await testInfo.attach('clustered-admission-and-observation', {
         body: await page.screenshot(),
@@ -660,29 +1339,26 @@ test.describe('the mobile lobby chrome on production', () => {
     try {
       await openLobby(page);
       await openLobbyGameSection(page, 'ALL');
-      await page.getByRole('tab', { name: 'ALL', exact: true }).click();
+      await page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
       const cash = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`).first();
       await expect(cash, 'the certificate club has a live cash game to view').toBeVisible({
         timeout: 20_000,
       });
+      const cashId = await cash.getAttribute('data-id');
       await cash.getByRole('button', { name: /^Details:/ }).click();
       const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
       await expect(panel).toHaveCount(1);
-      // View is observation. Never press Join, a seat, a registration control,
-      // or a quick-join game tile anywhere in this journey.
-      await panel.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
+      // View is observation. Never press Join, a seat, or a registration control
+      // anywhere in this journey.
+      await pressCashSpectatorAction(page, panel, cashId, testInfo);
       await expect(page).toHaveURL(/\/table\/[0-9a-f-]{36}(?:[?#]|$)/i, { timeout: 20_000 });
       const actionBar = page.locator('.table-tab-bar:visible').first();
       await expect(actionBar).toBeVisible({ timeout: 20_000 });
       await actionBar.getByRole('button', { name: 'Open Another Table', exact: true }).click();
-      await page
-        .getByRole('dialog', { name: 'Quick Join', exact: true })
-        .getByRole('button', { name: 'Browse Full Lobby', exact: true })
-        .click();
       const lobby = page.locator('.multi-table-page__lobby-tab .club-home:visible');
       await expect(lobby).toBeVisible({ timeout: 30_000 });
       await openLobbyGameSection(lobby, 'MTT');
-      await lobby.getByRole('tab', { name: "MTT'S", exact: true }).click();
+      await lobby.getByRole('tab', { name: lobbyTabLabel('MTT'), exact: true }).click();
       const tournament = lobby
         .locator('[data-testid="lobby-game-row"][data-kind="mtt"]:visible')
         .first();
@@ -826,18 +1502,65 @@ test.describe('the mobile lobby chrome on production', () => {
     );
     // Favorites are the account's own records (migration 20261105183133),
     // read through fn_my_lobby_favorites as the signed-in owner.
-    const isFavoritesRead = async (response: import('@playwright/test').Response) =>
-      (await favoritesRead(response)) !== null;
+    const isFavoritesRead = (response: import('@playwright/test').Response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/rest/v1/rpc/fn_my_lobby_favorites');
+    const requireFavoritesRead = async (response: import('@playwright/test').Response) => {
+      if (!response.ok()) throw new Error(`Favorites read returned HTTP ${response.status()}`);
+      if ((await favoritesRead(response)) === null)
+        throw new Error('Favorites read returned an invalid account record');
+      return response;
+    };
     const catalogPages: Parameters<typeof observedLobbyCatalog>[0] = [];
     page.on('response', (response) => {
       if (isLobbyCatalogResponse(response)) catalogPages.push({ response, at: new Date() });
     });
-    const initialRead = page.waitForResponse(isFavoritesRead);
-    await openLobby(page);
-    const owner = await readLobbyPreferenceOwner(page);
+    const initialRead = readPreferenceAfterNavigation(
+      page,
+      isFavoritesRead,
+      requireFavoritesRead,
+      async () => {
+        await openLobby(page);
+      }
+    );
     const firstRead = await initialRead;
+    const membership = page.locator('.club-membership');
+    await expect(membership.locator('.lobby-player-wallet')).toBeVisible();
+    await expect(page.locator('.lobby-bbj')).toBeVisible();
+    await expect
+      .poll(() =>
+        membership.evaluate(async (card) => {
+          const wallet = card.querySelector('.lobby-player-wallet')!.getBoundingClientRect();
+          const jackpot = document.querySelector('.lobby-bbj')!;
+          for (const plate of [card, jackpot]) {
+            const url = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(plate).backgroundImage)?.[1];
+            if (!url) return false;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+          }
+          return (
+            wallet.bottom <= card.getBoundingClientRect().bottom + 1 &&
+            card.getBoundingClientRect().bottom <= jackpot.getBoundingClientRect().top
+          );
+        })
+      )
+      .toBe(true);
+    const owner = await readLobbyPreferenceOwner(page);
     expect(await requestOwner(firstRead.request())).toBe(owner);
     const initial = (await favoritesRead(firstRead))!;
+    const reloadFavoriteRead = async () => {
+      const response = await readPreferenceAfterNavigation(
+        page,
+        isFavoritesRead,
+        requireFavoritesRead,
+        async () => {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+        }
+      );
+      expect(await requestOwner(response.request())).toBe(owner);
+      return response;
+    };
     expect(initial.filter((row) => row.active)).toEqual([]);
     expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
       'America/Chicago'
@@ -849,59 +1572,60 @@ test.describe('the mobile lobby chrome on production', () => {
     const bodyInkOverflows = (elements: Element[]) =>
       elements.flatMap((row) => {
         const box = row.getBoundingClientRect();
-        const insetTop = box.top + box.width * 0.003;
-        const insetBottom = box.top + box.width * 0.102;
-        return [...row.querySelectorAll('td:first-child,td[data-label="Buy-In"]')].flatMap(
-          (cell) => {
-            const failures: {
-              row: string | null;
-              text: string;
-              top: number;
-              bottom: number;
-              minimum: number;
-              maximum: number;
-            }[] = [];
-            const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-            while (walker.nextNode()) {
-              const node = walker.currentNode;
-              const parent = node.parentElement;
-              if (
-                !node.textContent?.trim() ||
-                !parent ||
-                parent.closest('.lt-fav,[aria-hidden="true"]') ||
-                !parent.getBoundingClientRect().width ||
-                getComputedStyle(parent).visibility === 'hidden'
-              )
-                continue;
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              for (const rect of range.getClientRects()) {
-                if (rect.width > 0 && (rect.top < insetTop - 1 || rect.bottom > insetBottom + 1)) {
-                  failures.push({
-                    row: row.getAttribute('data-id'),
-                    text: node.textContent.trim(),
-                    top: rect.top - box.top,
-                    bottom: rect.bottom - box.top,
-                    minimum: insetTop - box.top - 1,
-                    maximum: insetBottom - box.top + 1,
-                  });
-                }
+        const scene = row.previousElementSibling?.matches('[data-mtt-artwork],[data-board-scene]');
+        const insetTop = scene ? box.top + 2 : box.top + box.width * 0.003;
+        const insetBottom = scene ? box.bottom - 2 : box.top + box.width * 0.102;
+        return [
+          ...row.querySelectorAll(scene ? 'td' : 'td:first-child,td[data-label="Buy-In"]'),
+        ].flatMap((cell) => {
+          const failures: {
+            row: string | null;
+            text: string;
+            top: number;
+            bottom: number;
+            minimum: number;
+            maximum: number;
+          }[] = [];
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const parent = node.parentElement;
+            if (
+              !node.textContent?.trim() ||
+              !parent ||
+              parent.closest('.lt-fav,[aria-hidden="true"]') ||
+              !parent.getBoundingClientRect().width ||
+              getComputedStyle(parent).visibility === 'hidden'
+            )
+              continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width > 0 && (rect.top < insetTop - 1 || rect.bottom > insetBottom + 1)) {
+                failures.push({
+                  row: row.getAttribute('data-id'),
+                  text: node.textContent.trim(),
+                  top: rect.top - box.top,
+                  bottom: rect.bottom - box.top,
+                  minimum: insetTop - box.top - 1,
+                  maximum: insetBottom - box.top + 1,
+                });
               }
             }
-            return failures;
           }
-        );
+          return failures;
+        });
       });
     const appearance: unknown[] = [];
-    for (const [family, tab, mode] of [
-      ['ALL', 'PLO', 'cash'],
-      ['MTT', 'SPINS', 'spins'],
-      ['MTT', "SIT N GO'S", 'sng'],
-      ['MTT', 'SATELLITES', 'satellites'],
-      ['MTT', "MTT'S", 'mtt'],
-    ]) {
-      await openLobbyGameSection(page, family);
-      const selectedTab = page.getByRole('tab', { name: tab, exact: true });
+    for (const [tab, mode] of [
+      ['OMAHA', 'cash'],
+      ['SPIN', 'spins'],
+      ['SNG', 'sng'],
+      ['SATELLITE', 'satellites'],
+      ['MTT', 'mtt'],
+    ] as const) {
+      await openLobbyGameSection(page, tab);
+      const selectedTab = page.getByRole('tab', { name: lobbyTabLabel(tab), exact: true });
       await selectedTab.click();
       await expect(selectedTab).toHaveAttribute('aria-selected', 'true');
       const format =
@@ -946,75 +1670,49 @@ test.describe('the mobile lobby chrome on production', () => {
       const heading = page.locator(`[data-game-heading="${id}"]:visible`);
       await expect(heading.locator('.lt-tournament-heading__name')).toBeVisible();
       await expect
-        .poll(() =>
-          heading.evaluate((element) => {
-            const zone = element.querySelector('.lt-tournament-heading__name') as HTMLElement;
-            const title = zone.firstElementChild as HTMLElement;
-            const plate = element.querySelector('.lt-tournament-heading__guarantee')!;
-            const headBox = element.getBoundingClientRect();
-            const plateBox = plate.getBoundingClientRect();
-            const centeredPlate =
-              Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
-                0.004 &&
-              Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.width - 0.081) <
-                0.004;
-            return (
-              centeredPlate &&
-              title.scrollHeight <= zone.clientHeight + 1 &&
-              Math.abs(
-                parseFloat(getComputedStyle(title).fontSize) -
-                  parseFloat(getComputedStyle(plate).fontSize)
-              ) < 0.1
-            );
-          })
-        )
-        .toBe(true);
-      const paint = await heading.evaluate(async (element) => {
-        const overlayDisplay = getComputedStyle(element, '::after').display;
-        if (element.matches('.is-featured') && overlayDisplay !== 'none')
-          throw new Error('A format rail is covering the featured red perimeter');
-        // The rebuy crest and format badges paint an image inside the icon bay.
-        const crestArt = element.querySelector<HTMLImageElement>(
-          '.lt-tournament-icon img.lt-rebuy-addon-art, .lt-tournament-icon img.lt-format-badge'
+        .poll(() => heading.evaluate(readPremiumHeadingGeometry), {
+          message: `${mode} titles, notes and guarantee must fit their own native glass`,
+        })
+        .toMatchObject({
+          checks: {
+            independentSizes: true,
+            fittedTitle: true,
+            clearFrame: true,
+            clearRules: true,
+            clearNotes: true,
+            alignedPlate: true,
+            fittedPlate: true,
+          },
+        });
+      const geometry = await heading.evaluate(readPremiumHeadingGeometry);
+      const paint = await heading.evaluate(readPremiumHeadingPaint);
+      if (paint.chip) {
+        expect(paint.chip.checks, `${mode} chip ring and native-aspect foreground`).toEqual({
+          squareRing: true,
+          centeredLayers: true,
+          nativeForeground: true,
+          singleForeground: true,
+          clearFrame: true,
+        });
+      }
+      if (mode !== 'mtt') {
+        await expect(heading).toHaveAttribute('data-board-scene', /.+/);
+        expect(paint.decoded[0].width).toBeGreaterThan(paint.decoded[0].height);
+        expect(paint.backgrounds[1]).toContain(
+          {
+            cash: 'cash-bolt',
+            spins: 'spin-chip',
+            sng: 'sit-chip',
+            satellites: 'satellite-chip',
+          }[mode]
         );
-        const backgrounds = [
-          getComputedStyle(element, '::before').backgroundImage,
-          crestArt
-            ? `url("${crestArt.currentSrc || crestArt.src}")`
-            : getComputedStyle(
-                element.querySelector('.lt-tournament-icon [data-atlas-width]') ||
-                  element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!
-              ).backgroundImage,
-        ];
-        for (const background of backgrounds) {
-          const url = /url\(["']?(.*?)["']?\)/.exec(background)?.[1];
-          if (!url) throw new Error('Premium chassis or format art is absent');
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          if (!image.naturalWidth || !image.naturalHeight)
-            throw new Error('Premium art did not load');
-        }
-        return {
-          heading: element.textContent,
-          backgrounds,
-          symbol: element.querySelector('[data-lobby-symbol]')?.getAttribute('data-lobby-symbol'),
-          overlayDisplay,
-          icon: element
-            .querySelector('[data-tournament-icon]')
-            ?.getAttribute('data-tournament-icon'),
-          filter: getComputedStyle(element, '::before').filter,
-        };
-      });
-      if (mode === 'cash') {
-        expect(paint.icon).toBe('lightning');
-        // Since #9440 (November 3) cash headings and rows wear the full-color
-        // emblems-v2 card artwork, no longer a grayscaled tournament card.
-        expect(paint.backgrounds[0]).toContain('chrome-arena-emblems-v2/card');
         expect(paint.filter).toBe('none');
         expect(
           await sampleRow.evaluate((e) => getComputedStyle(e, '::before').backgroundImage)
-        ).toContain('chrome-arena-emblems-v2/card');
+        ).toContain('linear-gradient');
+      }
+      if (mode === 'cash') {
+        expect(paint.icon).toBe('lightning');
         await expect
           .poll(() =>
             currentRows.evaluateAll((elements) =>
@@ -1033,17 +1731,17 @@ test.describe('the mobile lobby chrome on production', () => {
           )
           .toBe(true);
       }
-      if (mode === 'mtt' || mode === 'satellites') {
+      if (mode === 'mtt') {
         const files: Record<string, string> = {
+          bounty: 'game-card-icons/bounty-steel-target-v1.webp',
           pko: 'game-card-icons/progressive-ko-v1.webp',
-          mystery: 'game-card-icons/mystery-chest-v2.webp',
+          mystery: 'game-card-icons/mystery-chest-cobalt-v1.webp',
           turbo: 'game-card-icons/turbo-wordmark-v1.webp',
           hyper: 'game-card-icons/hyper-turbo.png',
-          rebuy: 'game-card-icons/rebuy-addon-raised-chip-v1.png',
+          rebuy: 'game-card-icons/rebuy-addon-chip-stack-v1.webp',
         };
         expect(paint.backgrounds[1]).toContain(
-          files[paint.icon ?? ''] ??
-            (paint.symbol ? '/images/throwables/animated/rocket.webp' : 'chrome-arena-emblems-v2/')
+          files[paint.icon ?? ''] ?? 'chrome-arena-emblems-v2/'
         );
       }
       const readableCopy = await sampleRow.evaluate((row) =>
@@ -1083,7 +1781,7 @@ test.describe('the mobile lobby chrome on production', () => {
           message: `${mode} text must fit its native body glass`,
         })
         .toEqual([]);
-      appearance.push({ mode, ...paint });
+      appearance.push({ mode, geometry, ...paint });
       await sampleRow.scrollIntoViewIfNeeded();
       await expect(sampleRow).toBeInViewport();
       await expect(heading).toBeInViewport();
@@ -1261,8 +1959,7 @@ test.describe('the mobile lobby chrome on production', () => {
       await assertStarredInPlace('players-descending');
       await chooseSort('Stakes: High To Low');
       await assertStarredInPlace('buy-in-descending', before);
-      const readback = page.waitForResponse(isFavoritesRead);
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      const readback = reloadFavoriteRead();
       const persistedResponse = await readback;
       expect(await requestOwner(persistedResponse.request())).toBe(owner);
       const persisted = (await favoritesRead(persistedResponse))!;
@@ -1287,8 +1984,7 @@ test.describe('the mobile lobby chrome on production', () => {
       expect((await snapshot()).filter((row) => row.favorite)).toEqual([]);
       // The unfavorite is the account's record too: after a reload the game is
       // kept as unstarred (not forgotten) and nothing is starred.
-      const unstarredRead = page.waitForResponse(isFavoritesRead);
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      const unstarredRead = reloadFavoriteRead();
       const unstarred = (await favoritesRead(await unstarredRead))!;
       expect(unstarred.find((row) => row.game_id === chosen)?.active).toBe(false);
       expect(unstarred.filter((row) => row.active)).toEqual([]);
@@ -1317,21 +2013,19 @@ test.describe('the mobile lobby chrome on production', () => {
       // next browser. Read the account first, then use its normal UI door.
       if (favoriteAttempted) {
         try {
-          const cleanupRead = page.waitForResponse(isFavoritesRead);
-          await page.reload({ waitUntil: 'domcontentloaded' });
+          const cleanupRead = reloadFavoriteRead();
           const cleanupResponse = await cleanupRead;
           expect(await requestOwner(cleanupResponse.request())).toBe(owner);
           const cleanupState = (await favoritesRead(cleanupResponse))!;
           if (cleanupState.some((row) => row.game_id === chosen && row.active)) {
             await openLobbyGameSection(page, 'MTT');
-            await page.getByRole('tab', { name: "MTT'S", exact: true }).click();
+            await page.getByRole('tab', { name: lobbyTabLabel('MTT'), exact: true }).click();
             const accepted = saveChoice(false);
             await selected()
               .getByRole('button', { name: 'Remove From Favorites', exact: true })
               .click();
             await accepted;
-            const verifyRead = page.waitForResponse(isFavoritesRead);
-            await page.reload({ waitUntil: 'domcontentloaded' });
+            const verifyRead = reloadFavoriteRead();
             const verified = (await favoritesRead(await verifyRead))!;
             expect(verified.find((row) => row.game_id === chosen)?.active).toBe(false);
           }
@@ -1452,16 +2146,20 @@ test.describe('the mobile lobby chrome on production', () => {
     );
     await unread.click();
     await filterSaved;
-    const readback = page.waitForResponse(
+    const readback = readPreferenceAfterNavigation(
+      page,
       (response) =>
         response.url().includes('/rest/v1/user_page_preferences') &&
         response.request().method() === 'GET' &&
         new URL(response.url()).searchParams.get('user_id') === `eq.${preferenceOwner}` &&
         new URL(response.url()).searchParams.get('preference_key') === `eq.${preferenceKey}` &&
-        response.ok()
+        response.ok(),
+      (response) => response.json(),
+      async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
     );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const row = await (await readback).json();
+    const row = await readback;
     expect(row?.value ?? row?.[0]?.value).toBe('unread');
     await expect(unread).toHaveAttribute('aria-pressed', 'true');
 
@@ -1506,16 +2204,20 @@ test.describe('the mobile lobby chrome on production', () => {
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), intentKey))
       .toBeNull();
-    const recoveredReadback = page.waitForResponse(
+    const recoveredReadback = readPreferenceAfterNavigation(
+      page,
       (response) =>
         response.url().includes('/rest/v1/user_page_preferences') &&
         response.request().method() === 'GET' &&
         new URL(response.url()).searchParams.get('user_id') === `eq.${preferenceOwner}` &&
         new URL(response.url()).searchParams.get('preference_key') === `eq.${preferenceKey}` &&
-        response.ok()
+        response.ok(),
+      (response) => response.json(),
+      async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
     );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const recoveredRow = await (await recoveredReadback).json();
+    const recoveredRow = await recoveredReadback;
     expect(recoveredRow?.value ?? recoveredRow?.[0]?.value).toBe('all');
     await expect(all).toHaveAttribute('aria-pressed', 'true');
   });
@@ -1526,6 +2228,7 @@ const preferenceLifecycleTest = test.extend<{ preferenceAccount: TemporaryCustom
     async ({ baseURL }, provide, testInfo) => {
       if (!baseURL) throw new Error('Configured BASE_URL required');
       const environment = requireCustomizationCertificationEnvironment();
+      await requireMembershipWindow(environment);
       const account = await createTemporaryCustomizationAccount(
         environment,
         'preferences-lifecycle',
@@ -1619,6 +2322,7 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       const settingKeys: Record<string, string> = {
         'Sound Effects': 'soundEnabled',
         'Four-Color Deck': 'fourColorDeck',
+        'Color-Blind Safe Deck': 'colorBlindDeck',
         'Announcement Ticker': 'showTicker',
         'Show Pot Odds': 'showPotOdds',
         'Tournament Reminders': 'tournamentReminders',
@@ -1631,7 +2335,13 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       for (const checkbox of await page.getByRole('checkbox').all()) {
         if (!(await checkbox.isVisible())) continue;
         const label = await checkbox.getAttribute('aria-label');
-        if (!label || !settingKeys[label]) throw new Error('Unmapped visible Settings checkbox');
+        if (!label || !settingKeys[label])
+          throw new Error(`Unmapped visible Settings checkbox: ${label ?? '<missing aria-label>'}`);
+        const replacingColorBlindDeck =
+          label === 'Four-Color Deck' &&
+          (await page
+            .getByRole('checkbox', { name: 'Color-Blind Safe Deck', exact: true })
+            .isChecked());
         const target = !(await checkbox.isChecked());
         const saved = page.waitForResponse(
           (response) =>
@@ -1643,6 +2353,9 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await checkbox.locator('..').click();
         await expect(checkbox).toBeChecked({ checked: target });
         await saved;
+        // Selecting Four-Color while Color-Blind is active clears the latter in
+        // the same saved patch. Keep raw persisted values apart from presentation.
+        if (replacingColorBlindDeck) controls['Color-Blind Safe Deck'] = false;
         controls[label] = target;
         await expect(
           page.getByText('All Visible Controls Are Saved.', { exact: true })
@@ -1710,14 +2423,19 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await fresh.page.goto('settings', { waitUntil: 'domcontentloaded' });
         await acknowledgePreferenceWelcome(fresh.page);
         for (const [label, value] of Object.entries(controls)) {
-          if (typeof value === 'boolean')
+          if (typeof value === 'boolean') {
+            // Both raw preferences persist; Color-Blind takes visual precedence.
+            const checked =
+              label === 'Four-Color Deck'
+                ? value && controls['Color-Blind Safe Deck'] !== true
+                : value;
             await expect(
               fresh.page.getByRole('checkbox', { name: label, exact: true })
             ).toBeChecked({
-              checked: value,
+              checked,
               timeout: 30_000,
             });
-          else
+          } else
             await expect(
               fresh.page.getByRole('combobox', { name: label, exact: true })
             ).toHaveValue(value, { timeout: 30_000 });
@@ -1762,14 +2480,13 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       await ensureClubMembership(page, testInfo.project.use.baseURL!, CLUB_ID);
       await page.goto(`clubs/${CLUB_ID}`, { waitUntil: 'domcontentloaded' });
       await prepareCashLobbyActions(page);
-      await openLobbyGameSection(page, 'NLH');
+      await openLobbyGameSection(page, 'HOLDEM');
       const tabs = page.getByRole('tablist', { name: 'Game Type', exact: true });
-      await tabs.getByRole('tab', { name: 'NLH', exact: true }).click();
-      await expect(tabs.getByRole('tab', { name: 'NLH', exact: true })).toHaveAttribute(
-        'aria-selected',
-        'true'
-      );
-      const exactUrl = page.url();
+      await tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true }).click();
+      await expect(
+        tabs.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+      ).toHaveAttribute('aria-selected', 'true');
+      const exactUrl = await settledClubAddress(page);
       await page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Game Filters', exact: true });
       const seats = dialog.getByRole('slider', { name: 'Minimum Seats', exact: true });
@@ -1802,13 +2519,22 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       }, chosen);
       await saved;
       await dialog.getByRole('button', { name: 'Close Game Filters', exact: true }).click();
+      // STREAMLINED CHROME (#12582): a phone sorts from the visible Sort line
+      // above the list; the column strip is visually hidden there. Most
+      // Players is the Players heading sort (lobbySortBridge), saved to the
+      // same account key, and the hidden strip still reports it as aria-sort.
+      const sortLine = page.getByRole('button', { name: /^Sort:/ });
+      await expect(sortLine).toBeVisible();
+      await sortLine.click();
+      await page
+        .getByRole('group', { name: 'Sort Games Options', exact: true })
+        .getByRole('button', { name: 'Most Players', exact: true })
+        .click();
+      await expect(sortLine).toContainText('Players');
       const players = page
-        .getByRole('columnheader', { name: /^Players/ })
-        .filter({ visible: true })
-        .first();
-      await expect(players).toBeVisible();
-      if (await players.getByRole('button').count()) await players.getByRole('button').click();
-      else await players.click();
+        .locator('.compact-lobby')
+        .getByRole('columnheader', { name: /^Players/ });
+      await expect(players).toHaveAttribute('aria-sort', 'descending');
       const direction = await players.getAttribute('aria-sort');
       expect(['ascending', 'descending']).toContain(direction);
       const fresh = await logoutAndOpenFreshPreferenceDevice(
@@ -1848,17 +2574,12 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await acknowledgePreferenceWelcome(fresh.page);
         await prepareCashLobbyActions(fresh.page);
         await expect(fresh.page).toHaveURL(exactUrl);
-        await openLobbyGameSection(fresh.page, 'NLH');
-        await expect(fresh.page.getByRole('tab', { name: 'NLH', exact: true })).toHaveAttribute(
-          'aria-selected',
-          'true',
-          { timeout: 30_000 }
-        );
+        await openLobbyGameSection(fresh.page, 'HOLDEM');
         await expect(
-          fresh.page
-            .getByRole('columnheader', { name: /^Players/ })
-            .filter({ visible: true })
-            .first()
+          fresh.page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+        ).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+        await expect(
+          fresh.page.locator('.compact-lobby').getByRole('columnheader', { name: /^Players/ })
         ).toHaveAttribute('aria-sort', direction!, { timeout: 30_000 });
         await fresh.page.getByRole('button', { name: 'Filters And Sort', exact: true }).click();
         await expect(

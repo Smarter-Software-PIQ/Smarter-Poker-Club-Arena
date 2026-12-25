@@ -200,6 +200,19 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
       .filter((f) => !/\.test\.ts$/.test(f))
       .sort();
     expect(files).toEqual([
+      // the read-only dormant-option report (dead24, 2026-12-21): one SELECT counting receipt hands per option
+      // (split_part of the receipt text, never a card) joined to the hand's time
+      'scripts/ops/horse-option-dormant-lib.mjs',
+      // the read-only option guard (2026-12-10): one SELECT of (hand_id, receipt, decisions) per
+      // receipt hand of an option switched ON in 14 days, and the replay layer's read of the hand's receipts
+      'scripts/ops/horse-option-guard-lib.mjs',
+      'scripts/ops/horse-option-guard-replay.sh',
+      // option guard v2 (2026-12-11): the same read-only SELECT of (hand_id, receipt, decisions), every ON option
+      'scripts/ops/horse-option-guard-v2-lib.mjs',
+      // the read-only option receipts scoreboard: the definition (comment only) and its one SELECT of
+      // (hand_id, receipt, decisions); a receipt is an option name and two action words, never a card
+      'scripts/ops/horse-option-receipts-scoreboard-lib.mjs',
+      'scripts/ops/horse-option-receipts-scoreboard.mjs',
       // the read-only results report (one EXISTS probe; the receipt text is never selected)
       'scripts/ops/person-vs-horse-results-lib.mjs',
       // the definition of a receipt (comment only)
@@ -212,5 +225,21 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
     const writer = readFileSync(resolve(ROOT, 'server/src/services/HorseHandReceipts.ts'), 'utf8');
     expect(writer).toContain("export const HORSE_HAND_RECEIPTS_TABLE = 'ca_horse_hand_receipts';");
     expect(writer).not.toMatch(/\.delete\(|\.update\(/);
+    // the scoreboard only reads it
+    const board = readFileSync(
+      resolve(ROOT, 'scripts/ops/horse-option-receipts-scoreboard.mjs'),
+      'utf8'
+    );
+    expect(board).not.toMatch(/\b(insert|update|delete)\b[^;]*ca_horse_hand_receipts/i);
+    // and so does the option guard
+    for (const f of [
+      'scripts/ops/horse-option-dormant-lib.mjs',
+      'scripts/ops/horse-option-guard-lib.mjs',
+      'scripts/ops/horse-option-guard-replay.sh',
+      'scripts/ops/horse-option-guard-v2-lib.mjs',
+    ])
+      expect(readFileSync(resolve(ROOT, f), 'utf8')).not.toMatch(
+        /\b(insert|update|delete)\b[^;]*ca_horse_hand_receipts/i
+      );
   });
 });

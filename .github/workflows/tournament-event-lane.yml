@@ -18,6 +18,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - supabase/migrations/20261220185708_bounty_payments_and_rebuy_prompts_let_hands_save.sql
+      - scripts/ci/test-bounty-and-prompt-hand-locks.py
+      - supabase/bootstrap/pokeriq-20261203.sql
       - supabase/migrations/20261118160405_tournament_table_writers_never_wait_on_the_platform_lane.sql
       - supabase/migrations/20261118171613_tournament_and_club_lanes_fence_only_their_own_tables.sql
       - supabase/migrations/20261118191946_a_rebuy_never_pauses_the_tournament.sql
@@ -34,6 +37,7 @@ on:
       - scripts/ci/test-a-rebuy-never-blocks-a-hand-commit-on-the-tournament-row.py
       - scripts/ci/test-remaining-tournament-row-locks-never-block-hands.py
       - scripts/ci/test-hot-path-buffer-budget.py
+      - scripts/ci/test-a-horse-without-a-seat-or-chips-is-never-charged-an-add-on.py
       - tests/hot-path-lock-matrix-exercised-in-ci.law.test.ts
       - .github/workflows/tournament-event-lane.yml
 
@@ -50,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install PostgreSQL 17 from the signed PGDG source only
         uses: ./.github/actions/install-postgres-17
       # Runs as the runner user (non-root).
@@ -58,10 +62,18 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-rebuy-never-pauses-the-tournament.py --output artifacts/tournament-event-lane
+      - name: Bounty payments and rebuy prompts admit hand saves
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-bounty-and-prompt-hand-locks.py
       - name: A rebuy never blocks a hand commit on the tournament row
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-a-rebuy-never-blocks-a-hand-commit-on-the-tournament-row.py
+      - name: A Horse without a seat or the chips is never charged an add-on
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-horse-without-a-seat-or-chips-is-never-charged-an-add-on.py
       - name: Remaining tournament row locks never block hands
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
@@ -72,7 +84,7 @@ jobs:
         run: python3 scripts/ci/test-hot-path-buffer-budget.py
       - name: Retain the evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: tournament-event-lane-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/tournament-event-lane/results.json

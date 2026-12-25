@@ -191,7 +191,7 @@ describe('LAW 2: a tap opens the advert full screen, and the button does the goi
   it('the rotation holds while the popup is up, and the popup is fetched on the tap', () => {
     expect(ROTATOR).toMatch(/if \(openRef\.current\) return;/);
     expect(ROTATOR).toMatch(
-      /const AdInterstitial = lazy\(\(\) => import\('\.\/AdInterstitial'\)\)/
+      /const AdInterstitial = lazyWithRetry\(\(\) => import\('\.\/AdInterstitial'\)\)/
     );
   });
 

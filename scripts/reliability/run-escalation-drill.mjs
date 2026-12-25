@@ -3,16 +3,18 @@
  * RELIABILITY CONTROLLER ESCALATION DRILL (run by hand, never scheduled).
  *
  * One invocation proves, against production, that a critical fault reaching
- * the operational inbox ends as exactly one Messenger DM and one phone push to
- * the owner, and that the incident then resolves through the normal path:
+ * the operational inbox is recorded for agents as one incident and one
+ * escalation row, and is WITHHELD from the owner (no Messenger DM, no push:
+ * the owner hears only money, owner decision 2026-12-10, migration
+ * 20261210073140), and that the incident then resolves through the normal
+ * path:
  *
  *   1. start   public.fn_reliability_drill('start', id) records one synthetic
  *              critical event through public.fn_record_operational_alert,
  *              the intake every producer uses. The controller opens a
  *              reliability_drill incident and queues one escalation.
- *   2. wait    the per-minute reliability-controller-tick delivers it
- *              (fn_send_message_once plus one push_outbox row) and mirrors
- *              the push dispatcher's answer into push_state.
+ *   2. wait    until verify reports the escalation recorded and withheld
+ *              (state suppressed_observe, no message, no push row).
  *   3. resolve always, even after a failure, so a drill never stays escalated
  *              and never earns a reminder: a producer-style resolved row.
  *   4. verify  reads back the incident, the notification (state, message_id,
@@ -90,7 +92,7 @@ function describe(v) {
     `push_outbox_id=${n.push_outbox_id ?? 'none'} push_state=${n.push_state ?? 'none'} push_detail=${n.push_detail ?? 'none'}`,
     `messenger_message_id=${m.id ?? 'none'} conversation_id=${m.conversation_id ?? 'none'} to_owner_conversation=${m.to_owner_conversation ?? false} says_drill=${m.says_drill ?? false}`,
     `escalation_notifications=${v?.escalation_notifications ?? 0} messages_for_request=${v?.messages_for_request ?? 0} push_rows=${v?.push_rows ?? 0}`,
-    `resolved_disposition=${v?.resolved_disposition ?? 'none'} delivered=${v?.delivered ?? false} resolved=${v?.resolved ?? false} notify_mode=${v?.notify_mode ?? 'unknown'}`,
+    `resolved_disposition=${v?.resolved_disposition ?? 'none'} withheld=${v?.withheld ?? false} resolved=${v?.resolved ?? false} expected=${v?.expected_outcome ?? 'unknown'}`,
     'provider_accepted means the push provider accepted the push; it is not proof the phone displayed it.',
   ];
 }
@@ -114,13 +116,13 @@ async function main() {
     for (;;) {
       seen = await rpc('verify');
       const state = seen.notification?.state;
-      if (seen.delivered) break;
+      if (seen.withheld) break;
       if (state === 'failed') {
         failure = 'the escalation failed to send';
         break;
       }
       if (Date.now() >= deadline) {
-        failure = `not delivered within ${DELIVERY_BUDGET_MS / 60_000} minutes (state ${state ?? 'none'}, push_state ${seen.notification?.push_state ?? 'none'})`;
+        failure = `not recorded and withheld within ${DELIVERY_BUDGET_MS / 60_000} minutes (state ${state ?? 'none'}, push_state ${seen.notification?.push_state ?? 'none'})`;
         break;
       }
       await sleep(POLL_MS);

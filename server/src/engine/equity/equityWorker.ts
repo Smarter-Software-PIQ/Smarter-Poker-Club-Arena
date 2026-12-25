@@ -27,7 +27,17 @@ import {
   RANKS,
 } from '../PokerEngine.js';
 import { isOmahaVariant, isShortDeckVariant } from '../VariantRules.js';
-import { scoreHoldem, scoreOmahaHi, scoreOmahaHiPartial, scoreOmahaLow } from '../HorseEval.js';
+import {
+  holdemCardId,
+  packHoldemBoardBits,
+  scoreHoldem,
+  scoreHoldemPlus2Ids,
+  scoreOmahaHi,
+  scoreOmahaHiPartial,
+  scoreOmahaLow,
+  type HoldemBoardBits,
+} from '../HorseEval.js';
+import { lowerDecisionWorkerPriority } from '../horseDecision/workerPriority.js';
 import { SeededRandom, hashSeed } from './SeededRandom.js';
 
 const FULL_DECK: Card[] = [];
@@ -148,19 +158,87 @@ export function computeInsuranceComponentsForHands(
 ): InsuranceEquityComponents[] {
   if (hands.length === 0) return [];
 
+  const numHands = hands.length;
   const isOmaha = isOmahaVariant(variant);
   const useShortDeck = shortDeck || isShortDeckVariant(variant);
+  const fastOmaha = isOmaha && hands.every((h) => h.length >= 4 && h.length <= 6);
+  const fastHoldem = !isOmaha && hands.every((h) => h.length === 2);
   const evalFn: EvalFn = isOmaha
     ? (h, b) => evaluateOmahaHand(h, b)
     : (h, b) => evaluateHand(h, b, useShortDeck);
-  const equities = new Array<number>(hands.length).fill(0);
-  const losses = new Array<number>(hands.length).fill(0);
-  const pushes = new Array<number>(hands.length).fill(0);
+  const equities = new Array<number>(numHands).fill(0);
+  const losses = new Array<number>(numHands).fill(0);
+  const pushes = new Array<number>(numHands).fill(0);
   let runoutCount = 0;
 
+  const scores = new Float64Array(numHands);
+  const fullBoard: Card[] = board.length >= 5 ? board.slice(0, 5) : new Array<Card>(5);
+  for (let i = 0; i < Math.min(board.length, 5); i++) fullBoard[i] = board[i];
+  const handId0 = fastHoldem ? new Int32Array(numHands) : null;
+  const handId1 = fastHoldem ? new Int32Array(numHands) : null;
+  if (fastHoldem && handId0 && handId1) {
+    for (let i = 0; i < numHands; i++) {
+      handId0[i] = holdemCardId(hands[i][0]);
+      handId1[i] = holdemCardId(hands[i][1]);
+    }
+  }
+  const boardIds = fastHoldem ? new Int32Array(5) : null;
+  if (fastHoldem && boardIds) {
+    for (let i = 0; i < Math.min(board.length, 5); i++) boardIds[i] = holdemCardId(board[i]);
+  }
+  const boardBits: HoldemBoardBits | null = fastHoldem
+    ? packHoldemBoardBits(boardIds!, Math.min(board.length, 5))
+    : null;
+
+  const scoreNumeric = (): void => {
+    let best = -Infinity;
+    let wCount = 0;
+    for (let i = 0; i < numHands; i++) {
+      const s = scores[i];
+      if (s > best) {
+        best = s;
+        wCount = 1;
+      } else if (s === best) {
+        wCount += 1;
+      }
+    }
+    const share = 1 / wCount;
+    for (let i = 0; i < numHands; i++) {
+      if (scores[i] < best) losses[i] += 1;
+      else {
+        equities[i] += share;
+        if (wCount > 1) pushes[i] += 1;
+      }
+    }
+    runoutCount += 1;
+  };
+
   const score = (runout: Card[]): void => {
-    const fullBoard = board.length >= 5 ? board : board.concat(runout);
-    const evaluations = hands.map((hand) => evalFn(hand, fullBoard));
+    if (board.length < 5) {
+      for (let k = 0; k < runout.length; k++) fullBoard[board.length + k] = runout[k];
+    }
+    if (fastHoldem && boardIds && boardBits && handId0 && handId1) {
+      if (board.length < 5) {
+        for (let k = 0; k < runout.length; k++) {
+          boardIds[board.length + k] = holdemCardId(runout[k]);
+        }
+      }
+      packHoldemBoardBits(boardIds, 5, boardBits);
+      for (let i = 0; i < numHands; i++) {
+        scores[i] = scoreHoldemPlus2Ids(boardBits, handId0[i], handId1[i], useShortDeck);
+      }
+      scoreNumeric();
+      return;
+    }
+    if (fastOmaha) {
+      for (let i = 0; i < numHands; i++) {
+        scores[i] = scoreOmahaHi(hands[i], fullBoard);
+      }
+      scoreNumeric();
+      return;
+    }
+    const evalBoard = board.length >= 5 ? board : board.concat(runout);
+    const evaluations = hands.map((hand) => evalFn(hand, evalBoard));
     let winners = [0];
     for (let i = 1; i < evaluations.length; i++) {
       const comparison = compareHands(evaluations[i], evaluations[winners[0]]);
@@ -169,7 +247,7 @@ export function computeInsuranceComponentsForHands(
     }
     const winnerSet = new Set(winners);
     const share = 1 / winners.length;
-    for (let i = 0; i < hands.length; i++) {
+    for (let i = 0; i < numHands; i++) {
       if (!winnerSet.has(i)) losses[i] += 1;
       else {
         equities[i] += share;
@@ -259,7 +337,8 @@ function exactDisplayEquity(
   const remaining = base.filter((c) => !used.has(cardKey(c)));
   const need = 5 - board.length;
   if (remaining.length < need) throw new Error('Not enough cards for exact equity');
-  const totals = hands.map(() => 0);
+  const numHands = hands.length;
+  const totals = new Float64Array(numHands);
   let count = 0;
   // Preflop Omaha has over a million boards but only ~13k board triples.
   // Cache each triple's exactly-two-hole score once; each full board is the
@@ -268,20 +347,29 @@ function exactDisplayEquity(
   const tripleHigh: Float64Array[] = [];
   const tripleLow: Float64Array[] = [];
   if (opts.omaha && need === 5) {
-    for (const hand of hands) {
-      const high = new Float64Array(width ** 3);
-      const low = opts.hiLo ? new Float64Array(width ** 3).fill(Infinity) : null;
-      for (let a = 0; a < width - 2; a++)
-        for (let b = a + 1; b < width - 1; b++)
+    const triple: Card[] = [remaining[0], remaining[1], remaining[2]];
+    const w2 = width * width;
+    for (let h = 0; h < numHands; h++) {
+      const hand = hands[h];
+      const high = new Float64Array(width * w2);
+      const low = opts.hiLo ? new Float64Array(width * w2).fill(Infinity) : null;
+      for (let a = 0; a < width - 2; a++) {
+        triple[0] = remaining[a];
+        const aW2 = a * w2;
+        for (let b = a + 1; b < width - 1; b++) {
+          triple[1] = remaining[b];
+          const ab = aW2 + b * width;
           for (let c = b + 1; c < width; c++) {
-            const triple = [remaining[a], remaining[b], remaining[c]];
-            const key = (a * width + b) * width + c;
+            triple[2] = remaining[c];
+            const key = ab + c;
             high[key] = scoreOmahaHiPartial(hand, triple);
             if (low) {
               const result = evaluateOmahaLowHand(hand, triple);
               if (result) low[key] = result.kickers.reduce((value, rank) => value * 16 + rank, 0);
             }
           }
+        }
+      }
       tripleHigh.push(high);
       if (low) tripleLow.push(low);
     }
@@ -295,65 +383,373 @@ function exactDisplayEquity(
         p.amount <= 0 ||
         !p.eligible.length ||
         new Set(p.eligible).size !== p.eligible.length ||
-        p.eligible.some((i) => !Number.isInteger(i) || i < 0 || i >= hands.length)
+        p.eligible.some((i) => !Number.isInteger(i) || i < 0 || i >= numHands)
     )
   ) {
     throw new Error('Invalid exact equity pot eligibility');
   }
-  // Each percentage is equity in the pots THIS player can win, matching the
-  // existing EV consumer's maxWinnable denominator. Different eligibility sets
-  // need not sum to 100% across players.
+  // Each percentage is equity in the pots THIS player can win; the EV consumer
+  // multiplies it by those same pots (handFacts eligiblePotTotal). Different
+  // eligibility sets need not sum to 100% across players.
   const eligibleTotals = hands.map((_, i) =>
     pots.reduce((sum, p) => sum + (p.eligible.includes(i) ? p.amount : 0), 0)
   );
   if (eligibleTotals.some((total) => total <= 0))
     throw new Error('Player has no eligible equity pot');
-  const scoreShares = (high: number[], low: number[]): void => {
-    for (const pot of pots) {
-      const bestHigh = Math.max(...pot.eligible.map((i) => high[i]));
-      const highWinners = pot.eligible.filter((i) => high[i] === bestHigh);
-      const bestLow = low.length ? Math.min(...pot.eligible.map((i) => low[i])) : Infinity;
-      const lowWinners = Number.isFinite(bestLow)
-        ? pot.eligible.filter((i) => low[i] === bestLow)
-        : [];
-      for (const i of highWinners)
-        totals[i] +=
-          ((pot.amount / eligibleTotals[i]) * (lowWinners.length ? 0.5 : 1)) / highWinners.length;
-      for (const i of lowWinners)
-        totals[i] += ((pot.amount / eligibleTotals[i]) * 0.5) / lowWinners.length;
+
+  // Pre-allocate all per-board scratch buffers outside the hot loop so 1M+ board
+  // exact enumerations perform zero heap allocations and never stall V8 GC or
+  // exceed the 2,500 ms equity worker timeout (2026-12-14).
+  const numPots = pots.length;
+  const potEligible: Int32Array[] = pots.map((p) => Int32Array.from(p.eligible));
+  const potWeights: Float64Array[] = pots.map((p) =>
+    Float64Array.from(p.eligible, (i) => p.amount / eligibleTotals[i])
+  );
+  const highBuf = new Float64Array(numHands);
+  const lowBuf = opts.hiLo ? new Float64Array(numHands) : null;
+  const highWinnersBuf = new Int32Array(numHands);
+  const lowWinnersBuf = opts.hiLo ? new Int32Array(numHands) : null;
+
+  const scoreSharesHiOnly = (): void => {
+    for (let p = 0; p < numPots; p++) {
+      const elig = potEligible[p];
+      const weights = potWeights[p];
+      const eLen = elig.length;
+      let bestHigh = -Infinity;
+      let hwCount = 0;
+      for (let j = 0; j < eLen; j++) {
+        const h = highBuf[elig[j]];
+        if (h > bestHigh) {
+          bestHigh = h;
+          highWinnersBuf[0] = j;
+          hwCount = 1;
+        } else if (h === bestHigh) {
+          highWinnersBuf[hwCount++] = j;
+        }
+      }
+      for (let k = 0; k < hwCount; k++) {
+        const j = highWinnersBuf[k];
+        totals[elig[j]] += weights[j] / hwCount;
+      }
     }
     count++;
   };
+
+  const scoreSharesHiLo = (): void => {
+    const low = lowBuf!;
+    const lwBuf = lowWinnersBuf!;
+    for (let p = 0; p < numPots; p++) {
+      const elig = potEligible[p];
+      const weights = potWeights[p];
+      const eLen = elig.length;
+      let bestHigh = -Infinity;
+      let hwCount = 0;
+      let bestLow = Infinity;
+      let lwCount = 0;
+      for (let j = 0; j < eLen; j++) {
+        const idx = elig[j];
+        const h = highBuf[idx];
+        if (h > bestHigh) {
+          bestHigh = h;
+          highWinnersBuf[0] = j;
+          hwCount = 1;
+        } else if (h === bestHigh) {
+          highWinnersBuf[hwCount++] = j;
+        }
+        const l = low[idx];
+        if (l < bestLow) {
+          bestLow = l;
+          lwBuf[0] = j;
+          lwCount = 1;
+        } else if (l === bestLow && l < Infinity) {
+          lwBuf[lwCount++] = j;
+        }
+      }
+      const hasLow = lwCount > 0;
+      for (let k = 0; k < hwCount; k++) {
+        const j = highWinnersBuf[k];
+        totals[elig[j]] += (weights[j] * (hasLow ? 0.5 : 1)) / hwCount;
+      }
+      if (hasLow) {
+        for (let k = 0; k < lwCount; k++) {
+          const j = lwBuf[k];
+          totals[elig[j]] += (weights[j] * 0.5) / lwCount;
+        }
+      }
+    }
+    count++;
+  };
+
+  const finishTotals = (): number[] => {
+    const out = new Array<number>(numHands);
+    for (let i = 0; i < numHands; i++) out[i] = Math.min(1, Math.max(0, totals[i] / count));
+    return out;
+  };
+
   if (tripleHigh.length) {
-    visitCombinations(
-      remaining.map((_, i) => i),
-      5,
-      (indices) => {
-        const high = hands.map(() => 0);
-        const low = opts.hiLo ? hands.map(() => Infinity) : [];
-        for (let a = 0; a < 3; a++)
-          for (let b = a + 1; b < 4; b++)
-            for (let c = b + 1; c < 5; c++) {
-              const key = (indices[a] * width + indices[b]) * width + indices[c];
-              for (let i = 0; i < hands.length; i++) {
-                high[i] = Math.max(high[i], tripleHigh[i][key]);
-                if (opts.hiLo) low[i] = Math.min(low[i], tripleLow[i][key]);
+    const w = width;
+    const w2 = w * w;
+    const high4Buf = new Float64Array(numHands);
+    if (!opts.hiLo) {
+      for (let a = 0; a < w - 4; a++) {
+        const aW2 = a * w2;
+        for (let b = a + 1; b < w - 3; b++) {
+          const ab = aW2 + b * w;
+          const bW2 = b * w2;
+          for (let c = b + 1; c < w - 2; c++) {
+            const abc = ab + c;
+            const ac = aW2 + c * w;
+            const bc = bW2 + c * w;
+            const cW2 = c * w2;
+            for (let d = c + 1; d < w - 1; d++) {
+              const abd = ab + d;
+              const acd = ac + d;
+              const bcd = bc + d;
+              const ad = aW2 + d * w;
+              const bd = bW2 + d * w;
+              const cd = cW2 + d * w;
+              // Hoist the 4 e-independent triples out of the innermost loop.
+              for (let i = 0; i < numHands; i++) {
+                const th = tripleHigh[i];
+                let h = th[abc];
+                let v = th[abd];
+                if (v > h) h = v;
+                v = th[acd];
+                if (v > h) h = v;
+                v = th[bcd];
+                if (v > h) h = v;
+                high4Buf[i] = h;
+              }
+              for (let e = d + 1; e < w; e++) {
+                const abe = ab + e;
+                const ace = ac + e;
+                const ade = ad + e;
+                const bce = bc + e;
+                const bde = bd + e;
+                const cde = cd + e;
+                for (let i = 0; i < numHands; i++) {
+                  const th = tripleHigh[i];
+                  let h = high4Buf[i];
+                  let v = th[abe];
+                  if (v > h) h = v;
+                  v = th[ace];
+                  if (v > h) h = v;
+                  v = th[ade];
+                  if (v > h) h = v;
+                  v = th[bce];
+                  if (v > h) h = v;
+                  v = th[bde];
+                  if (v > h) h = v;
+                  v = th[cde];
+                  if (v > h) h = v;
+                  highBuf[i] = h;
+                }
+                scoreSharesHiOnly();
               }
             }
-        scoreShares(high, low);
+          }
+        }
       }
-    );
-    return totals.map((total) => Math.min(1, Math.max(0, total / count)));
+    } else {
+      const low4Buf = new Float64Array(numHands);
+      const lowOut = lowBuf!;
+      for (let a = 0; a < w - 4; a++) {
+        const aW2 = a * w2;
+        for (let b = a + 1; b < w - 3; b++) {
+          const ab = aW2 + b * w;
+          const bW2 = b * w2;
+          for (let c = b + 1; c < w - 2; c++) {
+            const abc = ab + c;
+            const ac = aW2 + c * w;
+            const bc = bW2 + c * w;
+            const cW2 = c * w2;
+            for (let d = c + 1; d < w - 1; d++) {
+              const abd = ab + d;
+              const acd = ac + d;
+              const bcd = bc + d;
+              const ad = aW2 + d * w;
+              const bd = bW2 + d * w;
+              const cd = cW2 + d * w;
+              for (let i = 0; i < numHands; i++) {
+                const th = tripleHigh[i];
+                let h = th[abc];
+                let v = th[abd];
+                if (v > h) h = v;
+                v = th[acd];
+                if (v > h) h = v;
+                v = th[bcd];
+                if (v > h) h = v;
+                high4Buf[i] = h;
+                const tl = tripleLow[i];
+                let l = tl[abc];
+                let lv = tl[abd];
+                if (lv < l) l = lv;
+                lv = tl[acd];
+                if (lv < l) l = lv;
+                lv = tl[bcd];
+                if (lv < l) l = lv;
+                low4Buf[i] = l;
+              }
+              for (let e = d + 1; e < w; e++) {
+                const abe = ab + e;
+                const ace = ac + e;
+                const ade = ad + e;
+                const bce = bc + e;
+                const bde = bd + e;
+                const cde = cd + e;
+                for (let i = 0; i < numHands; i++) {
+                  const th = tripleHigh[i];
+                  let h = high4Buf[i];
+                  let v = th[abe];
+                  if (v > h) h = v;
+                  v = th[ace];
+                  if (v > h) h = v;
+                  v = th[ade];
+                  if (v > h) h = v;
+                  v = th[bce];
+                  if (v > h) h = v;
+                  v = th[bde];
+                  if (v > h) h = v;
+                  v = th[cde];
+                  if (v > h) h = v;
+                  highBuf[i] = h;
+                  const tl = tripleLow[i];
+                  let l = low4Buf[i];
+                  let lv = tl[abe];
+                  if (lv < l) l = lv;
+                  lv = tl[ace];
+                  if (lv < l) l = lv;
+                  lv = tl[ade];
+                  if (lv < l) l = lv;
+                  lv = tl[bce];
+                  if (lv < l) l = lv;
+                  lv = tl[bde];
+                  if (lv < l) l = lv;
+                  lv = tl[cde];
+                  if (lv < l) l = lv;
+                  lowOut[i] = l;
+                }
+                scoreSharesHiLo();
+              }
+            }
+          }
+        }
+      }
+    }
+    return finishTotals();
   }
-  visitCombinations(remaining, need, (runout) => {
-    const full = board.concat(runout);
-    const high = hands.map((h) =>
-      opts.omaha ? scoreOmahaHi(h, full) : scoreHoldem(h.concat(full), 7, !!opts.shortDeck)
-    );
-    const low = opts.hiLo ? hands.map((h) => scoreOmahaLow(h, full)) : [];
-    scoreShares(high, low);
-  });
-  return totals.map((total) => Math.min(1, Math.max(0, total / count)));
+
+  if (!opts.omaha) {
+    const shortDeck = !!opts.shortDeck;
+    const handId0 = new Int32Array(numHands);
+    const handId1 = new Int32Array(numHands);
+    for (let i = 0; i < numHands; i++) {
+      handId0[i] = holdemCardId(hands[i][0]);
+      handId1[i] = holdemCardId(hands[i][1]);
+    }
+    const remIds = Int32Array.from(remaining, holdemCardId);
+    const boardIds = new Int32Array(5);
+    for (let i = 0; i < board.length; i++) boardIds[i] = holdemCardId(board[i]);
+    const boardBits = packHoldemBoardBits(boardIds, board.length);
+
+    const scoreHoldemBoard = (): void => {
+      for (let i = 0; i < numHands; i++) {
+        highBuf[i] = scoreHoldemPlus2Ids(boardBits, handId0[i], handId1[i], shortDeck);
+      }
+      scoreSharesHiOnly();
+    };
+
+    if (need === 0) {
+      scoreHoldemBoard();
+    } else if (need === 1) {
+      for (let a = 0; a < width; a++) {
+        boardIds[4] = remIds[a];
+        packHoldemBoardBits(boardIds, 5, boardBits);
+        scoreHoldemBoard();
+      }
+    } else if (need === 2) {
+      for (let a = 0; a < width - 1; a++) {
+        boardIds[3] = remIds[a];
+        for (let b = a + 1; b < width; b++) {
+          boardIds[4] = remIds[b];
+          packHoldemBoardBits(boardIds, 5, boardBits);
+          scoreHoldemBoard();
+        }
+      }
+    } else {
+      // Preflop Hold'em / Short Deck (need === 5): pack the 4-card prefix once
+      // outside the innermost loop and fold in only the 5th board card per board.
+      const bits4 = packHoldemBoardBits(boardIds, 0);
+      for (let a = 0; a < width - 4; a++) {
+        boardIds[0] = remIds[a];
+        for (let b = a + 1; b < width - 3; b++) {
+          boardIds[1] = remIds[b];
+          for (let c = b + 1; c < width - 2; c++) {
+            boardIds[2] = remIds[c];
+            for (let d = c + 1; d < width - 1; d++) {
+              boardIds[3] = remIds[d];
+              packHoldemBoardBits(boardIds, 4, bits4);
+              for (let e = d + 1; e < width; e++) {
+                const id = remIds[e];
+                const bit = 1 << ((id >> 2) + 2);
+                const s = id & 3;
+                boardBits.once = bits4.once | bit;
+                boardBits.twice = bits4.twice | (bits4.once & bit);
+                boardBits.thrice = bits4.thrice | (bits4.twice & bit);
+                boardBits.four = bits4.four | (bits4.thrice & bit);
+                boardBits.sm0 = s === 0 ? bits4.sm0 | bit : bits4.sm0;
+                boardBits.sm1 = s === 1 ? bits4.sm1 | bit : bits4.sm1;
+                boardBits.sm2 = s === 2 ? bits4.sm2 | bit : bits4.sm2;
+                boardBits.sm3 = s === 3 ? bits4.sm3 | bit : bits4.sm3;
+                boardBits.sc0 = s === 0 ? bits4.sc0 + 1 : bits4.sc0;
+                boardBits.sc1 = s === 1 ? bits4.sc1 + 1 : bits4.sc1;
+                boardBits.sc2 = s === 2 ? bits4.sc2 + 1 : bits4.sc2;
+                boardBits.sc3 = s === 3 ? bits4.sc3 + 1 : bits4.sc3;
+                boardBits.count = 5;
+                scoreHoldemBoard();
+              }
+            }
+          }
+        }
+      }
+    }
+    return finishTotals();
+  }
+
+  // Postflop Omaha (need is 0, 1, or 2): reuse one 5-card board buffer across
+  // all runouts with zero per-board allocations.
+  const fullBoard: Card[] = new Array<Card>(5);
+  for (let i = 0; i < board.length; i++) fullBoard[i] = board[i];
+  const scoreOmahaBoard = (): void => {
+    for (let i = 0; i < numHands; i++) {
+      highBuf[i] = scoreOmahaHi(hands[i], fullBoard);
+    }
+    if (lowBuf) {
+      for (let i = 0; i < numHands; i++) {
+        lowBuf[i] = scoreOmahaLow(hands[i], fullBoard);
+      }
+      scoreSharesHiLo();
+    } else {
+      scoreSharesHiOnly();
+    }
+  };
+  if (need === 0) {
+    scoreOmahaBoard();
+  } else if (need === 1) {
+    for (let a = 0; a < width; a++) {
+      fullBoard[4] = remaining[a];
+      scoreOmahaBoard();
+    }
+  } else {
+    for (let a = 0; a < width - 1; a++) {
+      fullBoard[3] = remaining[a];
+      for (let b = a + 1; b < width; b++) {
+        fullBoard[4] = remaining[b];
+        scoreOmahaBoard();
+      }
+    }
+  }
+  return finishTotals();
 }
 
 /**
@@ -426,6 +822,11 @@ export function computeEquity(
 // ── worker_threads entrypoint (skipped on the main thread) ──────────────────────
 if (!isMainThread && parentPort) {
   const port = parentPort;
+  // Equity display & insurance worker threads are CPU-heavy and run best-effort
+  // behind bounded timeouts; lower their Linux thread priority (nice 10) so the
+  // authoritative main event loop never loses CPU to 6 equity threads during
+  // Prime Time all-in bursts (2026-12-14).
+  lowerDecisionWorkerPriority();
   const memory = () => sampleIsolateMemory(workerData?.equityMemoryIndex ?? 0);
   port.postMessage({ type: 'READY', memory: memory() });
   port.on('message', (msg: any) => {

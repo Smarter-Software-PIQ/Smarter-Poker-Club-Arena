@@ -1,3 +1,4 @@
+import { warmOpponentRecordPlayers } from '../services/OpponentHudStore.js';
 import type { LightningObserverProjection } from './LightningObserverProjection.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -24,6 +25,7 @@ import type { LightningObserverProjection } from './LightningObserverProjection.
  */
 import { supabase } from '../services/supabase/client.js';
 import { lightningBlindOffPlayers } from '../services/supabase/cashSessions.js';
+import { lightningUnstampedPoolSessions } from '../services/supabase/lightningAnchor.js';
 import type { TableConnectionAccess } from '../services/TableConnectionAccess.js';
 import {
   LightningPresence,
@@ -31,9 +33,13 @@ import {
   type PresenceSource,
   type PresenceTableReport,
 } from './LightningPresence.js';
-import type { LightningPresenceReport } from './LightningPresenceReporter.js';
+import type {
+  LightningPresenceReport,
+  LightningPresenceReportOutcome,
+} from './LightningPresenceReporter.js';
 import { isUuid } from './LightningRpc.js';
 import { LightningSeatProxy } from './LightningSeatProxy.js';
+import { LightningAnchorOnlyClock } from './LightningAnchorOnlyClock.js';
 import {
   LightningHandHost,
   LightningTimeBankLedger,
@@ -43,10 +49,15 @@ import {
   type LightningLease,
 } from './LightningHandHost.js';
 import { lightningPoolVpipJudge, type LightningPoolVpipJudge } from './LightningPoolVpipJudge.js';
+import { lightningConsecutiveTimeouts } from './LightningConsecutiveTimeouts.js';
 import type { LightningHandBackend } from './LightningHandBackend.js';
 import type { LightningAutoRebuyReport } from './LightningAutoRebuy.js';
 import type { LightningConfig } from './LightningConfig.js';
 import { lightningMetrics, type LightningMetrics } from './LightningMetrics.js';
+import {
+  findCollusionConflicts,
+  type LightningSeatIdentityMeta,
+} from './LightningCollusionConstraint.js';
 
 interface RoomInfo {
   userId: string;
@@ -54,6 +65,9 @@ interface RoomInfo {
   sockets: number;
   /** The device class the room's latest socket reported (Lightning Phase 8). */
   platform?: LightningDevicePlatform | null;
+  /** Transport public IP & device fingerprint for live player-agnostic collusion audit (cleared on last disconnect). */
+  clientIp?: string | null;
+  deviceFingerprint?: string | null;
   /**
    * The room owner's own client claimed the seat in this socket session (a
    * RENDER_ACK, an action, a pre-action or a time bank request through the
@@ -66,6 +80,40 @@ interface RoomInfo {
    * from a later session is a resume, not a render (2026-10-23).
    */
   socketSession?: number;
+  /**
+   * True when the room's single live socket sent an explicit `POST /away`
+   * beacon (`pagehide` / tab hidden) and has not yet resumed (`RESYNC`,
+   * `RENDER_ACK`, client action/claim, or a new socket `connect`). Keeps RAM
+   * presence symmetric with DB `disconnected_at` without relying on passive
+   * background `PONG`.
+   */
+  away?: boolean;
+  /**
+   * Monotonic per-room presence/resume epoch incremented on `connect()`,
+   * `disconnect()` (when the last socket closes), `renderAck()`,
+   * `noteClientClaim()`, and `notifyRoomResumed()`. Fences async
+   * `notifyRoomAway()` across `await this.roomOwner(roomId)` so a slow lookup
+   * resolving after resume/reconnect never re-stamps `away` / `disconnected`.
+   */
+  awayGen?: number;
+  /**
+   * Latest client visibility sequence number confirmed on foreground resume
+   * (`RESYNC`). Any `POST /away` with `visibilitySeq <= lastResumeSeq` is
+   * rejected as stale even if HTTP auth delayed it behind the WS `RESYNC`.
+   */
+  lastResumeSeq?: number;
+  /**
+   * Latest client visibility sequence accepted on `POST /away`. Prevents an
+   * out-of-order delayed `RESYNC` with an older sequence from clearing a newer
+   * away transition.
+   */
+  lastAwaySeq?: number;
+  /**
+   * Server epoch ms of the latest foreground resume (`notifyRoomResumed` /
+   * `connect`). Any `POST /away` received before this timestamp
+   * (`requestReceivedAtMs < lastResumedAtMs`) is rejected as stale.
+   */
+  lastResumedAtMs?: number;
 }
 
 /**
@@ -134,14 +182,29 @@ export interface LightningRegistryDeps {
    * a heartbeating horse at 20:08:17). The same rule as matching and the boot
    * pass: connected anywhere wins, unknown is never proof of presence. Null
    * (the default) keeps the room as the only witness.
+   *
+   * BOUNDED SINCE 2026-12-18: an anchor socket that is NOT the device playing
+   * the Lightning seat (a person's anchor-table socket) keeps the reaper's
+   * clock off only for the anchor-only grace (LightningAnchorOnlyClock); after
+   * that the player is reported disconnected like any other absence.
    */
   anchorPresence?: PresenceSource | null;
+  /**
+   * The anchor-only grace clock (one is made when absent; tests inject one
+   * with their own grace and clock). In memory, per process, never persisted.
+   */
+  anchorOnlyClock?: LightningAnchorOnlyClock;
   /** Engine clock (injected for tests). */
   now?: () => number;
   /** LIGHTNING PHASE 12: where hand_to_first_render goes (the process metrics otherwise). */
   metrics?: LightningMetrics;
   /** Lightning pool VPIP judge whose session sample is cleared when an ended room closes. */
   vpipJudge?: Pick<LightningPoolVpipJudge, 'resetSession'>;
+  /**
+   * Cluster-scoped reader for open unstamped pool sessions (defaults to
+   * `lightningUnstampedPoolSessions`). Injected for unit tests.
+   */
+  readUnstampedSessions?: (clusterId: string, playerIds?: string[]) => Promise<Map<string, string>>;
 }
 
 /** LIGHTNING PHASE 12: a first hand frame waiting for its room's RENDER_ACK. */
@@ -164,6 +227,10 @@ export type LightningRenderResume = 'before_subscribe' | 'resubscribed' | 'hidde
 export const LIGHTNING_RENDER_ACK_TTL_MS = 60_000;
 /** Most first frames awaiting an ack at once (one per room; memory bound). */
 export const LIGHTNING_RENDER_PENDING_MAX = 20_000;
+/** Coalescing window for cluster-wide unstamped pool session reads (matches anchor sweep cadence). */
+export const LIGHTNING_UNSTAMPED_COALESCE_TTL_MS = 15_000;
+/** Bounded memory TTL for player IDs confirmed stamped disconnected by `fn_lightning_presence_report`. */
+export const LIGHTNING_STAMPED_REMEMBER_TTL_MS = 60_000;
 
 /** The close reason of a room whose player left (or was cashed out of) the pool. */
 export const LIGHTNING_SESSION_ENDED_REASON = 'Your Lightning Session Has Ended';
@@ -225,6 +292,8 @@ export class LightningRegistry {
     roomId: string
   ) => Promise<{ playerId: string; clusterId: string } | null>;
   private closeRoom: ((roomId: string, reason: string) => void) | null;
+  private pruneRoomSink: ((roomId: string) => void) | null = null;
+  private timeBankEvictor: ((clusterId: string, userId: string) => void) | null = null;
   private readonly presenceReport: LightningPresenceReport | null;
   private readonly anchorPresence: LightningPresence | null;
   private sweeping: Promise<number> | null = null;
@@ -241,6 +310,26 @@ export class LightningRegistry {
   /** LIGHTNING PHASE 13: Cluster -> what its rooms are told about its hold. */
   private readonly clusterStatuses = new Map<string, 'ending' | 'paused'>();
   private readonly vpipJudge: Pick<LightningPoolVpipJudge, 'resetSession'>;
+  /**
+   * Cluster-scoped players confirmed stamped `disconnected_at` by
+   * `fn_lightning_presence_report` (clusterId -> playerId -> stampedAtMs).
+   * Cleared immediately on reconnect, room re-entry, session close, or new
+   * disconnect transition, and bounded by LIGHTNING_STAMPED_REMEMBER_TTL_MS.
+   */
+  private readonly stampedDisconnected = new Map<string, Map<string, number>>();
+  /** Cluster-scoped in-flight dedupe & bounded TTL cache for unstamped pool session reads. */
+  private readonly unstampedInFlight = new Map<string, Promise<Map<string, string>>>();
+  private readonly unstampedCache = new Map<
+    string,
+    { atMs: number; sessions: Map<string, string> }
+  >();
+  private readonly unstampedInvalidationGen = new Map<string, number>();
+  private readonly readUnstampedSessions: (
+    clusterId: string,
+    playerIds?: string[]
+  ) => Promise<Map<string, string>>;
+  /** How long each player has been connected only at their anchor (2026-12-18). */
+  private readonly anchorOnlyClock: LightningAnchorOnlyClock;
 
   constructor(deps: LightningRegistryDeps = {}) {
     this.viewAccess = deps.viewAccess ?? lightningHandViewAccess;
@@ -252,6 +341,10 @@ export class LightningRegistry {
     this.clock = deps.now ?? Date.now;
     this.metrics = deps.metrics ?? lightningMetrics;
     this.vpipJudge = deps.vpipJudge ?? lightningPoolVpipJudge;
+    this.readUnstampedSessions = deps.readUnstampedSessions ?? lightningUnstampedPoolSessions;
+    this.anchorOnlyClock =
+      deps.anchorOnlyClock ?? new LightningAnchorOnlyClock(undefined, () => this.clock());
+    this.presenceReport?.setOnReported?.((outcome) => this.notePresenceReportOutcome(outcome));
   }
 
   /**
@@ -369,6 +462,16 @@ export class LightningRegistry {
     this.closeRoom = close;
   }
 
+  /** Boot wiring: reclaim TableStateHub state when a Lightning room is pruned/closed. */
+  setRoomPruner(prune: ((roomId: string) => void) | null): void {
+    this.pruneRoomSink = prune;
+  }
+
+  /** Boot wiring: evict a player's per-cluster time bank entry once their pool session ends. */
+  setTimeBankEvictor(evict: ((clusterId: string, userId: string) => void) | null): void {
+    this.timeBankEvictor = evict;
+  }
+
   // ─── HOSTS ──────────────────────────────────────────────────────────────
 
   register(host: LightningHandHost): void {
@@ -380,6 +483,7 @@ export class LightningRegistry {
       const info = this.rooms.get(room);
       if (info) info.clusterId = info.clusterId ?? host.clusterId;
       else this.rooms.set(room, { userId: playerId, clusterId: host.clusterId, sockets: 0 });
+      this.clearStampedPlayer(host.clusterId, playerId);
     }
   }
 
@@ -491,23 +595,47 @@ export class LightningRegistry {
       }
       if (!this.rooms.has(roomId)) this.rooms.set(roomId, { userId, clusterId, sockets: 0 });
     }
+    this.clearStampedPlayer(this.rooms.get(roomId)?.clusterId ?? null, userId);
+    // THE ONE OPPONENT RECORD (opponentRecordIsOnePerPlayer): his record loads when he enters the pool, before his
+    // first Lightning hand is formed (nothing while the option is off).
+    warmOpponentRecordPlayers([userId], 'lightning');
     // Its own pool session: a seated player's view, of their own room.
     return { allowed: true, reason: 'seated', clubId: null, banned: false, ipRestricted: false };
   }
 
-  connect(roomId: string, userId: string, platform: LightningDevicePlatform | null = null): void {
+  connect(
+    roomId: string,
+    userId: string,
+    platform: LightningDevicePlatform | null = null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
+  ): void {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const controlledBefore = this.isClientControlling(userId, roomId);
+    const wasAway = info.away === true;
+    info.awayGen = (info.awayGen ?? 0) + 1;
+    info.lastResumedAtMs = Math.max(info.lastResumedAtMs ?? 0, this.clock());
+    info.away = false;
     info.sockets++;
-    if (info.sockets === 1) info.socketSession = (info.socketSession ?? 0) + 1;
+    if (info.sockets === 1) {
+      info.socketSession = (info.socketSession ?? 0) + 1;
+      // Reset per-tab visibility sequence watermarks for the fresh socket
+      // session (page reload / tab reopen starts a new client seq at 1), while
+      // keeping monotonic lastResumedAtMs to fence pre-reload HTTP POST /away.
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (platform) info.platform = platform;
+    if (meta?.clientIp !== undefined) info.clientIp = meta.clientIp;
+    if (meta?.deviceFingerprint !== undefined) info.deviceFingerprint = meta.deviceFingerprint;
     this.hostByRoom.get(roomId)?.notePresence(userId, true);
     if (!controlledBefore && this.isClientControlling(userId, roomId))
       this.hostByRoom.get(roomId)?.noteClientControl(userId);
-    // FIRST socket back: a transition, told once (Lightning Phase 9). A second
-    // socket in the same room changes nothing the database should hear.
-    if (info.sockets === 1 && info.clusterId) {
+    // FIRST socket back (or returning from explicit `POST /away`): a transition,
+    // told once (Lightning Phase 9). A second non-away socket in the same room
+    // changes nothing the database should hear.
+    if ((info.sockets === 1 || wasAway) && info.clusterId) {
+      this.clearStampedPlayer(info.clusterId, userId);
       this.reportPresence('reconnected', info.clusterId, userId);
       // LIGHTNING PHASE 12: a player arrived in the pool - admission wake.
       try {
@@ -515,7 +643,8 @@ export class LightningRegistry {
       } catch {
         /* a listener must never take the registry down */
       }
-    } else if (info.sockets === 1 && !info.clusterId) {
+    } else if ((info.sockets === 1 || wasAway) && !info.clusterId) {
+      this.clearStampedPlayer(null, userId);
       this.learnRoomCluster(roomId, info);
     }
   }
@@ -544,7 +673,8 @@ export class LightningRegistry {
           return;
         if (!o || o.playerId !== info.userId || !isUuid(o.clusterId)) return;
         info.clusterId = o.clusterId;
-        if (info.sockets === 0) return;
+        if (info.sockets === 0 || info.away === true) return;
+        this.clearStampedPlayer(o.clusterId, info.userId);
         this.reportPresence('reconnected', o.clusterId, info.userId);
         try {
           this.arrivalListener?.(o.clusterId);
@@ -555,22 +685,34 @@ export class LightningRegistry {
       .catch(() => undefined /* still unknown: the next socket session asks again */);
   }
 
-  disconnect(roomId: string, userId: string): void {
+  disconnect(roomId: string, userId: string, opts?: { lastSocket?: boolean }): void {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const had = info.sockets;
-    info.sockets = Math.max(0, info.sockets - 1);
+    info.sockets = opts?.lastSocket === true ? 0 : Math.max(0, info.sockets - 1);
+    if (had > 0) {
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (info.sockets === 0) {
       const wasControlling = info.clientClaimed === true && had > 0;
+      info.awayGen = (info.awayGen ?? 0) + 1;
+      info.away = false;
       info.clientClaimed = false;
+      info.clientIp = null;
+      info.deviceFingerprint = null;
+      info.platform = null;
       this.hostByRoom.get(roomId)?.notePresence(userId, false);
       // After the ordinary disconnect handling: a horse seat its own client
       // was driving goes back to the brain.
       if (wasControlling) this.hostByRoom.get(roomId)?.noteClientReleased(userId);
       // LAST socket gone: the transition the DB reaper's clock starts on -
       // unless an anchor engine still has the player connected.
-      if (had > 0 && info.clusterId && !this.connectedAtAnchor(info.clusterId, userId))
-        this.reportPresence('disconnected', info.clusterId, userId);
+      if (had > 0 && info.clusterId) {
+        this.clearStampedPlayer(info.clusterId, userId);
+        if (!this.connectedAtAnchor(info.clusterId, userId))
+          this.reportPresence('disconnected', info.clusterId, userId);
+      }
     }
     this.pruneRoom(roomId);
   }
@@ -596,7 +738,542 @@ export class LightningRegistry {
   engineInputDeviceLive(clusterId: string, playerId: string, roomId: string): boolean {
     if (!isUuid(clusterId) || !isUuid(playerId) || !isUuid(roomId)) return false;
     if (this.isClientControlling(playerId, roomId)) return false;
+    this.clearStampedPlayer(clusterId, playerId);
     this.reportPresence('reconnected', clusterId, playerId);
+    return true;
+  }
+
+  /**
+   * `POST /away` (`pagehide` / app-freeze beacon) for a Lightning room.
+   *
+   * Strictly checks room ownership against the JWT's `userId` (never a body
+   * field). If this process does not recognize `roomId` as `userId`'s room,
+   * returns `false` without side effects. Captures `awayGen` / socket state
+   * before awaiting `roomOwner` so a concurrent resume or reconnect aborts
+   * cleanly without stamping away. When owned by `userId` and no other active
+   * socket remains for `(clusterId, userId)`, marks the room `away = true` and
+   * triggers immediate Lightning disconnect reporting into `LightningPresenceReporter`.
+   */
+  async notifyRoomAway(
+    roomId: string,
+    userId: string,
+    opts?: { requestReceivedAtMs?: number; visibilitySeq?: number }
+  ): Promise<boolean> {
+    if (!isUuid(roomId) || !isUuid(userId)) return false;
+    const info = this.rooms.get(roomId);
+    if (!info || info.userId !== userId) return false;
+    const requestReceivedAtMs =
+      typeof opts?.requestReceivedAtMs === 'number' && Number.isFinite(opts.requestReceivedAtMs)
+        ? opts.requestReceivedAtMs
+        : undefined;
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isSafeInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq >= 0
+        ? opts.visibilitySeq
+        : undefined;
+    const isStaleAway = (target: RoomInfo): boolean =>
+      (visibilitySeq !== undefined &&
+        target.lastResumeSeq !== undefined &&
+        visibilitySeq <= target.lastResumeSeq) ||
+      (requestReceivedAtMs !== undefined &&
+        target.lastResumedAtMs !== undefined &&
+        requestReceivedAtMs < target.lastResumedAtMs);
+    if (isStaleAway(info)) return true;
+
+    const startAwayGen = info.awayGen ?? 0;
+    const startSocketSession = info.socketSession ?? 0;
+    const startSockets = info.sockets;
+    let clusterId = info.clusterId ?? this.hostByRoom.get(roomId)?.clusterId ?? null;
+    if (!clusterId) {
+      try {
+        const owner = await this.roomOwner(roomId);
+        if (owner && owner.playerId === userId && isUuid(owner.clusterId)) {
+          clusterId = owner.clusterId;
+          if (this.rooms.get(roomId) === info && !info.clusterId) {
+            info.clusterId = owner.clusterId;
+          }
+        }
+      } catch {
+        /* fail-closed: cannot attribute cluster -> cannot stamp disconnected */
+      }
+    }
+    // Abort if the player resumed, reconnected, acted, or opened a new socket
+    // while `roomOwner` was awaiting, or if the away beacon predates a resume.
+    if (
+      this.rooms.get(roomId) !== info ||
+      (info.awayGen ?? 0) !== startAwayGen ||
+      (info.socketSession ?? 0) !== startSocketSession ||
+      info.sockets > startSockets ||
+      isStaleAway(info)
+    ) {
+      return true;
+    }
+    if (visibilitySeq !== undefined) {
+      info.lastAwaySeq = Math.max(info.lastAwaySeq ?? -1, visibilitySeq);
+    }
+    if (!clusterId) return true;
+    if (this.hasOtherActivePresence(clusterId, userId, roomId)) {
+      // Mark this single-socket room away even while another room/anchor holds
+      // presence, so if that sibling also hides or drops later this room does
+      // not falsely look live. Never mark away when >1 socket shares this room.
+      if (info.sockets === 1) {
+        info.away = true;
+        this.hostByRoom.get(roomId)?.notePresence(userId, false);
+      }
+      return true;
+    }
+    if (info.sockets > 0) {
+      info.away = true;
+      this.hostByRoom.get(roomId)?.notePresence(userId, false);
+    }
+    this.clearStampedPlayer(clusterId, userId);
+    this.reportPresence('disconnected', clusterId, userId);
+    return true;
+  }
+
+  /**
+   * Symmetric foreground-resume transition for a Lightning room whose socket
+   * stayed open across `POST /away` (`RESYNC` on `visibilitychange === 'visible'`
+   * / `pageshow` / native resume, `RENDER_ACK`, or client action/claim — never
+   * passive background `PONG`).
+   *
+   * Always bumps `awayGen`, advances `lastResumedAtMs` / `lastResumeSeq` for
+   * the owned room to fence any in-flight or HTTP-delayed `notifyRoomAway()`.
+   * When `info.away === true`, clears `away`, clears `stampedDisconnected` /
+   * invalidates the cluster unstamped cache, emits `reconnected`, and wakes
+   * `arrivalListener`.
+   */
+  notifyRoomResumed(roomId: string, userId: string, visibilitySeq?: number): boolean {
+    if (!isUuid(roomId) || !isUuid(userId)) return false;
+    const info = this.rooms.get(roomId);
+    if (!info || info.userId !== userId) return false;
+    const validSeq =
+      typeof visibilitySeq === 'number' && Number.isSafeInteger(visibilitySeq) && visibilitySeq >= 0
+        ? visibilitySeq
+        : undefined;
+    if (validSeq !== undefined && info.lastAwaySeq !== undefined && validSeq < info.lastAwaySeq) {
+      return false;
+    }
+    info.awayGen = (info.awayGen ?? 0) + 1;
+    info.lastResumedAtMs = Math.max(info.lastResumedAtMs ?? 0, this.clock());
+    if (validSeq !== undefined) {
+      info.lastResumeSeq = Math.max(info.lastResumeSeq ?? 0, validSeq);
+    }
+    if (info.away !== true) return false;
+    const controlledBefore = this.isClientControlling(userId, roomId);
+    info.away = false;
+    if (info.sockets > 0) {
+      this.hostByRoom.get(roomId)?.notePresence(userId, true);
+      if (!controlledBefore && this.isClientControlling(userId, roomId)) {
+        this.hostByRoom.get(roomId)?.noteClientControl(userId);
+      }
+    }
+    const clusterId = info.clusterId ?? this.hostByRoom.get(roomId)?.clusterId ?? null;
+    if (clusterId) {
+      if (!info.clusterId) info.clusterId = clusterId;
+      this.clearStampedPlayer(clusterId, userId);
+      this.reportPresence('reconnected', clusterId, userId);
+      try {
+        this.arrivalListener?.(clusterId);
+      } catch {
+        /* a listener must never take the registry down */
+      }
+    } else {
+      this.clearStampedPlayer(null, userId);
+      if (info.sockets > 0) this.learnRoomCluster(roomId, info);
+    }
+    return true;
+  }
+
+  /**
+   * True when `userId` has active presence in `clusterId` BEYOND a single
+   * departing socket on `excludingRoomId`: a second socket on the same room,
+   * any live non-away socket on another Lightning room in `clusterId` (or with
+   * an unknown clusterId), or a live anchor engine connection (fail-closed on
+   * anchor presence read failure).
+   *
+   * The anchor connection holds a departing room's disconnect off only for
+   * the anchor-only grace when it is not the seat's device (2026-12-18, see
+   * `isPlayerAnchorOnly`): the parked anchor pass then reports it.
+   */
+  private hasOtherActivePresence(
+    clusterId: string,
+    userId: string,
+    excludingRoomId: string
+  ): boolean {
+    const leaving = this.rooms.get(excludingRoomId);
+    if (leaving && leaving.userId === userId && leaving.sockets > 1) return true;
+    for (const [room, info] of this.rooms) {
+      if (room === excludingRoomId) continue;
+      if (
+        info.userId === userId &&
+        info.sockets > 0 &&
+        info.away !== true &&
+        (info.clusterId === clusterId || info.clusterId === null)
+      ) {
+        return true;
+      }
+    }
+    if (this.anchorPresence) {
+      try {
+        if (this.anchorPresence.snapshot(clusterId).connectedAnywhere.includes(userId)) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Records `fn_lightning_presence_report` outcomes so players whose open pool
+   * sessions were just stamped `disconnected_at` skip redundant unstamped
+   * lookups, and players whose stamps were cleared invalidate the cluster cache.
+   */
+  notePresenceReportOutcome(outcome: LightningPresenceReportOutcome): void {
+    const { clusterId, disconnectedPlayerIds, reconnectedPlayerIds } = outcome;
+    if (!isUuid(clusterId)) return;
+    const now = this.clock();
+    if (disconnectedPlayerIds.length > 0) {
+      let clusterStamped = this.stampedDisconnected.get(clusterId);
+      const cached = this.unstampedCache.get(clusterId);
+      for (const playerId of disconnectedPlayerIds) {
+        if (!isUuid(playerId)) continue;
+        // The database holds the stamp: an anchor-only report that was heard
+        // is never repeated for the same stretch (LightningAnchorOnlyClock).
+        this.anchorOnlyClock.confirm(clusterId, playerId);
+        // Skip stamping in memory if the player has already reconnected/resumed
+        // anywhere in this Cluster while the RPC was in flight.
+        if (this.isPlayerConnectedAnywhere(clusterId, playerId)) continue;
+        if (!clusterStamped) {
+          clusterStamped = new Map();
+          this.stampedDisconnected.set(clusterId, clusterStamped);
+        }
+        clusterStamped.set(playerId, now);
+        cached?.sessions.delete(playerId);
+      }
+    }
+    if (reconnectedPlayerIds.length > 0) {
+      const clusterStamped = this.stampedDisconnected.get(clusterId);
+      for (const playerId of reconnectedPlayerIds) {
+        clusterStamped?.delete(playerId);
+        // DECISION (2026-12-18): the database just UN-stamped this player. If
+        // they are still connected only at their anchor (a room socket that
+        // came and went between two looks), a spent anchor-only stretch would
+        // leave them unbounded again. So the stretch is forgotten here and
+        // the next anchor-only observation starts a full new grace from that
+        // moment: more time for the player, never a silent no-limit.
+        if (isUuid(playerId)) this.anchorOnlyClock.clear(clusterId, playerId);
+      }
+      if (clusterStamped && clusterStamped.size === 0) {
+        this.stampedDisconnected.delete(clusterId);
+      }
+      this.invalidateUnstampedCache(clusterId);
+    }
+  }
+
+  private pruneStampedDisconnected(now: number, clusterId?: string): void {
+    if (clusterId !== undefined) {
+      const clusterStamped = this.stampedDisconnected.get(clusterId);
+      if (!clusterStamped) return;
+      for (const [pid, ts] of [...clusterStamped]) {
+        if (now - ts >= LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+          clusterStamped.delete(pid);
+        }
+      }
+      if (clusterStamped.size === 0) {
+        this.stampedDisconnected.delete(clusterId);
+      }
+      return;
+    }
+    for (const [cid, clusterStamped] of [...this.stampedDisconnected]) {
+      for (const [pid, ts] of [...clusterStamped]) {
+        if (now - ts >= LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+          clusterStamped.delete(pid);
+        }
+      }
+      if (clusterStamped.size === 0) {
+        this.stampedDisconnected.delete(cid);
+      }
+    }
+  }
+
+  private invalidateUnstampedCache(clusterId: string): void {
+    this.unstampedCache.delete(clusterId);
+    this.unstampedInFlight.delete(clusterId);
+    this.unstampedInvalidationGen.set(
+      clusterId,
+      (this.unstampedInvalidationGen.get(clusterId) ?? 0) + 1
+    );
+  }
+
+  private clearStampedPlayer(clusterId: string | null | undefined, playerId: string): void {
+    if (!isUuid(playerId)) return;
+    if (clusterId && isUuid(clusterId)) {
+      const clusterStamped = this.stampedDisconnected.get(clusterId);
+      if (clusterStamped) {
+        clusterStamped.delete(playerId);
+        if (clusterStamped.size === 0) this.stampedDisconnected.delete(clusterId);
+      }
+      this.invalidateUnstampedCache(clusterId);
+      return;
+    }
+    for (const [cid, clusterStamped] of [...this.stampedDisconnected]) {
+      if (clusterStamped.delete(playerId)) {
+        if (clusterStamped.size === 0) this.stampedDisconnected.delete(cid);
+        this.invalidateUnstampedCache(cid);
+      }
+    }
+  }
+
+  /**
+   * Cluster-coalesced lookup of unstamped open pool sessions (`disconnected_at IS NULL`)
+   * for parked anchor sweeps:
+   *   - skips players already confirmed stamped by a recent `fn_lightning_presence_report`;
+   *   - deduplicates concurrent in-flight DB reads across all N parked anchor tables on the
+   *     same Cluster;
+   *   - serves subsequent sweeps within `LIGHTNING_UNSTAMPED_COALESCE_TTL_MS` from the
+   *     cluster snapshot (cleared immediately on reconnect / room lifecycle change);
+   *   - NEVER caches RPC/DB errors (failures reject cleanly so the next sweep retries).
+   */
+  async unstampedPoolSessions(
+    clusterId: string,
+    playerIds: string[]
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!isUuid(clusterId)) return out;
+    const now = this.clock();
+    this.pruneStampedDisconnected(now, clusterId);
+    const clusterStamped = this.stampedDisconnected.get(clusterId);
+    const wanted: string[] = [];
+    const seen = new Set<string>();
+    for (const playerId of playerIds) {
+      if (!isUuid(playerId) || seen.has(playerId)) continue;
+      seen.add(playerId);
+      const stampedAt = clusterStamped?.get(playerId);
+      if (stampedAt !== undefined && now - stampedAt < LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+        continue;
+      }
+      wanted.push(playerId);
+    }
+    if (wanted.length === 0) return out;
+
+    const cached = this.unstampedCache.get(clusterId);
+    let snapshot: Map<string, string>;
+    if (cached && now - cached.atMs < LIGHTNING_UNSTAMPED_COALESCE_TTL_MS) {
+      snapshot = cached.sessions;
+    } else {
+      let pending = this.unstampedInFlight.get(clusterId);
+      if (!pending) {
+        const fetchAt = now;
+        const gen = this.unstampedInvalidationGen.get(clusterId) ?? 0;
+        pending = this.readUnstampedSessions(clusterId)
+          .then((rows) => {
+            const copy = new Map(rows);
+            const doneAt = this.clock();
+            this.pruneStampedDisconnected(doneAt, clusterId);
+            const stampedNow = this.stampedDisconnected.get(clusterId);
+            if (stampedNow) {
+              for (const [pid, ts] of stampedNow) {
+                if (doneAt - ts < LIGHTNING_STAMPED_REMEMBER_TTL_MS) copy.delete(pid);
+              }
+            }
+            if (
+              this.unstampedInFlight.get(clusterId) === pending &&
+              (this.unstampedInvalidationGen.get(clusterId) ?? 0) === gen
+            ) {
+              this.unstampedCache.set(clusterId, { atMs: fetchAt, sessions: copy });
+            }
+            return copy;
+          })
+          .finally(() => {
+            if (this.unstampedInFlight.get(clusterId) === pending) {
+              this.unstampedInFlight.delete(clusterId);
+            }
+          });
+        this.unstampedInFlight.set(clusterId, pending);
+      }
+      snapshot = await pending;
+    }
+
+    for (const playerId of wanted) {
+      const sessionId = snapshot.get(playerId);
+      if (sessionId) out.set(playerId, sessionId);
+    }
+    return out;
+  }
+
+  /**
+   * True when this process sees the player connected anywhere in `clusterId`:
+   * a live Lightning room socket OR an anchor engine reporting them connected
+   * (`connectedAnywhere`). Fails closed (`true`) when anchor presence throws
+   * or an id is invalid, so an unreadable presence source never stamps anyone
+   * disconnected. Used by parked anchors so active room/anchor players never
+   * trigger an unstamped-session database read (2026-12-12).
+   *
+   * "Connected anywhere" is not "present where the hand is played": a player
+   * for whom this is true only through an anchor socket that is not their
+   * seat's device is timed by the anchor-only clock (2026-12-18) and reported
+   * after its grace, so this answer no longer holds the reaper off for ever.
+   */
+  isPlayerConnectedAnywhere(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return true;
+    for (const info of this.rooms.values()) {
+      if (
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        info.away !== true &&
+        (info.clusterId === clusterId || info.clusterId === null)
+      ) {
+        return true;
+      }
+    }
+    if (this.anchorPresence) {
+      try {
+        if (this.anchorPresence.snapshot(clusterId).connectedAnywhere.includes(playerId)) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * AN ABSENT ANCHOR SEAT WITH NO LIVE SOCKET IS REPORTED DISCONNECTED (2026-12-12).
+   *
+   * `disconnect()` fires only when a Lightning room's last socket drops `1 -> 0`
+   * (and suppresses even that while an anchor socket is live). A player who
+   * converted from MUST MOVE without opening their room (solrac719, 114.5 min
+   * unstamped on 2026-12-12), bought in and closed before subscribing, dropped
+   * their room while still on their anchor and then dropped the anchor, or hit
+   * a transient RPC failure never fired `disconnect()`.
+   *
+   * Symmetric with `engineInputDeviceLive`: refuses (false) whenever the player
+   * holds a live room socket OR any anchor engine here reports them connected
+   * (or anchor presence fails to read - fail-closed). Otherwise reports
+   * `disconnected` through the SAME presence reporter a closing room socket uses.
+   *
+   * A player this refuses because an anchor engine still sees them connected
+   * is not left without a limit: when that anchor socket is not their seat's
+   * device, `reportAnchorOnlyPlayerOverdue` reports them once the anchor-only
+   * grace has run (2026-12-18).
+   */
+  engineAnchorPlayerAbsent(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (this.isPlayerConnectedAnywhere(clusterId, playerId)) return false;
+    this.reportPresence('disconnected', clusterId, playerId);
+    return true;
+  }
+
+  /** A live, non-away socket of this player in a Lightning room of this Cluster (or one not yet attributed). */
+  private hasLiveRoomSocket(clusterId: string, playerId: string): boolean {
+    for (const info of this.rooms.values()) {
+      if (
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        info.away !== true &&
+        (info.clusterId === clusterId || info.clusterId === null)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  CONNECTED ONLY AT THE ANCHOR IS BOUNDED BY THE FIVE-MINUTE RULE (2026-12-18)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * The door above (`hasOtherActivePresence`, `isPlayerConnectedAnywhere`,
+   * `engineAnchorPlayerAbsent`, `connectedAtAnchor`) never reports a player
+   * disconnected while an anchor engine sees them connected. For a person
+   * whose anchor socket is NOT the device that plays their Lightning seat that
+   * had no limit: withheld from every deal by matching, and never put on the
+   * reaper's clock (46 minutes and 0 hands on 2026-12-17). These four methods
+   * are the bound. The parked anchor pass drives them
+   * (ServerTableEngineDealing.reportLightningPlayersConnectedOnlyAtTheirAnchor).
+   *
+   * Is this player, right now, positively seen connected ONLY away from the
+   * device that plays their Lightning seat: named in the anchor engines'
+   * `anchorOnly` (a connected non-input-device observation, the seat's own
+   * device not connected, not quarantined) AND holding no live room socket
+   * here. One rule for every player (CLAUDE.md 10.5): no identity is read; a
+   * player whose input device is the anchor engine is connected on their own
+   * device and is never in `anchorOnly`. Fails closed (false): no anchor
+   * source, a bad id, or a presence read that throws starts nobody's clock
+   * and stamps nobody. A player nobody observes is unknown, never anchor-only.
+   */
+  isPlayerAnchorOnly(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId) || !this.anchorPresence) return false;
+    if (this.hasLiveRoomSocket(clusterId, playerId)) return false;
+    try {
+      return this.anchorPresence.snapshot(clusterId).anchorOnly.includes(playerId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * One look at a seated player by the parked anchor pass. Anchor-only: the
+   * stretch starts or continues, and the answer says whether its report is
+   * due. Anything else: the stretch is over, so the clock always measures one
+   * continuous stretch.
+   */
+  observeAnchorOnlyPlayer(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (!this.isPlayerAnchorOnly(clusterId, playerId)) {
+      this.anchorOnlyClock.clear(clusterId, playerId);
+      return false;
+    }
+    return this.anchorOnlyClock.observe(clusterId, playerId);
+  }
+
+  /**
+   * The stretch is over for a reason the registry cannot see (the seat is on
+   * another clock, the Cluster is not Lightning at that anchor). With
+   * `onlyIfNoLongerAnchorOnly`, an anchor that does not itself see the player
+   * connected ends the stretch only when no other anchor does either.
+   */
+  clearAnchorOnlyPlayer(
+    clusterId: string,
+    playerId: string,
+    onlyIfNoLongerAnchorOnly = false
+  ): void {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return;
+    if (onlyIfNoLongerAnchorOnly && this.isPlayerAnchorOnly(clusterId, playerId)) return;
+    this.anchorOnlyClock.clear(clusterId, playerId);
+  }
+
+  /**
+   * A platform freeze was observed (CLAUDE.md 13 rules 4 and 5): every
+   * anchor-only clock starts over. A deadline is thawed, not burned.
+   */
+  restartAnchorOnlyClocks(): void {
+    this.anchorOnlyClock.restart();
+  }
+
+  /**
+   * The parked anchor read an open, UNSTAMPED pool session for a player whose
+   * anchor-only stretch is due. Re-checked here at report time, then reported
+   * `disconnected` through the SAME presence reporter a closing room socket
+   * uses, once per stretch. The database reaper applies its ordinary timeout
+   * from the stamp; a room socket that arrives reports `reconnected` exactly
+   * as it always has. Answers whether a report was made.
+   */
+  reportAnchorOnlyPlayerOverdue(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (!this.isPlayerAnchorOnly(clusterId, playerId)) {
+      this.anchorOnlyClock.clear(clusterId, playerId);
+      return false;
+    }
+    if (!this.anchorOnlyClock.due(clusterId, playerId)) return false;
+    this.anchorOnlyClock.markReported(clusterId, playerId);
+    this.reportPresence('disconnected', clusterId, playerId, true);
     return true;
   }
 
@@ -615,8 +1292,14 @@ export class LightningRegistry {
   private reportPresence(
     kind: 'disconnected' | 'reconnected',
     clusterId: string,
-    userId: string
+    userId: string,
+    fromAnchorOnlyClock = false
   ): void {
+    // Any other transition is a newer fact than an anchor-only stretch: a
+    // reconnect un-stamps the player, and a disconnect from another witness
+    // means they are no longer "connected only at the anchor". Either way the
+    // stretch is over and the next anchor-only observation starts a new one.
+    if (!fromAnchorOnlyClock) this.anchorOnlyClock.clear(clusterId, userId);
     try {
       if (kind === 'disconnected') this.presenceReport?.disconnected(clusterId, userId);
       else this.presenceReport?.reconnected(clusterId, userId);
@@ -627,7 +1310,7 @@ export class LightningRegistry {
 
   isConnected(playerId: string, roomId: string): boolean {
     const info = this.rooms.get(roomId);
-    return !!info && info.userId === playerId && info.sockets > 0;
+    return !!info && info.userId === playerId && info.sockets > 0 && info.away !== true;
   }
 
   /**
@@ -645,7 +1328,11 @@ export class LightningRegistry {
   /** The room owner's client acted through the room (or acknowledged its hand). */
   noteClientClaim(roomId: string, userId: string): void {
     const info = this.rooms.get(roomId);
-    if (!info || info.userId !== userId || info.clientClaimed === true) return;
+    if (!info || info.userId !== userId) return;
+    // Any explicit foreground client signal (RENDER_ACK, action, pre-action,
+    // time bank) bumps awayGen unconditionally and clears explicit `POST /away`.
+    this.notifyRoomResumed(roomId, userId);
+    if (info.clientClaimed === true) return;
     info.clientClaimed = true;
     if (this.isClientControlling(userId, roomId))
       this.hostByRoom.get(roomId)?.noteClientControl(userId);
@@ -659,7 +1346,13 @@ export class LightningRegistry {
    */
   hasClusterSocket(clusterId: string, playerId: string): boolean {
     for (const info of this.rooms.values()) {
-      if (info.clusterId === clusterId && info.userId === playerId && info.sockets > 0) return true;
+      if (
+        info.clusterId === clusterId &&
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        info.away !== true
+      )
+        return true;
     }
     return false;
   }
@@ -670,6 +1363,11 @@ export class LightningRegistry {
       this.rooms.delete(roomId);
       this.proxies.delete(roomId);
       this.renderPending.delete(roomId);
+      try {
+        this.pruneRoomSink?.(roomId);
+      } catch {
+        /* hub cleanup must never take the registry down */
+      }
     }
   }
 
@@ -683,7 +1381,7 @@ export class LightningRegistry {
         players: [
           {
             userId: info.userId,
-            presence: info.sockets > 0 ? 'connected' : 'disconnected',
+            presence: info.sockets > 0 && !info.away ? 'connected' : 'disconnected',
             ...(info.platform ? { platform: info.platform } : {}),
           },
         ],
@@ -731,7 +1429,21 @@ export class LightningRegistry {
     if (this.hostByRoom.has(roomId) || this.rooms.get(roomId) !== info) return false;
     this.rooms.delete(roomId);
     this.proxies.delete(roomId);
+    this.clearStampedPlayer(info.clusterId, info.userId);
     this.vpipJudge.resetSession(roomId);
+    lightningConsecutiveTimeouts.resetSession(roomId);
+    if (info.clusterId) {
+      try {
+        this.timeBankEvictor?.(info.clusterId, info.userId);
+      } catch {
+        /* time bank cleanup must never take the registry down */
+      }
+    }
+    try {
+      this.pruneRoomSink?.(roomId);
+    } catch {
+      /* hub cleanup must never take the registry down */
+    }
     try {
       this.closeRoom?.(roomId, reason);
     } catch {
@@ -760,6 +1472,14 @@ export class LightningRegistry {
   sweepEndedRooms(): Promise<number> {
     if (this.sweeping) return this.sweeping;
     const run = (async () => {
+      const now = this.clock();
+      this.pruneStampedDisconnected(now);
+      this.anchorOnlyClock.prune();
+      for (const [cid, entry] of [...this.unstampedCache]) {
+        if (now - entry.atMs >= LIGHTNING_UNSTAMPED_COALESCE_TTL_MS) {
+          this.unstampedCache.delete(cid);
+        }
+      }
       let closed = 0;
       for (const [room, info] of [...this.rooms]) {
         if (info.sockets === 0 || this.hostByRoom.has(room)) continue;
@@ -806,9 +1526,32 @@ export class LightningRegistry {
   setClusterStatus(clusterId: string, status: 'ending' | 'paused' | null): void {
     if (!isUuid(clusterId)) return;
     const prev = this.clusterStatuses.get(clusterId) ?? null;
-    if (prev === status) return;
+    if (prev === status) {
+      if (status === null) {
+        let hasClusterRoom = false;
+        for (const [room, info] of this.rooms) {
+          const cluster = info.clusterId ?? this.hostByRoom.get(room)?.clusterId ?? null;
+          if (cluster === clusterId) {
+            hasClusterRoom = true;
+            break;
+          }
+        }
+        if (!hasClusterRoom) {
+          this.unstampedCache.delete(clusterId);
+          this.unstampedInFlight.delete(clusterId);
+          this.stampedDisconnected.delete(clusterId);
+          this.unstampedInvalidationGen.delete(clusterId);
+        }
+      }
+      return;
+    }
     if (status === null) this.clusterStatuses.delete(clusterId);
     else this.clusterStatuses.set(clusterId, status);
+    this.invalidateUnstampedCache(clusterId);
+    if (status === null) {
+      this.stampedDisconnected.delete(clusterId);
+      this.unstampedInvalidationGen.delete(clusterId);
+    }
     const frame = this.clusterStatusFrame(clusterId);
     for (const [room, info] of this.rooms) {
       const cluster = info.clusterId ?? this.hostByRoom.get(room)?.clusterId ?? null;
@@ -899,6 +1642,38 @@ export class LightningRegistry {
     }
   }
 
+  /**
+   * Player-agnostic anti-collusion check over the currently connected room
+   * identities of a formed Lightning hand (CLAUDE.md 10.5: zero horse flags,
+   * zero risk scores, read-only audit — never alters matcher formation).
+   */
+  checkFormedHandCollusion(
+    hand: Pick<LightningFormedHand, 'clusterId' | 'players'>
+  ): Array<[string, string]> {
+    const identities: LightningSeatIdentityMeta[] = [];
+    const seenPlayers = new Set<string>();
+    for (const playerId of hand.players) {
+      if (seenPlayers.has(playerId)) continue;
+      seenPlayers.add(playerId);
+      let clientIp: string | null = null;
+      let deviceFingerprint: string | null = null;
+      for (const info of this.rooms.values()) {
+        if (info.userId !== playerId || info.sockets <= 0) continue;
+        if (info.clusterId !== null && info.clusterId !== hand.clusterId) continue;
+        if (!clientIp && info.clientIp) clientIp = info.clientIp;
+        if (!deviceFingerprint && info.deviceFingerprint) {
+          deviceFingerprint = info.deviceFingerprint;
+        }
+        if (clientIp && deviceFingerprint) break;
+      }
+      if (clientIp || deviceFingerprint) {
+        identities.push({ playerId, clientIp, deviceFingerprint });
+      }
+    }
+    if (identities.length < 2) return [];
+    return findCollusionConflicts(identities);
+  }
+
   private sendUserEvent(roomId: string, userId: string, payload: Record<string, unknown>): void {
     try {
       this.userEventSink?.(roomId, userId, payload);
@@ -922,6 +1697,17 @@ export interface LightningHostingDeps {
    * database does all money movement and validation - the engine only asks.
    */
   autoRebuy?: LightningAutoRebuyReport | null;
+  /**
+   * Optional structured audit sink invoked when two connected players in a
+   * newly formed Lightning hand share a verified public IP or device
+   * fingerprint (player-agnostic, non-blocking, zero matcher mutation).
+   */
+  onCollusionConflict?: (event: {
+    clusterId: string;
+    handId: string;
+    instanceId: string;
+    conflicts: Array<[string, string]>;
+  }) => void;
   /** Injected for tests (and the Phase 12 load suite's in-memory world). */
   hostOptions?: Partial<
     Pick<
@@ -946,6 +1732,10 @@ export class LightningHosting {
     deps.registry.setUserEventSink((room, user, payload) =>
       deps.hub.sendToUser(room, user, payload)
     );
+    deps.registry.setRoomPruner?.((room) => deps.hub.dropTable?.(room));
+    deps.registry.setTimeBankEvictor?.((clusterId, userId) => {
+      this.timeBanks.get(clusterId)?.forget(userId);
+    });
   }
 
   /**
@@ -1041,6 +1831,23 @@ export class LightningHosting {
       this.timeBanks.set(hand.clusterId, ledger);
     }
     const registry = this.deps.registry;
+    const collusionConflicts = registry.checkFormedHandCollusion(hand);
+    if (collusionConflicts.length > 0) {
+      const log = this.deps.hostOptions?.logger ?? console;
+      log.warn(
+        `[LightningHosting] collusion identity overlap in cluster=${hand.clusterId} hand=${hand.handId} pairs=${collusionConflicts.length}`
+      );
+      try {
+        this.deps.onCollusionConflict?.({
+          clusterId: hand.clusterId,
+          handId: hand.handId,
+          instanceId: hand.instanceId,
+          conflicts: collusionConflicts,
+        });
+      } catch {
+        /* audit telemetry must never block dealing */
+      }
+    }
     const host: LightningHandHost = new LightningHandHost(hand, {
       backend: this.deps.backend,
       hub: this.deps.hub,
@@ -1074,8 +1881,11 @@ export class LightningHosting {
         this.deps.observers?.started(h);
       },
       onPublicState: (h, state) => this.deps.observers?.state(h, state),
+      onPublicStateLazy: (h, buildState) => this.deps.observers?.stateLazy(h, buildState),
       onPublicEvent: (h, event) => this.deps.observers?.event(h, event),
       observedHands: (h, number) => this.deps.observers?.completedReceipts(h, number) ?? [],
+      emptyPoolThrottle: true,
+      hasPublicObservers: (clusterId) => this.deps.observers?.hasViewers(clusterId) ?? false,
       // LIGHTNING PHASE 12: hand_to_first_render starts at the first frame.
       onFirstFrame: (playerId, roomId, handId, atMs) =>
         registry.noteFirstFrame(roomId, playerId, handId, atMs),
@@ -1121,9 +1931,11 @@ export class LightningHosting {
   async abortCluster(clusterId: string, reason: string): Promise<void> {
     const hosts = [...this.pending].filter((h) => h.clusterId === clusterId);
     await Promise.allSettled(hosts.map((h) => h.abort(reason)));
+    this.timeBanks.delete(clusterId);
   }
 
   async abortAll(reason: string): Promise<void> {
     await Promise.allSettled([...this.pending].map((h) => h.abort(reason)));
+    this.timeBanks.clear();
   }
 }

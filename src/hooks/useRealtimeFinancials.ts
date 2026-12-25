@@ -54,11 +54,11 @@ export function useRealtimeFinancials() {
 
       // If a ledger entry is included, emit TRANSACTION_LOGGED
       if (msg.ledgerEntry) {
-        const entry = msg.ledgerEntry as { direction?: string };
-        (masterBus as unknown as { emit: (event: string, payload: unknown) => void }).emit(
-          'TRANSACTION_LOGGED',
-          { entry: msg.ledgerEntry, direction: entry.direction ?? 'in' }
-        );
+        const entry = msg.ledgerEntry as Record<string, unknown> & { direction?: string };
+        masterBus.emit('TRANSACTION_LOGGED', {
+          entry,
+          direction: entry.direction === 'out' ? 'out' : 'in',
+        });
       }
     });
 

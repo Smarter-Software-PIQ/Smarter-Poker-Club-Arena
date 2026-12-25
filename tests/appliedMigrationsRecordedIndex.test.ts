@@ -25,6 +25,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
+import { pinned } from './support/pinnedActions';
 
 let indexFrom: (files: string[]) => { versions: Set<string>; names: Set<string> };
 let recordedBy: (
@@ -58,7 +59,7 @@ describe('the shared migration ledger is never graded from one repository', () =
   it('both ledger workflows mint the original read-only sibling token after Club Arena transfers', () => {
     for (const name of ['applied-migrations-recorded.yml', 'migration-ledger-reconciled.yml']) {
       const workflow = readFileSync(resolve(__dirname, '..', '.github/workflows', name), 'utf8');
-      expect(workflow, name).toContain('actions/create-github-app-token@v3');
+      expect(workflow, name).toContain(pinned('actions/create-github-app-token@v3'));
       expect(workflow, name).toContain('app-id: ${{ vars.AUTOPILOT_APP_ID }}');
       expect(workflow, name).toContain('private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}');
       // World Hub ID 1132365826 did not transfer with Club Arena ID 1132369872.

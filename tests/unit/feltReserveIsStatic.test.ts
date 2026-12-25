@@ -45,6 +45,17 @@
  * `--sp-hud-line` and intersecting it with every custom property written from
  * anywhere in `src/`.
  *
+ * Owner update, 2026-12-14: the tournament gap is exactly two rendered pixels,
+ * even inside the existing canonical desktop transform. Its one permitted
+ * numeric input is that transform's own viewport-only fit.scale, published by
+ * useDesktopTableFit. It never measures the dock, controls or a hand state.
+ * The exception below requires that exact owner, output and sole CSS consumer.
+ * Owner update, 2026-12-15: the same rendered gap also compensates for the
+ * phone's existing desktop-width viewport. The existing menu-scale producer
+ * is its inverse zoom, derived only from the layout width and device width.
+ * Its separate exception pins that owner, guarded write, removal and both
+ * known readers; no live control measurement or hand state is admitted.
+ *
  * IF THIS FAILS, DO NOT SATISFY IT BY RENAMING THINGS. It is telling you the
  * table will resize under a player mid-hand. Reserve for the maximum, in CSS,
  * and let whatever varies overlay the felt — the bar is `position: fixed`, it
@@ -124,6 +135,55 @@ function jsWrittenProperties(): Map<string, string[]> {
   return written;
 }
 
+function isDesktopViewportScale(prop: string, written: Map<string, string[]>): boolean {
+  if (prop !== '--sp-desktop-fit-scale') return false;
+  const owner = 'src/hooks/useDesktopTableFit.ts';
+  const writers = written.get(prop);
+  if (writers?.length !== 1 || writers[0] !== owner) return false;
+  const hook = code(resolve(ROOT, owner));
+  const stage = hook.slice(hook.indexOf('const stageStyle ='), hook.indexOf('const zoomHint ='));
+  return (
+    /'--sp-desktop-fit-scale':\s*fit\.scale,/.test(stage) &&
+    stage.includes('transform: `scale(${fit.scale})`') &&
+    /\},\s*\[fit\.active, fit\.stageWidthPx, fit\.stageHeightPx, fit\.scale\]\)/.test(stage) &&
+    (ALL_CSS.match(/var\(\s*--sp-desktop-fit-scale\b/g) ?? []).length === 1 &&
+    /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/.test(
+      ALL_CSS
+    )
+  );
+}
+
+function isPhoneViewportScale(prop: string, written: Map<string, string[]>): boolean {
+  if (prop !== '--sp-table-menu-scale') return false;
+  const owner = 'src/hooks/useTableEnvironment.ts';
+  const writers = written.get(prop);
+  if (writers?.length !== 1 || writers[0] !== owner) return false;
+  const hook = code(resolve(ROOT, owner));
+  const writerStart = hook.indexOf('function writeTableViewport() {');
+  const writer = hook.slice(writerStart, hook.indexOf('if (viewportHolders === 0)', writerStart));
+  const menuCss = read('src/components/table/TableMenu.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const dockCss = read('src/components/tournament/TournamentHUD.css').replace(
+    /\/\*[\s\S]*?\*\//g,
+    ''
+  );
+  return (
+    writerStart >= 0 &&
+    /const phoneWidth = desktopLayoutHolders > 0 \? devicePortraitPhoneWidth\(\) : null;/.test(
+      writer
+    ) &&
+    /if \(phoneWidth && viewportHolders > 0\) \{\s*const menuScale = PHONE_TABLE_LAYOUT_WIDTH_PX \/ phoneWidth;\s*rootStyle\.setProperty\('--sp-table-menu-scale', String\(menuScale\)\);/.test(
+      writer
+    ) &&
+    /\} else \{\s*rootStyle\.removeProperty\('--sp-table-menu-scale'\);/.test(writer) &&
+    (hook.match(/setProperty\(\s*['"`]--sp-table-menu-scale['"`]/g) ?? []).length === 1 &&
+    (ALL_CSS.match(/var\(\s*--sp-table-menu-scale\b/g) ?? []).length === 2 &&
+    /--menu-scale:\s*var\(--sp-table-menu-scale,\s*1\)/.test(menuCss) &&
+    /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/.test(
+      dockCss
+    )
+  );
+}
+
 /**
  * Resolve the var() graph under a custom property across every stylesheet.
  *
@@ -190,6 +250,57 @@ const GEOMETRY_PROPS = [
 ];
 
 describe('the felt reserves stay fixed through hand and action states', () => {
+  it('allows only the explicit tournament dock preference to release its own reserve', () => {
+    // Dan, 2026-12-14: collapsing the approved Cobalt dashboard must enlarge
+    // the table and lower the action controls. Hand and turn states remain
+    // forbidden across EVERY stylesheet in src/: only these user-selected dock
+    // states can set its height or safe-area clearance.
+    expect(declarationsOf('--sp-tdock-reserve', ALL_CSS)).toEqual([
+      { selector: '.table-page--tournament', value: 'var(--sp-tdock-now)' },
+    ]);
+    expect(declarationsOf('--sp-tdock-now', ALL_CSS)).toEqual([
+      { selector: '.table-page--tournament', value: 'var(--sp-tdock-expanded)' },
+      {
+        selector: ".table-page--tournament[data-tdock='collapsed']",
+        value: 'calc(var(--sp-tdock-collapsed) + var(--sp-tdock-safe))',
+      },
+      { selector: ".table-page--tournament[data-tdock='closed']", value: '0px' },
+    ]);
+    expect(declarationsOf('--sp-tdock-expanded', ALL_CSS)).toEqual([
+      {
+        selector: '.table-page--tournament',
+        value: 'calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))',
+      },
+    ]);
+    const allowedDockSelectors = new Set([
+      '.table-page--tournament',
+      '.table-page--tournament, .table-page--tournament > .table-page__stage',
+      ".table-page--tournament[data-tdock='collapsed']",
+      ".table-page--tournament[data-tdock='closed']",
+      ".table-page--tournament[data-tdock='closed'] > .table-page__stage",
+    ]);
+    for (const prop of ['--sp-tdock-clearance', '--sp-tdock-gap']) {
+      const decls = declarationsOf(prop, ALL_CSS);
+      expect(decls.length, prop).toBeGreaterThan(0);
+      for (const decl of decls) {
+        expect(
+          allowedDockSelectors.has(decl.selector),
+          `${prop} declared on unexpected selector "${decl.selector}"`
+        ).toBe(true);
+      }
+    }
+    const written = jsWrittenProperties();
+    for (const prop of [
+      '--sp-tdock-reserve',
+      '--sp-tdock-now',
+      '--sp-tdock-clearance',
+      '--sp-tdock-gap',
+      '--sp-tdock-expanded',
+    ]) {
+      expect(written.has(prop), `${prop} must never be written from JS`).toBe(false);
+    }
+  });
+
   /* "NO, THAT SHOULD NEVER HAPPEN, PREVENT IT AND FIX IT. THAT'S A GLITCH, NOT
      CODE."
      Two rules keyed on `[data-hero='false']` used to shrink --sp-action-reserve
@@ -206,6 +317,14 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     // table is doing right now, and the table must look the same doing any of it.
     const STATE =
       /\[data-|:has\(|\.ca-raising|--hero-turn|--allin|--winner|--active|--open|:hover|:focus|:active|\bbody\./;
+    // Full-ring capacity is fixed when the table opens. Pin the only
+    // allowed desktop crown reserve and reject any hand-dependent variant.
+    const desktopRingSelector =
+      ".table-page--desktop-ui:not(.table-page--desktop-landscape):is( [data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'] ) .table-container";
+    const crownReserve = 'calc(96px + var(--sp-page-inset-top))';
+    expect(
+      declarationsOf('--sp-table-top').filter((d) => d.selector === desktopRingSelector)
+    ).toEqual([{ selector: desktopRingSelector, value: crownReserve }]);
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
     const sixSeatReserves = [
       '64px',
@@ -225,7 +344,16 @@ describe('the felt reserves stay fixed through hand and action states', () => {
           d.selector ===
             ".table-page--tournament[data-seats='9'][data-hero='false'] .table-container" &&
           d.value === 'var(--sp-seated-row-reserve)';
-        if (!fixedShortRing && !observerUsesSeatedRow && STATE.test(d.selector))
+        const fixedDesktopRing =
+          prop === '--sp-table-top' &&
+          d.selector === desktopRingSelector &&
+          d.value === crownReserve;
+        if (
+          !fixedDesktopRing &&
+          !fixedShortRing &&
+          !observerUsesSeatedRow &&
+          STATE.test(d.selector)
+        )
           offenders.push(`${prop} declared on "${d.selector}"`);
       }
     }
@@ -299,17 +427,53 @@ describe('the felt reserves stay fixed through hand and action states', () => {
 });
 
 describe("the felt's geometry is declared, never measured", () => {
-  it('resolves --sp-table-bottom through nothing that JavaScript writes', () => {
+  it('allows only the existing desktop transform scale to keep the tournament gap at two rendered pixels', () => {
+    const written = jsWrittenProperties();
+    expect(isDesktopViewportScale('--sp-desktop-fit-scale', written)).toBe(true);
+    expect(isDesktopViewportScale('--sp-action-h', written)).toBe(false);
+    expect(dependencies('--sp-tdock-gap').has('--sp-desktop-fit-scale')).toBe(true);
+  });
+
+  it('allows the existing phone inverse zoom only from its guarded viewport owner', () => {
+    const written = jsWrittenProperties();
+    expect(isPhoneViewportScale('--sp-table-menu-scale', written)).toBe(true);
+    expect(dependencies('--sp-tdock-gap').has('--sp-table-menu-scale')).toBe(true);
+    expect(isPhoneViewportScale('--sp-action-h', written)).toBe(false);
+    expect(isPhoneViewportScale('--sp-table-menu-width', written)).toBe(false);
+    expect(isPhoneViewportScale('--sp-desktop-fit-scale', written)).toBe(false);
+    expect(
+      isPhoneViewportScale(
+        '--sp-table-menu-scale',
+        new Map([['--sp-table-menu-scale', ['src/hooks/useDesktopTableFit.ts']]])
+      )
+    ).toBe(false);
+    expect(
+      isPhoneViewportScale(
+        '--sp-table-menu-scale',
+        new Map([
+          [
+            '--sp-table-menu-scale',
+            ['src/hooks/useTableEnvironment.ts', 'src/components/table/ActionPanel.tsx'],
+          ],
+        ])
+      )
+    ).toBe(false);
+  });
+
+  it('resolves --sp-table-bottom without live measurements beyond the owned viewport scale', () => {
     const deps = dependencies('--sp-table-bottom');
     // Sanity: the walk found the real graph, not an empty one.
     expect(deps.has('--sp-hero-clear'), 'the dependency walk found nothing').toBe(true);
     expect(deps.has('--sp-action-reserve')).toBe(true);
 
     const written = jsWrittenProperties();
-    const offenders = [...deps].filter((p) => written.has(p));
+    const offenders = [...deps].filter(
+      (p) =>
+        written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
+    );
     expect(
       offenders.map((p) => `${p} (written by ${written.get(p)!.join(', ')})`),
-      'a property the felt SIZES ITSELF FROM is written from JavaScript. ' +
+      'a property the felt SIZES ITSELF FROM has an unapproved JavaScript writer. ' +
         'The table will resize under the player whenever that value changes.'
     ).toEqual([]);
   });
@@ -317,7 +481,10 @@ describe("the felt's geometry is declared, never measured", () => {
   it('resolves --sp-table-h and --sp-page-h the same way', () => {
     const written = jsWrittenProperties();
     for (const root of ['--sp-table-h', '--sp-page-h', '--sp-table-top']) {
-      const offenders = [...dependencies(root)].filter((p) => written.has(p));
+      const offenders = [...dependencies(root)].filter(
+        (p) =>
+          written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
+      );
       expect(offenders, `${root} depends on a JavaScript-written property`).toEqual([]);
     }
   });
@@ -326,7 +493,10 @@ describe("the felt's geometry is declared, never measured", () => {
     // Not the felt, but the same failure the player sees: both icons walked up
     // and down the screen with the bar before 2026-08-27.
     const written = jsWrittenProperties();
-    const offenders = [...dependencies('--sp-hud-line')].filter((p) => written.has(p));
+    const offenders = [...dependencies('--sp-hud-line')].filter(
+      (p) =>
+        written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
+    );
     expect(offenders, '--sp-hud-line depends on a JavaScript-written property').toEqual([]);
   });
 

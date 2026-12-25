@@ -69,3 +69,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set fixedLimitReadIgnoresProbes off --rollback` (`fn_ca_horse_option_switch_set('fixedLimitReadIgnoresProbes', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: needs a test. Fixed-limit hands with a person and a declared replay bar. Its one win is against a scripted player.

@@ -1,0 +1,7 @@
+scripts/ci/fixtures/cash-return/installed-functions.sql
+scripts/ci/fixtures/reporting-attributions-unnamed.sql
+scripts/ci/fixtures/roster-cash-batch/seed.sql
+supabase/migrations/20260903170529_the_hierarchy_sends_are_one_journal_row_each.sql
+supabase/migrations/20261106043954_cash_rebuys_require_the_full_minimum.sql
+tests/fixtures/account-settings-contract/preimage.sql
+tests/sql/run-diamond-must-move.py

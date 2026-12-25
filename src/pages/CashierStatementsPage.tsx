@@ -45,11 +45,13 @@ import {
   type WalletFamily,
 } from '../hooks/useCashierStatement';
 import { CashierWorkspace } from '../components/wallet/CashierWorkspace';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 import { copyCashierText, readCashierOnlineState } from '../services/CashierResilience';
 import { compactChips } from '../utils/format';
 import { titleCase } from '../utils/titleCase';
 import { chipKindWord } from '../utils/chipKindWord';
+import '../components/lobby/ArenaWorkspace.css';
 import styles from './CashierStatementsPage.module.css';
 
 // ─── Copy ────────────────────────────────────────────────────────────────────
@@ -244,8 +246,16 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
     'CashierStatementsPage:preset',
     'last7'
   );
-  const [range, setRange] = usePlayerPreference<StatementRange>('CashierStatementsPage:range', () =>
-    statementPresetRange('last7', Date.now())
+  const [presetAnchorMs, setPresetAnchorMs] = useState(() => Date.now());
+  const [customRange, setRange] = usePlayerPreference<StatementRange>(
+    'CashierStatementsPage:range',
+    () => statementPresetRange('last7', Date.now())
+  );
+  // Relative presets ("today", "last7", "week", etc.) must always compute from
+  // the current accounting day rather than freezing on a past saved timestamp.
+  const range = useMemo(
+    () => (preset === 'custom' ? customRange : statementPresetRange(preset, presetAnchorMs)),
+    [preset, customRange, presetAnchorMs]
   );
   const [customFrom, setCustomFrom] = usePlayerPreference(
     'CashierStatementsPage:customFrom',
@@ -258,12 +268,13 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
   const [rangeProblem, setRangeProblem] = useState<keyof typeof RANGE_PROBLEM_WORD | null>(null);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = usePlayerPreference<StatementFilters>(
-    'CashierStatementsPage:filters',
-    EMPTY_STATEMENT_FILTERS
-  );
-  const draft = filters;
-  const setDraft = setFilters;
+  const [filters, setFilters] = useState<StatementFilters>(EMPTY_STATEMENT_FILTERS);
+  const [draft, setDraft] = useState<StatementFilters>(filters);
+  const committedFiltersKey = JSON.stringify(filters);
+  useEffect(() => {
+    setDraft(filters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [committedFiltersKey]);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -324,10 +335,14 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
 
   const choosePreset = useCallback(
     (next: StatementPreset | 'custom') => {
+      const now = Date.now();
       setPreset(next);
       setRangeProblem(null);
       setOpenId(null);
-      if (next !== 'custom') setRange(statementPresetRange(next, Date.now()));
+      if (next !== 'custom') {
+        setPresetAnchorMs(now);
+        setRange(statementPresetRange(next, now));
+      }
     },
     [setPreset, setRange]
   );
@@ -371,8 +386,24 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
   const filename = `cashier-statement-${(clubUuid ?? 'club').slice(0, 8)}-${range.fromDay}-to-${range.toDay}.csv`;
 
   return (
-    <div className={styles.page} data-cashier-surface="statements">
+    <div
+      className={`${styles.page} arena-workspace arena-cashier`}
+      data-cashier-surface="statements"
+    >
+      {/* #SmarterDesign (2026-11-28): Back sits above the chrome mast, and the
+          mast carries the title and the "?" the page bar used to hold. */}
+      <span className={`arena-switch ${styles.back}`}>
+        <button type="button" onClick={backToCashier}>
+          Back To Cashier
+        </button>
+      </span>
+      <ArenaWorkspaceHeader
+        area="cashier"
+        title="Cashier"
+        summary="Every Chip Movement In This Club Wallet For The Dates You Choose, Ready To Copy Or Download."
+      />
       <CashierWorkspace
+        hasVisibleTitle
         title="Cashier"
         summary="Every Chip Movement In This Club Wallet For The Dates You Choose, Ready To Copy Or Download."
         pill={pillText}
@@ -381,14 +412,15 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
       >
         <div className={styles.glass}>
           <div className={styles.topBar}>
-            <button type="button" onClick={backToCashier}>
-              Back To Cashier
-            </button>
             <span className={styles.sectionMeta}>Pacific Accounting Days</span>
           </div>
 
           {clubMissing ? (
-            <section className={styles.refusal} role="alert" aria-labelledby="statement-refusal">
+            <section
+              className={`arena-case ${styles.refusal}`}
+              role="alert"
+              aria-labelledby="statement-refusal"
+            >
               <span className={styles.sectionEyebrow}>Club Not Found</span>
               <h2 className={styles.sectionTitle} id="statement-refusal">
                 Statement Unavailable
@@ -396,7 +428,11 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
               <p className={styles.statusLine}>We Could Not Find That Club.</p>
             </section>
           ) : refused ? (
-            <section className={styles.refusal} role="alert" aria-labelledby="statement-refusal">
+            <section
+              className={`arena-case ${styles.refusal}`}
+              role="alert"
+              aria-labelledby="statement-refusal"
+            >
               <span className={styles.sectionEyebrow}>Access Refused</span>
               <h2 className={styles.sectionTitle} id="statement-refusal">
                 Statement Unavailable
@@ -404,7 +440,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
               <p className={styles.statusLine}>
                 {list.refusal ? REFUSAL_WORD[list.refusal] : REFUSAL_WORD.refused}
               </p>
-              <div className={styles.actions}>
+              <div className={`arena-switch arena-ops-keys arena-ops-primary ${styles.actions}`}>
                 {list.refusal !== 'signed_out' && list.refusal !== 'account_changed' && (
                   <button type="button" onClick={statement.reload} disabled={!isOnline}>
                     Check Again
@@ -414,7 +450,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
             </section>
           ) : (
             <>
-              <section className={styles.section} aria-label="What You Can See">
+              <section className={`arena-case ${styles.section}`} aria-label="What You Can See">
                 <span className={styles.sectionEyebrow}>What You Can See</span>
                 <strong className={styles.scopeValue} role="status">
                   {ready && list.scope
@@ -430,8 +466,11 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                 )}
               </section>
 
-              <section className={styles.section} aria-labelledby="statement-range-title">
-                <div className={styles.sectionHeading}>
+              <section
+                className={`arena-case ${styles.section}`}
+                aria-labelledby="statement-range-title"
+              >
+                <div className={`arena-switch ${styles.sectionHeading}`}>
                   <h2 className={styles.sectionTitle} id="statement-range-title">
                     Date Range
                   </h2>
@@ -439,7 +478,10 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                     {dayWord(range.fromDay)} To {dayWord(range.toDay)}
                   </span>
                 </div>
-                <div className={styles.choices} aria-label="Choose A Date Range">
+                <div
+                  className={`arena-switch arena-ops-keys ${styles.choices}`}
+                  aria-label="Choose A Date Range"
+                >
                   {PRESETS.map(([key, label]) => (
                     <button
                       key={key}
@@ -476,7 +518,9 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                         />
                       </label>
                     </div>
-                    <div className={styles.actions}>
+                    <div
+                      className={`arena-switch arena-ops-keys arena-ops-primary ${styles.actions}`}
+                    >
                       <button type="button" onClick={applyCustom}>
                         Show Range
                       </button>
@@ -491,8 +535,11 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                 )}
               </section>
 
-              <section className={styles.section} aria-labelledby="statement-filters-title">
-                <div className={styles.sectionHeading}>
+              <section
+                className={`arena-case ${styles.section}`}
+                aria-labelledby="statement-filters-title"
+              >
+                <div className={`arena-switch ${styles.sectionHeading}`}>
                   <h2 className={styles.sectionTitle} id="statement-filters-title">
                     Filters
                   </h2>
@@ -513,7 +560,10 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                   <div id="statement-filters" className={styles.group}>
                     <div className={styles.group}>
                       <span className={styles.groupLabel}>Wallet</span>
-                      <div className={styles.choices} aria-label="Filter By Wallet">
+                      <div
+                        className={`arena-switch arena-ops-keys ${styles.choices}`}
+                        aria-label="Filter By Wallet"
+                      >
                         {(['any', ...WALLET_FAMILIES] as const).map((wallet) => (
                           <button
                             key={wallet}
@@ -529,7 +579,10 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                     </div>
                     <div className={styles.group}>
                       <span className={styles.groupLabel}>Direction</span>
-                      <div className={styles.choices} aria-label="Filter By Direction">
+                      <div
+                        className={`arena-switch arena-ops-keys ${styles.choices}`}
+                        aria-label="Filter By Direction"
+                      >
                         {(['any', ...ENTRY_DIRECTIONS] as const).map((direction) => (
                           <button
                             key={direction}
@@ -545,7 +598,10 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                     </div>
                     <div className={styles.group}>
                       <span className={styles.groupLabel}>State</span>
-                      <div className={styles.choices} aria-label="Filter By State">
+                      <div
+                        className={`arena-switch arena-ops-keys ${styles.choices}`}
+                        aria-label="Filter By State"
+                      >
                         {(['any', ...ENTRY_STATES] as const).map((state) => (
                           <button
                             key={state}
@@ -563,11 +619,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Entry Type</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.operation}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, operation: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.operation) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, operation: '' }));
+                          }
+                        }}
                         placeholder="For Example Agent Wallet Send"
                         aria-label="Filter By Entry Type"
                       />
@@ -576,11 +641,20 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Counterparty</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.counterparty}
                         maxLength={64}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, counterparty: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.counterparty) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, counterparty: '' }));
+                          }
+                        }}
                         placeholder="Name Or Member ID"
                         aria-label="Filter By Counterparty"
                       />
@@ -589,16 +663,27 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       <span className={styles.fieldLabel}>Exact Reference</span>
                       <input
                         type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         value={draft.reference}
                         maxLength={128}
                         onChange={(event) =>
                           setDraft((d) => ({ ...d, reference: event.target.value }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape' && draft.reference) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft((d) => ({ ...d, reference: '' }));
+                          }
+                        }}
                         placeholder="Reference, Operation Or Ledger ID"
                         aria-label="Filter By Exact Reference"
                       />
                     </label>
-                    <div className={styles.actions}>
+                    <div
+                      className={`arena-switch arena-ops-keys arena-ops-primary ${styles.actions}`}
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -624,7 +709,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
               </section>
 
               {ready && list.totalsStatus !== 'ready' ? (
-                <div className={styles.totals} aria-label="Statement Totals">
+                <div className={`arena-case ${styles.totals}`} aria-label="Statement Totals">
                   <div className={styles.totalsWide}>
                     <span className={styles.totalLabel}>Totals</span>
                     <strong
@@ -638,8 +723,8 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                   </div>
                 </div>
               ) : (
-                <div className={styles.totals} aria-label="Statement Totals">
-                  <div className={styles.totalCell}>
+                <div className={`arena-case ${styles.totals}`} aria-label="Statement Totals">
+                  <div className={`arena-meter ${styles.totalCell}`}>
                     <span className={styles.totalLabel}>In</span>
                     <strong className={`${styles.totalValue} ${list.totals ? styles.amtIn : ''}`}>
                       {list.totals
@@ -647,7 +732,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                         : '-'}
                     </strong>
                   </div>
-                  <div className={styles.totalCell}>
+                  <div className={`arena-meter ${styles.totalCell}`}>
                     <span className={styles.totalLabel}>Out</span>
                     <strong className={`${styles.totalValue} ${list.totals ? styles.amtOut : ''}`}>
                       {list.totals
@@ -655,13 +740,13 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                         : '-'}
                     </strong>
                   </div>
-                  <div className={styles.totalCell}>
+                  <div className={`arena-meter ${styles.totalCell}`}>
                     <span className={styles.totalLabel}>Managed</span>
                     <strong className={styles.totalValue}>
                       {list.totals ? chips(list.totals.managed) : '-'}
                     </strong>
                   </div>
-                  <div className={styles.totalCell}>
+                  <div className={`arena-meter ${styles.totalCell}`}>
                     <span className={styles.totalLabel}>Entries</span>
                     <strong className={styles.totalValue}>
                       {list.totals ? list.totals.count.toLocaleString('en-US') : '-'}
@@ -670,8 +755,11 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                 </div>
               )}
 
-              <section className={styles.section} aria-labelledby="statement-export-title">
-                <div className={styles.sectionHeading}>
+              <section
+                className={`arena-case ${styles.section}`}
+                aria-labelledby="statement-export-title"
+              >
+                <div className={`arena-switch ${styles.sectionHeading}`}>
                   <h2 className={styles.sectionTitle} id="statement-export-title">
                     Export
                   </h2>
@@ -721,7 +809,9 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                         : `Exports The Whole Range As A CSV File, Up To ${STATEMENT_EXPORT_MAX_ROWS.toLocaleString('en-US')} Entries.`}
                 </p>
                 {(exportView.status === 'ready' || exportView.status === 'downloading') && (
-                  <div className={styles.actions}>
+                  <div
+                    className={`arena-switch arena-ops-keys arena-ops-primary ${styles.actions}`}
+                  >
                     <button
                       type="button"
                       onClick={() => void statement.downloadExport(filename)}
@@ -740,8 +830,11 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                 )}
               </section>
 
-              <section className={styles.section} aria-labelledby="statement-entries-title">
-                <div className={styles.sectionHeading}>
+              <section
+                className={`arena-case ${styles.section}`}
+                aria-labelledby="statement-entries-title"
+              >
+                <div className={`arena-switch ${styles.sectionHeading}`}>
                   <h2 className={styles.sectionTitle} id="statement-entries-title">
                     Entries
                   </h2>
@@ -772,7 +865,7 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                       const open = openId === rowKey;
                       const factsId = `statement-entry-${entry.source}-${entry.id}`;
                       return (
-                        <div key={rowKey} className={styles.entry}>
+                        <div key={rowKey} className={`arena-ledger-row ${styles.entry}`}>
                           <button
                             type="button"
                             className={styles.entryMain}
@@ -803,7 +896,8 @@ function StatementsContent({ clubParam, userId }: { clubParam: string; userId?: 
                           </button>
                           <div className={styles.entryRef}>
                             <span className={styles.refShort}>
-                              Ref {entry.reference.id.slice(0, 8).toUpperCase()}
+                              {/* Two records of one minute can share their first eight characters. */}
+                              {`Ref ${entry.reference.id.slice(0, 8).toUpperCase()}-${entry.reference.id.slice(-4).toUpperCase()}`}
                             </span>
                             <button
                               type="button"

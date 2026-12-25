@@ -31,10 +31,10 @@ async function verifyRewards(page: Page) {
     await expect(row.locator(':scope > .rw-row__mid .rw-pct')).toHaveText(
       `${Number(((award / 4050) * 100).toFixed(2))}%`
     );
-    // The lobby deliberately rounds chips. A finisher adds bounties to Total,
-    // so verify Place Prize instead; either shape may appear as the event advances.
-    const placeValue = row.locator(':scope > .rw-award > .rw-pct:first-child, :scope > .rw-prize');
-    await expect(placeValue).toHaveText(new RegExp(`^(?:Place Prize )?${Math.round(award)}$`));
+    // This completed bounty event has a recorded finisher in every paid place.
+    // Compare the exact award separately from bounties and the combined total.
+    const placeValue = row.locator(':scope > .rw-award > .rw-pct:first-child');
+    await expect(placeValue).toHaveText(`Place Prize ${award}`);
   }
 }
 

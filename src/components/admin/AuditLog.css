@@ -11,11 +11,15 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.log-header {
+.audit-log .log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
 
-.log-header h2 {
+.audit-log .log-header h2 {
   font-size: var(--fs-lg);
   font-weight: var(--fw-bold);
   color: var(--text-primary);
@@ -42,7 +46,10 @@
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
-  color: var(--text-muted);
+  /* --text-muted (#6b7280) on the card read 3.66:1, under WCAG AA's 4.5:1 for
+     this 16px label (axe color-contrast on Club Settings, 2026-11-28).
+     --text-secondary is 7.5:1 on the same card. */
+  color: var(--text-secondary);
   font-size: var(--fs-xs);
   cursor: pointer;
 }
@@ -123,7 +130,8 @@
 }
 
 .empty-state p {
-  color: var(--text-muted);
+  /* --text-muted read 3.66:1 on the card (axe color-contrast, 2026-11-28). */
+  color: var(--text-secondary);
 }
 
 .log-entry {
@@ -212,4 +220,19 @@
 .audit-log__more:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.audit-log__refresh {
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium, 500);
+  cursor: pointer;
+}
+.audit-log__refresh:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

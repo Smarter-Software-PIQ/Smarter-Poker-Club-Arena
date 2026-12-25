@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import zipfile
 import tempfile
 from pathlib import Path
@@ -17,6 +18,7 @@ WORKFLOW = "engine-release-prequalification.yml"
 PATH = ".github/workflows/" + WORKFLOW
 SHA = r"[0-9a-f]{40}"
 IMAGE = r"sha256:[0-9a-f]{64}"
+GHCR_IMAGE_REF = r"ghcr\.io/smarter-software-piq/club-arena-engine@(sha256:[0-9a-f]{64})"
 CONTROL_INPUTS = [
     ".github/workflows/engine-release-prequalification.yml",
     ".github/workflows/stage-engine-release.yml",
@@ -92,8 +94,38 @@ def git(*args):
     return subprocess.check_output(["git", "--no-replace-objects", *args], text=True, timeout=30).strip()
 
 
+# ONE GITHUB 5xx NEVER COSTS A CUTOVER (2026-12-01, receiver run 46617252088).
+# The 04:00 receiver read its selection archive once, GitHub answered HTTP 503,
+# and a selected, certified build was refused 28 minutes before its cycle. A
+# 500/502/503/504, a timeout or a network error is asked again up to three more
+# times inside this one call; a 4xx, and every provenance check on the bytes
+# that do arrive, fails at once exactly as before. No timer, no second run.
+GH_TRANSIENT = re.compile(
+    r"HTTP 5\d\d|time[d ]?out|connection (?:reset|refused)|unexpected EOF|TLS handshake|"
+    r"temporary failure|no such host|network is unreachable", re.IGNORECASE)
+GH_RETRY_SECONDS = (2, 5, 10)
+
+
+def gh_api(path, *, text=False):
+    for attempt in range(len(GH_RETRY_SECONDS) + 1):
+        last = attempt == len(GH_RETRY_SECONDS)
+        try:
+            return subprocess.check_output(["gh", "api", path], text=text, timeout=30, stderr=subprocess.PIPE)
+        except subprocess.TimeoutExpired:
+            if last:
+                raise
+        except subprocess.CalledProcessError as error:
+            detail = error.stderr or ""
+            if isinstance(detail, bytes):
+                detail = detail.decode("utf-8", "replace")
+            sys.stderr.write(detail)
+            if last or not GH_TRANSIENT.search(detail):
+                raise
+        time.sleep(GH_RETRY_SECONDS[attempt])
+
+
 def api(path):
-    return json.loads(subprocess.check_output(["gh", "api", path], text=True, timeout=30))
+    return json.loads(gh_api(path, text=True))
 
 
 def protected(sha):
@@ -277,7 +309,7 @@ def verify_selection(repo, rid, cutoff, qualification, owner_window=None):
             and type(artifact["id"]) is int and artifact["id"] > 0
             and 0 < artifact["size_in_bytes"] <= 1024 * 1024
             and re.fullmatch(IMAGE, artifact["digest"]), "invalid selection artifact provenance")
-    archive = subprocess.check_output(["gh", "api", f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"], timeout=30)
+    archive = gh_api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip")
     require(len(archive) <= 1024 * 1024 and "sha256:" + hashlib.sha256(archive).hexdigest() == artifact["digest"],
             "selection archive digest mismatch")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
@@ -329,12 +361,21 @@ def read(args):
     rid, attempt = run["id"], run["run_attempt"]
     require(type(rid) is int and rid > 0 and type(attempt) is int and attempt > 0, "invalid run coordinates")
     jobs = api(f"repos/{repo}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
-    expected = {f"Qualify exact engine ({n}/4)" for n in range(1, 5)} | {"Stage immutable candidate and rollback images"}
+    retire_job = "Retire superseded prequalification runs"
+    expected = (
+        {f"Qualify exact engine ({n}/8)" for n in range(1, 9)}
+        | {
+            "Stage immutable candidate and rollback images",
+            retire_job,
+        }
+    )
     rows = jobs["jobs"]
-    require(jobs["total_count"] == len(rows) == 5 and {j["name"] for j in rows} == expected,
+    require(jobs["total_count"] == len(rows) == len(expected) and {j["name"] for j in rows} == expected,
             f"incomplete qualification jobs (run {rid})")
     for job in rows:
-        require(job["run_id"] == rid and job["run_attempt"] == attempt and job["head_sha"] == target and job["conclusion"] == "success"
+        allowed_conclusions = ("success", "neutral", "skipped") if job["name"] == retire_job else ("success",)
+        require(job["run_id"] == rid and job["run_attempt"] == attempt and job["head_sha"] == target
+                and job["conclusion"] in allowed_conclusions
                 and job["status"] == "completed", f"invalid qualification job (run {rid})")
     completed = max(datetime.fromisoformat(j["completed_at"].replace("Z", "+00:00")) for j in rows)
     now = datetime.now(timezone.utc)
@@ -348,9 +389,20 @@ def read(args):
     require(newest and newest[0]["id"] == rid and newest[0]["run_attempt"] == attempt
             and newest[0]["status"] == "completed" and newest[0]["conclusion"] == "success",
             f"qualification superseded during verification (run {rid})")
-    return dict(schema=1, targetSha=target, controlSha=control, qualificationRunId=rid,
-                attempt=attempt, completedAt=completed.isoformat(), imageId=match[1],
-                rollbackImageId=match[2], serverTree=match[3])
+    result = dict(schema=1, targetSha=target, controlSha=control, qualificationRunId=rid,
+                  attempt=attempt, completedAt=completed.isoformat(), imageId=match[1],
+                  rollbackImageId=match[2], serverTree=match[3])
+    ghcr_markers = [
+        s["name"]
+        for s in stage["steps"]
+        if s["conclusion"] == "success" and s["name"].startswith("Published GHCR image ")
+    ]
+    if len(ghcr_markers) == 1:
+        ghcr_match = re.fullmatch(fr"Published GHCR image ({GHCR_IMAGE_REF})", ghcr_markers[0])
+        if ghcr_match:
+            result["ghcrImageRef"] = ghcr_match[1]
+            result["ghcrImageDigest"] = ghcr_match[2]
+    return result
 
 
 if __name__ == "__main__":

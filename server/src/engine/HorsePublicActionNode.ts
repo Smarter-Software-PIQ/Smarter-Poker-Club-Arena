@@ -230,7 +230,11 @@ export function captureHorsePublicActionNode(
     status: 'captured',
     variant: config.gameVariant,
     mode: config.isTournament ? 'tournament' : 'cash',
-    tournamentStage: captureHorsePublicTournamentStage(config, readTournamentStage),
+    tournamentStage: captureHorsePublicTournamentStage(
+      config,
+      readTournamentStage,
+      state.players.map((p) => ({ seat: p.seat, user_id: p.user_id }))
+    ),
     asset: config.asset === 'diamonds' ? 'diamonds' : 'chips',
     chipUnit: config.isTournament || config.asset === 'diamonds' ? 1 : 0.01,
     deductions: captureHorsePublicDeductions(config),

@@ -1,0 +1,10 @@
+scripts/ci/fixtures/tournament-create-request/current-authority.json
+scripts/ci/probes/f06-shared-hand-lane/retired_origin_qualification.py
+scripts/ci/tournament_peak_thaw.py
+scripts/dev/fixtures/midway-union-cash-catalog.sql
+scripts/qualification/fixtures/class4-hand-outcome-evidence.originals.sql
+scripts/qualification/fixtures/horse-cash-november/classic-demand/second-table-before.sql
+scripts/tournament-schedules/review-midway-weekly.py
+supabase/migrations/20260926060005_settlement_suspense_is_restated_to_its_real_counterparties.sql
+supabase/migrations/20260927133206_certification_cleanup_finds_cash_rake_sources_by_player.sql
+supabase/migrations/20261002051400_welcome_certification_accepts_its_controller_created_tables.sql

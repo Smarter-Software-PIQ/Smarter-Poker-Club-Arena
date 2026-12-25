@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sliceBetween } from './helpers/sourceWindow';
+import { cssDecls } from './helpers/cssDecls';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const page = read('src/pages/tournament/TournamentDetails.tsx');
@@ -74,29 +75,28 @@ describe('Register and Unregister are the same control', () => {
 });
 
 describe('the action row never cuts a button off', () => {
-  const phone = shell.slice(
-    shell.indexOf('@media (max-width: 767px) {\n  .details-header__actions {')
-  );
+  /* PARSED, NOT SEARCHED (2026-12-24): this cut the sheet from the media block
+     to the END OF THE FILE, so a phone rule moved out of its block still passed. */
+  const PHONE = ['@media (max-width: 767px)'];
 
   it('on a phone the actions own a whole line instead of 55% of one', () => {
-    expect(phone.length).toBeGreaterThan(0);
-    const actions = rule(phone, '.details-header__actions {');
-    expect(actions).toContain('flex: 1 1 100%');
-    expect(actions).toContain('max-width: 100%');
-    expect(actions).toContain('order: 1');
-    expect(actions).not.toContain('nowrap');
+    const actions = cssDecls(shell, '.details-header__actions', PHONE);
+    expect(actions).toMatchObject({ flex: '1 1 100%', 'max-width': '100%', order: '1' });
+    expect(actions['flex-wrap'] ?? 'wrap').toBe('wrap');
   });
 
   it('every action wraps rather than clips, and a plate never exceeds its painted width', () => {
-    const base = rule(shell, '\n.details-header__actions {');
-    expect(base).toContain('flex-wrap: wrap');
-    expect(base).toContain('min-width: 0');
-    const plates = rule(
-      phone,
-      '.details-header__actions .tournament-register-button.tournament-register-button {'
-    );
-    expect(plates).toContain('max-width: 144px');
-    expect(plates).toContain('flex: 1 1 120px');
+    expect(cssDecls(shell, '.details-header__actions')).toMatchObject({
+      'flex-wrap': 'wrap',
+      'min-width': '0',
+    });
+    expect(
+      cssDecls(
+        shell,
+        '.details-header__actions .tournament-register-button.tournament-register-button',
+        PHONE
+      )
+    ).toMatchObject({ 'max-width': '144px', flex: '1 1 120px' });
     /* Two plates and their gap fit the narrowest supported phone that can
        hold them side by side, and stack (never clip) below it. */
     const gutter = 16;

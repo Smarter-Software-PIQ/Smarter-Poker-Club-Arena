@@ -1,6 +1,22 @@
+import { MttFileDownload } from '../../components/tournament/MttFileDownload';
+import { pokerSpinSceneForGame } from '../../components/lobby/pokerSpinScene';
+import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
+import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
+import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
+import { IconTrophy } from '../../components/icons/LobbyIcons';
+import { reviewReentry } from './myLiveStandings';
+import { mttTitle, mttCaption } from '../../utils/mttTitle';
+import {
+  calendarEntry,
+  activeLobbyTableId,
+  speedLabel,
+  defaultLobbyLimits,
+  missingMttArtworkColumn,
+  withinLobbyLimits,
+} from '@/utils/mttLobbySelection';
 import { isRetiredTournament } from '../../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import type { TournamentEntryWindowRow } from '../../utils/tournamentEntryWindow';
+import { tournamentInPlay, type TournamentEntryWindowRow } from '../../utils/tournamentEntryWindow';
 import {
   isUnlimitedTournamentFormat,
   getTournamentFormatKind,
@@ -35,22 +51,33 @@ import { CardSkeleton } from '../../components/skeletons/CardSkeleton';
 import { useToast } from '../../components/common/Toast';
 
 import { resolveClubUUID } from '../../utils/clubIdResolver';
+import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { featuredNow, hasStarted } from '../../lib/featuredOnItsDay';
 import styles from './TournamentLobbyPage.module.css';
 
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 // Whole-number tournament money (Dan 2026-08-20).
 import { totalBuyIn, formatBuyInShort } from '../../utils/buyIn';
 import { useTournamentRegistration } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../../components/tournament/MidwayMttServerUpdateModal';
-import CasinoSurfaceHeader from '../../components/rewards/RewardsSurfaceHeader';
-import { ClubPageSection as SpadeConsole } from '../../components/club/ClubPageSection';
+import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../../components/ops/ArenaOps';
+import { ClubPageSection } from '../../components/club/ClubPageSection';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
-import { dayCompleteLabel, nextDayStartsLabel } from '../../utils/multiDaySchedule';
+import { dayCompleteLabel, lobbyDayNumber, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
+import {
+  TOURNAMENT_SMART_FILTERS,
+  groupMultiFlightSeries,
+  flightGroupLabel,
+  matchesSmartFilter,
+  type TournamentSeriesEntry,
+  type TournamentSmartFilterId,
+} from '../../utils/tournamentLobbyFilters';
 import { TOURNAMENT_ARENA_EMBED } from '../../services/TournamentService';
 import { withDiamondSpinCeilings } from '../../services/diamondSpinCeilings';
 import type { TournamentArenaEmbed } from '../../components/tournament/details/types';
@@ -62,6 +89,12 @@ type TournamentStatus = 'all' | 'upcoming' | 'REGISTERING' | 'RUNNING' | 'COMPLE
 type TournamentTypeFilter = 'all' | 'mtt' | 'sng' | 'spin' | 'bounty' | 'pko' | 'mystery';
 
 interface Tournament extends TournamentEntryWindowRow {
+  personalEntry?: MyEntry;
+  is_private?: boolean | null;
+  is_reentry?: boolean;
+  final_table_triggered?: boolean;
+  max_reentries?: number | null;
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
   name: string;
@@ -81,7 +114,14 @@ interface Tournament extends TournamentEntryWindowRow {
   totalRake: number;
   guaranteedPrize: number;
   startTime: string;
-  status: 'ANNOUNCED' | 'REGISTERING' | 'RUNNING' | 'BAGGED' | 'COMPLETED' | 'CANCELLED';
+  status:
+    | 'ANNOUNCED'
+    | 'REGISTERING'
+    | 'LATE_REG'
+    | 'RUNNING'
+    | 'BAGGED'
+    | 'COMPLETED'
+    | 'CANCELLED';
   currentPlayers: number;
   maxPlayers: number | null;
   startingChips: number;
@@ -93,8 +133,10 @@ interface Tournament extends TournamentEntryWindowRow {
   isRebuy: boolean;
   variant: string;
   tournamentType: string;
+  free_buy?: boolean | null;
   spinMultiplier: number | null;
   satellite_target_id?: string | null;
+  satellite_target?: string | null;
   isBounty: boolean;
   isPko: boolean;
   isMysteryBounty: boolean;
@@ -109,6 +151,19 @@ interface Tournament extends TournamentEntryWindowRow {
      (withDiamondSpinCeilings), for the card's "Win Up To". */
   arena?: TournamentArenaEmbed['arena'];
   diamond_spin_ceiling?: number | null;
+  bigBlindAnte: boolean;
+  big_blind_ante?: boolean | null;
+  parent_tournament_id?: string | null;
+  flight_number?: number | null;
+  day_number?: number | null;
+  total_days?: number | null;
+  is_turbo?: boolean | null;
+  blind_speed?: string | null;
+  level_started_at?: string | null;
+  blind_structure?: string | null;
+  synchronized_breaks?: boolean | null;
+  on_break?: boolean | null;
+  break_ends_at?: string | null;
 }
 
 export default function TournamentLobbyPage() {
@@ -150,10 +205,17 @@ function TournamentLobbyBoard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const listAbort = useRef<AbortController | null>(null);
-  const [statusFilter, setStatusFilter] = usePlayerPreference<TournamentStatus>(
+  const [personal, setPersonal] = useState<
+    'browse' | 'saved' | 'tickets' | 'qualified' | 'results' | 'live' | 'next'
+  >('browse');
+  const [preferredStatus, setStatusFilter] = usePlayerPreference<TournamentStatus>(
     'TournamentLobbyPage:status',
     'upcoming'
   );
+  const playerWindow =
+    personal === 'results' || personal === 'live' || personal === 'next' ? personal : null;
+  const statusFilter: TournamentStatus =
+    personal === 'browse' ? preferredStatus : personal === 'results' ? 'COMPLETED' : 'upcoming';
   const [searchParams] = useSearchParams();
   /* The global `/tournaments` route used to mount with no club at all, so
      the hamburger's Tournaments link from inside a club showed the arena-wide
@@ -172,7 +234,21 @@ function TournamentLobbyBoard() {
     const currentType = searchParams.get('type') as TournamentTypeFilter | null;
     if (currentType) setTypeFilter(currentType);
   }, [searchParams]);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('TournamentLobbyPage:search', '');
+  const [captionLanguage, setCaptionLanguage] = usePlayerPreference(
+    'TournamentLobbyPage:captions',
+    ''
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [limits, setLimits] = usePlayerPreference('TournamentLobbyPage:limits', defaultLobbyLimits);
+  const [smartFilter, setSmartFilter] = usePlayerPreference<TournamentSmartFilterId>(
+    'TournamentLobbyPage:smartFilter',
+    'all'
+  );
+  const activeSmartFilter: TournamentSmartFilterId = TOURNAMENT_SMART_FILTERS.some(
+    (f) => f.id === smartFilter
+  )
+    ? smartFilter
+    : 'all';
   const [isInUnion, setIsInUnion] = useState(false);
 
   const isMounted = useIsMounted();
@@ -228,7 +304,7 @@ function TournamentLobbyBoard() {
       loadSeqRef.current++;
       listAbort.current?.abort();
     };
-  }, [clubId, statusFilter, user?.id]);
+  }, [clubId, statusFilter, user?.id, playerWindow]);
 
   // 2026-08-24: a useMasterBusChannel({ table: 'tournaments', filter: null })
   // used to sit here and NEVER SUBSCRIBED - the hook early-returns on a null
@@ -324,9 +400,13 @@ function TournamentLobbyBoard() {
     };
   }, [clubId, statusFilter]);
 
-  const loadTournaments = async (opts?: { quiet?: boolean }) => {
+  const loadTournaments = async (opts?: {
+    quiet?: boolean;
+    omitArtwork?: boolean;
+  }): Promise<void> => {
     loadTournamentsRef.current = loadTournaments;
     const seq = ++loadSeqRef.current;
+    const loadStartedAtMs = Date.now();
     listAbort.current?.abort();
     const controller = new AbortController();
     listAbort.current = controller;
@@ -346,9 +426,11 @@ function TournamentLobbyBoard() {
          the game is still filling. */
       const fields = `
                     format_contract,
+                    ${opts?.omitArtwork ? '' : 'mtt_artwork,'}
                     id,
                     name,
-                    club_id, union_id,
+                    club_id, union_id, is_private,
+                    free_buy,
                     buy_in_amount,
                     buy_in_fee,
                     prize_pool,
@@ -365,6 +447,7 @@ function TournamentLobbyBoard() {
                     tournament_type,
                     spin_multiplier,
                     satellite_target_id,
+                    satellite_target,
                     late_reg_mins,
                     late_reg_levels,
                     rebuy_levels,
@@ -377,6 +460,8 @@ function TournamentLobbyBoard() {
                     break_ends_at,
                     is_rebuy,
                     is_reentry,
+                    final_table_triggered,
+                    max_reentries,
                     addon_levels,
                     add_on_available,
                     addon_from_start,
@@ -387,6 +472,13 @@ function TournamentLobbyBoard() {
                     is_mystery_bounty,
                     bounty_amount,
                     is_multi_day,
+                    parent_tournament_id,
+                    flight_number,
+                    day_number,
+                    total_days,
+                    big_blind_ante,
+                    is_turbo,
+                    blind_speed,
                     is_pinned,
                     label_as_new,
                     is_vip_only,
@@ -405,19 +497,21 @@ function TournamentLobbyBoard() {
         .from('tournaments')
         .select(fields)
         // BAGGED: a multi-day event between days stays on the board.
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
+        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
         .lte('start_time', seventyTwoHoursOut)
         .order('is_pinned', { ascending: false })
-        .order('start_time', { ascending: true });
+        .order('start_time', { ascending: true })
+        .limit(200);
 
       // Also fetch pinned tournaments regardless of start_time
       let pinnedQuery = supabase
         .from('tournaments')
         .select(fields)
         .eq('is_pinned', true)
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
+        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
         .gt('start_time', seventyTwoHoursOut)
-        .order('start_time', { ascending: true });
+        .order('start_time', { ascending: true })
+        .limit(50);
 
       let completedQuery = supabase
         .from('tournaments')
@@ -470,7 +564,7 @@ function TournamentLobbyBoard() {
       const applyScope = (q: any) => {
         if (unionId && resolvedClubId) {
           return q.or(
-            `union_id.eq.${unionId},and(club_id.eq.${resolvedClubId},is_private.eq.true)`
+            `union_id.eq.${sanitizePostgrestFilterValue(unionId)},and(club_id.eq.${sanitizePostgrestFilterValue(resolvedClubId)},is_private.eq.true)`
           );
         }
         if (resolvedClubId) {
@@ -485,14 +579,65 @@ function TournamentLobbyBoard() {
       pinnedQuery = applyScope(pinnedQuery).abortSignal(signal);
       completedQuery = applyScope(completedQuery).abortSignal(signal);
 
+      // Kick off viewer registration lookup in parallel with the tournament list queries
+      // so the board does not wait an extra sequential RTT after the list returns.
+      // Attach a no-op rejection handler immediately so an early abort or list-query
+      // throw before `await registrationsPromise` never emits an unhandledrejection.
+      const registrationsPromise = user?.id ? readEntries(user.id) : null;
+      function readEntries(viewerId: string) {
+        if (playerWindow) return null;
+        return read((readSignal) =>
+          supabase
+            .from('tournament_players')
+            .select('tournament_id, status, table_id, position, prize, chips, rebuys')
+            .eq('user_id', viewerId)
+            .order('registered_at', { ascending: false })
+            .limit(500)
+            .abortSignal(readSignal)
+        );
+      }
+      registrationsPromise?.catch(() => undefined);
+
       // Apply status filter
       let data: any[] = [];
       let error: any = null;
-      if (statusFilter === 'all' || statusFilter === 'upcoming') {
+      // Filter the viewer before limiting rows. Otherwise regulars cannot see
+      // results older than the latest 50 completions across the whole club.
+      if (playerWindow && user?.id) {
+        const statuses =
+          playerWindow === 'results'
+            ? ['COMPLETED']
+            : playerWindow === 'live'
+              ? ['LATE_REG', 'RUNNING', 'BAGGED']
+              : ['ANNOUNCED', 'REGISTERING'];
+        const q = applyScope(
+          supabase
+            .from('tournaments')
+            .select(
+              fields +
+                ', tournament_players!inner(user_id, tournament_id, status, table_id, position, prize, chips, rebuys)'
+            )
+            .eq('tournament_players.user_id', user.id)
+            .in('status', statuses)
+            .order(playerWindow === 'results' ? 'ended_at' : 'start_time', {
+              ascending: playerWindow !== 'results',
+            })
+            .limit(100)
+        );
+        const result = (await read((readSignal) => q.abortSignal(readSignal))) as {
+          data: any[] | null;
+          error: unknown;
+        };
+        if (result.error || !result.data)
+          throw result.error || new Error('Personal schedule unavailable');
+        data = result.data;
+      } else if (statusFilter === 'all' || statusFilter === 'upcoming') {
         const [activeRes, pinnedRes, completedRes] = await Promise.all([
           read((readSignal) => activeQuery.abortSignal(readSignal)),
           read((readSignal) => pinnedQuery.abortSignal(readSignal)),
-          read((readSignal) => completedQuery.abortSignal(readSignal)),
+          statusFilter === 'upcoming'
+            ? Promise.resolve({ data: [] as any[], error: null })
+            : read((readSignal) => completedQuery.abortSignal(readSignal)),
         ]);
         error = activeRes.error || pinnedRes.error || completedRes.error;
         const active = activeRes.data || [];
@@ -501,7 +646,10 @@ function TournamentLobbyBoard() {
         // Merge pinned (beyond 72h) with active, deduplicate by id
         const seen = new Set<string>();
         const merged: any[] = [];
-        for (const t of [...pinned, ...active]) {
+        for (const t of [...pinned, ...active] as unknown[]) {
+          if (!t || typeof t !== 'object' || !('id' in t) || typeof t.id !== 'string') {
+            throw new Error('Missing tournament identity in lobby response');
+          }
           if (!seen.has(t.id)) {
             seen.add(t.id);
             merged.push(t);
@@ -523,7 +671,7 @@ function TournamentLobbyBoard() {
         let q = supabase
           .from('tournaments')
           .select(fields)
-          .eq('status', 'RUNNING')
+          .in('status', ['LATE_REG', 'RUNNING'])
           .order('start_time', { ascending: true })
           .limit(50);
         q = applyScope(q).abortSignal(signal);
@@ -543,6 +691,10 @@ function TournamentLobbyBoard() {
         error = res.error;
       }
 
+      if (!opts?.omitArtwork && missingMttArtworkColumn(error)) {
+        if (signal.aborted || seq !== loadSeqRef.current || !isMounted.current) return;
+        return loadTournaments({ ...opts, omitArtwork: true });
+      }
       if (error) throw error;
       if (!error && data) {
         /* WHICH TOURNAMENTS THIS PLAYER IS ALREADY IN - ONE QUERY, AND THE
@@ -556,19 +708,26 @@ function TournamentLobbyBoard() {
            as one (CLAUDE.md 10.86 rule 1): `null` here, which is exactly what
            TournamentLobbyCard's `knownRegistration` contract means by "my
            batch query failed, go and look for yourself". */
+        const entries = new Map<string, MyEntry>();
         let registrations: string[] | null = [];
-        if (user?.id) {
-          const { data: regData, error: regError } = await read((readSignal) =>
-            supabase
-              .from('tournament_players')
-              .select('tournament_id')
-              .eq('user_id', user.id)
-              .abortSignal(readSignal)
-          );
-          if (regError) {
+        if (playerWindow && user?.id) {
+          for (const row of data) {
+            const entry = row.tournament_players?.find(
+              (e: MyEntry & { user_id: string }) =>
+                e.user_id === user.id && e.tournament_id === row.id
+            );
+            if (!entry) throw new Error('Personal registration unavailable');
+            entries.set(row.id, entry);
+          }
+          registrations = [...entries.keys()];
+        } else if (registrationsPromise) {
+          const { data: regData, error: regError } = await registrationsPromise;
+          if (regError || !regData) {
             reportError(regError, 'TournamentLobbyPage.registrationsUnreadable');
             registrations = null;
           } else {
+            for (const row of regData)
+              if (!entries.has(row.tournament_id)) entries.set(row.tournament_id, row);
             registrations = (regData ?? []).map((r) => r.tournament_id);
           }
         }
@@ -582,6 +741,8 @@ function TournamentLobbyBoard() {
         const board: Tournament[] = data.map((t: any) => ({
           id: t.id,
           format_contract: readTournamentFormat(t),
+          mtt_artwork: t.mtt_artwork,
+          is_private: t.is_private,
           name: t.name,
           clubId: t.club_id,
           unionId: t.union_id,
@@ -602,10 +763,12 @@ function TournamentLobbyBoard() {
           currentPlayers: t.current_players || 0,
           maxPlayers: getTournamentEntryCapacity(t),
           satellite_target_id: t.satellite_target_id,
+          satellite_target: t.satellite_target,
           startingChips: t.starting_chips || 0,
           structureFacts: describeStoredMttStructure(t.blind_structure, t.starting_chips),
           /* `null` (the read failed) is carried through as null rather than
              collapsed to false; the card refuses to guess in that case. */
+          personalEntry: entries.get(t.id),
           isRegistered: registrations === null ? null : registrations.includes(t.id),
           gameType: t.game_type || 'NLH',
           lateRegMins: t.late_reg_mins || 0,
@@ -625,17 +788,28 @@ function TournamentLobbyBoard() {
           on_break: t.on_break ?? null,
           break_ends_at: t.break_ends_at ?? null,
           is_reentry: t.is_reentry || false,
+          final_table_triggered: t.final_table_triggered === true,
+          max_reentries: t.max_reentries,
           addon_levels: t.addon_levels || 1,
           isRebuy: t.is_rebuy || false,
           guaranteedPrize: t.guaranteed_prize || 0,
           variant: t.variant || 'freezeout',
           tournamentType: t.tournament_type || '',
+          free_buy: t.free_buy ?? null,
           spinMultiplier: t.spin_multiplier ?? null,
           isBounty: t.is_bounty || t.bounty_amount > 0 || /bounty/i.test(t.name) || false,
           isPko: t.is_pko || /\bpko\b/i.test(t.name) || /progressive\s*k/i.test(t.name) || false,
           isMysteryBounty: t.is_mystery_bounty || /mystery/i.test(t.name) || false,
           bountyAmount: t.bounty_amount || 0,
           isMultiDay: t.is_multi_day || false,
+          bigBlindAnte: Boolean(t.big_blind_ante),
+          big_blind_ante: t.big_blind_ante ?? null,
+          parent_tournament_id: t.parent_tournament_id ?? null,
+          flight_number: t.flight_number ?? null,
+          day_number: t.day_number ?? null,
+          total_days: t.total_days ?? null,
+          is_turbo: t.is_turbo ?? null,
+          blind_speed: t.blind_speed ?? null,
           isPinned: t.is_pinned || false,
           isNew: t.label_as_new || false,
           isVipOnly: t.is_vip_only || false,
@@ -661,6 +835,10 @@ function TournamentLobbyBoard() {
         if (seq !== loadSeqRef.current) return;
         setTournaments(mapped);
         setLoadError(false);
+        reportSlowLoadIfNeeded('TournamentLobbyPage.loadTournaments', loadStartedAtMs, undefined, {
+          count: mapped.length,
+          quiet: Boolean(opts?.quiet),
+        });
       }
     } catch (error) {
       if (!isMounted.current || controller.signal.aborted || seq !== loadSeqRef.current) return;
@@ -700,11 +878,14 @@ function TournamentLobbyBoard() {
     await registerMtt(
       {
         id: t.id,
+        artworkTournament: t,
         name: t.name,
         // This page's row shape is camelCase and carries the split separately
         // from the rounded total — see `buyInPrize` / `buyInFee` above.
         buy_in_amount: t.buyInPrize,
         buy_in_fee: t.buyInFee,
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.tournamentType || null,
         bounty_amount: t.isBounty ? t.bountyAmount || 0 : 0,
         is_pko: !!t.isPko,
         is_mystery_bounty: !!t.isMysteryBounty,
@@ -754,17 +935,67 @@ function TournamentLobbyBoard() {
     }
   };
 
+  const ticketView = personal === 'tickets' || personal === 'qualified';
+  const mine = useMyTournamentBoard(
+    user?.id,
+    tournaments,
+    ticketView,
+    tournaments.flatMap((t) => {
+      const table = activeLobbyTableId(t.status, t.personalEntry);
+      return table ? [table] : [];
+    })
+  );
+  const games = [...new Set(tournaments.map((t) => t.gameType))].sort();
+  const speeds = [...new Set(tournaments.map(speedLabel).filter(Boolean))].sort();
+  const clubs = [...new Set(tournaments.map((t) => t.clubName).filter(Boolean))].sort();
+  const personalPending = Boolean(
+    tournaments.length &&
+    ((ticketView && !mine.tickets) || (personal === 'saved' && !mine.favorites))
+  );
+  const personalFailure = Boolean(
+    (ticketView && mine.ticketError) || (personal === 'saved' && mine.unavailable)
+  );
   const filteredTournaments = tournaments
     .filter((t) => {
+      if (personal === 'saved' && !mine.favorites?.ids.includes(t.id)) return false;
+      if (
+        ticketView &&
+        (!mine.tickets?.has(t.id) ||
+          (personal === 'qualified' && mine.tickets.get(t.id) !== 'Satellite'))
+      )
+        return false;
+      if (personal === 'results' && (!t.isRegistered || t.status !== 'COMPLETED')) return false;
+      if (
+        personal === 'next' &&
+        (!t.isRegistered || !['REGISTERING', 'ANNOUNCED'].includes(t.status))
+      )
+        return false;
+      if (
+        personal === 'live' &&
+        (!t.isRegistered ||
+          !['LATE_REG', 'RUNNING', 'BAGGED'].includes(t.status) ||
+          (t.personalEntry?.status === 'eliminated' && !reviewReentry(t, Date.now())) ||
+          t.personalEntry?.status === 'finished')
+      )
+        return false;
+      if (!withinLobbyLimits(t, personal === 'browse' ? limits : { ...limits, mine: false }))
+        return false;
       // Text search
       if (searchQuery) {
-        const query = searchQuery.toLowerCase();
+        const query = searchQuery.trim().toLowerCase();
         if (
           !(t.name || '').toLowerCase().includes(query) &&
+          !mttTitle(t).toLowerCase().includes(query) &&
+          !mttCaption(t, captionLanguage).toLowerCase().includes(query) &&
+          !(t.gameType || '').toLowerCase().includes(query) &&
           !(t.clubName || '').toLowerCase().includes(query)
         ) {
           return false;
         }
+      }
+      // Smart filter pill
+      if (activeSmartFilter !== 'all' && !matchesSmartFilter(t, activeSmartFilter)) {
+        return false;
       }
       // Type filter
       if (typeFilter !== 'all') {
@@ -793,6 +1024,7 @@ function TournamentLobbyBoard() {
       if (!a.isPinned && b.isPinned) return 1;
       // Then by status priority: RUNNING > REGISTERING > ANNOUNCED > COMPLETED
       const statusPriority: Record<string, number> = {
+        LATE_REG: 0,
         RUNNING: 0,
         // Multi-day, between days: under way, just below the events dealing.
         BAGGED: 1,
@@ -808,26 +1040,40 @@ function TournamentLobbyBoard() {
       return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
     });
 
-  const groupedTournaments = filteredTournaments
-    .reduce(
-      (acc, t) => {
-        const group = tournamentLobbyTimeGroup(t.startTime);
-        const existing = acc.find((g) => g.label === group.label);
-        if (existing) {
-          existing.tournaments.push(t);
-        } else {
-          acc.push({ ...group, tournaments: [t] });
-        }
-        return acc;
-      },
-      [] as Array<{ label: string; order: number; tournaments: Tournament[] }>
-    )
-    .sort((a, b) => a.order - b.order);
+  const groupedTournaments = useMemo(() => {
+    const seriesEntries = groupMultiFlightSeries(filteredTournaments);
+    return seriesEntries
+      .reduce(
+        (acc, entry) => {
+          const lead = entry.kind === 'series' ? entry.tournaments[0] : entry.tournament;
+          const group = tournamentLobbyTimeGroup(lead.startTime);
+          const entryCount = entry.kind === 'series' ? entry.tournaments.length : 1;
+          const existing = acc.find((g) => g.label === group.label);
+          if (existing) {
+            existing.entries.push(entry);
+            existing.count += entryCount;
+          } else {
+            acc.push({ ...group, entries: [entry], count: entryCount });
+          }
+          return acc;
+        },
+        [] as Array<{
+          label: string;
+          order: number;
+          count: number;
+          entries: TournamentSeriesEntry<Tournament>[];
+        }>
+      )
+      .sort((a, b) => a.order - b.order);
+  }, [filteredTournaments]);
 
-  /* Multi-day cards: read the stage view for the BAGGED rows only, and only
-     when the multi-day capability is available. No plan, no line. */
+  /* Multi-day cards: read the stage view for the BAGGED rows and for a badged
+     event in play (its Day 2 is the same row, so day_number cannot say which
+     day it is). No plan, no line. */
   const stageViews = useTournamentStageViews(
-    tournaments.filter((t) => t.status === 'BAGGED').map((t) => t.id)
+    tournaments
+      .filter((t) => t.status === 'BAGGED' || (t.isMultiDay && tournamentInPlay(t.status)))
+      .map((t) => t.id)
   );
   const stageNoteFor = (id: string) => {
     const view = stageViews[id];
@@ -847,102 +1093,693 @@ function TournamentLobbyBoard() {
   const upcomingCount = tournaments.filter((t) =>
     ['ANNOUNCED', 'REGISTERING'].includes(t.status)
   ).length;
-  const runningCount = tournaments.filter((t) => t.status === 'RUNNING').length;
+  const runningCount = tournaments.filter((t) => tournamentInPlay(t.status)).length;
+
+  const renderTournamentCard = (tournament: Tournament) => {
+    const entry = tournament.personalEntry;
+    const table = activeLobbyTableId(tournament.status, entry);
+    const seat = table ? mine.seats.get(table) : null;
+    const occupied =
+      table &&
+      seat?.tournamentId === tournament.id &&
+      Number.isSafeInteger(seat.number) &&
+      seat.number >= 0
+        ? seat
+        : null;
+    const inPlay = tournamentInPlay(tournament.status);
+    const finalTable =
+      inPlay &&
+      isUnlimitedTournamentFormat(tournament) &&
+      tournament.final_table_triggered === true;
+    const active = inPlay && entry && ['playing', 'registered'].includes(entry.status);
+    const winners =
+      tournament.status === 'COMPLETED' && tournament.is_private === false
+        ? mine.winners.get(tournament.id)
+        : undefined;
+    const standing = active ? mine.standings.get(tournament.id) : null;
+    const chips = standing?.chips ?? entry?.chips;
+    const saved = mine.favorites?.ids.includes(tournament.id);
+    const start = new Date(tournament.startTime);
+    const canExport =
+      tournament.is_private === false &&
+      ['REGISTERING', 'ANNOUNCED'].includes(tournament.status) &&
+      !tournamentStartsWhenFull(tournament) &&
+      start.getTime() > Date.now();
+    const title = mttTitle(tournament, tournament.name);
+    const caption = mttCaption(tournament, captionLanguage);
+    const scene = publicMttThumbnail(tournament);
+    const startLabel = inPlay
+      ? 'Live'
+      : tournament.status === 'COMPLETED'
+        ? 'Finished'
+        : tournament.status === 'BAGGED'
+          ? 'Bagged'
+          : tournamentStartsWhenFull(tournament)
+            ? 'When Full'
+            : Number.isFinite(start.getTime())
+              ? start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Unscheduled';
+    const calendarButton = (reminder: boolean) => (
+      <MttFileDownload
+        key={JSON.stringify([
+          user?.id,
+          clubId,
+          tournament.id,
+          tournament.startTime,
+          title,
+          reminder,
+        ])}
+        filename={'tournament-' + tournament.id + (reminder ? '-reminder.ics' : '.ics')}
+        file={() => {
+          const file = calendarEntry(
+            tournament,
+            title,
+            tournament.startTime,
+            reminder,
+            new Date(),
+            publicMttThumbnail(tournament, true)
+          );
+          return file ? new Blob([file], { type: 'text/calendar;charset=utf-8' }) : null;
+        }}
+      >
+        {reminder ? 'Include 15-Minute Reminder' : 'Download Calendar File'}
+      </MttFileDownload>
+    );
+    return (
+      <div
+        key={tournament.id}
+        className={styles.fadeInUp}
+        data-final-table={finalTable || undefined}
+      >
+        {finalTable && (
+          <strong className={styles.boardNote}>
+            <IconTrophy size={18} /> Final Table
+          </strong>
+        )}
+        {caption && (
+          <span className={styles.boardNote} lang={captionLanguage}>
+            {caption}
+          </span>
+        )}
+        <details className={styles.eventDetails}>
+          <summary className="lobby-row">
+            <strong
+              data-board-scene={
+                getTournamentFormatKind(tournament) === 'spin'
+                  ? pokerSpinSceneForGame(tournament.gameType)
+                  : undefined
+              }
+            >
+              {scene && <img alt="" src={scene} loading="lazy" />}
+              <span>{title}</span>
+            </strong>
+            <span>
+              {tournament.gameType} · Buy-In{' '}
+              {formatBuyInShort(tournament.buyInPrize, tournament.buyInFee, tournament)}
+              {tournament.isRegistered && ' · Registered'}
+            </span>
+            <b>{startLabel}</b>
+          </summary>
+          <TournamentLobbyCard
+            unframed
+            tournament={{
+              id: tournament.id,
+              format_contract: tournament.format_contract,
+              mtt_artwork: tournament.mtt_artwork,
+              final_table_triggered: finalTable,
+              name: tournament.name,
+              club_id: tournament.clubId,
+              union_id: tournament.unionId ?? null,
+              type:
+                getTournamentFormatKind(tournament) === 'sng'
+                  ? 'sng'
+                  : getTournamentFormatKind(tournament) === 'spin'
+                    ? 'spin'
+                    : tournament.isMysteryBounty
+                      ? 'mystery'
+                      : tournament.isPko
+                        ? 'pko'
+                        : tournament.isBounty
+                          ? 'bounty'
+                          : 'mtt',
+              buyIn: tournament.buyIn,
+              buyInLabel: formatBuyInShort(tournament.buyInPrize, tournament.buyInFee, tournament),
+              prizePool: tournament.prizePool,
+              bountyPool: tournament.bountyPool,
+              totalRake: tournament.totalRake,
+              maxPlayers: tournament.maxPlayers,
+              registeredPlayers: tournament.currentPlayers,
+              startsAt: tournament.startTime,
+              startsWhenFull: tournamentStartsWhenFull(tournament),
+              status:
+                tournament.status === 'COMPLETED'
+                  ? 'finished'
+                  : tournament.status === 'ANNOUNCED'
+                    ? 'registering'
+                    : tournament.status === 'REGISTERING'
+                      ? 'registering'
+                      : tournamentInPlay(tournament.status)
+                        ? 'running'
+                        : tournament.status === 'BAGGED'
+                          ? 'bagged'
+                          : 'cancelled',
+              blindStructure: tournament.structureFacts.speedLabel ?? 'Unconfirmed',
+              structureFacts: tournament.structureFacts,
+              blind_structure: tournament.blind_structure ?? null,
+              level_started_at: tournament.level_started_at ?? null,
+              synchronized_breaks: tournament.synchronized_breaks ?? null,
+              on_break: tournament.on_break ?? null,
+              break_ends_at: tournament.break_ends_at ?? null,
+              gameType: tournament.gameType,
+              startingChips: tournament.startingChips,
+              lateRegMins: tournament.lateRegMins,
+              late_reg_levels: tournament.late_reg_levels,
+              late_reg_mins: tournament.late_reg_mins,
+              rebuy_levels: tournament.rebuy_levels,
+              add_on_available: tournament.add_on_available,
+              addon_from_start: tournament.addon_from_start,
+              addon_period_started_at: tournament.addon_period_started_at,
+              addon_period_ends_at: tournament.addon_period_ends_at,
+              prize_pool_finalized: tournament.prize_pool_finalized,
+              current_level: tournament.current_level,
+              started_at: tournament.started_at,
+              /* The Spin rule's own inputs: `spinReveal` needs the
+             format and the state to decide whether the wheel has
+             turned, and the card prints the ladder ceiling until
+             it has. */
+              variant: tournament.variant,
+              tournament_type: tournament.tournamentType,
+              spin_multiplier: tournament.spinMultiplier,
+              arena: tournament.arena,
+              diamond_spin_ceiling: tournament.diamond_spin_ceiling,
+              isRebuy: tournament.isRebuy,
+              guaranteedPrize: tournament.guaranteedPrize,
+              satellite_target_id: tournament.satellite_target_id,
+              satellite_target: tournament.satellite_target,
+              isBounty: tournament.isBounty,
+              isPko: tournament.isPko,
+              isMysteryBounty: tournament.isMysteryBounty,
+              bountyAmount: tournament.bountyAmount,
+              isMultiDay: tournament.isMultiDay,
+              big_blind_ante: tournament.big_blind_ante ?? null,
+              bigBlindAnte: tournament.bigBlindAnte,
+              parent_tournament_id: tournament.parent_tournament_id ?? null,
+              flight_number: tournament.flight_number ?? null,
+              day_number: lobbyDayNumber(tournament, stageViews[tournament.id]),
+              total_days: tournament.total_days ?? null,
+              is_turbo: tournament.is_turbo ?? null,
+              blind_speed: tournament.blind_speed ?? null,
+              isPinned: tournament.isPinned,
+              isNew: tournament.isNew,
+              isVipOnly: tournament.isVipOnly,
+              isAllInOrFold: tournament.isAllInOrFold,
+            }}
+            /* THE ANSWER IS ALREADY IN HAND (2026-09-21). The page
+           reads every one of this player's registrations in ONE
+           query above. Not passing it made each card run its own
+           `tournament_players` lookup on mount - on a 72-hour
+           board that is twenty to forty extra round trips per
+           load, for a question already answered. The card's own
+           header says this; the lobby is simply the surface that
+           never got wired to it. */
+            knownRegistration={tournament.isRegistered}
+            announced={tournament.status === 'ANNOUNCED'}
+            viewerAction={
+              user?.id && (occupied || reviewReentry(tournament, Date.now()))
+                ? {
+                    owner: user.id,
+                    tournamentId: tournament.id,
+                    tableId: occupied ? table : null,
+                  }
+                : undefined
+            }
+            stageNote={stageNoteFor(tournament.id)}
+            onRegister={() => handleRegister(tournament.id)}
+          />
+          <div className={styles.playerTools}>
+            {mine.tickets?.get(tournament.id) && ticketView && (
+              <span>{mine.tickets.get(tournament.id)} Ticket Available</span>
+            )}
+            {entry?.status === 'registered' &&
+              ['REGISTERING', 'ANNOUNCED'].includes(tournament.status) && (
+                <strong>Registered</strong>
+              )}
+            {inPlay && entry?.status === 'eliminated' && <strong>Eliminated</strong>}
+            {active && (
+              <>
+                <strong>{entry.status === 'registered' ? 'Registered' : 'Playing'}</strong>
+                {occupied && (
+                  <span>
+                    {occupied.name && occupied.name + ' · '}Seat {occupied.number}
+                  </span>
+                )}
+                {typeof chips === 'number' && Number.isFinite(chips) && chips >= 0 && (
+                  <span>Stack {chips.toLocaleString()}</span>
+                )}
+                {standing && (
+                  <span>
+                    Chip Rank {standing.rank} · {standing.remaining} Remaining
+                  </span>
+                )}
+              </>
+            )}
+            {winners && (
+              <strong>
+                <IconTrophy size={16} /> {winners.length > 1 ? 'Winners' : 'Winner'} ·{' '}
+                {winners.join(' · ')}
+              </strong>
+            )}
+            {entry && tournament.status === 'COMPLETED' && (
+              <>
+                {!winners && entry.position === 1 && entry.status === 'winner' && (
+                  <strong>
+                    <IconTrophy size={16} /> Winner
+                  </strong>
+                )}
+                {Number(entry.position) > 0 && <span>Place {entry.position}</span>}
+                {entry.prize != null && <span>Prize {Number(entry.prize).toLocaleString()}</span>}
+              </>
+            )}
+            {user?.id &&
+              !['COMPLETED', 'CANCELLED'].includes(tournament.status) &&
+              mine.favorites && (
+                <button
+                  type="button"
+                  disabled={mine.saving || mine.unavailable}
+                  aria-label={'Favorite ' + title}
+                  aria-pressed={saved}
+                  onClick={() => void mine.toggle(tournament.id)}
+                >
+                  {saved ? 'Favorited' : 'Favorite'}
+                </button>
+              )}
+            {canExport && (
+              <details>
+                <summary>Add To Calendar</summary>
+                <time dateTime={tournament.startTime}>
+                  {start.toLocaleString()} · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                </time>
+                <p>Import The File Into Your Calendar. Schedule Changes Require A New Download.</p>
+                {calendarButton(false)}
+                {start.getTime() - Date.now() > 900000 && calendarButton(true)}
+              </details>
+            )}
+          </div>
+        </details>{' '}
+      </div>
+    );
+  };
 
   return (
-    <div className={styles.page} data-arena-surface="play">
-      <CasinoSurfaceHeader
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="cards"
+    >
+      <ArenaWorkspaceHeader
+        area="operations"
         title="Tournament Command"
-        description="Discover Scheduled Fields, Inspect Live Events, And Enter Registration Through The Existing Tournament Service And Server-Authoritative Buy-In Flow."
-        status="TOURNAMENT NETWORK // LIVE"
-        metrics={[
-          { label: 'Upcoming', value: upcomingCount, tone: 'attention' },
-          { label: 'Live Now', value: runningCount, tone: 'live' },
+        context={clubId && clubs.length === 1 ? clubs[0] : 'Tournament Lobby'}
+        subtitle={
+          <>
+            <span>Find Your Game</span>
+            <span>Tournaments</span>
+          </>
+        }
+        summary="Find Scheduled And Live Events. Open A Tournament To Review Its Start Time, Entry And Registration Options."
+      />
+      <ArenaReadings
+        className="lobby-totals"
+        label="Tournaments"
+        busy={loading}
+        readings={[
+          {
+            id: 'upcoming',
+            label: 'Upcoming',
+            value: loading || loadError ? '--' : upcomingCount,
+            tone: 'live',
+          },
+          { id: 'live', label: 'Live Now', value: loading || loadError ? '--' : runningCount },
+          {
+            id: 'registered',
+            label: 'Registered',
+            value:
+              !user?.id || loading || loadError || tournaments.some((t) => t.isRegistered === null)
+                ? '--'
+                : tournaments.filter((t) => t.isRegistered).length,
+          },
         ]}
       />
-      {/* ── THE BOARD (#ClubArenaConsole, 2026-09-20). The casino header above
-          is the route family's pinned anchor and already carries the three
-          counts, so the quick-stats strip that repeated them is gone. What a
-          player does here - search, and narrow by state and by format - sits
-          on the spade master: the search field is the one drawn control (the
-          art paints no field), and every filter is a lit word on the glass,
-          the chosen one white, the rest muted. Nothing is a pill. */}
-      <SpadeConsole
-        as="section"
-        className={styles.board}
-        eyebrow="Tournament Lobby"
-        title="Find Your Game"
-        pill={`${filteredTournaments.length}`}
-        pillInk="blue"
-        foot="foot"
-      >
-        <label className={styles.searchField} htmlFor="tournament-lobby-search">
-          <span className="sc-label sc-ink--blue">Search</span>
-          <input
-            id="tournament-lobby-search"
-            type="search"
-            placeholder="Search Tournaments..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={styles.searchInput}
-          />
-        </label>
-
-        <nav className={styles.filters} aria-label="Filter By State">
-          {(['all', 'upcoming', 'REGISTERING', 'RUNNING', 'COMPLETED'] as TournamentStatus[]).map(
-            (status) => (
-              <button
-                key={status}
-                type="button"
-                aria-pressed={statusFilter === status}
-                className={`${styles.filter} ${
-                  statusFilter === status ? 'sc-ink--white' : 'sc-ink--muted'
-                }`}
-                onClick={() => setStatusFilter(status as TournamentStatus)}
+      <nav className="arena-switch lobby-tabs" aria-label="Quick Tournament Filters">
+        {(
+          [
+            ['upcoming', 'Upcoming'],
+            ['RUNNING', 'Live Now'],
+          ] as const
+        ).map(([status, label]) => (
+          <button
+            key={status}
+            type="button"
+            aria-pressed={personal === 'browse' && statusFilter === status}
+            onClick={() => {
+              if (personal !== 'browse' || statusFilter !== status) setSearchQuery('');
+              setPersonal('browse');
+              setStatusFilter(status);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        {user?.id && (
+          <button
+            type="button"
+            aria-pressed={personal === 'next'}
+            onClick={() => {
+              if (personal !== 'next') setSearchQuery('');
+              setPersonal('next');
+            }}
+          >
+            My Games
+          </button>
+        )}
+      </nav>
+      <h2 className="arena-section-title">
+        Find Your Game<small>{filteredTournaments.length} Events</small>
+      </h2>
+      <details className={styles.filterDrawer}>
+        <summary>
+          Search And Filters
+          {searchQuery ||
+          personal !== 'browse' ||
+          typeFilter !== 'all' ||
+          Object.values(limits).some(Boolean) ||
+          !['upcoming', 'RUNNING'].includes(statusFilter)
+            ? ' · Active'
+            : ''}
+        </summary>
+        <div className="arena-case arena-ops-case">
+          {user?.id && (
+            <>
+              <nav
+                className={`${styles.smartFilters} arena-switch lobby-links`}
+                aria-label="My Tournaments"
               >
-                {status === 'all'
-                  ? 'All'
-                  : status === 'upcoming'
-                    ? 'Upcoming'
-                    : status === 'REGISTERING'
-                      ? 'Registering'
-                      : status === 'RUNNING'
-                        ? 'Live'
-                        : 'Completed'}
-              </button>
-            )
+                {(
+                  [
+                    ['browse', 'Browse'],
+                    ['next', 'My Upcoming'],
+                    ['live', 'My Active'],
+                    ['saved', 'Favorites'],
+                    ['tickets', 'Ticket Eligible'],
+                    ['qualified', 'Satellite Tickets'],
+                    ['results', 'My Results'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={personal === key}
+                    className={
+                      styles.smartFilterPill +
+                      ' ' +
+                      (personal === key ? styles.smartFilterPillActive : '')
+                    }
+                    onClick={() => {
+                      if (personal !== key) setSearchQuery('');
+                      setPersonal(key);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <Link to="/settings?tab=notifications" className={styles.smartFilterPill}>
+                  Tournament Reminders
+                </Link>
+              </nav>
+              <PreferenceSaveStatus prefixes={[user.id + ':favorites']} />
+              {personal !== 'browse' && (
+                <p className={styles.boardNote}>
+                  {personal === 'results'
+                    ? 'Recent Results In This Lobby'
+                    : playerWindow
+                      ? 'Your Entries In This Lobby'
+                      : 'Current Lobby · Next 72 Hours And Featured Events'}
+                  {ticketView && (
+                    <>
+                      {' '}
+                      · Ticket Use Is Rechecked At Sign Up{' '}
+                      <button type="button" className={styles.link} onClick={mine.retry}>
+                        Refresh Tickets
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+              {(mine.unavailable || mine.seatError || (ticketView && mine.ticketError)) && (
+                <p role="status" className={styles.boardNote}>
+                  {mine.unavailable && 'Favorites Unavailable. '}
+                  {mine.seatError && 'Seats Unavailable. '}
+                  {ticketView && mine.ticketError && 'Ticket Check Unavailable. '}
+                  <button type="button" className={styles.link} onClick={mine.retry}>
+                    Retry
+                  </button>
+                </p>
+              )}
+            </>
           )}
-        </nav>
+          <label className={styles.searchField} htmlFor="tournament-lobby-search">
+            <span>Search</span>
+            <input
+              id="tournament-lobby-search"
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Search Tournaments..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
+              className={styles.searchInput}
+            />
+          </label>
 
-        <nav className={styles.filters} aria-label="Filter By Format">
-          {(
-            ['all', 'mtt', 'sng', 'spin', 'bounty', 'pko', 'mystery'] as TournamentTypeFilter[]
-          ).map((tf) => (
-            <button
-              key={tf}
-              type="button"
-              aria-pressed={typeFilter === tf}
-              className={`${styles.filter} ${typeFilter === tf ? 'sc-ink--white' : 'sc-ink--muted'}`}
-              onClick={() => setTypeFilter(tf as TournamentTypeFilter)}
+          {personal === 'browse' && (
+            <nav
+              className={`${styles.filters} arena-switch lobby-tabs`}
+              aria-label="Filter By State"
             >
-              {tf === 'all'
-                ? 'All Types'
-                : tf === 'mtt'
-                  ? 'MTT'
-                  : tf === 'sng'
-                    ? 'SNG'
-                    : tf === 'spin'
-                      ? 'Spin'
-                      : tf === 'bounty'
-                        ? 'Bounty'
-                        : tf === 'pko'
-                          ? 'PKO'
-                          : 'Mystery'}
-            </button>
-          ))}
-        </nav>
-      </SpadeConsole>
+              {(
+                ['all', 'upcoming', 'REGISTERING', 'RUNNING', 'COMPLETED'] as TournamentStatus[]
+              ).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={statusFilter === status}
+                  className={styles.filter}
+                  onClick={() => {
+                    if (statusFilter !== status) setSearchQuery('');
+                    setStatusFilter(status as TournamentStatus);
+                  }}
+                >
+                  {status === 'all'
+                    ? 'All'
+                    : status === 'upcoming'
+                      ? 'Upcoming'
+                      : status === 'REGISTERING'
+                        ? 'Registering'
+                        : status === 'RUNNING'
+                          ? 'Live'
+                          : 'Completed'}
+                </button>
+              ))}
+            </nav>
+          )}
 
+          <nav
+            className={`${styles.filters} arena-switch lobby-tabs`}
+            aria-label="Filter By Format"
+          >
+            {(
+              ['all', 'mtt', 'sng', 'spin', 'bounty', 'pko', 'mystery'] as TournamentTypeFilter[]
+            ).map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                aria-pressed={typeFilter === tf}
+                className={styles.filter}
+                onClick={() => setTypeFilter(tf as TournamentTypeFilter)}
+              >
+                {tf === 'all'
+                  ? 'All Types'
+                  : tf === 'mtt'
+                    ? 'MTT'
+                    : tf === 'sng'
+                      ? 'SNG'
+                      : tf === 'spin'
+                        ? 'Spin'
+                        : tf === 'bounty'
+                          ? 'Bounty'
+                          : tf === 'pko'
+                            ? 'PKO'
+                            : 'Mystery'}
+              </button>
+            ))}
+          </nav>
+
+          <nav
+            className={`${styles.smartFilters} arena-switch lobby-links`}
+            aria-label="Smart Filters"
+          >
+            {user?.id && personal === 'browse' && (
+              <button
+                type="button"
+                aria-pressed={limits.mine}
+                className={`${styles.smartFilterPill} ${limits.mine ? styles.smartFilterPillActive : ''}`}
+                onClick={() => setLimits({ ...limits, mine: !limits.mine })}
+              >
+                My Tournaments
+              </button>
+            )}
+            {TOURNAMENT_SMART_FILTERS.map((filter) => {
+              const active = activeSmartFilter === filter.id;
+              return (
+                <button
+                  key={filter.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`smart-filter-${filter.id}`}
+                  className={`${styles.smartFilterPill} ${active ? styles.smartFilterPillActive : ''}`}
+                  onClick={() => setSmartFilter(filter.id)}
+                >
+                  {filter.label}
+                </button>
+              );
+            })}
+          </nav>
+          <details className={styles.limitFilters}>
+            <summary>
+              More Filters
+              {Object.entries(limits).some(([k, v]) => k !== 'mine' && v) ? ' · Active' : ''}
+            </summary>
+            <div>
+              <label className={styles.searchField}>
+                Translated Titles For Known Events
+                <select
+                  value={captionLanguage}
+                  onChange={(e) => setCaptionLanguage(e.target.value)}
+                >
+                  <option value="">Original Only</option>
+                  <option value="es">Spanish</option>
+                  <option value="pt">Portuguese</option>
+                </select>
+              </label>
+              {(
+                [
+                  ['minBuyIn', 'Min Buy-In'],
+                  ['maxBuyIn', 'Max Buy-In'],
+                  ['minGuarantee', 'Min Guarantee'],
+                  ['minStack', 'Min Starting Stack'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className={styles.searchField}>
+                  {label}
+                  <input
+                    className={styles.searchInput}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    value={limits[key] || ''}
+                    placeholder="Any"
+                    onChange={(e) => {
+                      if (/^\d*$/.test(e.target.value))
+                        setLimits({ ...limits, [key]: e.target.value });
+                    }}
+                  />
+                </label>
+              ))}
+              {(
+                [
+                  ['game', 'Game Type', games.map((value) => [value, value])],
+                  [
+                    'club',
+                    'Club Or Union',
+                    [
+                      ['club', 'Club Events'],
+                      ['union', 'Union Events'],
+                      ...clubs.map((value) => ['name:' + value, value]),
+                    ],
+                  ],
+                  ['speed', 'Speed', speeds.map((value) => [value, value])],
+                  [
+                    'reentry',
+                    'Re-Entry Format',
+                    [
+                      ['yes', 'Allows Re-Entry'],
+                      ['no', 'No Re-Entry'],
+                    ],
+                  ],
+                ] as const
+              ).map(([key, label, options]) => (
+                <label key={key} className={styles.searchField}>
+                  {label}
+                  <select
+                    value={limits[key] || ''}
+                    onChange={(e) => setLimits({ ...limits, [key]: e.target.value })}
+                  >
+                    <option value="">Any</option>
+                    {limits[key] && !options.some(([v]) => v === limits[key]) && (
+                      <option value={limits[key]}>Unavailable In This View</option>
+                    )}
+                    {options.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              {(
+                [
+                  ['startsAfter', 'Starts From'],
+                  ['startsBefore', 'Starts Through'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className={styles.searchField}>
+                  {label} · Local Time
+                  <input
+                    type="datetime-local"
+                    value={limits[key] || ''}
+                    onChange={(e) => setLimits({ ...limits, [key]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <button
+                type="button"
+                className={styles.link}
+                onClick={() => {
+                  setLimits(defaultLobbyLimits);
+                  setSmartFilter('all');
+                  setTypeFilter('all');
+                  setSearchQuery('');
+                }}
+              >
+                Reset Search And Filters
+              </button>
+            </div>
+          </details>
+        </div>
+      </details>
+      {(limits.mine || ticketView || ['next', 'live', 'results'].includes(personal)) &&
+        tournaments.some((t) => t.isRegistered === null) && (
+          <p role="status">
+            Some Registrations Could Not Be Verified. Refresh Or Browse All Events.
+          </p>
+        )}
       {/* Tournament List */}
       <div className={styles.tournamentList}>
         {loading ? (
@@ -952,53 +1789,52 @@ function TournamentLobbyBoard() {
             ))}
           </div>
         ) : loadError ? (
-          <SpadeConsole
+          <ClubPageSection
+            arena
             as="section"
             className={styles.board}
             eyebrow="Tournament Lobby"
             title="Tournament List Unavailable"
             foot="foot"
           >
-            <p className={`sc-copy sc-copy--center ${styles.emptyCopy}`}>
+            <p className={`arena-ops-copy ${styles.emptyCopy}`}>
               The Tournament List Could Not Be Loaded
             </p>
             <p className={styles.emptyWay}>
-              <button
-                type="button"
-                className={`${styles.link} sc-ink--blue`}
-                onClick={() => loadTournaments()}
-              >
+              <button type="button" className={`${styles.link}`} onClick={() => loadTournaments()}>
                 Retry
               </button>
             </p>
-          </SpadeConsole>
+          </ClubPageSection>
+        ) : personalPending || personalFailure ? (
+          <p className={styles.boardNote} role="status">
+            {personalFailure ? 'Could Not Verify This View' : 'Checking Your Tournaments…'}
+          </p>
         ) : filteredTournaments.length === 0 ? (
-          <SpadeConsole
+          <ClubPageSection
+            arena
             as="section"
             className={styles.board}
             eyebrow="Tournament Lobby"
-            title="Nothing Scheduled"
+            title={personal === 'browse' ? 'Nothing Scheduled' : 'No Matching Tournaments'}
             pill="0"
             pillInk="muted"
             foot="foot"
           >
-            <p className={`sc-copy sc-copy--center ${styles.emptyCopy}`}>No Tournaments Found</p>
-            {clubId && !isInUnion && (
+            <p className={`arena-ops-copy ${styles.emptyCopy}`}>No Tournaments Found</p>
+            {personal === 'browse' && clubId && !isInUnion && (
               /* 2026-08-27: this linked to /clubs/:id/create-tournament, a
                  route that has never existed — the button 404'd into the
                  catch-all. The create-table picker is the real entry: its
                  SNG/MTT tabs build tournaments. One action, so it is a lit
                  word on the glass, never a lone plate. */
               <p className={styles.emptyWay}>
-                <Link
-                  to={`/clubs/${clubId}/create-table`}
-                  className={`${styles.link} sc-ink--blue`}
-                >
+                <Link to={`/clubs/${clubId}/create-table`} className={`${styles.link}`}>
                   Create Tournament
                 </Link>
               </p>
             )}
-          </SpadeConsole>
+          </ClubPageSection>
         ) : (
           groupedTournaments.map((group) => (
             <section key={group.label} aria-labelledby={`tl-window-${group.order}`}>
@@ -1008,121 +1844,39 @@ function TournamentLobbyBoard() {
                   window ends and the next begins, and the bare number beside
                   it read as "Now 1" with nothing to say what the 1 counted. */}
               <div className={styles.groupHeader}>
-                <h2
-                  id={`tl-window-${group.order}`}
-                  className={`${styles.groupLabel} sc-label sc-ink--blue`}
-                >
+                <h2 id={`tl-window-${group.order}`} className={`${styles.groupLabel}`}>
                   {group.label}
                 </h2>
                 <span
-                  className={`${styles.groupCount} sc-label sc-ink--muted`}
-                  aria-label={`${group.tournaments.length} ${
-                    group.tournaments.length === 1 ? 'Tournament' : 'Tournaments'
-                  }`}
+                  className={`${styles.groupCount}`}
+                  aria-label={`${group.count} ${group.count === 1 ? 'Tournament' : 'Tournaments'}`}
                 >
-                  {group.tournaments.length}
+                  {group.count}
                 </span>
               </div>
 
-              {/* Tournaments in Group */}
-              {group.tournaments.map((tournament) => (
-                <div key={tournament.id} className={styles.fadeInUp}>
-                  <TournamentLobbyCard
-                    unframed
-                    tournament={{
-                      id: tournament.id,
-                      format_contract: tournament.format_contract,
-                      name: tournament.name,
-                      club_id: tournament.clubId,
-                      union_id: tournament.unionId ?? null,
-                      type:
-                        getTournamentFormatKind(tournament) === 'sng'
-                          ? 'sng'
-                          : getTournamentFormatKind(tournament) === 'spin'
-                            ? 'spin'
-                            : tournament.isMysteryBounty
-                              ? 'mystery'
-                              : tournament.isPko
-                                ? 'pko'
-                                : tournament.isBounty
-                                  ? 'bounty'
-                                  : 'mtt',
-                      buyIn: tournament.buyIn,
-                      buyInLabel: formatBuyInShort(
-                        tournament.buyInPrize,
-                        tournament.buyInFee,
-                        tournament
-                      ),
-                      prizePool: tournament.prizePool,
-                      bountyPool: tournament.bountyPool,
-                      totalRake: tournament.totalRake,
-                      maxPlayers: tournament.maxPlayers,
-                      registeredPlayers: tournament.currentPlayers,
-                      startsAt: tournament.startTime,
-                      startsWhenFull: tournamentStartsWhenFull(tournament),
-                      status:
-                        tournament.status === 'COMPLETED'
-                          ? 'finished'
-                          : tournament.status === 'ANNOUNCED'
-                            ? 'registering'
-                            : tournament.status === 'REGISTERING'
-                              ? 'registering'
-                              : tournament.status === 'RUNNING'
-                                ? 'running'
-                                : tournament.status === 'BAGGED'
-                                  ? 'bagged'
-                                  : 'cancelled',
-                      blindStructure: tournament.structureFacts.speedLabel ?? 'Unconfirmed',
-                      structureFacts: tournament.structureFacts,
-                      gameType: tournament.gameType,
-                      startingChips: tournament.startingChips,
-                      lateRegMins: tournament.lateRegMins,
-                      late_reg_levels: tournament.late_reg_levels,
-                      late_reg_mins: tournament.late_reg_mins,
-                      rebuy_levels: tournament.rebuy_levels,
-                      add_on_available: tournament.add_on_available,
-                      addon_from_start: tournament.addon_from_start,
-                      addon_period_started_at: tournament.addon_period_started_at,
-                      addon_period_ends_at: tournament.addon_period_ends_at,
-                      prize_pool_finalized: tournament.prize_pool_finalized,
-                      current_level: tournament.current_level,
-                      started_at: tournament.started_at,
-                      /* The Spin rule's own inputs: `spinReveal` needs the
-                         format and the state to decide whether the wheel has
-                         turned, and the card prints the ladder ceiling until
-                         it has. */
-                      variant: tournament.variant,
-                      tournament_type: tournament.tournamentType,
-                      spin_multiplier: tournament.spinMultiplier,
-                      arena: tournament.arena,
-                      diamond_spin_ceiling: tournament.diamond_spin_ceiling,
-                      isRebuy: tournament.isRebuy,
-                      guaranteedPrize: tournament.guaranteedPrize,
-                      satellite_target_id: tournament.satellite_target_id,
-                      isBounty: tournament.isBounty,
-                      isPko: tournament.isPko,
-                      isMysteryBounty: tournament.isMysteryBounty,
-                      bountyAmount: tournament.bountyAmount,
-                      isMultiDay: tournament.isMultiDay,
-                      isPinned: tournament.isPinned,
-                      isNew: tournament.isNew,
-                      isVipOnly: tournament.isVipOnly,
-                      isAllInOrFold: tournament.isAllInOrFold,
-                    }}
-                    /* THE ANSWER IS ALREADY IN HAND (2026-09-21). The page
-                       reads every one of this player's registrations in ONE
-                       query above. Not passing it made each card run its own
-                       `tournament_players` lookup on mount - on a 72-hour
-                       board that is twenty to forty extra round trips per
-                       load, for a question already answered. The card's own
-                       header says this; the lobby is simply the surface that
-                       never got wired to it. */
-                    knownRegistration={tournament.isRegistered}
-                    stageNote={stageNoteFor(tournament.id)}
-                    onRegister={() => handleRegister(tournament.id)}
-                  />
-                </div>
-              ))}
+              {/* Tournaments and Multi-Flight Series in Group */}
+              {group.entries.map((entry) =>
+                entry.kind === 'standalone' ? (
+                  renderTournamentCard(entry.tournament)
+                ) : (
+                  <div
+                    key={entry.seriesKey}
+                    className={styles.seriesGroup}
+                    data-testid="tournament-series-group"
+                  >
+                    <div className={styles.seriesHeader}>
+                      <h3 className={`${styles.seriesTitle}`}>{entry.seriesName}</h3>
+                      <span className={`${styles.seriesMeta}`}>
+                        {flightGroupLabel(entry.tournaments)}
+                      </span>
+                    </div>
+                    <div className={styles.seriesFlights}>
+                      {entry.tournaments.map((flight) => renderTournamentCard(flight))}
+                    </div>
+                  </div>
+                )
+              )}
             </section>
           ))
         )}

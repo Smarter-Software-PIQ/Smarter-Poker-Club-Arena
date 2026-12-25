@@ -55,6 +55,24 @@ BARE
 fi
 cd "$REPO_ROOT"
 
+# EVERY REMOVAL IS CHECKED BY THE GUARD FIRST (2026-12-08). Clean, pushed and
+# idle says nothing about whether a service runs from the tree, a symlink in
+# ~/.config points into it, or a process has its cwd there (the Counselors
+# terminal server's folder was deleted on 2026-12-07 for exactly that reason).
+# Every tree this pass would remove is asked about in ONE call to
+# operations/ops-mac/guarded-delete.py --check; only the trees it answers CLEAR
+# for are removed (by git), and every refusal is logged with its reason.
+# Without the helper nothing is removed (fail closed).
+GUARDED_DELETE="${GUARDED_DELETE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../operations/ops-mac/guarded-delete.py}"
+GUARD_LOG="${GUARDED_DELETE_LOG:-$HOME/Library/Logs/smarter-guarded-delete.log}"
+# The safe pruner beside this script (never "$REPO_ROOT/scripts/ops/...", see the end of this file). It also
+# answers whether a tree carries a keep marker, so it is resolved before the loop.
+SAFE_PRUNE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ops/safe-worktree-prune.mjs"
+# Never start a long-lived fsmonitor daemon in a tree this pass only looks at.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+CANDIDATES=$(mktemp "${TMPDIR:-/tmp}/prune-candidates.XXXXXX")
+trap 'unlink "$CANDIDATES" 2>/dev/null; unlink "$CANDIDATES.out" 2>/dev/null; true' EXIT
+
 NOW=$(date +%s)
 CUTOFF=$(( NOW - IDLE_HOURS * 3600 ))
 REMOVED=0; KEPT_ACTIVE=0; KEPT_UNPUSHED=0; KEPT_DIRTY=0
@@ -129,17 +147,47 @@ while read -r WT; do
     echo "SQUASHED          $WT   <- content already on ${UPSTREAM_REF} under another sha"
   fi
 
+  # KEEP MARKER (2026-12-18): clean, pushed and idle is also exactly how a tree pinned for a later grade
+  # looks. A fresh keep marker on its registration keeps it; only exit 3 means "no marker", and a helper
+  # that is missing or cannot tell keeps the tree (fail closed).
+  node "$SAFE_PRUNE" --is-kept "$WT" >/dev/null 2>&1 && MARK=0 || MARK=$?
+  if [ "$MARK" != 3 ]; then
+    echo "KEEP  (marker)    $WT"
+    KEPT_ACTIVE=$((KEPT_ACTIVE+1)); continue
+  fi
+
   if [ "$DRY_RUN" = "1" ]; then
     echo "PRUNE (dry-run)   $WT"
+    REMOVED=$((REMOVED+1))
   else
-    if git worktree remove "$WT" 2>/dev/null; then
-      echo "PRUNED            $WT"
-    else
-      echo "KEEP  (refused)   $WT   <- git refused; inspect by hand"
-    fi
+    printf '%s\n' "$WT" >> "$CANDIDATES"
   fi
-  REMOVED=$((REMOVED+1))
 done < <(git worktree list --porcelain | awk '/^worktree /{print $2}')
+
+if [ "$DRY_RUN" != "1" ] && [ -s "$CANDIDATES" ]; then
+  if [ ! -f "$GUARDED_DELETE" ] || ! command -v python3 >/dev/null 2>&1; then
+    while IFS= read -r WT; do
+      echo "KEEP  (no guard)  $WT   <- $GUARDED_DELETE is missing; nothing removed"
+    done < "$CANDIDATES"
+  else
+    python3 "$GUARDED_DELETE" --check --allow-worktree --log "$GUARD_LOG" \
+      --from-file "$CANDIDATES" > "$CANDIDATES.out" 2>/dev/null || true
+    while IFS= read -r LINE; do
+      case "$LINE" in
+        "CLEAR "*)
+          WT=${LINE#CLEAR }
+          WT=${WT%%: already absent}
+          if git worktree remove "$WT" 2>/dev/null; then
+            echo "PRUNED            $WT"
+            REMOVED=$((REMOVED+1))
+          else
+            echo "KEEP  (refused)   $WT   <- git refused; inspect by hand"
+          fi ;;
+        "REFUSED "*) echo "KEEP  (guarded)   ${LINE#REFUSED }" ;;
+      esac
+    done < "$CANDIDATES.out"
+  fi
+fi
 
 # 2026-11-24: never a bare prune. A worktree on a drive that is not mounted looks
 # exactly like a deleted one, and on 2026-11-22 a prune during a 30-minute SSD1
@@ -152,7 +200,6 @@ done < <(git worktree list --porcelain | awk '/^worktree /{print $2}')
 # "$REPO_ROOT/scripts/ops/...": the janitor runs this file (from origin/main)
 # against clones that have no such helper or an old checkout of it. Missing
 # helper: nothing is pruned, and it says so.
-SAFE_PRUNE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ops/safe-worktree-prune.mjs"
 if [ ! -f "$SAFE_PRUNE" ]; then
   echo "PRUNE REFUSED: $SAFE_PRUNE is missing; registrations left untouched (fail closed)"
 elif [ "$DRY_RUN" = "1" ]; then

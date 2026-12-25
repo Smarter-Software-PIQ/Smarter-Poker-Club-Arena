@@ -1,5 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { NEXT_HAND_GAP_SLACK_MS, NextHandGapRecorder } from './NextHandGap.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+import {
+  isClusterHaltedSample,
+  NEXT_HAND_GAP_SLACK_MS,
+  NextHandGapRecorder,
+} from './NextHandGap.js';
+import {
+  NEXT_HAND_GAP_TRACKED_PHASES,
+  nextHandGapMs,
+  observeNextHandGapMetrics,
+} from '../observability/engineInstruments.js';
 
 const sample = (
   gapMs: number,
@@ -53,6 +70,30 @@ describe('NextHandGapRecorder', () => {
     expect(s.maxMs).toBe(2100);
   });
 
+  it('separates intentional cluster/Lightning halt dwell from live over-budget counts and maxMs (1e532243 Phase 5)', () => {
+    const r = new NextHandGapRecorder(2000);
+    r.record(sample(2050, { tableId: 'live' }));
+    r.record(
+      sample(634_301, {
+        tableId: 'halted-recover',
+        phases: { recover_busted_horses_halted: 632_000, next_hand_rest: 2000 },
+      })
+    );
+    r.record(
+      sample(180_000, {
+        tableId: 'halted-cluster',
+        phases: { cluster_dealing_halted: 178_000, next_hand_rest: 2000 },
+      })
+    );
+    const s = r.snapshot();
+    expect(s.samples).toBe(3);
+    expect((s as any).withClusterHalt).toBe(2);
+    expect(s.withRebuyPause).toBe(0);
+    expect(s.over).toBe(0);
+    expect(s.maxMs).toBe(2050);
+    expect(s.slowest).toEqual([]);
+  });
+
   it('forgets samples older than the window', () => {
     const r = new NextHandGapRecorder(2000);
     r.record(sample(2100, { at: Date.now() - 11 * 60_000 }));
@@ -96,5 +137,51 @@ describe('next-hand outlier diagnosis', () => {
     const first = r.snapshot();
     (first.slowest[0].phases as Record<string, number>).await_post_hand_tasks = 999999;
     expect(r.snapshot().slowest[0].phases.await_post_hand_tasks).toBe(1500);
+  });
+
+  it('splits p50, p95, over, and phase percentiles cleanly across cash and tournament modes', () => {
+    const r = new NextHandGapRecorder(1500);
+    r.record(sample(1600, { mode: 'cash', phases: { await_post_hand_tasks: 100 } }));
+    r.record(sample(1700, { mode: 'cash', phases: { await_post_hand_tasks: 200 } }));
+    r.record(sample(3200, { mode: 'tournament', phases: { await_post_hand_tasks: 1700 } }));
+    r.record(sample(4500, { mode: 'tournament', phases: { await_post_hand_tasks: 3000 } }));
+    const s = r.snapshot();
+    expect(s.p95Ms).toBe(4500);
+    expect(s.phaseP95Ms.await_post_hand_tasks).toBe(3000);
+    expect(s.byMode.cash.samples).toBe(2);
+    expect(s.byMode.cash.over).toBe(0);
+    expect(s.byMode.cash.p95Ms).toBe(1700);
+    expect(s.byMode.tournament.samples).toBe(2);
+    expect(s.byMode.tournament.over).toBe(2);
+    expect(s.byMode.tournament.p95Ms).toBe(4500);
+    expect(s.byMode.tournament.phaseP95Ms.await_post_hand_tasks).toBe(3000);
+  });
+
+  it('excludes cluster-halted samples from Prometheus poker_next_hand_gap_ms even without explicit clusterHalted flag and tracks settlement_post_commit_obligations and allocate_hand_number (2026-12-15 Wave 3B)', () => {
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('settlement_post_commit_obligations')).toBe(true);
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('allocate_hand_number')).toBe(true);
+    expect(isClusterHaltedSample({ phases: { cluster_dealing_halted: 60_000 } })).toBe(true);
+    expect(isClusterHaltedSample({ phases: { recover_busted_horses_halted: 45_000 } })).toBe(true);
+    expect(isClusterHaltedSample({ phases: { allocate_hand_number: 250 } })).toBe(false);
+
+    const modeCount = (mode: 'cash' | 'tournament') =>
+      nextHandGapMs.snapshot().find((s) => s.labels.mode === mode)?.count ?? 0;
+    const beforeCashCount = modeCount('cash');
+    const beforeTournCount = modeCount('tournament');
+    observeNextHandGapMetrics({
+      mode: 'cash',
+      gapMs: 240_000,
+      phases: { cluster_dealing_halted: 238_000, next_hand_rest: 2000 },
+      rebuyPaused: false,
+    });
+    expect(modeCount('cash')).toBe(beforeCashCount);
+
+    observeNextHandGapMetrics({
+      mode: 'tournament',
+      gapMs: 1850,
+      phases: { allocate_hand_number: 350, next_hand_rest: 1500 },
+      rebuyPaused: false,
+    });
+    expect(modeCount('tournament')).toBe(beforeTournCount + 1);
   });
 });

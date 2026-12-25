@@ -24,6 +24,7 @@ import {
   type LedgerEntry,
   type OptionActedReceiptsDeclaration,
 } from './HorseDataLedger.js';
+import { DECLARED_OPTION_NAMES } from './horseOptions/HorseOptionDeclarations.js';
 
 export interface OptionActedReceipts {
   readonly option: string;
@@ -208,24 +209,205 @@ export function optionActedReceiptGaps(
 
 export const OPTION_ACTED_RECEIPTS_SCHEMA = 'horse-option-acted-receipts/v1';
 
-/** The exact text of scripts/ops/horse-option-acted-receipts.json for a registry. */
+/**
+ * The exact text of scripts/ops/horse-option-acted-receipts.json for a registry. The DECLARED options
+ * (horseOptions/declared/, 2026-12-10) are left out: each has its own fragment (optionActedReceiptFragments), so two
+ * option pull requests never edit this one file. With no declared option the text is what it always was.
+ */
 export function optionActedReceiptsJson(
   registry: readonly ActedRegistryEntry[],
   ledger: readonly LedgerEntry[] = HORSE_DATA_LEDGER,
   declared: Readonly<
     Record<string, OptionActedReceiptsDeclaration>
-  > = OPTION_ACTED_RECEIPTS_DECLARED
+  > = OPTION_ACTED_RECEIPTS_DECLARED,
+  fragmentNames: readonly string[] = DECLARED_OPTION_NAMES
 ): string {
+  const own = new Set(fragmentNames);
   return (
     JSON.stringify(
       {
         schema: OPTION_ACTED_RECEIPTS_SCHEMA,
         generatedBy:
           'server/scripts/gen-horse-option-acted-receipts.ts from HorseDataLedger.ts (do not edit by hand)',
-        options: optionActedReceiptTable(registry, ledger, declared),
+        options: Object.fromEntries(
+          Object.entries(optionActedReceiptTable(registry, ledger, declared)).filter(
+            ([n]) => !own.has(n)
+          )
+        ),
       },
       null,
       1
     ) + '\n'
+  );
+}
+
+export const OPTION_ACTED_RECEIPTS_FRAGMENT_SCHEMA = 'horse-option-acted-receipts-fragment/v1';
+/** Where the fragments live, relative to the repository root. */
+export const OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR = 'scripts/ops/horse-option-acted-receipts.d';
+
+/**
+ * The generated fragment of each declared option that takes shadow or on_shadow (2026-12-10): file name
+ * `<option>.json` -> its exact text. The shadow watch reads the main json plus these (horse-option-declarations.mjs).
+ */
+export function optionActedReceiptFragments(
+  registry: readonly ActedRegistryEntry[],
+  ledger: readonly LedgerEntry[] = HORSE_DATA_LEDGER,
+  declared: Readonly<
+    Record<string, OptionActedReceiptsDeclaration>
+  > = OPTION_ACTED_RECEIPTS_DECLARED,
+  fragmentNames: readonly string[] = DECLARED_OPTION_NAMES
+): Readonly<Record<string, string>> {
+  const table = optionActedReceiptTable(registry, ledger, declared);
+  const out: Record<string, string> = {};
+  for (const name of [...fragmentNames].sort()) {
+    if (!Object.hasOwn(table, name)) continue;
+    out[`${name}.json`] =
+      JSON.stringify(
+        {
+          schema: OPTION_ACTED_RECEIPTS_FRAGMENT_SCHEMA,
+          generatedBy: `server/scripts/gen-horse-option-acted-receipts.ts from the declaration of ${name} (do not edit by hand)`,
+          option: name,
+          entry: table[name],
+        },
+        null,
+        1
+      ) + '\n';
+  }
+  return Object.freeze(out);
+}
+
+/**
+ * Why the fragment directory is not the derivation, or [] when it is: a fragment missing, stale or holding a
+ * duplicate key, or a fragment left for an option that has none (2026-12-10).
+ */
+export function actedReceiptFragmentProblems(
+  files: Readonly<Record<string, string>>,
+  expected: Readonly<Record<string, string>>
+): string[] {
+  const problems: string[] = [];
+  for (const [f, text] of Object.entries(expected))
+    for (const p of actedReceiptsFileProblems(Object.hasOwn(files, f) ? files[f]! : null, text))
+      problems.push(`${OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR}/${f}: ${p}`);
+  for (const f of Object.keys(files))
+    if (!Object.hasOwn(expected, f))
+      problems.push(
+        `${OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR}/${f}: no declared option takes shadow under this name`
+      );
+  return problems.sort();
+}
+
+/**
+ * Every object key that appears more than once in the same object of a JSON text, as `path.to.key` (2026-12-10).
+ * JSON.parse keeps the last of two equal keys, so a comparison of parsed data cannot see a duplicate: a git
+ * auto-merge that kept both main's entry and a branch's moved copy of omahaFacingBetIsDefendedAtIndifference passed
+ * the generator's --check and this file's law. Scans the text itself; malformed text throws.
+ */
+export function jsonDuplicateKeys(text: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const ws = () => {
+    while (i < text.length && ' \t\n\r'.includes(text[i]!)) i++;
+  };
+  const fail = (what: string): never => {
+    throw new SyntaxError(`${what} at offset ${i}`);
+  };
+  const str = (): string => {
+    if (text[i] !== '"') fail('expected a string');
+    const start = i++;
+    while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    if (i >= text.length) fail('unterminated string');
+    i++;
+    return JSON.parse(text.slice(start, i)) as string;
+  };
+  const value = (path: string): void => {
+    ws();
+    const c = text[i];
+    if (c === '{') {
+      i++;
+      const seen = new Set<string>();
+      ws();
+      if (text[i] === '}') {
+        i++;
+        return;
+      }
+      for (;;) {
+        ws();
+        const key = str();
+        const at = path ? `${path}.${key}` : key;
+        if (seen.has(key)) out.push(at);
+        seen.add(key);
+        ws();
+        if (text[i++] !== ':') fail('expected :');
+        value(at);
+        ws();
+        const sep = text[i++];
+        if (sep === '}') return;
+        if (sep !== ',') fail('expected , or }');
+      }
+    } else if (c === '[') {
+      i++;
+      ws();
+      if (text[i] === ']') {
+        i++;
+        return;
+      }
+      for (let n = 0; ; n++) {
+        value(`${path}[${n}]`);
+        ws();
+        const sep = text[i++];
+        if (sep === ']') return;
+        if (sep !== ',') fail('expected , or ]');
+      }
+    } else if (c === '"') str();
+    else {
+      const m = /^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i, i + 64));
+      if (!m) fail('expected a value');
+      i += m![0].length;
+    }
+  };
+  value('');
+  ws();
+  if (i !== text.length) fail('trailing text');
+  return out;
+}
+
+/**
+ * Why scripts/ops/horse-option-acted-receipts.json is not the derivation, or [] when it is (2026-12-10). Used by the
+ * generator's --check and the law. The data are compared parsed (the repository's formatter may lay the file out
+ * differently from JSON.stringify), and the file TEXT is scanned for duplicate keys, which parsing would hide.
+ */
+export function actedReceiptsFileProblems(fileText: string | null, expectedText: string): string[] {
+  if (fileText === null) return ['the file is missing or unreadable'];
+  let parsed: unknown;
+  let dups: string[];
+  try {
+    parsed = JSON.parse(fileText);
+    dups = jsonDuplicateKeys(fileText);
+  } catch (e) {
+    return [`the file is not valid JSON (${(e as Error).message})`];
+  }
+  const problems = dups.map((k) => `duplicate key ${k}`);
+  if (!isDeepEqualJson(parsed, JSON.parse(expectedText)))
+    problems.push('its data differ from the ledger derivation');
+  return problems;
+}
+
+function isDeepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((v, k) => isDeepEqualJson(v, bb[k]));
+  }
+  const ak = Object.keys(a as object);
+  const bk = Object.keys(b as object);
+  return (
+    ak.length === bk.length &&
+    ak.every(
+      (k) =>
+        Object.prototype.hasOwnProperty.call(b, k) &&
+        isDeepEqualJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
+    )
   );
 }

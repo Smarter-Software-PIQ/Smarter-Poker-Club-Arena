@@ -525,6 +525,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // Phase 1: Chooser picks how many boards
     if (userId === state.chooserPlayerId && runs !== undefined) {
       this.runItTwiceEngine.chooserDecides(this.tableId, userId, runs);
+      this.markProgress();
       if (runs === 1) {
         /* Dan 2026-08-23: "I just tried to run it twice, and it did not run a
            second board... only ran it the one time and awarded me the pot."
@@ -575,6 +576,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // Phase 2: Other players accept or decline
     if (response === 'accept') {
       const allAccepted = this.runItTwiceEngine.accept(this.tableId, userId);
+      this.markProgress();
       // POKERBROS PARITY 2026-08-26: every accept is broadcast the moment it
       // lands, so all clients tick the player's green check LIVE (reference
       // behavior: checks appear one by one as players agree). Reads the state
@@ -606,6 +608,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       return { success: true, status: 'waiting_for_others' };
     } else if (response === 'decline') {
       this.runItTwiceEngine.decline(this.tableId, userId);
+      this.markProgress();
       this.emitRitSingleRun('player_declined', userId);
       this.wakeRITWaiter();
       return { success: true, status: 'declined' };
@@ -652,6 +655,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       if (!r.ok) {
         return { success: false, error: 'No pending EV cashout offer for this player' };
       }
+      this.markProgress();
       return { success: true, status: 'cashed_out', insuredAmount: r.amount };
     }
 
@@ -660,6 +664,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       if (!accepted) {
         return { success: false, error: 'No pending insurance offer for this player' };
       }
+      this.markProgress();
       // NOTE: Premium is NOT deducted from stack here — player is ALL-IN.
       // Insurance premium is deducted from the winner's pot at settlement (like rake/BBJ).
       // If the insured player LOSES, they get paid from union/club bank.
@@ -682,6 +687,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         .find((o) => o.playerId === userId && o.status === 'offered');
       const forHand = _declineForHand === true || (pending?.boardLength ?? 3) >= 3;
       this.insuranceEngine.decline(this.tableId, userId, forHand);
+      if (pending) this.markProgress();
       return { success: true, status: forHand ? 'declined_for_hand' : 'declined_street' };
     }
   }
@@ -1178,6 +1184,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     if (!result) {
       return { success: false, error: 'Discard rejected' };
     }
+    this.markProgress();
     // A human action owns the seat now. Cancel a delayed or queued horse job
     // for that exact seat rather than letting it consume FIFO capacity only to
     // be stale-discarded later.
@@ -3191,6 +3198,14 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    * a Horse reads the same number the felt shows. null when there is no
    * honest number to ask for.
    */
+  /** Shared in-flight board-pricing cache for identical all-in equity requests
+   * on the same hand/board/pots (prevents duplicate exact jobs when both felt
+   * broadcastAllInEquity and horse requestHorseRitEquity price the same spot). */
+  private cachedAllInEquityPricing: {
+    key: string;
+    promises: Array<Promise<number[]>>;
+  } | null = null;
+
   protected allInEquityRequest(
     allInPlayers: import('../types.js').SeatPlayer[],
     board: import('../types.js').Card[],
@@ -3204,7 +3219,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     priceBoards: () => Array<Promise<number[]>>;
   } | null {
     const equityVariant = this.activeHandVariant() || this.tableInfo?.game_variant || 'nlh';
-    const isShortDeck = equityVariant === 'short_deck';
+    const isShortDeck = isShortDeckVariant(equityVariant);
     const isOmaha = isOmahaVariant(equityVariant);
 
     /* ── NEVER PRICE A HAND NOBODY IS ALLOWED TO HOLD (2026-08-31) ─────────
@@ -3262,8 +3277,19 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // there pushes the numbers further from the card that caused them. The
     // worker pool is concurrent by construction; ask it for every board at
     // once.
-    const priceBoards = () =>
-      allBoards.map((b, boardIndex) =>
+    const requestCacheKey = [
+      this.handCount,
+      equityVariant,
+      requestedBoardKey,
+      hands.map((hand) => hand.map((card) => `${card.rank}${card.suit}`).join(',')).join(';'),
+      discarded.map((card) => `${card.rank}${card.suit}`).join(','),
+      (equityPots ?? []).map((p) => `${p.amount}:${p.eligible.join(',')}`).join(';'),
+    ].join('#');
+    const priceBoards = () => {
+      if (this.cachedAllInEquityPricing?.key === requestCacheKey) {
+        return this.cachedAllInEquityPricing.promises;
+      }
+      const promises = allBoards.map((b, boardIndex) =>
         getEquityPool().estimateEquity(
           hands,
           b,
@@ -3281,6 +3307,16 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
           }
         )
       );
+      const entry = { key: requestCacheKey, promises };
+      this.cachedAllInEquityPricing = entry;
+      // Never retain a failed or timed-out worker computation for later callers.
+      void Promise.all(promises).catch(() => {
+        if (this.cachedAllInEquityPricing === entry) {
+          this.cachedAllInEquityPricing = null;
+        }
+      });
+      return promises;
+    };
     return { controller: equityController, hands, allBoards, requestedBoardKey, priceBoards };
   }
 
@@ -3694,6 +3730,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         );
 
         if (offers.length > 0) {
+          this.noteActiveClockProgress();
           this.broadcastInsuranceOffers(offers, insurablePot, offerTimeout, {
             board: result.board,
             allInPlayers,
@@ -3742,6 +3779,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
           );
 
           if (offers.length > 0) {
+            this.noteActiveClockProgress();
             this.broadcastInsuranceOffers(offers, insurablePot, offerTimeout, {
               board: result.board,
               allInPlayers,
@@ -4174,7 +4212,15 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       250
     ); // Check every 250ms
 
-    // Safety timeout: if insurance engine's own timeouts somehow fail, force continue after 20s
+    // Safety timeout: derive from InsuranceEngine's own configured offer window
+    // (+5s slack, matching waitForRITResponse) so the fallback never truncates
+    // the 25-second offer countdown (previously hardcoded at 22_000 ms).
+    const safetyTimeoutMs =
+      (typeof this.insuranceEngine.offerTimeoutSeconds === 'function'
+        ? this.insuranceEngine.offerTimeoutSeconds(this.tableId)
+        : 25) *
+        1000 +
+      5_000;
     const safetyTimeout = this.setHandTimeout(() => {
       if (!this.insuranceEngine.allResponded(this.tableId)) {
         console.warn(
@@ -4188,6 +4234,6 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         }
       }
       finish();
-    }, 22_000);
+    }, safetyTimeoutMs);
   }
 }

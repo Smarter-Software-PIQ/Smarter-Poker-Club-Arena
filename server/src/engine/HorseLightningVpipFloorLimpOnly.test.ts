@@ -11,7 +11,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lightningVpipFloorLimpOnlyInputs, type HorseDecideOpts } from './HorseLogic.js';
 import { LightningHorseVpipLedger } from '../lightning/LightningHorseVpipLedger.js';
-import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import {
+  disarmBrainTelemetryForTest,
+  drainFires,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
 import {
   validatedHorsePolicySamplingKey,
   buildHorseDecisionKey,
@@ -129,9 +135,13 @@ describe('lightningVpipFloorLimpOnlyInputs', () => {
     // a count that is not the window before this hand is refused (it would judge another sample)
     expect(at({ hands: 20, vpipHands: 4 })).toBeNull();
     expect(at({ hands: 400, vpipHands: 98 })).toBeNull();
-    // the game's own floor and window are read, never assumed
+    // the game's own floor and window are read, never assumed (multi-orbit window >= 20 adds the 3-hand raised-pot cushion, matching VPIP_LIMP_BUFFER_HANDS)
     expect(at({ hands: 29, vpipHands: 9 }, 30, 30)).toMatchObject({
-      needHands: 9,
+      needHands: 12,
+      shortfallHands: 3,
+    });
+    expect(at({ hands: 29, vpipHands: 12 }, 30, 30)).toMatchObject({
+      needHands: 12,
       shortfallHands: 0,
     });
     expect(at({ hands: 9, vpipHands: 3 }, 50, 10)).toMatchObject({
@@ -472,5 +482,27 @@ describe('lightningVpipFloorLimpOnly on', () => {
       expect(core(both)).toEqual(core(one));
       expect(both.next).toBe(one.next);
     }
+  });
+
+  it('records a per-hand fold -> call option receipt when turning an unraised fold into a limp', () => {
+    let limps = 0;
+    for (const [i, hole] of HANDS.entries()) {
+      const seed = 9700 + i;
+      const base = decideLightning(SPOTS.utgFirstIn, hole, BASE, seed, UNDER);
+      const scoped = withDecisionFireScope(() =>
+        decideLightning(SPOTS.utgFirstIn, hole, { ...ON, telemetry: true }, seed, UNDER)
+      );
+      const receipts = handOptionReceiptsOf(scoped.ruleReceipts) ?? [];
+      const mine = receipts.filter((r) => r.option === 'lightningVpipFloorLimpOnly');
+      if (base.decision.action === 'fold') {
+        expect(mine).toEqual([
+          { option: 'lightningVpipFloorLimpOnly', before: 'fold', after: 'call' },
+        ]);
+        limps++;
+      } else {
+        expect(mine).toEqual([]);
+      }
+    }
+    expect(limps).toBeGreaterThan(0);
   });
 });

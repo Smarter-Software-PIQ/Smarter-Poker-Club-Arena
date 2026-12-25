@@ -1,6 +1,6 @@
 # omahaReraisedPotCallIsPriced: Authority For The Live Switch
 
-Built 2026-11-24 by the PLO lead-6 re-raised-pot lane (session 01BNteGX) from the decision audit of every PLO4/PLO5 cash hand with a person, Nov 20-24 (4,510 hands; leaks 1-4: calls of a 3-bet or 4-bet, out of position multiway the largest). Evidence NOT MET: it stays OFF until it has been shadowed. The option is registered, default off (read `=== true`), switchable live, PLO4/PLO5 cash only; its companion is `omahaReraisedPotReraiseIsPriced` (docs/horse-option-authority.d/omahaReraisedPotReraiseIsPriced.md). This file does not authorize switching either option on.
+**State: OFF since audit #295, 2026-12-17T05:22:33Z.** Built 2026-11-24 by the PLO lead-6 re-raised-pot lane (session 01BNteGX) from the decision audit of every PLO4/PLO5 cash hand with a person, Nov 20-24 (4,510 hands; leaks 1-4: calls of a 3-bet or 4-bet, out of position multiway the largest). Evidence NOT MET: it stays OFF until it has been shadowed. The option is registered, default off (read `=== true`), switchable live, PLO4/PLO5 cash only; its companion is `omahaReraisedPotReraiseIsPriced` (docs/horse-option-authority.d/omahaReraisedPotReraiseIsPriced.md). This file does not authorize switching either option on.
 
 ## The Owner's Rulings It Enforces
 
@@ -95,3 +95,7 @@ Reading. Overall the mirror is a tie (-0.29 +/- 3.09 bb/100 inverse-variance; no
 Receipts: `omaha_reraised_pot_priced_call_kept`, `_call_folded`, `_call_reraised`, `_fold_called`, `_fold_kept`, `_reraise_kept`, `_reraise_called`, `_reraise_folded`, `_failed`. Laws: `HorseOmahaReraisedPotPriced.law.test.ts` (out of position multiway a negative priced call never calls, with the main control; aces continue; a habitual 3-bettor loosens the defence; both off byte-identical; admissions), `.identity.law.test.ts`, `.realHands.law.test.ts` (five audit hands). Response validation admits a fold or re-raise -> the exact call and a call -> the largest legal raise-to only in the rule's own spot re-derived from the request (call -> fold is the PLO fold admission).
 
 Inertness: `bash scripts/ops/horse-flag-off-check.sh origin/main HEAD --set full` (base origin/main 2833fa53b802, head 490c355e7404): 0 differences, 28,000 decisions (14,000 states x 2 seeds; PLO4/PLO5 cash 6-max, heads-up and 3-5 handed, Lightning, tournaments, PLO6, NLH cash and tournaments, bomb-pot sources), same action, amount, full decision JSON and receipts.
+
+## Off Status
+
+- Off status: dead. Ended 2026-12-17: it prices how wide the re-raiser is, not the shape of the Horse's hand, so out of position it adds uncoordinated hands and folds aces and kings.

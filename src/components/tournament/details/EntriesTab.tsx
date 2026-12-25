@@ -21,9 +21,11 @@
 
 import { useMemo } from 'react';
 import type { TournamentTabProps, TournamentEntry } from './types';
-import { initials } from './types';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import SatelliteSeatBadge from './SatelliteSeatBadge';
 import BuyInMarks from './BuyInMarks';
+import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../../hooks/useNoteMarkerLookup';
 import '../../../styles/tournament-lobby-3d.css';
 import './EntriesTab.css';
 
@@ -63,6 +65,8 @@ export default function EntriesTab({
   onWatchPlayer,
 }: TournamentTabProps) {
   const rules = (tournament ?? {}) as unknown as EntryRules;
+  /* The viewer's private notes: one shared feed, asked once per row. */
+  const noteColorFor = useNoteMarkerLookup();
 
   /**
    * Registration order, strictly ascending.
@@ -214,13 +218,19 @@ export default function EntriesTab({
           const idText = publicId(entry);
           const rebuys = entry.rebuys ?? 0;
           const addOn = (entry.add_ons ?? 0) > 0;
-          const avatarUrl = entry.avatar_url;
+          const avatarUrl = getAvatarWithFallback(
+            entry.avatar_url,
+            entry.user_id,
+            entry.username || '?',
+            36
+          );
           const isReentry = reentryIds.has(entry.id);
           const isSatellite = entry.is_satellite_qualifier ?? false;
           /* YOUR OWN ROW (2026-10-04 review pass). Ranking has always lit the
              signed-in player's row; the register did not, so finding yourself
              in a field of several hundred meant reading every name. */
           const isHero = !!currentUserId && entry.user_id === currentUserId;
+          const noteColor = isHero ? null : noteColorFor(entry.user_id);
 
           /* Dan 2026-08-25: "see any player and be redirected to that table
              directly." `table_id` has always been on these rows and was never
@@ -240,16 +250,19 @@ export default function EntriesTab({
                 {`#${(index + 1).toLocaleString()}`}
               </span>
 
-              {avatarUrl ? (
-                <img className="tl-avatar" src={avatarUrl} alt="" loading="lazy" />
-              ) : (
-                <span className="tl-avatar" aria-hidden="true">
-                  {initials(entry.username)}
-                </span>
-              )}
+              <img
+                className="tl-avatar"
+                src={avatarUrl}
+                alt=""
+                loading="lazy"
+                onError={handleAvatarImageError}
+              />
 
               <span className="et-identity">
-                <span className="tl-name">{entry.username}</span>
+                <span className="tl-name">
+                  {noteColor !== null && <PlayerNoteMarker color={noteColor} />}
+                  {entry.username}
+                </span>
                 {idText && <span className="tl-sub et-id">{idText}</span>}
               </span>
 

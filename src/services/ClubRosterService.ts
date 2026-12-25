@@ -830,45 +830,58 @@ export const ClubRosterService = {
     const out = new Map<string, WinLossFigure>();
     const ids = [...new Set(userIds.filter(Boolean))];
     const { runRosterReadWithRetry } = await import('../utils/rosterReadReliability');
+    const batches: string[][] = [];
     for (let start = 0; start < ids.length; start += 100) {
-      const batch = ids.slice(start, start + 100);
-      const data = await runRosterReadWithRetry(
-        async (attemptSignal) => {
-          let request = supabase
-            .rpc('ca_club_members_period_summary', {
-              p_club_id: clubId,
-              p_user_ids: batch,
-              p_period: period,
-            })
-            .select(PERIOD_SUMMARY_SELECT)
-            .setHeader('x-client-info', 'club-arena-member-results/2');
-          if (typeof (request as any).abortSignal === 'function') {
-            request = (request as any).abortSignal(attemptSignal);
-          }
-          const { data: rows, error } = await request;
-          if (error) throw winLossError(error);
-          return rows as unknown;
-        },
-        { ...WIN_LOSS_READ, signal }
+      batches.push(ids.slice(start, start + 100));
+    }
+    const BATCH_CONCURRENCY = 3;
+    for (let group = 0; group < batches.length; group += BATCH_CONCURRENCY) {
+      const results = await Promise.all(
+        batches.slice(group, group + BATCH_CONCURRENCY).map((batch) =>
+          runRosterReadWithRetry(
+            async (attemptSignal) => {
+              let request = supabase
+                .rpc('ca_club_members_period_summary', {
+                  p_club_id: clubId,
+                  p_user_ids: batch,
+                  p_period: period,
+                })
+                .select(PERIOD_SUMMARY_SELECT)
+                .setHeader('x-client-info', 'club-arena-member-results/2');
+              if (typeof (request as any).abortSignal === 'function') {
+                request = (request as any).abortSignal(attemptSignal);
+              }
+              const { data: rows, error } = await request;
+              if (error) throw winLossError(error);
+              return rows as unknown;
+            },
+            { ...WIN_LOSS_READ, signal }
+          )
+        )
       );
-      for (const row of (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>) {
-        if (typeof row.user_id === 'string') {
-          const validFee = (value: unknown) =>
-            (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
-            Number.isFinite(Number(value));
-          if (!validFee(row.fees) || !validFee(row.downline_fees))
-            throw new Error('The Period Fee Response Was Incomplete');
-          const netText = row.net === null ? null : decimalText(row.net_text);
-          const feesText = decimalText(row.fees_text);
-          const downlineText = decimalText(row.downline_fees_text);
-          out.set(row.user_id, {
-            ...winLossFigure(row),
-            fees: num(row.fees),
-            downline_fees: num(row.downline_fees),
-            ...(netText !== undefined ? { net_text: netText } : {}),
-            ...(feesText !== undefined ? { fees_text: feesText } : {}),
-            ...(downlineText !== undefined ? { downline_fees_text: downlineText } : {}),
-          });
+      for (const data of results) {
+        if (!Array.isArray(data)) {
+          throw new Error('The Period Summary Response Was Incomplete');
+        }
+        for (const row of data as Array<Record<string, unknown>>) {
+          if (typeof row.user_id === 'string') {
+            const validFee = (value: unknown) =>
+              (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
+              Number.isFinite(Number(value));
+            if (!validFee(row.fees) || !validFee(row.downline_fees))
+              throw new Error('The Period Fee Response Was Incomplete');
+            const netText = row.net === null ? null : decimalText(row.net_text);
+            const feesText = decimalText(row.fees_text);
+            const downlineText = decimalText(row.downline_fees_text);
+            out.set(row.user_id, {
+              ...winLossFigure(row),
+              fees: num(row.fees),
+              downline_fees: num(row.downline_fees),
+              ...(netText !== undefined ? { net_text: netText } : {}),
+              ...(feesText !== undefined ? { fees_text: feesText } : {}),
+              ...(downlineText !== undefined ? { downline_fees_text: downlineText } : {}),
+            });
+          }
         }
       }
     }

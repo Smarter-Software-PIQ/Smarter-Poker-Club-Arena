@@ -130,9 +130,89 @@
 }
 
 .page .filters .filter:focus-visible,
+.page .smartFilters .smartFilterPill:focus-visible,
 .link:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 1.6px;
+}
+
+/* ── Smart filter pills (touch-first, zero :hover) ─────────────────────── */
+
+.smartFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 2px 6px;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.page .smartFilters .smartFilterPill {
+  appearance: none;
+  margin: 0;
+  padding: 6px 11px;
+  min-height: 30px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 999px !important;
+  background: rgb(255 255 255 / 5%);
+  color: #a9b4c2;
+  font:
+    800 11px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.page .smartFilters .smartFilterPillActive {
+  border-color: rgb(143 212 255 / 62%);
+  background: rgb(22 139 255 / 22%);
+  color: #ffffff;
+}
+
+.page .smartFilters .smartFilterPill:active {
+  filter: brightness(1.25);
+}
+
+/* ── Multi-flight series grouping ──────────────────────────────────────── */
+
+.seriesGroup {
+  margin: 0 0 14px;
+  padding: 0 0 4px 10px;
+  border-left: 2px solid rgb(245 197 66 / 45%);
+}
+
+.seriesHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 4% 8px 0;
+  padding: 6px 2px 4px;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.seriesTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.seriesMeta {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.seriesFlights {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* ── The list ─────────────────────────────────────────────────────────────── */
@@ -222,7 +302,18 @@
 }
 
 .fadeInUp {
+  /* Keep keyboard targets and expanded calendar state mounted while skipping offscreen layout. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 520px;
   animation: fadeInUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.fadeInUp[data-final-table] {
+  border: 2px solid #d7ae5c;
+  border-radius: 12px;
+  box-sizing: border-box;
+  padding: 6px;
+  background: linear-gradient(165deg, #392b12, #07182a 18%);
 }
 
 /* The loading skeleton's grid. Without it the four CardSkeletons stacked in a
@@ -261,4 +352,168 @@
   .page.page {
     padding-inline: 16px;
   }
+}
+
+.limitFilters {
+  color: #bcdefb;
+  font-size: 14px;
+  margin-block: 8px;
+}
+.limitFilters summary {
+  cursor: pointer;
+  padding: 10px 2px;
+}
+.limitFilters > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.limitFilters input {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.page .smartFilters .smartFilterPill,
+.limitFilters summary {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.limitFilters > div {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.limitFilters .searchField,
+.limitFilters select,
+.limitFilters input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.limitFilters select,
+.limitFilters input {
+  min-height: 44px;
+  color-scheme: dark;
+  color: #eaf5ff;
+  background: #07182a;
+  font-size: 16px;
+}
+.playerTools,
+.boardNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  color: #c4e5ff;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.playerTools:empty {
+  display: none;
+}
+.playerTools button,
+.playerTools a,
+.playerTools summary,
+.boardNote button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-weight: 700;
+  color: #b5dfff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.playerTools details {
+  min-width: 0;
+  text-align: center;
+}
+.playerTools details[open] {
+  width: 100%;
+}
+.playerTools time {
+  display: block;
+}
+.playerTools button[aria-pressed='true'],
+.playerTools a {
+  background: #104ba7;
+  color: white;
+  border-radius: 8px;
+}
+.playerTools :focus-visible {
+  outline: 2px solid #a5ddff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fadeInUp {
+    animation: none;
+  }
+}
+
+.page[data-lobby-view].page {
+  padding: 7px 6px var(--bottom-nav-clearance, 112px);
+}
+.filterDrawer > summary {
+  min-height: 44px;
+  line-height: 1.25;
+  cursor: pointer;
+  padding: 12px;
+  color: var(--lobby-signal);
+  font: 700 16px var(--lobby-font);
+  background: var(--arena-tile);
+}
+.filterDrawer .filters > button {
+  flex-basis: max-content;
+}
+.page[data-lobby-view] .groupLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 800 18px/1.2 var(--lobby-font);
+  color: var(--lobby-signal);
+}
+
+.eventDetails {
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+.eventDetails > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.eventDetails > summary::-webkit-details-marker {
+  display: none;
+}
+.eventDetails[open] > summary::after {
+  content: '⌄';
+}
+.eventDetails > summary > strong {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.eventDetails > summary > strong > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+.fadeInUp:nth-child(even) .eventDetails {
+  --lobby-scene: url('../../components/lobby/console-art/vegas-suite.webp');
+  --lobby-icon: url('../../components/lobby/console-art/mtt-chip.webp');
+}
+.fadeInUp:nth-child(3n) .eventDetails {
+  --lobby-scene: url('../../components/lobby/console-art/vegas-fountains.webp');
+  --lobby-icon: url('../../components/lobby/console-art/mtt-laurel.webp');
 }

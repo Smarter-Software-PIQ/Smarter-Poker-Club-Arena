@@ -92,12 +92,16 @@ function field(count: number, fail?: string) {
     receipts.add(id);
     return { data: { success: true }, error: null } as any;
   }) as any);
+  // Owner, October 25, 2026: every seated, funded horse adds on outside a
+  // Midway Free Buy (ruling change from PR #8408's 74% draw, lead-20, Dec 14).
+  // Every participation bucket is selected, so the whole field is expected.
   const selected = ids.filter(
     (id) =>
       createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
         1000 <
-      740
+      1000
   );
+  expect(selected).toHaveLength(count);
   return { ids, receipts, calls, selected, load };
 }
 it('serves a 500-player field in bounded admissions inside sixty seconds', async () => {
@@ -116,7 +120,12 @@ it('serves a 500-player field in bounded admissions inside sixty seconds', async
   expect(f.receipts.size).toBe(f.selected.length);
   expect([...f.receipts].sort()).toEqual(f.selected.sort());
   expect(f.calls.length).toBe(f.receipts.size);
-  expect(Date.now() - began).toBeLessThan(40000);
+  // 300 ms per purchase at ADD_ON_BREAK_CONCURRENCY in flight, plus admission
+  // slack; inside the minute.
+  expect(Date.now() - began).toBeLessThanOrEqual(
+    Math.ceil(500 / TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY) * 300 + 2_000
+  );
+  expect(Date.now() - began).toBeLessThan(60000);
   expect(f.load.max).toBe(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
 });
 it('an ambiguous early player does not starve later identities', async () => {

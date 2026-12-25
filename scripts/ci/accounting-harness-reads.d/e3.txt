@@ -1,0 +1,10 @@
+scripts/ci/fixtures/deleted-weekly-routing/platform-boundaries.sql
+scripts/ci/probes/f06-shared-hand-lane/no_start_continuation_qualification.py
+scripts/ci/probes/hand-submission-maintenance.spec
+scripts/ci/probes/production-alert-core/inputs/owner-notification-component.sql
+scripts/ci/test-signup-chips-survive-a-freeze.py
+scripts/qualification/duplicate-structure-record-evidence.manifest.json
+supabase/migrations/20260914111402_credit_invoices_only_bill_uninvoiced_drawn_credit.sql
+supabase/migrations/20260926150415_profile_appearance_changes_have_a_private_bounded_signal.sql
+supabase/migrations/20261010064938_player_command_hand_totals_advance_with_their_facts.sql
+supabase/migrations/20261031190637_stall_watch_restart_is_not_stale.sql

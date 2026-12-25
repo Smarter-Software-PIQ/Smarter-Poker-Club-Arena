@@ -526,8 +526,17 @@ describe('the nightly runner sends the human cards and records their field', () 
   it('every human card reaches the worker unchanged and is stored with its field in config_a/config_b', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-24T13:05:00Z'));
+    // The runner yields 250 ms between cards so live tables come first; here
+    // ~600 cards made that wait alone two and a half minutes of this test.
+    const realSetTimeout = globalThis.setTimeout;
+    const yieldSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      handler: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => realSetTimeout(handler, ms === 250 ? 0 : ms, ...args)) as unknown as typeof setTimeout);
     onTestFinished(() => {
       vi.useRealTimers();
+      yieldSpy.mockRestore();
     });
     const upserts: Array<Record<string, unknown>> = [];
     fromMock.mockImplementation(() => {

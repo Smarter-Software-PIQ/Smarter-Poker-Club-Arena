@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { whenActionLaneClear } from '../lib/actionLane';
+import { useCallback, useEffect, useRef } from 'react';
 import { clearClubPrivateReadCaches } from '../lib/clubPrivateReadCaches';
 import { ownProfile } from '../lib/ownProfile';
 import { readSettingsPageCache, writeSettingsPageCache } from '../lib/settingsPageCache';
@@ -10,6 +11,8 @@ import { PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { resolveVipStatus } from '../utils/vipStatus';
 import { reportError } from '../utils/errorReporter';
 import { useMasterBusBroadcastChannel } from './useMasterBusBroadcastChannel';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { applyDirectWalletSnapshot } from '../lib/walletLiveSync';
 
 type Domain = 'metadata' | 'settings' | 'diamonds';
 const DOMAINS: Domain[] = ['metadata', 'settings', 'diamonds'];
@@ -24,15 +27,48 @@ const COLUMNS: Record<Domain, string> = {
 /** One owner-only carrier, never a row replication subscription or a polling loop. */
 export function ProfileAccountSync() {
   const userId = useUserStore((state) => state.user?.id);
-  const refreshRef = useRef<(domains: Domain[], notify?: boolean) => void>(() => {});
-  const announceScope = (clubId?: string) => {
-    if (!userId || useUserStore.getState().user?.id !== userId) return;
-    clearClubPrivateReadCaches(userId, clubId);
-    masterBus.emit('GAME_MANAGEMENT_ACCESS_CHANGED', {
-      userId,
-      ...(clubId ? { clubId, scope: 'club' as const, scopeId: clubId } : {}),
-    });
-  };
+  const refreshRef = useRef<(domains: Domain[], notify?: boolean, fresh?: boolean) => void>(
+    () => {}
+  );
+  const channelSubscribedOnceRef = useRef(false);
+  const channelHadDisconnectRef = useRef(false);
+  /* EVERY ANNOUNCEMENT FROM THIS CARRIER IS A RECHECK.
+     No club id: a tab return, the network coming back or this channel
+     rejoining, where a signal MAY have been missed (2026-11-29: every tab
+     return threw Player Management away and rebuilt it).
+     A club id: the database's `member_scope_changed`, which
+     fn_publish_club_member_scope sends to EVERY upline of a member whose row
+     changed: a player joining, leaving or moving between agents anywhere
+     below the viewer. For a club owner that is every membership change in the
+     club, including each Post-Deploy check account joining and leaving
+     (measured 2026-12-01: about 20 an hour on KINGS CLUB). Announced as an
+     access change, each one threw away every open Player Management page,
+     search, scroll and cards, in every tab. It says nothing about the
+     viewer's own access: the club workspace re-verifies that on this same
+     signal (and on the viewer's own club_members row through
+     PostgresSyncHooks), and ClubPrivateDataBoundary restarts a page only
+     when that verified answer changes. Pinned by
+     tests/a-scope-change-below-you-never-restarts-player-management.law.test.tsx. */
+  const announceScope = useCallback(
+    (clubId?: string) => {
+      if (!userId || useUserStore.getState().user?.id !== userId) return;
+      clearClubPrivateReadCaches(userId, clubId);
+      masterBus.emit(
+        'GAME_MANAGEMENT_ACCESS_CHANGED',
+        clubId
+          ? {
+              userId,
+              clubId,
+              scope: 'club' as const,
+              scopeId: clubId,
+              recheck: true as const,
+              members: true as const,
+            }
+          : { userId, recheck: true as const }
+      );
+    },
+    [userId]
+  );
 
   useEffect(() => {
     const media =
@@ -51,11 +87,14 @@ export function ProfileAccountSync() {
 
   useEffect(() => {
     if (!userId) return;
+    channelSubscribedOnceRef.current = false;
+    channelHadDisconnectRef.current = false;
     let alive = true,
       epoch = 0,
       reading = false,
       scheduled = false,
-      notifyMetadata = false;
+      notifyMetadata = false,
+      forceFresh = false;
     const pending = new Set<Domain>();
     const versions: Record<Domain, number> = { metadata: 0, settings: 0, diamonds: 0 };
     let controller: AbortController | null = null;
@@ -65,10 +104,20 @@ export function ProfileAccountSync() {
       scheduled = false;
       if (!owns() || reading || document.visibilityState === 'hidden' || !pending.size) return;
       reading = true;
+      /* THE ACTION LANE (2026-12-06): the account read waits while the
+         viewer's own decision is up, so it never competes with their action
+         on a weak connection. Domains requested meanwhile join this read. */
+      await whenActionLaneClear();
+      if (!owns()) {
+        reading = false;
+        return;
+      }
       const domains = [...pending];
       pending.clear();
       const announce = notifyMetadata;
       notifyMetadata = false;
+      const freshRead = forceFresh;
+      forceFresh = false;
       const requestedEpoch = epoch;
       const requestedVersions = { ...versions };
       const request = new AbortController();
@@ -90,7 +139,7 @@ export function ProfileAccountSync() {
         /* The player's own row, through the owner door (ruling 25): the
            `diamonds` domain is their balance, which only its owner reads, and
            a column grant is not per row. */
-        const result = await ownProfile(userId)
+        const result = await ownProfile(userId, freshRead ? { fresh: true } : undefined)
           .select(`id,${domains.map((domain) => COLUMNS[domain]).join(',')}`)
           .abortSignal(request.signal)
           .maybeSingle();
@@ -169,12 +218,13 @@ export function ProfileAccountSync() {
         });
       }
     };
-    const refresh = (domains: Domain[], notify = true) => {
+    const refresh = (domains: Domain[], notify = true, fresh = false) => {
       if (!owns()) return;
       for (const domain of domains) {
         versions[domain] += 1;
         pending.add(domain);
       }
+      if (fresh) forceFresh = true;
       notifyMetadata ||= notify && domains.includes('metadata');
       schedule();
     };
@@ -182,12 +232,13 @@ export function ProfileAccountSync() {
     const visible = () => {
       if (document.visibilityState !== 'hidden') {
         announceScope();
-        refresh(DOMAINS);
+        refresh(DOMAINS, true, true);
       }
     };
     const off = [
       masterBus.subscribe('PROFILE_UPDATED', ({ payload }) => {
-        if (payload.userId === userId && payload.source !== SOURCE) refresh(['metadata'], false);
+        if (payload.userId === userId && payload.source !== SOURCE)
+          refresh(['metadata'], false, true);
       }),
       masterBus.subscribe('UI_THEME_CHANGED', ({ payload }) => {
         if (payload.key === 'theme' && (!payload.userId || payload.userId === userId))
@@ -211,6 +262,8 @@ export function ProfileAccountSync() {
     ];
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', visible);
+    window.addEventListener('pageshow', visible);
+    window.addEventListener(NATIVE_RESUME_EVENT, visible);
     refresh(DOMAINS);
     return () => {
       alive = false;
@@ -220,9 +273,11 @@ export function ProfileAccountSync() {
       off.forEach((stop) => stop());
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', visible);
+      window.removeEventListener('pageshow', visible);
+      window.removeEventListener(NATIVE_RESUME_EVENT, visible);
       if (refreshRef.current === refresh) refreshRef.current = () => {};
     };
-  }, [userId]);
+  }, [announceScope, userId]);
 
   useMasterBusBroadcastChannel({
     channelName: userId ? `profile-account:${userId}` : null,
@@ -237,10 +292,52 @@ export function ProfileAccountSync() {
             club_id?: unknown;
             cluster_id?: unknown;
             reason?: unknown;
+            tx_seq?: unknown;
+            wallet?: Record<string, unknown> | null;
           };
         }
       )?.payload;
-      if (!userId || payload?.user_id !== userId || !Array.isArray(payload.domains)) return;
+      if (!userId || payload?.user_id !== userId) return;
+      if (
+        payload.reason === 'wallet_snapshot' &&
+        typeof payload.club_id === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.club_id) &&
+        payload.wallet &&
+        typeof payload.wallet === 'object' &&
+        (typeof payload.tx_seq === 'string' || typeof payload.tx_seq === 'number')
+      ) {
+        const w = payload.wallet;
+        const accepted = applyDirectWalletSnapshot({
+          userId,
+          clubId: payload.club_id.toLowerCase(),
+          txSeq: payload.tx_seq,
+          figures: {
+            ...(Number.isFinite(Number(w.chip_balance))
+              ? { chipBalance: Number(w.chip_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.promo_balance))
+              ? { promoBalance: Number(w.promo_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.locked_chips))
+              ? { lockedChips: Number(w.locked_chips) }
+              : {}),
+            ...(Number.isFinite(Number(w.agent_wallet_balance))
+              ? { agentBalance: Number(w.agent_wallet_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.promo_wallet_balance))
+              ? { agentPromoBalance: Number(w.promo_wallet_balance) }
+              : {}),
+            ...(Number.isFinite(Number(w.diamonds)) ? { diamonds: Number(w.diamonds) } : {}),
+          },
+        });
+        if (accepted) {
+          masterBus.emit('BALANCE_UPDATED', {
+            source: 'profile-account-direct',
+            userId,
+          });
+        }
+      }
+      if (!Array.isArray(payload.domains)) return;
       /* The database opened a Lightning pool session for this player
          (20261025025154): relay it to the table that offers View Game. */
       if (
@@ -258,17 +355,22 @@ export function ProfileAccountSync() {
       const domains = payload.domains.filter((domain): domain is Domain =>
         DOMAINS.includes(domain as Domain)
       );
-      if (domains.length) refreshRef.current(domains);
+      if (domains.length) refreshRef.current(domains, true, true);
     },
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') {
         // A disconnected channel can miss an assignment. Clear every owned read
         // cache before mounted private routes recheck their current server scope.
         announceScope();
-        refreshRef.current(DOMAINS);
+        const isReconnect = channelSubscribedOnceRef.current || channelHadDisconnectRef.current;
+        channelSubscribedOnceRef.current = true;
+        channelHadDisconnectRef.current = false;
+        refreshRef.current(DOMAINS, true, isReconnect);
         // A rejoin can follow a missed room signal: every mounted Lightning
         // anchor re-reads its session once.
         if (userId) masterBus.emit('LIGHTNING_ROOM_OPENED', { userId });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        channelHadDisconnectRef.current = true;
       }
     },
   });

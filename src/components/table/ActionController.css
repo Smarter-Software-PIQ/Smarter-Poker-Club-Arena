@@ -3,8 +3,8 @@
 .action-controller-allin-paint {
   position: absolute;
   inset: 0;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center / 100% 100%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center / 100%
+    100% no-repeat;
   pointer-events: none;
 }
 .action-controller-paint {
@@ -41,9 +41,9 @@
 }
 .action-panel[data-controller-color] .raise-header {
   position: absolute;
-  inset: 10% 13.8% 64%;
+  inset: 8.7% 14.3% 64.5%;
   display: grid;
-  grid-template-columns: 23% 54% 23%;
+  grid-template-columns: 22% 56% 22%;
   gap: 0;
   padding: 0;
   margin: 0;
@@ -68,13 +68,28 @@
   font-family: 'Roboto Condensed', sans-serif;
   font-weight: 800;
   text-shadow: 0 1px 2px #050607;
-  text-transform: uppercase;
+  text-transform: none;
   transition:
     transform 100ms ease,
     opacity 100ms ease;
 }
 .action-panel[data-controller-color] .raise-adjust {
-  font-size: 7cqw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+  font-size: clamp(28px, 8.4cqw, 54px);
+  clip-path: polygon(
+    11.5% 0%,
+    88.5% 0%,
+    100% 16.5%,
+    100% 83.5%,
+    88.5% 100%,
+    11.5% 100%,
+    0% 83.5%,
+    0% 16.5%
+  );
 }
 .action-panel[data-controller-color] .raise-value {
   display: flex;
@@ -83,7 +98,11 @@
 }
 .action-panel[data-controller-color] .raise-value__amount,
 .action-panel[data-controller-color] .raise-value__input {
-  font-size: clamp(22px, 7cqw, 44px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(24px, 7.5cqw, 48px);
+  line-height: 1;
   text-align: center;
   max-width: 90%;
 }
@@ -94,16 +113,31 @@
 }
 .action-panel[data-controller-color] .raise-presets {
   position: absolute;
-  inset: 37% 3.2% 38%;
+  inset: 37.4% 5.1% 37.5%;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.5%;
+  gap: 2.6%;
   padding: 0;
   margin: 0;
 }
 .action-panel[data-controller-color] .raise-preset {
-  font-size: clamp(10px, 3.5cqw, 22px);
-  letter-spacing: -0.03em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+  font-size: clamp(14px, 4.2cqw, 26px);
+  letter-spacing: -0.02em;
+  clip-path: polygon(
+    10.5% 0%,
+    89.5% 0%,
+    100% 14.5%,
+    100% 85.5%,
+    89.5% 100%,
+    10.5% 100%,
+    0% 85.5%,
+    0% 14.5%
+  );
 }
 .action-panel[data-controller-color] .raise-preset--on {
   outline: 2px solid #f4f7fb;
@@ -111,13 +145,18 @@
 }
 .action-panel[data-controller-color] .raise-actions {
   position: absolute;
-  inset: 64% 3.2% 8%;
+  inset: 64.4% 5.1% 8.7%;
   display: block;
   margin: 0;
   padding: 0;
 }
 .action-panel[data-controller-color] .raise-confirm {
-  font-size: clamp(20px, 6cqw, 38px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+  font-size: clamp(22px, 6.4cqw, 40px);
 }
 .action-panel[data-controller-color] button:active:not(:disabled) {
   transform: translateY(2px) scale(0.98);
@@ -138,7 +177,7 @@
   height: clamp(116px, 14vh, 160px);
   display: block;
   pointer-events: auto;
-  background: url('/assets/club-buttons/action-controller-v1/slider.webp') center / 100% 100%
+  background: url('/assets/club-buttons/action-controller-v1/slider-opt-v1.webp') center / 100% 100%
     no-repeat;
   filter: var(--controller-filter, none);
 }
@@ -300,8 +339,8 @@
   content: '';
   position: absolute;
   inset: -45% 0 0;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center / 100% 100%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center / 100%
+    100% no-repeat;
   clip-path: inset(64% 0 0);
 }
 .action-panel[data-controller-color] .raise-main--no-presets .action-controller-allin-paint {
@@ -310,25 +349,42 @@
 .action-panel[data-controller-color] .raise-main--no-presets .raise-header {
   bottom: 55%;
 }
+.pre-action-bar .pre-action-btn,
 .action-panel[data-controller-color] .action-btn {
   position: relative;
   isolation: isolate;
   background: transparent;
   border: 0;
+  border-radius: 0;
   box-shadow: none;
 }
+.action-panel[data-controller-color] .action-btn::after {
+  display: none;
+}
+.pre-action-bar .pre-action-btn::before,
 .action-panel[data-controller-color] .action-btn::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') 5% 50.5% / 663% 394%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') 5.06% 49.92% /
+    680.7% 397.7% no-repeat;
+  clip-path: polygon(
+    10.5% 0%,
+    89.5% 0%,
+    100% 14.5%,
+    100% 85.5%,
+    89.5% 100%,
+    10.5% 100%,
+    0% 85.5%,
+    0% 14.5%
+  );
   filter: var(--controller-filter, none);
 }
 .action-panel[data-controller-color] .action-btn--allin::before {
   filter: hue-rotate(130deg);
 }
+.pre-action-bar .pre-action-btn:is(.check, .call)::before,
 .action-panel[data-controller-color] .action-btn--check::before,
 .action-panel[data-controller-color] .action-btn--call::before {
   filter: hue-rotate(265deg);
@@ -337,11 +393,14 @@
 .action-panel[data-controller-color] .raise-adjust {
   position: relative;
 }
+.action-panel[data-controller-color] .raise-preset::after {
+  display: none;
+}
 .action-panel[data-controller-color] .raise-preset:disabled,
 .action-panel[data-controller-color] .raise-adjust:disabled {
-  background: rgb(0 0 0 / 55%);
-  opacity: 1;
-  color: #9aa5b3;
+  background: transparent;
+  opacity: 0.45;
+  color: rgba(244, 247, 251, 0.72);
 }
 .action-panel[data-controller-color] .raise-preset:active:not(:disabled),
 .action-panel[data-controller-color] .raise-adjust:active:not(:disabled),
@@ -360,14 +419,16 @@
   width: 38px;
   height: 38px;
   border: 0;
-  background: url('/assets/club-buttons/action-controller-v1/thumb.webp') center / contain no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/thumb-opt-v1.webp') center / contain
+    no-repeat;
   box-shadow: none;
 }
 .action-panel[data-controller-color] .raise-slider::-moz-range-thumb {
   width: 38px;
   height: 38px;
   border: 0;
-  background: url('/assets/club-buttons/action-controller-v1/thumb.webp') center / contain no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/thumb-opt-v1.webp') center / contain
+    no-repeat;
   box-shadow: none;
 }
 
@@ -402,9 +463,18 @@
   transform: none !important;
 }
 
-/* Red is reserved for All In. Fold uses neutral machined steel. */
+/* THE THREE COLOURS (Dan 2026-12-13): "THE ACTION BAR BUTTONS 'FOLD' NEEDS TO
+   BE RED, CALL 5 IS GREEN AND ITS GOOD. BUT THE 'CALL ANY' SHOULD BE BLUE."
+   This replaces the earlier "red is reserved for All In, Fold is steel". The
+   chassis art is blue; 130deg turns it red and 265deg turns it green, the same
+   two turns All In and Check/Call already use. Call Any keeps the art's own
+   blue, so it never reads as the capped green Call beside it. */
+.pre-action-bar .pre-action-btn.fold::before,
 .action-panel[data-controller-color] .action-btn--fold::before {
-  filter: grayscale(1) brightness(0.8);
+  filter: hue-rotate(130deg);
+}
+.pre-action-bar .pre-action-btn.call-any::before {
+  filter: none;
 }
 .action-panel[data-controller-color] .raise-confirm--allin {
   position: relative;
@@ -415,8 +485,8 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url('/assets/club-buttons/action-controller-v1/chassis.webp') center 90% / 106% 357%
-    no-repeat;
+  background: url('/assets/club-buttons/action-controller-v1/chassis-opt-v1.webp') center 90% / 106%
+    357% no-repeat;
   filter: hue-rotate(130deg);
 }
 

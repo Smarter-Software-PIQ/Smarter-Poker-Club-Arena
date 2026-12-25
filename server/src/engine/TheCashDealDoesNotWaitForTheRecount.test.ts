@@ -235,13 +235,12 @@ describe('1. the deal barrier releases before the recount, and the recount stays
     expect(engine.hasSettlementInFlight()).toBe(false);
   });
 
-  it('a tournament table keeps the whole barrier: the recount lands before the release', async () => {
+  it('both cash and tournament tables release the deal before the recount, while the fallback barrier still works if overridden', async () => {
     const { engine, players } = cashTable();
     expect(engine.dealWaitsForRecount()).toBe(false);
     engine.isTournamentTable = () => true;
-    expect(engine.dealWaitsForRecount()).toBe(true);
-    // The money steps keep the cash fixture's path; only the barrier choice
-    // is the tournament one.
+    expect(engine.dealWaitsForRecount()).toBe(false);
+    // Explicitly overriding dealWaitsForRecount() still exercises the full-barrier branch.
     engine.isTournamentTable = () => false;
     engine.dealWaitsForRecount = () => true;
     let landed = false;
@@ -423,7 +422,7 @@ describe('2. the committed stacks read beside the envelope', () => {
 
 describe('3. the timing budget', () => {
   it('with every round trip at its measured p99, the deal barrier is two round trips shorter', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const P99 = {
         commit: 1746,
@@ -683,6 +682,18 @@ describe('4. the deferred tail conserves, serializes, retries once and fails who
     expect(mocks.obligations).toHaveBeenCalledTimes(2);
     expect(players.map((p) => p.stack)).toEqual(rowsOf());
     expect(total(players)).toBe(200);
+    expect(engine.hasSettlementInFlight()).toBe(false);
+    expect(engine.tableUnlockTail).toBeNull();
+  });
+
+  it('Wave 7B: skips redundant reconcileTableSeatCount when heldDepartures are pending at dealReady', async () => {
+    const { engine, players } = cashTable();
+    engine.heldDepartures = new Set(['occ-held-1']);
+    await engine.postHandTasks(players, 1);
+    await engine.tableUnlockTail;
+    await flush();
+    expect(mocks.recount).not.toHaveBeenCalled();
+    expect(unlocked(engine)).toEqual([9459700]);
     expect(engine.hasSettlementInFlight()).toBe(false);
     expect(engine.tableUnlockTail).toBeNull();
   });

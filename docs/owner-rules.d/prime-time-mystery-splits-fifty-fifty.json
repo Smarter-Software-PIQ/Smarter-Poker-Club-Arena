@@ -1,0 +1,9 @@
+{
+  "id": "prime-time-mystery-splits-fifty-fifty",
+  "rule": "Prime time mystery splits fifty fifty",
+  "words": "Yes, split all entries, rebuys and add-ons 50/50",
+  "wordsKind": "verbatim",
+  "date": "2026-11-06",
+  "dateSource": "earliest commit of the law (2c6129901); the law does not state the date of the order",
+  "law": "server/src/tournament/primeTimeMysterySplitsFiftyFifty.law.test.ts"
+}

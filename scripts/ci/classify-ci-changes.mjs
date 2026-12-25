@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -128,20 +128,10 @@ const cssBeatInput =
 // nothing, any scripts/ci/test-* or scripts/dev/test-* change admits it.
 export function accountingJobInputs(root = REPO_ROOT) {
   try {
-    const workflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
-    const start = workflow.search(/^  accounting_postgres:\s*$/m);
-    if (start < 0) return null;
-    const rest = workflow.slice(start + 1);
-    const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
-    const block = next < 0 ? rest : rest.slice(0, next);
-    const named = new Set(
-      block.match(
-        /(?:scripts|tests|server\/scripts|operations)\/[A-Za-z0-9_./-]+\.(?:py|sh|mjs|sql|ts|js|json)/g
-      ) || []
-    );
+    const named = accountingJobNamedInputs(root);
     if (!named.size) return null;
     const reads = accountingHarnessReadsManifest(root);
-    return (p) => named.has(p) || p === ACCOUNTING_HARNESS_READS || reads.files.has(p);
+    return (p) => named.has(p) || isAccountingHarnessReads(p) || reads.files.has(p);
   } catch {
     return null;
   }
@@ -164,21 +154,35 @@ export function accountingJobInputs(root = REPO_ROOT) {
 // name built at run time) admits nothing. Only widens admission; never skips a
 // job.
 //
-// Reading several hundred harnesses takes seconds on a busy disk, so the set
-// is generated into ACCOUNTING_HARNESS_READS (node
-// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads
-// that file. tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates
-// it and fails when it differs. That law runs wherever the unit suite runs,
-// including the daily whole-branch run; a harness-only change does not run it
-// (the routing laws keep the unit suite out of accounting-only changes), so a
-// harness that starts reading a new file is caught there, not in its own PR.
-// Only harnesses the job starts are followed: a named one, or a
+// Reading several hundred harnesses takes seconds on a busy disk, and the job that
+// asks (`changes` in ci.yml) checks out scripts/ and .github/ only: worked out there,
+// every supabase/ and tests/ input would be missing and the accounting proofs would be
+// skipped without a word. So the set is generated into ACCOUNTING_HARNESS_READS (node
+// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads that.
+// tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates it and fails when it
+// differs. That law runs wherever the unit suite runs, including the daily whole-branch
+// run; a harness-only change does not run it (the routing laws keep the unit suite out of
+// accounting-only changes), so a harness that starts reading a new file is caught there,
+// not in its own PR. Only harnesses the job starts are followed: a named one, or a
 // scripts/ci|dev/test-* harness one of them names.
-export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.json';
+//
+// ONE FILE PER HASH, NOT ONE LIST (2026-12-24). As one sorted list, two pull requests
+// that each added a migration of the same day changed neighbouring lines and conflicted,
+// and twice that day the one waiting for a migration window lost it. Each path now
+// lives in the file named by the first two digits of its own hash, one path to a line.
+export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.d';
+export const isAccountingHarnessReads = (path) => path.startsWith(`${ACCOUNTING_HARNESS_READS}/`);
 export function accountingHarnessReadsManifest(root = REPO_ROOT) {
   try {
-    const value = JSON.parse(readFileSync(resolve(root, ACCOUNTING_HARNESS_READS), 'utf8'));
-    return { files: new Set(value.files) };
+    const directory = resolve(root, ACCOUNTING_HARNESS_READS);
+    return {
+      files: new Set(
+        readdirSync(directory)
+          .filter((name) => name.endsWith('.txt'))
+          .flatMap((name) => readFileSync(resolve(directory, name), 'utf8').split('\n'))
+          .filter(Boolean)
+      ),
+    };
   } catch {
     return { files: new Set() };
   }
@@ -190,11 +194,23 @@ export function accountingJobNamedInputs(root = REPO_ROOT) {
   const rest = workflow.slice(start + 1);
   const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
   const block = next < 0 ? rest : rest.slice(0, next);
-  return new Set(
-    block.match(
-      /(?:scripts|tests|server\/scripts|operations)\/[A-Za-z0-9_./-]+\.(?:py|sh|mjs|sql|ts|js|json)/g
-    ) || []
-  );
+  const pathPattern =
+    /(?:scripts|tests|server\/scripts|operations)\/[A-Za-z0-9_./-]+\.(?:py|sh|mjs|sql|ts|js|json)/g;
+  const named = new Set(block.match(pathPattern) || []);
+  // Also expand `npm run <script>` steps in accounting_postgres (e.g. `npm run test:data:postgres`)
+  // so harnesses invoked via package.json scripts and the fixtures they read stay tracked.
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+    const scripts = pkg && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+    for (const [, scriptName] of block.matchAll(/\bnpm\s+run\s+([\w:-]+)/g)) {
+      const command = scripts[scriptName];
+      if (typeof command !== 'string') continue;
+      for (const path of command.match(pathPattern) || []) named.add(path);
+    }
+  } catch {
+    // Keep directly named workflow inputs when package.json is absent.
+  }
+  return named;
 }
 const STARTED_HARNESS = /^scripts\/(?:ci|dev)\/test-[^/]+\.(?:py|sh|mjs)$/;
 const HARNESS_SOURCE = /\.(?:py|sh|mjs|js|ts|mts)$/;
@@ -212,7 +228,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.test\.py$/;
 // joined path is an existing file (a name built at run time still admits
 // nothing).
 const QUOTED_NAME = /(['"`])([A-Za-z0-9_][\w.\/-]*\.[A-Za-z0-9]{1,8})\1/g;
-const HARNESS_LITERAL = /\b(?:scripts|tests|server\/scripts|operations|supabase)\/[\w./-]+/g;
+const HARNESS_LITERAL = /\b(?:scripts|tests|src|server\/scripts|operations|supabase)\/[\w./-]+/g;
 export function accountingHarnessReads(root, named) {
   const files = new Set();
   const queue = [...named];
@@ -265,6 +281,24 @@ const accountingJobInput =
   accountingJobInputs() || ((p) => /^scripts\/(?:ci|dev)\/test-[^/]+$/.test(p));
 
 const all = () => ({ src: true, server: true, tests: true, phase4: true, fixture: true });
+// WHAT CAN CHANGE AN ENGINE TEST THAT READS NOTHING OUTSIDE server/ (2026-12-24).
+//
+// `server` admits two suites of very different reach: the PostgreSQL accounting
+// job, which executes migrations and scripts/ci harnesses, and all 3,208 engine
+// test files on eight machines. 52 of the last 120 merged pull requests bought
+// the engine shards (about 160 machine minutes, usually the last check to
+// finish) without changing one file under server/: a migration, a harness, a
+// workflow. An engine test can notice those only by opening the file.
+//
+// So `engine` admits the eight shards for anything under server/ and for every
+// input that can move the whole suite (`wideClient`: packages, tsconfig, vitest,
+// ci.yml, this script). Where `server` is true and `engine` is not, the job
+// server_repository_readers runs every engine test that reads the repository
+// outside server/, a set derived and proven by server/src/testing/
+// repositoryReaders.ts. An unreadable diff is all(), which runs everything.
+export function engineSuiteChanged(paths) {
+  return paths.some((p) => p.startsWith('server/') || wideClient.test(p));
+}
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -341,6 +375,8 @@ const managedGameOneDoor =
 // matrix. Changes to a driver, captured owner or manifest must run it too.
 const stableAdminQualification =
   /^(scripts\/qualify-stable-admin-(?:floor|close-selector|cancel-stops-pg17|cancel-lane-pg17)\.mjs$|scripts\/qualification\/stable-admin-(?:floor|close-selector|cancel-stops|cancel-lane)\/|scripts\/ci\/schema-manifest\.d\/stable-admin-[a-z-]+\.json$)/;
+const lightningBlindOffQualification =
+  /^(?:scripts\/qualify-lightning-(?:blind-off|engine-e2e)\.mjs$|scripts\/qualification\/lightning-blind-off\/)/;
 
 // Spin qualification and every reviewed input use the existing accounting job.
 const spinExpiry =
@@ -417,8 +453,10 @@ const certificationPlayerIndex =
 // loaded fixtures, durable marker and service-role sealer are one qualification
 // unit with both migrations; changing any one of them must admit the existing
 // PostgreSQL accounting lane even when no application source changed.
+// Current settings keys are native RPC inputs too: a UI-only key addition must
+// qualify its database contract through this same lane and its source tests.
 const phase1CustomizationPostgres =
-  /^(scripts\/ci\/(?:test-phase1-customization-postgres\.py$|fixtures\/phase1-customization\/|phase1-customization-cutover-v1\.json$|seal-phase1-customization-cutover\.mjs$|schema-manifest\.d\/(?:phase-one-customization|final-table-cleanup)\.json$)|supabase\/migrations\/20261005(?:11(?:1453_phase_one_customization_ownership_face_decks_and_avatar_styl|1523_short_formats_never_reach_final_table)|230204_the_final_table_cleanup_advances_in_bounded_transactions|230230_the_final_table_cleanup_seals_its_completed_transition)\.sql$)/;
+  /^(scripts\/ci\/(?:test-phase1-customization-postgres\.py$|test-account-settings-contract\.mjs$|fixtures\/phase1-customization\/|phase1-customization-cutover-v1\.json$|seal-phase1-customization-cutover\.mjs$|schema-manifest\.d\/(?:phase-one-customization|final-table-cleanup)\.json$)|src\/lib\/settingsBridge\.ts$|supabase\/migrations\/20261005(?:11(?:1453_phase_one_customization_ownership_face_decks_and_avatar_styl|1523_short_formats_never_reach_final_table)|230204_the_final_table_cleanup_advances_in_bounded_transactions|230230_the_final_table_cleanup_seals_its_completed_transition)\.sql$)/;
 
 export function gitEnvironmentForCwd() {
   // Hooks export repository context that overrides cwd. These local-only Git
@@ -443,7 +481,8 @@ export function instructionOnlyPaths(paths) {
 }
 
 // These are known instruction/delivery inputs, not application or fixture data.
-// This chooses worker count; immutable downstream proof still owns omissions.
+// ui-test-selection.mjs admits them to the focused tooling proof; immutable
+// downstream proof still owns omissions. It no longer chooses the shard count.
 export function nonRuntimeCandidatePaths(paths) {
   return (
     Array.isArray(paths) &&
@@ -457,10 +496,21 @@ export function nonRuntimeCandidatePaths(paths) {
     )
   );
 }
-export function clientUnitShards(classification) {
-  return classification?.complete === true && nonRuntimeCandidatePaths(classification.paths)
-    ? [1]
-    : [1, 2, 3, 4, 5, 6, 7, 8];
+// EVERY CLIENT UNIT RUN KEEPS THE FULL EIGHT-SHARD BUDGET (2026-12-05).
+// This used to return [1] for the non-runtime candidates above, on the
+// assumption that their focused proof selects a small set. It does not: the
+// focused unit route runs contractTests(), which retains every test whose
+// footprint consumedInputs() cannot close, and measured on 656ec5045 a
+// changelog-only diff retained 3,588 of the suite's test files (all of them
+// as "unknown" footprints, none by name or read). One shard then ran almost
+// the whole suite alone and hit the job's 30-minute timeout: #12697, job
+// 145749731644, cancelled twice. The selection still decides WHICH tests run;
+// the shard count only divides them, so the full budget is never wrong and
+// one shard is wrong whenever the proof cannot close the footprints.
+// Pinned by tests/operations/ui-test-selection.test.mjs.
+export const CLIENT_UNIT_SHARDS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
+export function clientUnitShards() {
+  return [...CLIENT_UNIT_SHARDS];
 }
 
 const openingBlindFixture =
@@ -488,11 +538,64 @@ export function nativeQualificationImageChanged(paths) {
   return paths.some((p) => NATIVE_QUALIFICATION_IMAGE_INPUTS.test(p));
 }
 
+// THE SERVER SUITE READS CLIENT FILES, AND THE LIST IS MEASURED (2026-12-07).
+//
+// The server shards are gated off for a pull request that never touches the
+// server. Dozens of server tests read a file of the client tree and assert on
+// its text. #12814 changed one line of src/services/TableService.ts, every
+// check was green, and the engine test that read that line was never run: the
+// next engine commit failed prequalification on it and no engine build could
+// be certified until it was repaired by hand (#12828).
+//
+// scripts/ci/server-tests-client-inputs.json lists those client paths. It is
+// not hand-typed: a setup file in the server suite fails any server test that
+// reads a client path missing from it. A changed path on the list runs the
+// server suite. A list that cannot be read is "could not tell", so every
+// client change runs the server suite until it can be.
+//
+// The list is read here directly, with no import: the publisher's admission
+// checks out this file alone (publish-club-arena-client.yml), and there the
+// list is absent, which reads as "could not tell". The builder and checker of
+// the list, scripts/ci/server-tests-client-inputs.mjs, imports these two.
+export const SERVER_TESTS_CLIENT_INPUTS = 'scripts/ci/server-tests-client-inputs.json';
+
+/**
+ * `{ readable, files }`. An unreadable or malformed list is `readable: false`
+ * and never an empty list: the caller treats "could not tell" as "every
+ * client change may break the server suite".
+ */
+export function serverTestsClientInputs(root = REPO_ROOT) {
+  try {
+    const value = JSON.parse(readFileSync(resolve(root, SERVER_TESTS_CLIENT_INPUTS), 'utf8'));
+    const files = value?.files;
+    if (!files || typeof files !== 'object' || Array.isArray(files))
+      return { readable: false, files: {} };
+    return { readable: true, files };
+  } catch {
+    return { readable: false, files: {} };
+  }
+}
+
+/** True when `path` is a listed file, a listed directory, or under one. */
+export function isServerTestClientInput(entries, path) {
+  return entries.some((entry) =>
+    entry.endsWith('/') ? path === entry.slice(0, -1) || path.startsWith(entry) : path === entry
+  );
+}
+
+export function serverSuiteReadsChangedClientPath(paths, root = REPO_ROOT) {
+  const { readable, files } = serverTestsClientInputs(root);
+  if (!readable) return paths.some((p) => p.startsWith('src/'));
+  const entries = Object.keys(files);
+  return paths.some((p) => isServerTestClientInput(entries, p));
+}
+
 export function classifyChangedPaths(paths) {
   if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string' || !p || p.includes('\0'))) {
     return all();
   }
   const matches = (pattern) => paths.some((p) => pattern.test(p));
+  const serverReadsClientPath = serverSuiteReadsChangedClientPath(paths);
   const broad = matches(wide);
   const broadClient = matches(wideClient);
   const privateRecordHosting =
@@ -677,7 +780,15 @@ export function classifyChangedPaths(paths) {
       buildGate ||
       matches(/^src\//),
     server:
+      serverReadsClientPath ||
       paths.some(accountingJobInput) ||
+      // Every SQL fixture under tests/fixtures/** feeds native PostgreSQL accounting proofs
+      // (PR #12539 changed tests/fixtures/test-funded-vip-void/bootstrap.sql and skipped accounting_postgres).
+      // Non-SQL documentation (e.g. tests/fixtures/*/README.md) stays outside the server lane.
+      matches(/^tests\/fixtures\/.+\.sql$/) ||
+      // The recorded-referral proof builds these filenames as name + '.sql'.
+      // The literal-read manifest cannot discover that computation.
+      matches(/^scripts\/ci\/fixtures\/replacement-boarding\/.+\.sql$/) ||
       matches(qualificationProjections) ||
       matches(openingBlindFixture) ||
       matches(cancellationAdmission) ||
@@ -719,6 +830,7 @@ export function classifyChangedPaths(paths) {
       matches(dataConsolePostgres) ||
       matches(managedGameOneDoor) ||
       matches(stableAdminQualification) ||
+      matches(lightningBlindOffQualification) ||
       nativeIsolationTool ||
       spinRules ||
       horsePriority ||
@@ -788,6 +900,8 @@ export function classifyChangedPaths(paths) {
       midwayScheduleReview ||
       matches(nativeRecovery) ||
       matches(stableAdminQualification) ||
+      matches(lightningBlindOffQualification) ||
+      matches(/^scripts\/ci\/check-migration-preimage-collisions\.mjs$/) ||
       matches(mttPreparation) ||
       matches(mttActivation) ||
       matches(f06HandAuthority) ||
@@ -884,6 +998,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     Object.entries({
       ...result.flags,
       instructions_only: result.complete && instructionOnlyPaths(result.paths),
+      engine: !result.complete || (result.flags.server && engineSuiteChanged(result.paths)),
       native_image: !result.complete || nativeQualificationImageChanged(result.paths),
       unit_shards: JSON.stringify(clientUnitShards(result)),
     })

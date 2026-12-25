@@ -109,9 +109,71 @@ route:
         - page="sms"
       receiver: pager-sms
       group_wait: 10s
-      group_interval: 5m
+      group_interval: 1m
       repeat_interval: 4h
       continue: true
+
+    # ENGINE CRASH EMAIL RETIRED (2026-12-10, owner decision "NARROW",
+    # Club Arena migration 20261210073140, the owner hears only money). The
+    # 2026-12-03 route that emailed the owner for EngineDown,
+    # EngineScrapeDown and EngineRestartedOutsideTheBreak is removed: an
+    # engine crash is still recorded in the operational inbox (codex-inbox
+    # above) and still reaches admin@smarter.poker through email-critical
+    # below, and agents work it from there. No engine, drill, cutover or
+    # non-critical alert emails the owner. Pinned by
+    # tests/the-owner-hears-only-money.law.test.ts.
+
+    # DELIVERY-LOSS EMAIL (2026-12-10, incident 567fc8dd). When smarter.poker
+    # itself stops answering, the inbox webhook above cannot deliver and the
+    # critical email below goes to admin@smarter.poker, a mailbox on the same
+    # dead name. These alerts mean exactly that road is down or about to be,
+    # so they also go to the owner's own address on another domain. Nothing
+    # else does: the owner receives no engine, drill, cutover or routine noise
+    # here (owner decision 2026-12-10), once a day at most. A registration
+    # renewal is a payment only the owner can make, so the domain notice
+    # reaches the owner from 21 days out (2026-12-17); a certificate renews itself
+    # and the fleet works it from the inbox, so it reaches the owner only 7 days
+    # out, when that has failed.
+    #
+    # The two road-down alerts are one event seen twice, so they share one
+    # email that carries the cause beside the symptom (2026-12-18: the owner
+    # got two emails for one outage and neither named it). group_wait covers
+    # the 90 seconds measured between the two alerts firing that day.
+    - matchers:
+        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring"
+        - severity="critical"
+      receiver: email-delivery-loss
+      group_by: [cluster]
+      group_wait: 2m
+      group_interval: 1h
+      repeat_interval: 24h
+      continue: true
+
+    - matchers:
+        - alertname=~"DomainRegistrationExpiresWithin21Days|DomainRegistrationExpiresWithin7Days|TlsCertificateExpiresWithin7Days"
+        - severity="critical"
+      receiver: email-delivery-loss
+      group_by: [alertname]
+      group_wait: 1m
+      group_interval: 1h
+      repeat_interval: 24h
+      continue: true
+
+    # The 30- and 21-day domain notices are in the inbox already (route
+    # above), and the 21-day one emails the owner daily (route above). They
+    # must not fall through to the hourly critical email for weeks. Each keeps
+    # its own exact-match route: the deploy's routing guard reads exact
+    # matchers only, so folding the live 30-day matcher into a regex reads as
+    # deleting it and refuses the deploy (2026-12-17).
+    - matchers:
+        - alertname="DomainRegistrationExpiresWithin30Days"
+      receiver: null-receiver
+      continue: false
+
+    - matchers:
+        - alertname="DomainRegistrationExpiresWithin21Days"
+      receiver: null-receiver
+      continue: false
 
     - matchers:
         - severity="critical"
@@ -182,6 +244,32 @@ receivers:
               Engine health: <a href="https://engine.smarter.poker/health">engine.smarter.poker/health</a><br>
               Check <code>stalledTables</code> for the affected table ids.
             </p>
+          </div>
+
+  # Retired 2026-12-10 (the owner hears only money): no route reaches this
+  # receiver and it sends nothing. The name stays only because
+  # deploy-monitoring.yml refuses a deploy that removes a receiver name
+  # present in the live file.
+  - name: email-engine-crash
+
+  # The pager's road is down (see the DELIVERY-LOSS route). Sent to a domain
+  # that is not smarter.poker, so a lapsed or parked smarter.poker cannot
+  # also swallow the one message that says so. The sender is still
+  # alerts.smarter.poker (the only Resend-verified sending domain), so mail
+  # from a lapsed name may land in spam; the recipient's mailbox still exists.
+  - name: email-delivery-loss
+    email_configs:
+      - to: 'daniel@bekavactrading.com'
+        send_resolved: true
+        headers:
+          Subject: '{{ if match "^(Domain|Tls)" .CommonLabels.alertname }}{{ if eq .Status "firing" }}[RENEWAL NEEDED]{{ else }}[RENEWED]{{ end }}{{ else }}{{ if eq .Status "firing" }}[ALERTS NOT DELIVERING]{{ else }}[ALERTS DELIVERING AGAIN]{{ end }}{{ end }} Smarter.Poker'
+        html: |
+          <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px">
+            <h2 style="color:#c0392b;margin-bottom:4px">{{ if match "^(Domain|Tls)" .CommonLabels.alertname }}{{ if eq .Status "firing" }}A Smarter.Poker renewal is due{{ else }}The Smarter.Poker renewal is done{{ end }}{{ else }}{{ if eq .Status "firing" }}Smarter.Poker alerts could not reach the inbox{{ else }}Smarter.Poker alerts are reaching the inbox again{{ end }}{{ end }}</h2>
+            {{ range .Alerts }}
+              <p><strong>{{ .Annotations.summary }}</strong></p>
+            {{ end }}
+            <p>This is the only email this address receives from the monitoring host: it is sent when alerts cannot get from the game server to the operational inbox, or when a domain or certificate is about to lapse, at most once a day.</p>
           </div>
 
   # Retired 2026-11-11: no route reaches this receiver and it sends nothing.

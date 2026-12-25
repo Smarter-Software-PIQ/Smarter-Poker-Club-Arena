@@ -8,6 +8,7 @@
  * declarations for the hooks each layer calls on the layer below.
  */
 
+import { lightningDealPresentationMs as dealPresentationMs } from '../lightning/LightningDealPresentation.js';
 import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   accumulateBoard,
@@ -167,6 +168,8 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
         // so the client can immediately reset visual state (clear last action
         // badges, clear community cards, trigger the deal animation) without
         // waiting for the snapshot to arrive and diff-detect.
+        // The client deals on this frame; see unshownDealMs.
+        this.dealShownAtMs = Date.now() + dealPresentationMs(players.length);
         this.hub?.emitEvent(
           this.tableId,
           handStartedFrame({
@@ -730,6 +733,9 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
                 }
               : {}),
             ...(event.origin ? { origin: event.origin } : {}),
+            ...(event.origin === 'forced' && event.autoReason
+              ? { autoReason: event.autoReason }
+              : {}),
             // V12.3: carry isFullRaise into hand_history. HandController
             // records it on its own actionHistory (a short all-in is NOT a
             // raise, TDA 44) but it was dropped here, so every consumer of the
@@ -937,6 +943,8 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
         }
 
       case 'PINEAPPLE_DISCARD_REQUIRED':
+        // Watchdog liveness: entering the simultaneous discard phase is proof of life.
+        this.markProgress();
         // FIX 120: Crazy Pineapple — broadcast discard requirement to all players
         // Each player must discard 1 of their 3 hole cards within the action timer.
         // ServerTableEngine starts a discard timer; auto-discards (last card) on expiry.
@@ -1279,6 +1287,9 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
           const capturedShowdownResults = [...this.currentHandShowdownResults];
           const capturedPotSize = this.currentHandPotSize;
           const capturedPotAwards = this.buildPotAwardGroups();
+          // Each player's own chips in the hand, set above at WINNERS (net of
+          // a returned uncalled bet). Copied now: the next hand clears it.
+          const capturedContributions = new Map(this.currentHandContributions);
           const liveState = this.handController?.getState?.() as unknown as
             | {
                 communityCards?: Array<{ rank?: string; suit?: string }>;
@@ -1363,6 +1374,7 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
               capturedShowdownResults,
               capturedWinnersByBoard,
               capturedPotAwards,
+              capturedContributions,
             })
           );
 

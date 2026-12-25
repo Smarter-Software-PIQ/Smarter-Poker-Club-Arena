@@ -43,6 +43,7 @@ const MEMBER = readFileSync('src/pages/MemberManagementPage.tsx', 'utf8');
 const STATS = readFileSync('src/pages/PlayerStatisticsPage.tsx', 'utf8');
 const PRODUCTION_PLAYERS = readFileSync('tests/e2e/production-club-members.spec.ts', 'utf8');
 const ROSTER = readFileSync('src/pages/ClubMembersPage.tsx', 'utf8');
+const ROSTER_EXPORT = readFileSync('src/pages/club/ClubRosterExportPage.tsx', 'utf8');
 const SERVICE = readFileSync('src/services/ClubRosterService.ts', 'utf8');
 
 const fn = (name: string) => {
@@ -134,7 +135,7 @@ describe('the statistics page', () => {
 
   it('resolves the club strictly and checks the user id before any uuid RPC', () => {
     const load = sliceMethod(STATS, 'const load = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('e instanceof ClubNotFoundError');
     expect(STATS).not.toMatch(/\bresolveClubUUID\(/);
@@ -161,7 +162,7 @@ describe('the statistics page', () => {
 describe('the member record', () => {
   it('resolves strictly and names a missing club or member instead of an outage', () => {
     const load = sliceMethod(MEMBER, 'const loadDetail = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('setNotFound(true)');
     expect(MEMBER).toContain('const found = !notFound && !!identity?.user_id;');
@@ -232,7 +233,7 @@ describe('the roster', () => {
   });
 
   it('surfaces the export refusal the server gave', () => {
-    expect(ROSTER).toContain("safeErrorMessage(error, 'Could Not Export The Roster')");
+    expect(ROSTER_EXPORT).toContain("safeErrorMessage(error, 'Could Not Export The Roster')");
   });
 });
 

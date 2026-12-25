@@ -141,6 +141,15 @@ export interface TournamentUtilityInput {
    *  utility sensitivity to hero's showdown share (never more than the whole-pool margin it replaces), not the
    *  standard error times the whole payout pool. Absent, every margin is what it was. */
   stackScaledMargin?: boolean;
+  /** OPTION holdemTournamentIcmCacheIsTableShared (Step 3, default OFF; only an explicit true engages):
+   *  shares one Plackett-Luce clock population across all seats on the same table (omits heroIdx from clock seed
+   *  and cache key). Absent or false, every seat keeps its own hero-seeded population, bit-identical to OFF. */
+  tableSharedIcmCache?: boolean;
+  /** OPTION holdemTournamentIcmClocksAreSharedPerTable (icm24, default OFF; only an explicit true engages): the
+   *  action estimator is the table-shared clock population (one per table field snapshot) WITHOUT anything else the
+   *  older tableSharedIcmCache option carries (no hand snapshot pin, no 200-player bluff limit). Absent, every seat
+   *  keeps its own seat-seeded population. */
+  clocksSharedPerTable?: true;
   /** Explicit Phase 8 counterfactual. Absent preserves Phase 7 exactly. */
   continuation?: {
     dealerSeat: number;
@@ -1046,10 +1055,24 @@ function winnersFor(
   return { high, low };
 }
 
+interface CachedPreparedJointPots {
+  readonly prepared: ReturnType<typeof prepareJointPots>;
+  readonly branchTotal: number;
+  readonly refundsTotal: number;
+}
+
+interface CachedTerminalOutcome {
+  readonly icm: Estimate;
+  readonly option: OptionEstimate;
+  readonly estimateCalls: number;
+  readonly vectorCallsDelta: number;
+}
+
 /** Per-candidate integer-keyed settlement caches (valid when responseOrder.length <= 24). */
 interface CandidateSettlementCache {
   contestablePotByMask: Map<number, number>;
   potsByMask: Map<number, Pot[]>;
+  preparedJointByMask: Map<number, CachedPreparedJointPots>;
 }
 
 /** Action-wide facts every candidate/sample settlement reads unchanged. */
@@ -1068,6 +1091,8 @@ interface SettlementPlan {
   coverBubbleFactorCache: Map<string, number>;
   /** Action-scoped memo of calculatePots(seats) keyed by per-seat (is_folded, totalInvested). */
   potCache: Map<string, Pot[]>;
+  /** Action-scoped memo of prepareJointPots(seats, chipUnit) across candidates. */
+  jointPotCache: Map<string, CachedPreparedJointPots>;
   /** Action-scoped memo of calculateContestablePot(seats, opponentId, facing). */
   contestablePotCache: Map<string, number>;
   /** Lazily populated common response draws indexed by sampleIndex * opponentCount + opponentIndex. */
@@ -1075,6 +1100,15 @@ interface SettlementPlan {
   sampledOpponentCount: number;
   /** Reusable per-sample seat workspace (reset from input.players before each sample). */
   workSeats: SeatPlayer[];
+  /** Immutable base field vector snapshot and reusable scratch vector when !futureConfig. */
+  baseVector: number[];
+  workVector: number[];
+  /** Sorted table-local indices into field.stacks / workVector (<= 10 indices). */
+  localIndices: number[];
+  /** Future-hand rollout configuration, when present. */
+  futureConfig: FutureHandConfig | undefined;
+  /** Action-scoped terminal (icm, option) memo keyed by compact local stack signature when !futureConfig. */
+  terminalOutcomeMemo: Map<string, CachedTerminalOutcome>;
   /** True when responseOrder.length <= 24 so a single SMI bitmask encodes responder states. */
   useBitmaskCache: boolean;
 }
@@ -1114,6 +1148,9 @@ function settlementPlan(input: TournamentUtilityInput, field: FieldState): Settl
   const responseDrawCache = new Float64Array(input.showdownSamples.length * sampledOpponentCount);
   responseDrawCache.fill(-1);
   const workSeats = input.players.map((player) => ({ ...player, cards: [...player.cards] }));
+  const localIndices = [...field.localIndex.values()].sort((a, b) => a - b);
+  const baseVector = field.stacks;
+  const workVector = baseVector.slice();
   return {
     heroSeat,
     responseOrder,
@@ -1123,12 +1160,62 @@ function settlementPlan(input: TournamentUtilityInput, field: FieldState): Settl
     effectiveCoverPayouts,
     coverBubbleFactorCache: new Map(),
     potCache: new Map(),
+    jointPotCache: new Map(),
     contestablePotCache: new Map(),
     responseDrawCache,
     sampledOpponentCount,
     workSeats,
+    baseVector,
+    workVector,
+    localIndices,
+    futureConfig: input.continuation?.futureHands,
+    terminalOutcomeMemo: new Map(),
     useBitmaskCache: responseOrder.length <= 24,
   };
+}
+
+function jointSeatsStateKey(seats: SeatPlayer[], chipUnit: 0.01 | 1): string {
+  let key = `${chipUnit}`;
+  for (let i = 0; i < seats.length; i++) {
+    const s = seats[i];
+    key += `|${s.is_folded ? 'F' : 'L'}:${s.stack}:${s.bet}:${s.totalInvested}:${s.deadInvested ?? 0}:${s.individualAnteInvested ?? 0}`;
+  }
+  return key;
+}
+
+function buildCachedPreparedJointPots(
+  seats: SeatPlayer[],
+  chipUnit: 0.01 | 1
+): CachedPreparedJointPots {
+  const prepared = prepareJointPots(seats, chipUnit);
+  let branchTotal = 0;
+  for (let i = 0; i < prepared.pots.length; i++) branchTotal += prepared.pots[i].amount;
+  let refundsTotal = 0;
+  const refundValues = Object.values(prepared.refunds);
+  for (let i = 0; i < refundValues.length; i++) refundsTotal += refundValues[i];
+  return { prepared, branchTotal, refundsTotal };
+}
+
+function cachedPreparedJointPots(
+  seats: SeatPlayer[],
+  chipUnit: 0.01 | 1,
+  plan: SettlementPlan,
+  candidateCache: CandidateSettlementCache,
+  responseMask: number,
+  canUseBitmask: boolean
+): CachedPreparedJointPots {
+  if (canUseBitmask) {
+    const byMask = candidateCache.preparedJointByMask.get(responseMask);
+    if (byMask !== undefined) return byMask;
+  }
+  const jointKey = jointSeatsStateKey(seats, chipUnit);
+  let entry = plan.jointPotCache.get(jointKey);
+  if (entry === undefined) {
+    entry = buildCachedPreparedJointPots(seats, chipUnit);
+    plan.jointPotCache.set(jointKey, entry);
+  }
+  if (canUseBitmask) candidateCache.preparedJointByMask.set(responseMask, entry);
+  return entry;
 }
 
 function seatsStateKey(seats: SeatPlayer[]): string {
@@ -1176,7 +1263,16 @@ function settleSample(args: {
 }): BranchResult | null {
   const { input, field, candidate, sample, plan, candidateCache } = args;
   if (plan.heroSeat < 0) return null;
-  const vector = field.stacks.slice();
+  let vector: number[];
+  if (!plan.futureConfig) {
+    vector = plan.workVector;
+    for (let k = 0; k < plan.localIndices.length; k++) {
+      const idx = plan.localIndices[k];
+      vector[idx] = plan.baseVector[idx];
+    }
+  } else {
+    vector = field.stacks.slice();
+  }
   const seats = plan.workSeats;
   for (let i = 0; i < input.players.length; i++) {
     const src = input.players[i];
@@ -1306,13 +1402,21 @@ function settleSample(args: {
       return null;
   }
   let exactSettlement: ReturnType<typeof settleJointScores> | null = null;
+  let cachedJoint: CachedPreparedJointPots | null = null;
   let branchPots: Pot[];
   try {
     if (input.settlement) {
-      const prepared = prepareJointPots(seats, input.settlement.chipUnit);
-      branchPots = prepared.pots;
+      cachedJoint = cachedPreparedJointPots(
+        seats,
+        input.settlement.chipUnit,
+        plan,
+        candidateCache,
+        responseMask,
+        plan.useBitmaskCache && !ranContinuation
+      );
+      branchPots = cachedJoint.prepared.pots;
       exactSettlement = settleJointScores({
-        prepared,
+        prepared: cachedJoint.prepared,
         heroId: input.hero.user_id,
         opponentIds: input.sampledOpponentIds,
         sample,
@@ -1330,16 +1434,23 @@ function settleSample(args: {
   } catch {
     return null;
   }
-  const branchTotal = branchPots.reduce((sum, pot) => sum + pot.amount, 0);
-  const expectedBranchPot =
-    input.pot +
-    seats.reduce((sum, player, index) => {
-      const original = input.players[index];
-      return sum + Math.max(0, player.totalInvested - original.totalInvested);
-    }, 0);
-  const refundsTotal = exactSettlement
-    ? Object.values(exactSettlement.refunds).reduce((a, b) => a + b, 0)
-    : 0;
+  let branchTotal = 0;
+  if (cachedJoint) {
+    branchTotal = cachedJoint.branchTotal;
+  } else {
+    for (let i = 0; i < branchPots.length; i++) branchTotal += branchPots[i].amount;
+  }
+  let extraCommitted = 0;
+  for (let index = 0; index < seats.length; index++) {
+    const original = input.players[index];
+    extraCommitted += Math.max(0, seats[index].totalInvested - original.totalInvested);
+  }
+  const expectedBranchPot = input.pot + extraCommitted;
+  const refundsTotal = cachedJoint
+    ? cachedJoint.refundsTotal
+    : exactSettlement
+      ? Object.values(exactSettlement.refunds).reduce((a, b) => a + b, 0)
+      : 0;
   if (Math.abs(branchTotal + refundsTotal - expectedBranchPot) > EPS) return null;
 
   const winnersByPot = branchPots.map(() => new Set<string>());
@@ -1385,13 +1496,16 @@ function settleSample(args: {
       }
     }
 
-  const bustedIds = input.players
-    .filter((player) => {
-      const index = field.localIndex.get(player.user_id);
-      return index !== undefined && vector[index] <= EPS;
-    })
-    .map((player) => player.user_id);
-  const heroBusted = bustedIds.includes(input.hero.user_id);
+  const bustedIds: string[] = [];
+  let heroBusted = false;
+  for (let i = 0; i < input.players.length; i++) {
+    const player = input.players[i];
+    const index = field.localIndex.get(player.user_id);
+    if (index !== undefined && vector[index] <= EPS) {
+      bustedIds.push(player.user_id);
+      if (player.user_id === input.hero.user_id) heroBusted = true;
+    }
+  }
   let realizedPayoutPct = 0;
   let heroFinishedPaid = false;
   if (heroBusted) {
@@ -1573,9 +1687,14 @@ function optionValue(
     ) {
       return null;
     }
-    const restart = vector.slice();
-    restart[field.heroIndex] = chipsAfter;
-    const after = estimate(restart);
+    const savedHero = vector[field.heroIndex];
+    vector[field.heroIndex] = chipsAfter;
+    let after: Estimate;
+    try {
+      after = estimate(vector);
+    } finally {
+      vector[field.heroIndex] = savedHero;
+    }
     const newPrizePool = input.context.prizePoolCents + prizeContribution;
     return {
       // The engine auto-attempts the configured recovery. A negative value is
@@ -1598,10 +1717,15 @@ function optionValue(
   // Do not pass that omitted value off as an exact zero.
   if (input.context.isPko || input.context.isBounty || input.context.isMysteryBounty) return null;
   if (!(addOnChips > 0) || !(addOnCost > 0)) return null;
-  const withAddOn = vector.slice();
-  withAddOn[field.heroIndex] += addOnChips;
   const before = estimate(vector);
-  const after = estimate(withAddOn);
+  const savedHero = vector[field.heroIndex];
+  vector[field.heroIndex] = savedHero + addOnChips;
+  let after: Estimate;
+  try {
+    after = estimate(vector);
+  } finally {
+    vector[field.heroIndex] = savedHero;
+  }
   const newPrizePool = input.context.prizePoolCents + addOnCost;
   return {
     // Horse add-ons are engine-driven too, so preserve a negative net value.
@@ -1711,6 +1835,9 @@ function evaluateCandidate(args: {
   futureResults: FutureRolloutCache;
   vectorKey: (vector: number[], rounded: boolean) => string;
   plan: SettlementPlan;
+  getIcmVectorCount: () => number;
+  isOperationBudgetHit: () => boolean;
+  noteMemoizedCacheHits: (hits: number) => void;
 }): CandidateEvaluation {
   const chipMoment = { sum: 0, square: 0 };
   const payoutMoment = { sum: 0, square: 0 };
@@ -1753,6 +1880,7 @@ function evaluateCandidate(args: {
   const candidateCache: CandidateSettlementCache = {
     contestablePotByMask: new Map(),
     potsByMask: new Map(),
+    preparedJointByMask: new Map(),
   };
 
   for (let index = 0; index < args.input.showdownSamples.length; index++) {
@@ -1909,17 +2037,57 @@ function evaluateCandidate(args: {
     }
     // The selected bound already owns these exact values. Its vector is not
     // mutated after settlement; final accounting consumes that same bound.
-    const icm = selectedForecast ?? args.estimate(branch.vector);
-    const option =
-      selectedRecovery ??
-      optionValue(
-        args.input,
-        args.field,
-        branch.vector,
-        branch.heroBusted,
-        branch.heroFinishedPaid,
-        args.estimate
-      );
+    let icm: Estimate;
+    let option: OptionEstimate | null;
+    if (!future && selectedForecast === undefined && selectedRecovery === undefined) {
+      const terminalKey = `${args.vectorKey(branch.vector, true)}|${branch.heroBusted ? 1 : 0}|${branch.heroFinishedPaid ? 1 : 0}`;
+      const cachedTerminal = args.plan.terminalOutcomeMemo.get(terminalKey);
+      if (
+        cachedTerminal !== undefined &&
+        args.getIcmVectorCount() + cachedTerminal.vectorCallsDelta <= MAX_ACTION_ICM_VECTORS
+      ) {
+        args.noteMemoizedCacheHits(cachedTerminal.estimateCalls);
+        icm = cachedTerminal.icm;
+        option = cachedTerminal.option;
+      } else {
+        const beforeVectors = args.getIcmVectorCount();
+        let estimateCalls = 0;
+        const countedEstimate = (v: number[]): Estimate => {
+          estimateCalls++;
+          return args.estimate(v);
+        };
+        icm = countedEstimate(branch.vector);
+        option = optionValue(
+          args.input,
+          args.field,
+          branch.vector,
+          branch.heroBusted,
+          branch.heroFinishedPaid,
+          countedEstimate
+        );
+        if (option && !args.isOperationBudgetHit()) {
+          void beforeVectors;
+          args.plan.terminalOutcomeMemo.set(terminalKey, {
+            icm,
+            option,
+            estimateCalls,
+            vectorCallsDelta: 0,
+          });
+        }
+      }
+    } else {
+      icm = selectedForecast ?? args.estimate(branch.vector);
+      option =
+        selectedRecovery ??
+        optionValue(
+          args.input,
+          args.field,
+          branch.vector,
+          branch.heroBusted,
+          branch.heroFinishedPaid,
+          args.estimate
+        );
+    }
     if (!option) return { ledger: null, unavailableReason: 'recovery_option' };
     const payout = icm.payout + branch.realizedPayoutPct;
     const bounty = branch.bountyWonPct - branch.bountyDeniedPct;
@@ -2175,7 +2343,10 @@ function evaluateWithWorkspace(
       input.context.payoutPct,
       field.heroIndex,
       [...field.localIndex.values()],
-      boundedFuture ? FUTURE_HAND_POLICY.maxIcmTrials : undefined
+      boundedFuture ? FUTURE_HAND_POLICY.maxIcmTrials : undefined,
+      // The seat this population serves: sizes the shared cache, never enters a value.
+      input.hero.user_id,
+      input.tableSharedIcmCache === true || input.clocksSharedPerTable === true
     );
   if (work) work.icmMethod = actionIcm.method;
   let operationBudgetHit = false;
@@ -2249,6 +2420,11 @@ function evaluateWithWorkspace(
       futureResults,
       vectorKey,
       plan,
+      getIcmVectorCount: () => estimateCache.size,
+      isOperationBudgetHit: () => operationBudgetHit,
+      noteMemoizedCacheHits: (hits: number) => {
+        if (work) work.estimateCacheHits += hits;
+      },
     });
     if (work && evaluated.unavailableReason === null) work.candidatesCompleted++;
     return evaluated;

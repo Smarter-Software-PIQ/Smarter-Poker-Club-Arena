@@ -15,6 +15,12 @@ import { arenaDisplayText } from '../lib/arenaDisplay/text';
  * with no route to it. The share button reports a clipboard refusal instead
  * of celebrating one. The "Achievement Showcase" that read a field no profile
  * ever carried is gone.
+ *
+ * 2026-11-28 #SmarterDesign (player pages batch P7): wears the arena workspace
+ * (visual twin of ProfilePage): chrome mast with the chrome "?", credential
+ * plate on a thin chrome case, four arena-meter record tiles, chrome-stat
+ * action keys with the primary lit, mutual friends and QR on chrome cases.
+ * Every className stays module-composed (tests/unit/profileCredential.test.ts).
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -25,10 +31,14 @@ import { profileService } from '../services/ProfileService';
 import type { UserProfile } from '../services/ProfileService';
 import { friendSuggestionService } from '../services/FriendSuggestionService';
 import { blockService } from '../services/BlockService';
+import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { playerStatusService } from '../services/PlayerStatusService';
 import type { PlayerStatus } from '../services/PlayerStatusService';
 import { useAuthUser } from '../hooks/useAuthUser';
+import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useToast } from '../components/common/Toast';
 import { supabase } from '../lib/supabase';
@@ -37,13 +47,20 @@ import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import PlayerBlockModal from '../components/social/PlayerBlockModal';
 import styles from './PublicProfilePage.module.css';
 import PageSkeleton from '../components/common/PageSkeleton';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import {
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { vipStatusLabel } from '../utils/vipStatus';
 import type { ArenaRecord } from '../utils/arenaRecord';
 import { readSeparatedPublicArenaRecord } from '../services/PublicArenaRecordRead';
 import { formatCount, formatPct, formatMemberSince } from '../utils/format';
 import { shareButtonLabel, shareLink } from '../lib/share';
+
+const PUBLIC_PROFILE_SUMMARY =
+  "A Player's Public Credential: Their Arena Name, Record And Where They Are Playing, With Ways To Add Them As A Friend Or Share Their Profile.";
 
 export default function PublicProfilePage() {
   const { userId } = useParams<{ userId: string }>();
@@ -65,6 +82,7 @@ export default function PublicProfilePage() {
   >('none');
   const [isBlocked, setIsBlocked] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus | null>(null);
@@ -74,71 +92,102 @@ export default function PublicProfilePage() {
   const activeRecordScopeRef = useRef(activeRecordScope);
   activeRecordScopeRef.current = activeRecordScope;
 
+  // Clear previous player's data synchronously when navigating /profile/A -> /profile/B.
+  useEffect(() => {
+    setProfile(null);
+    setRecord(null);
+    setMutualFriends([]);
+    setFriendStatus('none');
+    setIsBlocked(false);
+    setPlayerStatus(null);
+    setShowBlockModal(false);
+    setLoadError(null);
+    setLoading(Boolean(userId && user?.id && userId !== user?.id));
+    loadingRef.current = null;
+  }, [activeRecordScope, userId, user?.id]);
+
   useEffect(() => {
     document.title = profile
       ? `${arenaDisplayText(profile.displayName || 'Player')} | Smarter Poker`
       : 'Player Profile | Smarter Poker';
   }, [profile]);
 
-  useVisibilityRefresh(() => loadProfile());
-  const loadProfile = useCallback(async () => {
-    if (!userId || !user?.id) return;
+  useVisibilityRefresh(() => loadProfile({ silent: true }));
+  const loadProfile = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!userId || !user?.id) return;
 
-    // If viewing own profile, redirect
-    if (userId === user.id) {
-      navigate('/profile', { replace: true });
-      return;
-    }
-
-    const requestScope = `${user?.id ?? ''}:${userId ?? ''}`;
-    if (loadingRef.current === requestScope) return;
-    loadingRef.current = requestScope;
-    setLoading(true);
-    try {
-      const [profileData, mutuals, blocked, friendship, status, arenaRecord] = await Promise.all([
-        profileService.getPublicProfile(userId),
-        friendSuggestionService.getMutualFriends(user.id, userId),
-        blockService.isBlocked(user.id, userId),
-        checkFriendship(user.id, userId),
-        playerStatusService.getPlayerStatus(userId),
-        readSeparatedPublicArenaRecord(userId).catch((error) => {
-          reportError(error, 'PublicProfilePage.record');
-          return null;
-        }),
-      ]);
-
-      if (!isMounted.current || activeRecordScopeRef.current !== requestScope) return;
-      setProfile(profileData);
-      setRecord(arenaRecord);
-      setMutualFriends(mutuals);
-      setIsBlocked(blocked);
-      setFriendStatus(friendship);
-      setPlayerStatus(status);
-    } catch (err) {
-      reportError(err, 'PublicProfilePage.Load_error');
-      if (isMounted.current && activeRecordScopeRef.current === requestScope)
-        toast.error('Failed to load profile');
-    } finally {
-      if (loadingRef.current === requestScope) {
-        loadingRef.current = null;
-        if (isMounted.current) setLoading(false);
+      // If viewing own profile, redirect
+      if (userId === user.id) {
+        navigate('/profile', { replace: true });
+        return;
       }
-    }
-  }, [isMounted, navigate, toast, userId, user?.id]);
+
+      const isSilent = options?.silent === true;
+      const requestScope = `${user?.id ?? ''}:${userId ?? ''}`;
+      if (loadingRef.current === requestScope) return;
+      loadingRef.current = requestScope;
+      if (!isSilent) {
+        setLoading(true);
+        setLoadError(null);
+      }
+      try {
+        const [profileData, mutuals, blocked, friendship, status, arenaRecord] = await Promise.all([
+          profileService.getPublicProfile(userId),
+          friendSuggestionService.getMutualFriends(user.id, userId),
+          blockService.isBlocked(user.id, userId),
+          checkFriendship(user.id, userId).catch((error) => {
+            reportError(error, 'PublicProfilePage.Friendship_check_failed');
+            return null;
+          }),
+          playerStatusService.getPlayerStatus(userId),
+          readSeparatedPublicArenaRecord(userId).catch((error) => {
+            reportError(error, 'PublicProfilePage.record');
+            return null;
+          }),
+        ]);
+
+        if (!isMounted.current || activeRecordScopeRef.current !== requestScope) return;
+        setProfile(profileData);
+        setRecord(arenaRecord);
+        setMutualFriends(mutuals);
+        setIsBlocked(blocked);
+        if (friendship !== null) setFriendStatus(friendship);
+        setPlayerStatus(status);
+        setLoadError(null);
+      } catch (err) {
+        reportError(err, 'PublicProfilePage.Load_error');
+        if (isMounted.current && activeRecordScopeRef.current === requestScope && !isSilent) {
+          setLoadError('Could Not Load This Player Profile Right Now.');
+          toast.error('Failed to load profile');
+        }
+      } finally {
+        if (loadingRef.current === requestScope) {
+          loadingRef.current = null;
+          if (isMounted.current) setLoading(false);
+        }
+      }
+    },
+    [isMounted, navigate, toast, userId, user?.id]
+  );
 
   useEffect(() => {
     loadProfile();
   }, [loadProfile]);
 
-  // Bus listeners: real-time friend/block state sync
+  // Bus listeners: real-time friend/block state sync (guarded on visibility + active scope)
   useEffect(() => {
+    const scopeAtMount = activeRecordScope;
+    const stillCurrent = () => isMounted.current && activeRecordScopeRef.current === scopeAtMount;
     const unsubFriend = masterBus.subscribeDebounced(
       'FRIEND_REQUEST_ACCEPTED',
       () => {
-        // Re-check friendship status when any request is accepted
-        if (user?.id && userId) {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (user?.id && userId && stillCurrent()) {
           checkFriendship(user.id, userId)
-            .then(setFriendStatus)
+            .then((next) => {
+              if (stillCurrent()) setFriendStatus(next);
+            })
             .catch((e) => console.warn('[PublicProfile] Friendship check failed:', e));
         }
       },
@@ -147,7 +196,7 @@ export default function PublicProfilePage() {
     const unsubFriendSent = masterBus.subscribeDebounced(
       'FRIEND_REQUEST_SENT',
       (event) => {
-        if (event.payload?.toUserId === userId) {
+        if (stillCurrent() && event.payload?.toUserId === userId) {
           setFriendStatus('pending_sent');
         }
       },
@@ -156,7 +205,7 @@ export default function PublicProfilePage() {
     const unsubBlock = masterBus.subscribeDebounced(
       'USER_BLOCKED',
       (event) => {
-        if (event.payload?.blockedUserId === userId) {
+        if (stillCurrent() && event.payload?.blockedUserId === userId) {
           setIsBlocked(true);
         }
       },
@@ -165,7 +214,7 @@ export default function PublicProfilePage() {
     const unsubUnblock = masterBus.subscribeDebounced(
       'USER_UNBLOCKED',
       (event) => {
-        if (event.payload?.unblockedUserId === userId) {
+        if (stillCurrent() && event.payload?.unblockedUserId === userId) {
           setIsBlocked(false);
         }
       },
@@ -175,10 +224,13 @@ export default function PublicProfilePage() {
     const unsubProfile = masterBus.subscribeDebounced(
       'PROFILE_UPDATED',
       (event) => {
-        if (event.payload?.userId === userId) {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (stillCurrent() && event.payload?.userId === userId) {
           playerStatusService
             .getPlayerStatus(userId)
-            .then(setPlayerStatus)
+            .then((next) => {
+              if (stillCurrent()) setPlayerStatus(next);
+            })
             .catch((e) => console.warn('[PublicProfile] Player status refresh failed:', e));
         }
       },
@@ -191,26 +243,27 @@ export default function PublicProfilePage() {
       unsubUnblock();
       unsubProfile();
     };
-  }, [userId, user?.id]);
+  }, [activeRecordScope, isMounted, userId, user?.id]);
 
-  // Check friendship status
+  // Check friendship status (propagates DB error to caller instead of fabricating 'none')
   async function checkFriendship(
     myId: string,
     theirId: string
   ): Promise<'none' | 'pending_sent' | 'pending_received' | 'friends'> {
+    const safeMyId = sanitizePostgrestFilterValue(myId);
+    const safeTheirId = sanitizePostgrestFilterValue(theirId);
     const { data: friendshipRows, error } = await supabase
       .from('friendships')
       .select('status, user_id')
       .or(
-        `and(user_id.eq.${myId},friend_id.eq.${theirId}),and(user_id.eq.${theirId},friend_id.eq.${myId})`
+        `and(user_id.eq.${safeMyId},friend_id.eq.${safeTheirId}),and(user_id.eq.${safeTheirId},friend_id.eq.${safeMyId})`
       )
       // Accepted relationships can be stored in both directions. Asking
       // PostgREST for maybeSingle() turns that valid reciprocal pair into a
       // PGRST116 error, so inspect the bounded pair instead.
       .limit(2);
     if (error) {
-      reportError(error, 'PublicProfilePage.Friendship_check_failed');
-      return 'none';
+      throw error;
     }
 
     if (!friendshipRows?.length) return 'none';
@@ -333,8 +386,13 @@ export default function PublicProfilePage() {
 
   if (loading) {
     return (
-      <div className={styles.publicProfilePage}>
-        <div className={styles.publicProfileLoading}>
+      <div className={`${styles.publicProfilePage} arena-workspace`}>
+        <ArenaWorkspaceHeader
+          area="settings"
+          title="Player Profile"
+          summary={PUBLIC_PROFILE_SUMMARY}
+        />
+        <div className={`${styles.publicProfileLoading} arena-case arena-ops-case`}>
           <PageSkeleton variant="default" />
           <p>Loading Profile...</p>
         </div>
@@ -344,15 +402,39 @@ export default function PublicProfilePage() {
 
   if (!profile) {
     return (
-      <div className={styles.publicProfilePage}>
-        <div className={styles.publicProfileEmpty}>
-          <span className={styles.emptyIcon} aria-hidden="true">
-            ◉
-          </span>
-          <h2>Player Not Found</h2>
-          <button type="button" className={styles.actionBtn} onClick={() => navigate('/search')}>
-            Find Players
-          </button>
+      <div className={`${styles.publicProfilePage} arena-workspace`}>
+        <ArenaWorkspaceHeader
+          area="settings"
+          title="Player Profile"
+          summary={PUBLIC_PROFILE_SUMMARY}
+        />
+        <div
+          className={`${styles.publicProfileEmpty} arena-case arena-ops-case`}
+          role={loadError ? 'alert' : undefined}
+        >
+          {!loadError && (
+            <span className={styles.emptyIcon} aria-hidden="true">
+              ◉
+            </span>
+          )}
+          <h2 className={`${styles.emptyTitle} arena-section-title`}>
+            {loadError || 'Player Not Found'}
+          </h2>
+          <div className={`${styles.emptyActions} arena-switch arena-ops-primary`}>
+            {loadError ? (
+              <button type="button" className={styles.actionBtn} onClick={() => void loadProfile()}>
+                Retry
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => navigate('/search')}
+              >
+                Find Players
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -370,21 +452,31 @@ export default function PublicProfilePage() {
   const profileLink = userId ? playerStatusService.generateProfileLink(userId) : '';
 
   return (
-    <article className={styles.publicProfilePage}>
-      {/* The eyebrow and the hero artwork are gone (Dan 2026-10-17). The
-          player's name and their own bio are identity and stay on the plate;
-          the name is the page's heading, so the bar prints none. */}
+    <article className={`${styles.publicProfilePage} arena-workspace`}>
+      {/* #SmarterDesign (Dan 2026-11-27): the chrome mast carries the page
+          title and the chrome "?" (the description behind it). The player's
+          own name and bio stay on the credential below. */}
+      <ArenaWorkspaceHeader
+        area="settings"
+        title="Player Profile"
+        summary={PUBLIC_PROFILE_SUMMARY}
+      />
       <PageBar
         title="Player Profile"
         titleAs={false}
-        summary="A Player's Public Credential: Their Arena Name, Record And Where They Are Playing, With Ways To Add Them As A Friend Or Share Their Profile."
+        showHelp={false}
+        className={styles.emptyPageBar}
       />
 
       {/* Header with avatar & name */}
-      <header className={styles.publicProfileHeader}>
+      <header className={`${styles.publicProfileHeader} arena-case arena-ops-case`}>
         <div className={styles.profileHero}>
           <PlayerAvatar
-            src={profile.avatarUrl || generateDefaultAvatar()}
+            src={
+              profile.avatarUrl
+                ? getAvatarWithFallback(profile.avatarUrl, profile.id, arenaName)
+                : getDefaultPokerAvatarUrl()
+            }
             name={arenaName}
             size="xl"
             showPresence={false}
@@ -392,7 +484,18 @@ export default function PublicProfilePage() {
             level={profile.level}
             showVipRing={false}
           />
-          <h1 className={styles.profileUsername}>{arenaName}</h1>
+          <h1 className={styles.profileUsername}>
+            {arenaName}
+            <NotedPlayerMark
+              playerId={profile.id}
+              viewerId={user?.id ?? null}
+              size={18}
+              className={styles.profileNoteMark}
+              opensNote
+              playerName={arenaName}
+              playerAvatar={profile.avatarUrl}
+            />
+          </h1>
           {profile.playerNumber && (
             <span className={styles.profileHandle}>Player #{profile.playerNumber}</span>
           )}
@@ -420,11 +523,11 @@ export default function PublicProfilePage() {
             Recorded Chip Cash Play / Finalized Chip Tournaments
           </span>
           <dl className={styles.publicProfileRecord} aria-label="Arena Record">
-            <div>
+            <div className={`${styles.recordCell} arena-meter`}>
               <dt>Cash Hands</dt>
               <dd>{record ? formatCount(record.hands) : '-'}</dd>
             </div>
-            <div>
+            <div className={`${styles.recordCell} arena-meter`}>
               <dt>Cash VPIP / PFR</dt>
               <dd>
                 {record && record.hands > 0
@@ -432,11 +535,11 @@ export default function PublicProfilePage() {
                   : '-'}
               </dd>
             </div>
-            <div>
+            <div className={`${styles.recordCell} arena-meter`}>
               <dt>Tourneys</dt>
               <dd>{record ? formatCount(record.tournamentsPlayed) : '-'}</dd>
             </div>
-            <div>
+            <div className={`${styles.recordCell} arena-meter`}>
               <dt>Titles</dt>
               <dd>{record ? formatCount(record.tournamentsWon) : '-'}</dd>
             </div>
@@ -465,7 +568,15 @@ export default function PublicProfilePage() {
       </header>
 
       {/* Action Buttons */}
-      <div className={styles.profileActions} role="group" aria-label="Player Actions">
+      <div
+        className={`${styles.profileActions} arena-switch arena-ops-keys${
+          isBlocked || friendStatus === 'none' || friendStatus === 'pending_received'
+            ? ' arena-ops-primary'
+            : ''
+        }`}
+        role="group"
+        aria-label="Player Actions"
+      >
         {isBlocked ? (
           <button
             type="button"
@@ -553,8 +664,14 @@ export default function PublicProfilePage() {
 
       {/* Mutual Friends */}
       {mutualFriends.length > 0 && (
-        <section className={styles.mutualFriendsSection} aria-labelledby="mutual-friends-heading">
-          <h3 id="mutual-friends-heading">
+        <section
+          className={`${styles.mutualFriendsSection} arena-case arena-ops-case`}
+          aria-labelledby="mutual-friends-heading"
+        >
+          <h3
+            id="mutual-friends-heading"
+            className={`${styles.sectionHeading} arena-section-title`}
+          >
             {mutualFriends.length} Mutual Friend{mutualFriends.length !== 1 ? 's' : ''}
           </h3>
           <div className={styles.mutualFriendsList}>
@@ -566,13 +683,15 @@ export default function PublicProfilePage() {
                 onClick={() => navigate(`/profile/${friend.id}`)}
               >
                 <img
-                  src={friend.avatarUrl || generateDefaultAvatar()}
+                  src={
+                    friend.avatarUrl
+                      ? getAvatarWithFallback(friend.avatarUrl, friend.id, friend.arenaName)
+                      : getDefaultPokerAvatarUrl()
+                  }
                   alt=""
                   className={styles.mutualAvatar}
                   loading="lazy"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                  }}
+                  onError={handleAvatarImageError}
                 />
                 <span>{friend.arenaName}</span>
               </button>
@@ -583,8 +702,13 @@ export default function PublicProfilePage() {
 
       {/* Q3: Profile QR Code, rendered locally. */}
       {profileLink && (
-        <section className={styles.profileQrSection} aria-labelledby="profile-qr-heading">
-          <h3 id="profile-qr-heading">Scan To Connect</h3>
+        <section
+          className={`${styles.profileQrSection} arena-case arena-ops-case`}
+          aria-labelledby="profile-qr-heading"
+        >
+          <h3 id="profile-qr-heading" className={`${styles.sectionHeading} arena-section-title`}>
+            Scan To Connect
+          </h3>
           <div className={styles.profileQrImage} role="img" aria-label={`QR Code For ${arenaName}`}>
             <QRCodeSVG value={profileLink} size={160} level="M" marginSize={1} />
           </div>

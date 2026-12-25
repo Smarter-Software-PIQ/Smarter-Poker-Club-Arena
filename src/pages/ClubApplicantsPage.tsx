@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import PageBar from '../components/help/PageBar';
-import { Link, useParams } from 'react-router-dom';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaState } from '../components/ops/ArenaOps';
+import '../components/lobby/ArenaWorkspace.css';
+import '../components/ops/ArenaOps.css';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useClubNavigationAccess } from '../hooks/useClubNavigationAccess';
@@ -30,19 +33,30 @@ export default function ClubApplicantsPage() {
   const { user } = useAuthUser();
   const access = useClubNavigationAccess(clubId);
   return (
-    <section className="club-applicants-page">
-      <PageBar title="Applicants" summary="Review Requests To Join This Club.">
+    <section className="club-applicants-page arena-workspace">
+      <nav className="arena-switch applicants-back" aria-label="Applicants Navigation">
         <Link to={`/clubs/${clubId}/members`}>Back To Players</Link>
-      </PageBar>
+      </nav>
+      <ArenaWorkspaceHeader
+        area="operations"
+        layout="player-management"
+        title="Applicants"
+        context={clubContext(clubId)}
+        summary="Review Requests To Join This Club."
+      />
       {access.loading ? (
-        <p role="status">Confirming Club Access...</p>
+        <ArenaState tone="loading" title="Confirming Club Access..." />
       ) : access.error ? (
-        <div role="alert">
-          <p>{access.error}</p>
-          <button onClick={access.reload}>Retry Access</button>
-        </div>
+        <ArenaState
+          tone="error"
+          title="Club Access Unavailable"
+          message={access.error}
+          actions={<button onClick={access.reload}>Retry Access</button>}
+        />
       ) : !user || !access.canControlClub ? (
-        <p role="note">Club Owner, CO Owner Or Admin Access Is Required.</p>
+        <div role="note">
+          <ArenaState tone="empty" title="Club Owner, CO Owner Or Admin Access Is Required." />
+        </div>
       ) : (
         <ApplicantQueue key={`${clubId}:${user.id}`} clubId={clubId} />
       )}
@@ -50,48 +64,80 @@ export default function ClubApplicantsPage() {
   );
 }
 
+/** The club's name as the route spells it; a raw UUID names nothing. */
+function clubContext(clubId: string): string | undefined {
+  if (!clubId || /^[0-9a-f]{8}-/i.test(clubId)) return undefined;
+  return clubId.replace(/[-_]/g, ' ');
+}
+
 function ApplicantQueue({ clubId }: { clubId: string }) {
   const toast = useToast();
   const mounted = useIsMounted();
   const request = useRef(0);
   const operation = useRef(false);
+  const resolvedClubIdRef = useRef<string | null>(null);
+  const ignoreSelfUpdateUntilRef = useRef(0);
   const [busy, setBusy] = useState<{ userId: string; approve: boolean } | null>(null);
   const [queue, setQueue] = useState<Queue>({ rows: [], error: null, loading: true });
 
-  const load = useCallback(async () => {
-    const version = ++request.current;
-    const current = () => mounted.current && request.current === version;
-    setQueue((previous) => ({
-      rows: previous.rows,
-      error: null,
-      loading: true,
-    }));
-    try {
-      const uuid = await resolveClubUUIDStrict(clubId);
-      if (!current()) return;
-      const { data, error } = await supabase.rpc('fn_list_pending_members', { p_club_id: uuid });
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('The Club Did Not Return An Applicant Queue');
-      if (current()) setQueue({ rows: data, error: null, loading: false });
-    } catch (error) {
-      reportError(error, 'ClubApplicantsPage.load');
-      if (current())
-        setQueue({
-          rows: [],
-          error: safeErrorMessage(error, 'Applicants Could Not Be Loaded'),
-          loading: false,
-        });
-    }
-  }, [clubId, mounted]);
+  const load = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const version = ++request.current;
+      const current = () => mounted.current && request.current === version;
+      const isSilent = options?.silent === true;
+      if (!isSilent) {
+        setQueue((previous) => ({
+          rows: previous.rows,
+          error: null,
+          loading: true,
+        }));
+      }
+      try {
+        const uuid = await resolveClubUUIDStrict(clubId);
+        if (!current()) return;
+        resolvedClubIdRef.current = uuid;
+        const { data, error } = await supabase.rpc('fn_list_pending_members', { p_club_id: uuid });
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error('The Club Did Not Return An Applicant Queue');
+        if (current()) setQueue({ rows: data, error: null, loading: false });
+      } catch (error) {
+        reportError(error, 'ClubApplicantsPage.load');
+        if (current() && !isSilent)
+          setQueue({
+            rows: [],
+            error: safeErrorMessage(error, 'Applicants Could Not Be Loaded'),
+            loading: false,
+          });
+      }
+    },
+    [clubId, mounted]
+  );
 
   useEffect(() => {
+    resolvedClubIdRef.current = null;
     void load();
-    const unsubscribe = masterBus.subscribeDebounced('CLUB_UPDATED', () => void load(), 300);
+    const unsubscribe = masterBus.subscribeDebounced(
+      'CLUB_UPDATED',
+      (event) => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (Date.now() < ignoreSelfUpdateUntilRef.current) return;
+        const eventClub = event?.payload?.clubId;
+        if (
+          eventClub &&
+          eventClub !== clubId &&
+          (!resolvedClubIdRef.current || eventClub !== resolvedClubIdRef.current)
+        ) {
+          return;
+        }
+        void load({ silent: true });
+      },
+      300
+    );
     return () => {
       request.current += 1;
       unsubscribe();
     };
-  }, [load]);
+  }, [clubId, load]);
   const review = async (applicant: Applicant, approve: boolean) => {
     if (operation.current || !mounted.current) return;
     operation.current = true;
@@ -115,10 +161,11 @@ function ApplicantQueue({ clubId }: { clubId: string }) {
       if (error) throw error;
       if (data?.success !== true)
         throw new Error(data?.error || 'The Club Did Not Confirm This Decision');
+      ignoreSelfUpdateUntilRef.current = Date.now() + 1000;
       masterBus.emit('CLUB_UPDATED', { clubId: uuid });
       if (!mounted.current) return;
       toast.success(approve ? 'Applicant Approved' : 'Applicant Declined');
-      await load();
+      await load({ silent: true });
     } catch (error) {
       reportError(error, 'ClubApplicantsPage.review');
       if (mounted.current) {
@@ -132,48 +179,86 @@ function ApplicantQueue({ clubId }: { clubId: string }) {
       if (mounted.current) setBusy(null);
     }
   };
+  // A push notice's Approve / Deny opens this page as
+  // ?review=<player>&decision=approve|deny (World Hub push-actions.mjs). The
+  // button decided nothing: here the operator is asked, under their own
+  // session, exactly as for a tap on the row. A request already answered says
+  // so. The parameters are consumed once so a reload never asks again.
+  const [params, setParams] = useSearchParams();
+  const pushReview = useRef<string | null>(null);
+  useEffect(() => {
+    const target = params.get('review');
+    const decision = params.get('decision');
+    if (!target || (decision !== 'approve' && decision !== 'deny')) return;
+    if (queue.loading || queue.error) return;
+    const key = `${target}:${decision}`;
+    if (pushReview.current === key) return;
+    pushReview.current = key;
+    const next = new URLSearchParams(params);
+    next.delete('review');
+    next.delete('decision');
+    setParams(next, { replace: true });
+    const applicant = queue.rows.find((row) => row.user_id === target);
+    if (!applicant) {
+      toast.info('This Request Is No Longer Pending');
+      return;
+    }
+    void review(applicant, decision === 'approve');
+    // review and toast are stable for this queue; the guard above runs once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, queue.loading, queue.error, queue.rows]);
   return (
-    <>
-      <div className="applicants-toolbar">
-        <h2>
-          Pending Requests
-          {!queue.loading && !queue.error ? ` (${queue.rows.length})` : ''}
-        </h2>
+    <section className="arena-case arena-ops-case" aria-label="Pending Requests">
+      <h2 className="arena-section-title">
+        Pending Requests
+        {!queue.loading && !queue.error ? ` (${queue.rows.length})` : ''}
+      </h2>
+      <div className="arena-switch arena-ops-keys">
         <button disabled={queue.loading || !!busy} onClick={() => void load()}>
           Refresh Applicants
         </button>
       </div>
       {queue.loading ? (
-        <p role="status">Loading Applicants...</p>
+        <ArenaState tone="loading" title="Loading Applicants..." />
       ) : queue.error ? (
-        <div role="alert">
-          <p>{queue.error}</p>
-          <button onClick={() => void load()}>Retry Applicant Queue</button>
-        </div>
+        <ArenaState
+          tone="error"
+          title="Applicants Unavailable"
+          message={queue.error}
+          actions={<button onClick={() => void load()}>Retry Applicant Queue</button>}
+        />
       ) : queue.rows.length === 0 ? (
-        <p>No Pending Applicants. New Join Requests Will Appear Here.</p>
+        <ArenaState
+          tone="empty"
+          title="Queue Clear"
+          message="No Pending Applicants. New Join Requests Will Appear Here."
+        />
       ) : (
-        <ul className="applicants-list">
+        <ul className="arena-ops-rows arena-ops-rows--single">
           {queue.rows.map((applicant) => (
             <li key={applicant.user_id}>
-              <div>
-                <h3>{titleCase(applicant.display_name || 'Player')}</h3>
-                <p>Requested {new Date(applicant.created_at).toLocaleDateString()}</p>
-              </div>
-              <div className="applicant-actions">
-                <button disabled={!!busy} onClick={() => void review(applicant, false)}>
-                  {busy?.userId === applicant.user_id && !busy.approve
-                    ? 'Processing...'
-                    : 'Decline'}
-                </button>
-                <button disabled={!!busy} onClick={() => void review(applicant, true)}>
-                  {busy?.userId === applicant.user_id && busy.approve ? 'Processing...' : 'Approve'}
-                </button>
+              <div className="arena-ledger-row arena-ops-row applicant-row">
+                <span className="arena-ops-row__copy">
+                  <strong>{titleCase(applicant.display_name || 'Player')}</strong>
+                  <small>Requested {new Date(applicant.created_at).toLocaleDateString()}</small>
+                </span>
+                <div className="arena-switch arena-ops-keys applicant-actions">
+                  <button disabled={!!busy} onClick={() => void review(applicant, false)}>
+                    {busy?.userId === applicant.user_id && !busy.approve
+                      ? 'Processing...'
+                      : 'Decline'}
+                  </button>
+                  <button disabled={!!busy} onClick={() => void review(applicant, true)}>
+                    {busy?.userId === applicant.user_id && busy.approve
+                      ? 'Processing...'
+                      : 'Approve'}
+                  </button>
+                </div>
               </div>
             </li>
           ))}
         </ul>
       )}
-    </>
+    </section>
   );
 }

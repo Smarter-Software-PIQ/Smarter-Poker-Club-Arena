@@ -39,7 +39,45 @@
  *      with the same streak >= 2 OR active concurrency (`>= minPerEvent`) rule
  *      already used for `congested` eliminates false-congestion parking.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+
+async function runWithFakeTimers<T>(work: Promise<T>, stepMs = 10, maxSteps = 500): Promise<T> {
+  let settled = false;
+  let value!: T;
+  let error: unknown;
+  let rejected = false;
+  work.then(
+    (v) => {
+      settled = true;
+      value = v;
+    },
+    (e) => {
+      settled = true;
+      rejected = true;
+      error = e;
+    }
+  );
+  for (let i = 0; i < maxSteps && !settled; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  if (!settled) throw new Error('fake-timer work did not settle');
+  if (rejected) throw error;
+  return value;
+}
+
+async function dealsTheNextHandWithFakeTimers(f: ReturnType<typeof fixture>, stepMs = 10) {
+  const deal = f.engine.dealHand(f.seats);
+  for (let i = 0; i < 600 && f.started.mock.calls.length === 0; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  expect(f.started).toHaveBeenCalledOnce();
+  f.engine.activeHandWaitRelease?.release('fixture_done');
+  await runWithFakeTimers(deal, stepMs);
+}
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -94,7 +132,7 @@ const MANAGER_BASE_SRC = readFileSync(
   'utf8'
 );
 
-describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel inside prepareNextHand', () => {
+describe('Root Cause 1: F06 eligibility overlaps the roster inside prepareNextHand', () => {
   it('exposes installF06HandStatePrefetch and runs it concurrently with loadSeatedPlayers inside prepareNextHand', async () => {
     const f = fixture();
     expect(typeof f.engine.installF06HandStatePrefetch).toBe('function');
@@ -133,8 +171,8 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
     });
 
     const prep = f.engine.prepareNextHand();
-    await new Promise((r) => setTimeout(r, 10));
-    // All three independent preparation reads started in parallel without waiting for each other.
+    await vi.advanceTimersByTimeAsync(10);
+    // Allocation, the eligibility hook and the roster start without waiting on one another.
     expect(events).toEqual(['alloc:start', 'state:start', 'roster:start']);
     releaseState();
     releaseRoster();
@@ -160,8 +198,12 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
   it('TournamentManagerBase wires installF06HandStatePrefetch alongside installF06HandAdmission with age guard and fallback', () => {
     expect(MANAGER_BASE_SRC).toContain('installF06HandStatePrefetch?.(');
     expect(MANAGER_BASE_SRC).toContain('PREPARED_F06_HAND_STATE_MAX_AGE_MS');
-    expect(MANAGER_BASE_SRC).toContain("candidateData.blocked_reason === 'source_excluded'");
-    expect(MANAGER_BASE_SRC).toContain('if (!refreshed) {');
+    expect(MANAGER_BASE_SRC).toContain("latest.blocked_reason === 'source_excluded'");
+    expect(MANAGER_BASE_SRC).toContain('admission.handNumber === handNumber');
+    expect(MANAGER_BASE_SRC).toContain('age <= PREPARED_F06_HAND_STATE_MAX_AGE_MS');
+    expect(MANAGER_BASE_SRC).toMatch(
+      /if \(!exact\) \{\s+const refreshed = await readFreshHandState\(\);/
+    );
   });
 
   it('prepareTimeBankReads error or staleness falls back cleanly inline with zero unhandled rejection', async () => {
@@ -176,7 +218,7 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
 
     f.engine.prepareTimeBankReads(f.seats);
     // Let the rejected prefetch settle without causing an unhandledRejection.
-    await new Promise((r) => setTimeout(r, 15));
+    await vi.advanceTimersByTimeAsync(15);
 
     const extras = await f.engine.takePreparedTimeBankExtras([f.seats[0].user_id]);
     expect(fetchExtras).toHaveBeenCalledTimes(2);
@@ -272,8 +314,8 @@ describe('Root Cause 3: F06 begin & seq-1 leads eliminate wasted idle sleep unde
     const REST = H.NEXT_HAND_REST_MS;
     const armedAt = Date.now();
     f.engine.armNextHandRest(REST);
-    await f.engine.awaitNextHandRestLead();
-    await f.dealsTheNextHand();
+    await runWithFakeTimers(f.engine.awaitNextHandRestLead());
+    await dealsTheNextHandWithFakeTimers(f);
     const gap = f.startedAt[0] - armedAt;
     // Before fix (1250 / 650): slept 250 ms idle + 200 ms idle before seq-1 -> ~1,750 ms (+250 ms over rest).
     // After fix (1500 / 1000): zero wasted idle sleep -> lands right on REST (<= REST + 120 ms).
@@ -379,7 +421,7 @@ describe('Root Cause 4: no duplicate post-hold bust handCompleteCallback and zer
       engine.awaitsTournamentMoveClaim.mockReturnValue(true);
     };
     const settle = async () => {
-      for (let i = 0; i < 4; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(0);
     };
     return { m, engines, park, settle };
   }

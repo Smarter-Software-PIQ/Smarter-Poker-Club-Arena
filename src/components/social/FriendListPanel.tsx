@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  FRIEND LIST PANEL — Social Friends Component
@@ -6,6 +5,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+import { NotedPlayerMark } from '../common/PlayerNoteMarker';
 import { useState, useEffect, useRef, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -14,10 +14,12 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useProfilePresence } from '../../hooks/useProfilePresence';
 import { PlayerAvatar } from '../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { haptic } from '../../services/HapticService';
 import type { VipTier, PresenceStatus } from '../avatars/PlayerAvatar';
 import styles from './FriendListPanel.module.css';
 import { reportError } from '../../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { resolveVipStatus, type VipColumns } from '../../utils/vipStatus';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
@@ -76,7 +78,7 @@ function FriendListPanelInner({
     onProfileClick ? onProfileClick(friendId) : navigate(`/profile/${friendId}`);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('friendList.search', '', 'global');
+  const [searchQuery, setSearchQuery] = useState('');
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [addFriendInput, setAddFriendInput] = useState('');
   const [addingFriend, setAddingFriend] = useState(false);
@@ -151,7 +153,7 @@ function FriendListPanelInner({
       const profileMap: Record<string, any> = {};
       if (allFriendIds.length > 0) {
         try {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             // `tier` is NOT a VIP column - it reads 'Newcomer' on every row.
             // VIP is the three columns utils/vipStatus resolves. See ringTier.
@@ -159,6 +161,7 @@ function FriendListPanelInner({
               `id, ${PLAYER_NAME_COLUMNS}, avatar_url, level, is_vip, vip_tier, vip_expires_at`
             )
             .in('id', allFriendIds);
+          if (profilesError) throw profilesError;
           if (profiles) {
             for (const p of profiles) profileMap[p.id] = p;
           }
@@ -252,13 +255,13 @@ function FriendListPanelInner({
       if (!isMounted.current) return;
 
       if (findError || !targetUser) {
-        setError('User not found');
+        setError('User Not Found');
         setAddingFriend(false);
         return;
       }
 
       if (targetUser.id === user.id) {
-        setError("You can't add yourself");
+        setError("You Can't Add Yourself");
         setAddingFriend(false);
         return;
       }
@@ -281,13 +284,13 @@ function FriendListPanelInner({
          a raw database error where "Already friends" was the truth. */
       if (existingErr) {
         reportError(existingErr, 'FriendListPanel.friendship_check');
-        setError('Could not check that friendship. Try again.');
+        setError('Could Not Check That Friendship. Try Again.');
         setAddingFriend(false);
         return;
       }
 
       if (existing) {
-        setError('Already friends');
+        setError('Already Friends');
         setAddingFriend(false);
         return;
       }
@@ -301,15 +304,8 @@ function FriendListPanelInner({
 
       if (friendError) throw friendError;
 
-      // Notify target user (non-critical — don't throw)
-      const { error: notifyError } = await supabase.from('notifications').insert({
-        user_id: targetUser.id,
-        type: 'friend_request',
-        title: 'Friend Request',
-        message: `${playerDisplayName(user)} wants to be your friend!`,
-        data: { from_user_id: user.id },
-      });
-      if (notifyError) console.warn('[Friends] notification insert failed:', notifyError.message);
+      // Friend request notifications are created server-side by the DB trigger
+      // on public.friendships (public.notifications INSERT is service_role-only).
 
       if (isMounted.current) {
         setAddFriendInput('');
@@ -317,7 +313,7 @@ function FriendListPanelInner({
         setError(null);
       }
     } catch (err) {
-      if (isMounted.current) setError('Failed to send request');
+      if (isMounted.current) setError('Failed To Send Request');
     }
     if (isMounted.current) setAddingFriend(false);
   };
@@ -329,7 +325,9 @@ function FriendListPanelInner({
       .from('friendships')
       .delete()
       .eq('id', friendshipId)
-      .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`);
+      .or(
+        `user_id.eq.${sanitizePostgrestFilterValue(user.id)},friend_id.eq.${sanitizePostgrestFilterValue(user.id)}`
+      );
     if (error) {
       reportError(error, 'FriendListPanel.Failed_to_remove_friend');
       return;
@@ -433,7 +431,12 @@ function FriendListPanelInner({
               }}
             >
               <PlayerAvatar
-                src={friend.avatarUrl}
+                src={getAvatarWithFallback(
+                  friend.avatarUrl,
+                  friend.friendId,
+                  friend.displayName,
+                  44
+                )}
                 name={friend.displayName}
                 size="md"
                 vipTier={friend.vipTier}
@@ -450,7 +453,10 @@ function FriendListPanelInner({
               />
 
               <div className={styles.info}>
-                <span className={styles.name}>{friend.displayName}</span>
+                <span className={styles.name}>
+                  <NotedPlayerMark playerId={friend.friendId} />
+                  {friend.displayName}
+                </span>
                 {friend.status === 'playing' && friend.tableName && (
                   <span className={styles.playing}>{friend.tableName}</span>
                 )}

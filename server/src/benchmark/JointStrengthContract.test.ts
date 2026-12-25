@@ -198,8 +198,11 @@ describe('P13.2 joint strength contract object', () => {
     // work, no clock or governor cut); everything else is byte-identical. The
     // round 3 matrices on 1235b47a measured
     // 1d0dd99be2fedd7ec50e502cf4241611818dd30aec794714808888616dc5dd96.
+    // December 21, 2026: Dan removed the 3-handed 9-max rake cap discount
+    // (shortHandedCapFactor 0.75 -> 1; only heads-up receives a rake discount),
+    // moving the 9-seat 3-dealt cap from 3.75 to 5 (was 0cd88d97...41f8).
     expect(jointStrengthContractDigest()).toBe(
-      '0cd88d970c600fb64933337672af349e9d106402d4edfcc3510e1f26374741f8'
+      '3f601552c28c5aa71c7e4ad3b114379b66d064da84db4182f08be2434b4b7d1a'
     );
   });
 

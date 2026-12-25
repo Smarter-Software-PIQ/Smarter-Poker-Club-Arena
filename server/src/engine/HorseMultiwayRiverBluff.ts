@@ -324,7 +324,19 @@ export function multiwayRiverBluffSize(input: {
   scareBlocked: boolean;
   icmRisk: number;
   u: number;
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv only (absent: unchanged): chooses `u` from the size each position
+   * of the band gives; the size returned is this function's own at that position.
+   */
+  uOf?: (sizeFracAt: (u: number) => number) => number;
 }): { sizeFrac: number; shove: boolean } {
+  if (input.uOf) {
+    const { uOf, ...rest } = input;
+    return multiwayRiverBluffSize({
+      ...rest,
+      u: uOf((u) => multiwayRiverBluffSize({ ...rest, u }).sizeFrac),
+    });
+  }
   const { pot, effectiveStack: eff } = input;
   if (!(pot > 0) || !(eff > 0)) return { sizeFrac: 0, shove: false };
   const cap = eff / pot;

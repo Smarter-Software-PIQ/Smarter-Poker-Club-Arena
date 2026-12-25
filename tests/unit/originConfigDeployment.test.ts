@@ -42,6 +42,28 @@ describe('the origin Caddyfile is a reviewed disaster-recovery declaration', () 
     );
     expect(caddy).toMatch(/handle_errors \{[\s\S]*header Cache-Control "no-store"/);
   });
+
+  it('sets hardened security headers and Caddy v2-native compression without breaking SW or embed contracts', () => {
+    const active = uncommented(caddy);
+    expect(active).toMatch(/^\s*encode zstd gzip$/m);
+    expect(active).not.toMatch(/^\s*encode\b.*\bbr\b/m);
+    expect(active).toContain('header X-Robots-Tag "noindex, nofollow"');
+    expect(active).toContain(
+      'header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"'
+    );
+    expect(active).toContain('header X-Content-Type-Options "nosniff"');
+    expect(active).toContain('header Referrer-Policy "strict-origin-when-cross-origin"');
+    expect(active).toContain('header Content-Security-Policy "');
+    expect(active).toContain("frame-ancestors 'self'");
+    expect(active).toContain("object-src 'none'");
+    expect(active).toContain('header X-Frame-Options "SAMEORIGIN"');
+    expect(active).toContain('header Permissions-Policy "');
+    expect(active).toContain('header Cross-Origin-Opener-Policy "same-origin-allow-popups"');
+    expect(active).toContain('header Cross-Origin-Resource-Policy "same-site"');
+    expect(active).toContain('header -Server');
+    expect(active).toContain('header /sw-bus.js Service-Worker-Allowed "/hub/club-arena"');
+    expect(active).not.toMatch(/X-Frame-Options\s+"?DENY/i);
+  });
 });
 
 describe('automation validates public behavior without changing Caddy', () => {

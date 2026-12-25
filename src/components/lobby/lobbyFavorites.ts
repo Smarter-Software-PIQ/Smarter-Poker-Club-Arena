@@ -46,7 +46,7 @@ export interface LobbyFavoritesRead {
   ok: boolean;
   /** Live game ids currently starred. */
   ids: string[];
-  /** The cash subset, for Quick Join's ranking. */
+  /** The cash subset. */
   cashIds: string[];
   /** Revision of each live game's favorite row (starred or not). */
   revisions: Record<string, number>;

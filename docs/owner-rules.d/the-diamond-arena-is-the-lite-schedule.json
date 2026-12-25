@@ -1,0 +1,9 @@
+{
+  "id": "the-diamond-arena-is-the-lite-schedule",
+  "rule": "The diamond arena is the lite schedule",
+  "words": "MAKE A 'LITE VERSION' OF THIS SCHEDULE FOR THE DIAMOND ARENA ALL TOURNAMENT BUY IN ARE 10% OF THE PRICE OF THE MIDWAY TOURNAMENTS (1 DIAMOND = 1 CENT) AND KEEP THE SAME FREE ROLLS GUARANTEE AND REBUY ADD ON AT 100 DIAMONDS.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-17",
+  "dateSource": "earliest commit of the law (8eda14889); the law does not state the date of the order",
+  "law": "server/src/services/theDiamondArenaIsTheLiteSchedule.law.test.ts"
+}

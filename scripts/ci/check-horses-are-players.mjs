@@ -86,6 +86,21 @@ const PRESUME_ROSTER =
   'humanUserIds (Dan 2026-10-25, "TAG THEM ALL FROM THE START, UNLESS OTHERWISE PROVEN DIFFERENTLY", PLO only) hands the horse brain the roster of seats a person plays, so presumedAggressorRead can read each PERSON as an aggressive raiser until their own hands prove otherwise. It is IDENTIFICATION passed as data to the brain\'s opponent read: no horse is denied, paid, timed or treated differently by it, and it is recorded as the owner exception in CLAUDE.md 10.5. See docs/changelog/2026-10-25-plo-every-person-is-an-aggressive-raiser-until-proven-otherwise.md.';
 
 const REGISTER = {
+  'server/src/engine/HorseTrialHandReceipts.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: 'The randomised split trial of one Horse option (2026-12-03, PLO-OWNER lead-14 worker TRIAL) measures how PEOPLE respond to an option, so its receipts are written for hands a person was dealt into, and its outcome is the chips the Horses of the hand won or lost from the node on. The roster read decides which hands are measured and whose chips are summed; no horse is seated, paid, timed or denied anything by it, and every Horse in a hand is in the same arm and decides by the same rule.',
+  },
+  'server/src/services/StableHand.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: 'eligibleHorseBodies (2026-12-01) counts the population the curve takes its share of: the owner set the night cap as 5% of the HORSE population (2026-09-04), so the count keeps the members who are Horses and passes over the people. It is the one count the Stable Hand planner and the fleet seeder now share; before it the planner counted Horses (1,000) and the seeder counted every member (1,177), so the seeder seated Horses the planner stood up again within a minute. No horse is seated, stood, paid or timed by this line: it returns a number. A person is still counted as a body on the host (bodiesOnHostFrom, uniqueLive) and is never refused by the cap. See docs/changelog/2026-12-01-the-fleet-and-the-stable-hand-count-the-same-horses.md.',
+  },
+  'server/src/engine/HorseHoldemMultiwayOpeningIsPriced.law.test.ts': {
+    allowed: 1,
+    kind: 'EQUAL OUTCOME',
+    why: 'The law of the multiway opening bet price (2026-11-26) flips is_horse on every opponent of a recorded audited node and asserts that the decision and its size are the same, which proves a Horse opponent and a person opponent are priced exactly alike. It is a test: it seats, pays, times and decides nothing for any horse.',
+  },
   'server/src/engine/anOmahaFlopPressureCapIsPriced.law.test.ts': {
     allowed: 1,
     kind: 'IDENTIFICATION',
@@ -96,6 +111,11 @@ const REGISTER = {
     kind: 'IDENTIFICATION',
     why: 'The law of omahaFacingBetPriorIsPeopleMeasured (2026-11-26) checks that the generated PLO4/PLO5 facing-bet population is fitted on PEOPLE\'s play only (owner order 2026-11-26: "the stats need to be used against human players, not horses"): it reads the fit script\'s filter text. The filter chooses whose hands a population statistic is measured from; every bettor, person or Horse, is priced by the same function, and no horse is seated, paid, timed or denied anything by it. It is a test: it decides nothing.',
   },
+  'server/src/engine/aHoldemFlopTurnCallReadsTheBettorChangeAware.law.test.ts': {
+    allowed: 1,
+    kind: 'EQUAL OUTCOME',
+    why: 'The law of holdemFlopTurnCallReadsTheBettorChangeAware (2026-12-13, C5) gives the same bettor record to another id and flips is_horse on that bettor, then asserts the decision is the same, which proves a Horse bettor and a person bettor are read and priced exactly alike. It is a test: it seats, pays, times and decides nothing for any horse.',
+  },
   'server/src/engine/anOmahaFacingBetPriceNeverKeysOnIdentity.law.test.ts': {
     allowed: 1,
     kind: 'EQUAL OUTCOME',
@@ -105,6 +125,11 @@ const REGISTER = {
     allowed: 1,
     kind: 'IDENTIFICATION',
     why: 'The offline opponent-memory replay labels each replayed Horse decision by who it faced (people, horse_only or mixed) so a replay result can be reported separately for decisions against people: the owner rule is that Horse-vs-Horse play never proves an improvement against people. It reads the flag as data for a report; it seats, pays, times and decides nothing for any horse, and no engine path imports it.',
+  },
+  'server/src/benchmark/ReplayTrafficBand.ts': {
+    allowed: 2,
+    kind: 'IDENTIFICATION',
+    why: 'The offline replay labels each replayed Horse decision with the traffic band of the PERSON it faced (top1 / top3 / rest by contribution to the people fit data, or horse when no person is left), so a grade can be split with and without the dominant player. It reads the flag as data for a report; it seats, pays, times and decides nothing for any horse, and no engine path imports it.',
   },
   'server/src/engine/HorseComplaintReplay.ts': {
     allowed: 1,

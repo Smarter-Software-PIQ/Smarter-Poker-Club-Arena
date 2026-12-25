@@ -107,6 +107,7 @@ vi.mock('../../src/lib/supabase', () => ({
 }));
 
 import WalletCashierModal from '../../src/components/wallet/WalletCashierModal';
+import CashierBalanceLedger from '../../src/components/wallet/CashierBalanceLedger';
 import PlayerWalletModal from '../../src/components/wallet/PlayerWalletModal';
 import ChipMintModal from '../../src/components/wallet/ChipMintModal';
 import DiamondWalletModal from '../../src/components/wallet/DiamondWalletModal';
@@ -481,15 +482,20 @@ it('starts an admin personal claim on its eligible agent wallet', async () => {
   expect(screen.getByRole('button', { name: 'Claim Chips', exact: true })).toBeDisabled();
 });
 
-describe('D-04: the holder figure follows the roster after a claim', () => {
-  it('re-reads the chosen player from the refreshed members', async () => {
+describe('D-04: the holder figure follows the wallet after a claim', () => {
+  it('re-reads the chosen wallet even when the roster balance is stale', async () => {
     let claimed = false;
     fx.rpc.mockImplementation(async (name: string) => {
       if (name === 'fn_club_cashier_members')
-        return { data: [member(PLAYER, claimed ? 500 : 1000, 'player')], error: null };
-      if (name === 'fn_club_wallet_claim_back') {
+        return { data: [member(PLAYER, 1000, 'player')], error: null };
+      if (name === 'fn_cashier_recipient_wallet_balances')
+        return { data: [{ user_id: PLAYER, player_wallet: claimed ? 500 : 1000 }], error: null };
+      if (name === 'fn_owner_wallet_claim_back') {
         claimed = true;
-        return { data: { success: true }, error: null };
+        return {
+          data: { success: true, collected_amount: 500, outstanding_amount: 0 },
+          error: null,
+        };
       }
       return { data: null, error: null };
     });
@@ -589,7 +595,9 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
     view.rerender(<PlayerWalletModal isOpen={false} onClose={() => {}} clubId={CLUB} />);
     view.rerender(<PlayerWalletModal isOpen onClose={() => {}} clubId={PLAYER} />);
     await waitFor(() =>
-      expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42')
+      expect(
+        screen.getByRole('dialog', { name: 'Player Wallet' }).querySelector('.cbc-bank strong')
+      ).toHaveTextContent('42')
     );
     await act(async () => {
       slow.resolve({
@@ -604,12 +612,26 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
       });
       await settle();
     });
-    expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42');
-    expect(view.container.textContent).not.toContain('999,999');
+    const wallet = screen.getByRole('dialog', { name: 'Player Wallet' });
+    expect(wallet.querySelector('.cbc-bank strong')).toHaveTextContent('42');
+    expect(wallet).not.toHaveTextContent('999,999');
   });
 });
 
 describe('D-11: focus is moved in, kept in and returned', () => {
+  it('focuses the Cashier balance row before opening a wallet on pointer activation', () => {
+    const onOpen = vi.fn(() => {
+      expect(screen.getByRole('button', { name: 'Open Player Wallet' })).toHaveFocus();
+    });
+    render(
+      <CashierBalanceLedger
+        balances={[{ key: 'player_wallet', label: 'Player Wallet', amount: '42.00', onOpen }]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Player Wallet' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
   const trigger = () => {
     const button = document.createElement('button');
     button.textContent = 'Open';
@@ -631,7 +653,9 @@ describe('D-11: focus is moved in, kept in and returned', () => {
     });
     const opener = trigger();
     const view = render(<PlayerWalletModal isOpen onClose={() => {}} clubId={CLUB} />);
-    const panel = view.container.querySelector('.cbc-panel')!;
+    const panel = screen
+      .getByRole('dialog', { name: 'Player Wallet' })
+      .querySelector('.cbc-panel')!;
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     expect(document.activeElement?.classList.contains('sc__close')).toBe(false);
 

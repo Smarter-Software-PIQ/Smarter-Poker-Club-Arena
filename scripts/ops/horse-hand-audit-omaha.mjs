@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Daily decision-by-decision audit of Horse play in PLO4 / PLO5 cash hands with people.
+ * Daily decision-by-decision audit of Horse play in PLO4 / PLO5 cash hands with people (PLO6 with --games plo6).
  *
  * Reads hand_history (one read-only SELECT per 6-hour chunk via `supabase db query --linked`, each behind
  * SET TRANSACTION READ ONLY and a statement timeout), then grades every Horse decision:
@@ -47,20 +47,55 @@ export const STATEMENT_TIMEOUT_SECONDS = 120;
 export const CHUNK_HOURS = 6;
 export const MAX_RANGE_DAYS = 8;
 export const DEFAULT_MIN_HANDS = 30;
+/** The default run (the daily audit) is PLO4/PLO5. PLO6 is graded only when --games names it. */
 export const GAMES = ['plo4', 'plo5'];
+export const SUPPORTED_GAMES = ['plo4', 'plo5', 'plo6'];
 export const DEFAULT_TABLES = join(__dirname, 'horse-hand-audit-omaha-lib', 'range-tables.json');
+/** Six-card bettor and caller tables (omaha-facing-bet-range-fit.mjs fit --games plo6); read only with --games plo6. */
+export const PLO6_TABLES = join(__dirname, 'horse-hand-audit-omaha-lib', 'range-tables-plo6.json');
+/**
+ * The tables a run reads: the base file, plus the PLO6 cells when the run grades PLO6. Every cell is keyed by its game,
+ * so the merge can only ADD plo6| keys: a key of another game in the PLO6 file, or a different strength scale, is refused.
+ */
+export function mergeGameTables(base, extra, game = 'plo6') {
+  if (JSON.stringify(base.binEdges) !== JSON.stringify(extra.binEdges))
+    throw new Error(`the ${game} tables use other strength bins than the base tables`);
+  if (base.weakEdge !== extra.weakEdge)
+    throw new Error(`the ${game} tables use another weak edge than the base tables`);
+  const out = { ...base, version: `${base.version}+${extra.version}` };
+  for (const [section, cells] of Object.entries(extra)) {
+    if (!cells || typeof cells !== 'object' || Array.isArray(cells) || section === 'source')
+      continue;
+    const mine = base[section];
+    if (mine !== undefined && (typeof mine !== 'object' || Array.isArray(mine))) continue;
+    const merged = { ...(mine ?? {}) };
+    for (const [k, v] of Object.entries(cells)) {
+      if (!k.startsWith(`${game}|`))
+        throw new Error(`the ${game} tables hold a cell of another game: ${section} ${k}`);
+      merged[k] = v;
+    }
+    out[section] = merged;
+  }
+  return out;
+}
+export function loadTables(o, read = (f) => JSON.parse(readFileSync(f, 'utf8'))) {
+  const base = read(o.tables ?? DEFAULT_TABLES);
+  if (!o.games.includes('plo6')) return base;
+  if (Object.keys(base.bettor ?? {}).some((k) => k.startsWith('plo6|'))) return base;
+  return mergeGameTables(base, read(o.tablesPlo6 ?? PLO6_TABLES));
+}
 /** Sent in front of each SELECT. Nothing else is ever placed in front of it. */
 export const READ_ONLY_SESSION_PREFIX = `SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT_SECONDS}s'; `;
 
 export const USAGE = `Usage: node scripts/ops/horse-hand-audit-omaha.mjs [options]
 
-Grades every Horse decision in PLO4/PLO5 cash hands with people (tier A exact where the Horse's cards were shown,
+Grades every Horse decision in PLO4/PLO5 cash hands with people, PLO6 when named (tier A exact where the Horse's cards were shown,
 tier B by node, tier C results).
 
 Options:
   --since <ISO>         Start (default 24 hours before --until)
   --until <ISO>         End (default now); at most ${MAX_RANGE_DAYS} days after --since
-  --games <a,b>         plo4,plo5 (default both)
+  --games <a,b>         plo4,plo5,plo6 (default plo4,plo5; plo6 is graded only when named, on its own six-card tables)
   --people-only         Only hands with a person and a Horse (default)
   --all                 Every hand, Horse-only hands included
   --split-at <ISO>      Compare HARD leaks versus people before and after this instant (exit 1 if one got worse)
@@ -68,8 +103,12 @@ Options:
   --json                Print the summary as JSON
   --csv <dir>           Write decisions.csv, hands.csv and nodes.csv into <dir>
   --from-json <file>    Grade saved query rows (a JSON array of hand rows) instead of querying
-  --save-json <file>    Save the queried rows (shown cards only, as selected) for a later --from-json
+  --save-json <file>    Save the queried rows (shown cards only, plus the Horses' own cards with --horse-own-cards)
+  --horse-own-cards     Also grade decisions whose Horse did not show (preflop folds included) with that Horse's OWN
+                        dealt cards (the private table of migration 20261120014240, Horses only, read-only route; the cards are
+                        the hero's in its own decision only, never an opponent's): column cards_from = own
   --tables <file>       Measured range tables (default the bundled copy)
+  --tables-plo6 <file>  Measured PLO6 range tables, read only when --games names plo6 (default the bundled copy)
   --sql                 Print the read-only SQL of the first chunk and exit
   --supabase-workdir <dir>  Override the linked Supabase workdir
   -h, --help            This text
@@ -90,6 +129,7 @@ export function parseArgs(argv) {
     json: false,
     csv: null,
     splitAt: null,
+    horseOwnCards: false,
   };
   const need = (i, a) => {
     if (i >= argv.length || String(argv[i]).startsWith('--')) throw new Error(`${a} needs a value`);
@@ -102,6 +142,7 @@ export function parseArgs(argv) {
     else if (a === '--sql') o.sql = true;
     else if (a === '--people-only') o.peopleOnly = true;
     else if (a === '--all') o.peopleOnly = false;
+    else if (a === '--horse-own-cards') o.horseOwnCards = true;
     else if (a === '--since') o.since = parseInstant(a, need(++i, a));
     else if (a === '--until') o.until = parseInstant(a, need(++i, a));
     else if (a === '--split-at') o.splitAt = parseInstant(a, need(++i, a));
@@ -114,12 +155,13 @@ export function parseArgs(argv) {
         .split(',')
         .map((x) => x.trim().toLowerCase())
         .filter(Boolean);
-      if (!o.games.length || o.games.some((g) => !GAMES.includes(g)))
-        throw new Error(`--games takes ${GAMES.join(',')}`);
+      if (!o.games.length || o.games.some((g) => !SUPPORTED_GAMES.includes(g)))
+        throw new Error(`--games takes ${SUPPORTED_GAMES.join(',')}`);
     } else if (a === '--csv') o.csv = need(++i, a);
     else if (a === '--from-json') o.fromJson = need(++i, a);
     else if (a === '--save-json') o.saveJson = need(++i, a);
     else if (a === '--tables') o.tables = need(++i, a);
+    else if (a === '--tables-plo6') o.tablesPlo6 = need(++i, a);
     else if (a === '--supabase-workdir') o.supabaseWorkdir = need(++i, a);
     else throw new Error(`unknown option ${a}`);
   }
@@ -225,12 +267,20 @@ export function runCli(argv, deps = {}) {
   }
   try {
     const sqlOf = ([a, b], after = null, limit = PAGE_ROWS) =>
-      auditSql({ from: a, to: b, games: o.games, peopleOnly: o.peopleOnly, after, limit });
+      auditSql({
+        from: a,
+        to: b,
+        games: o.games,
+        peopleOnly: o.peopleOnly,
+        after,
+        limit,
+        horseOwnCards: o.horseOwnCards === true,
+      });
     if (o.sql) {
       stdout(assertReadOnlySql(sqlOf(chunks(win.since, win.until)[0])));
       return EXIT_OK;
     }
-    const tables = JSON.parse(readFileSync(o.tables ?? DEFAULT_TABLES, 'utf8'));
+    const tables = loadTables(o);
     let rows;
     if (o.fromJson) {
       const j = JSON.parse(readFileSync(o.fromJson, 'utf8'));

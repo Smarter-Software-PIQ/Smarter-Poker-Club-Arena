@@ -136,12 +136,14 @@ describe('a club game join belongs to its opening', () => {
       tableId: 'main',
       tablesRef: { current: [{ id: 'main', cluster_id: 'game' }] },
       gameEntryScope: { active: true, busy: false },
+      setPreparingCashScope: vi.fn(),
       haptic: { medium: vi.fn() },
       setPanelOpen: vi.fn(),
       joinCashGame: vi.fn().mockReturnValue(reply),
       warmTable: vi.fn(),
       navigate: vi.fn(),
       toast: { info: vi.fn(), warning: vi.fn() },
+      masterBus: { emit: vi.fn() },
       waitlistedText: () => 'Queue Place',
       reportError: vi.fn(),
       joinGameRefusalText: () => 'Refused',
@@ -183,10 +185,14 @@ describe('a club game join belongs to its opening', () => {
     expect(context.navigate).toHaveBeenCalledExactlyOnceWith('/table/main');
   });
   it('the callback is replaced and retired for club, account, and unmount changes', () => {
-    expect(home).toMatch(/const gameEntryScope = useMemo\([\s\S]*?\[clubId, currentUserId\]\)/);
+    // The fetched account ID can lag behind an immediate sign-out or account switch.
+    // Keep the live account identity in the same scope as the club and fetched ID.
+    expect(home).toMatch(
+      /const gameEntryScope = useMemo\([\s\S]*?\[\s*clubId,\s*currentUserId,\s*currentUser\?\.id,?\s*\]\s*\)/
+    );
     expect(sliceCall(home, 'useEffect(() => {\n    gameEntryScope.active = true;')).toContain(
       'gameEntryScope.active = false'
     );
-    expect(handler).toContain('[navigate, toast, gameEntryScope]');
+    expect(handler).toContain('[navigate, toast, gameEntryScope, clubMemberBalance]');
   });
 });

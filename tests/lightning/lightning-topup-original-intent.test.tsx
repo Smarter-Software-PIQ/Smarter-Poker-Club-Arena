@@ -93,10 +93,14 @@ describe('manual and automatic Lightning original top-up requests', () => {
       expect(values.sessionStatsService.recordRebuy).not.toHaveBeenCalled();
       expect(values.masterBus.emit).not.toHaveBeenCalled();
       expect(values.toast.info).toHaveBeenCalledWith(
-        'Your Lightning Top Up Is Queued. Your Wallet Has Not Been Charged.'
+        'Your Lightning Top Up Is Queued. Your Wallet Has Not Been Charged.',
+        { vital: true }
       );
       expect(
-        source.includes("handleAddChips(amount, opId, { source: 'manual', onTerminalRefusal })")
+        source.includes("handleAddChips(amount, opId, { source: 'manual', onTerminalRefusal })") ||
+          source.includes(
+            "handleAddChipsRef.current(amount, opId, { source: 'manual', onTerminalRefusal })"
+          )
       ).toBe(true);
     }
   );

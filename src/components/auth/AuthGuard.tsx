@@ -93,7 +93,6 @@ function hydrateStoreFromSession(session: {
     username: email?.split('@')[0] || 'Player',
     display_name: user_metadata?.display_name || null,
     full_name: user_metadata?.full_name || null,
-    avatar_url: user_metadata?.avatar_url || null,
   });
 }
 
@@ -111,7 +110,6 @@ function hydrateStoreFromLocalStorage(): void {
       id: session.userId,
       username: session.username || 'Player',
       display_name: null,
-      avatar_url: null,
     });
   }
 }
@@ -319,6 +317,18 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
     }
   }, [storeAuthenticated, storeUser, isLoading, isAuthenticated]);
 
+  const back = location.pathname + location.search + location.hash;
+  const needsWebSignInRedirect =
+    !isLoading && !isAuthenticated && publicFallback === undefined && !IS_NATIVE_BUILD;
+
+  useEffect(() => {
+    if (!needsWebSignInRedirect) return;
+    // WEB, HARDENED: Always redirect to the canonical World Hub login page
+    // inside an effect rather than render so discarded React concurrent renders
+    // cannot navigate away from the SPA.
+    window.location.href = signInUrl(back);
+  }, [needsWebSignInRedirect, back]);
+
   // Show loading state
   if (isLoading) {
     if (loadingFallback) return <>{loadingFallback}</>;
@@ -352,9 +362,7 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
       // way back is an in-app path. src/lib/signIn.ts decides the shape.
       return <Navigate to={signInUrl(back)} replace />;
     }
-    // WEB, HARDENED: Always redirect to the canonical World Hub login page
-    // instead of the regressed internal SPA auth component.
-    window.location.href = signInUrl(back);
+    // WEB, HARDENED: Redirect executes in the effect above.
     return null;
   }
 

@@ -1,3 +1,4 @@
+import { mttGalleryPreviews } from './scripts/mtt-gallery-previews';
 import { defineConfig, type Plugin } from 'vite';
 import { cpus } from 'node:os';
 import react from '@vitejs/plugin-react';
@@ -7,6 +8,7 @@ import { viteMediaIdentity } from './scripts/optimize-dist-media.mjs';
 import { runtimeInputPlugin } from './scripts/ci/client-runtime-inputs.mjs';
 import { nativeBundleRoots } from './scripts/native/bundle-roots.mjs';
 import { cssPreloadRetryPlugin } from './scripts/vite-css-preload-retry.mjs';
+import { sharedCssFirstPlugins } from './scripts/vite-shared-css-first.mjs';
 
 /**
  * NATIVE BUILD TARGET (2026-09-07, docs/changelog/2026-09-07-capacitor-shell.md)
@@ -131,8 +133,10 @@ export default defineConfig({
     react({ jsxImportSource: '@arena-display' }),
     sourceMapAssetIdentity(),
     cssPreloadRetryPlugin(),
+    ...sharedCssFirstPlugins(),
     oneImmer(),
     mediaIdentity.plugin,
+    mttGalleryPreviews(),
     runtimeInputPlugin(TEST_ENTRY ? 'diamond' : 'app', __dirname),
 
     /**
@@ -209,10 +213,16 @@ export default defineConfig({
        show the same picture locally. */
     proxy: {
       '/ad-creatives': {
-        target: 'https://kuklfnapbkmacvwxktbh.supabase.co',
+        target: (
+          process.env.VITE_STORAGE_CDN_URL ||
+          process.env.VITE_SUPABASE_URL ||
+          'https://kuklfnapbkmacvwxktbh.supabase.co'
+        ).replace(/\/+$/, ''),
         changeOrigin: true,
-        rewrite: (path) =>
-          path.replace(/^\/ad-creatives/, '/storage/v1/object/public/ad-creatives'),
+        rewrite: (reqPath) =>
+          process.env.VITE_STORAGE_CDN_URL
+            ? reqPath.replace(/^\/ad-creatives/, '/ad-creatives')
+            : reqPath.replace(/^\/ad-creatives/, '/storage/v1/object/public/ad-creatives'),
       },
     },
   },
@@ -290,6 +300,7 @@ export default defineConfig({
           // creating circular chunk deps (vendor-react ↔ vendor-charts).
           // Let Vite co-locate them naturally with their React dependency.
           if (id.includes('node_modules/framer-motion')) return 'vendor-motion';
+          if (id.includes('node_modules/three')) return 'vendor-three';
           // ── Application code: let Vite handle splitting naturally ──
           // DO NOT manually chunk services, core, hooks, stores, or common components.
           // These layers have bidirectional imports (MasterBus ↔ services, common → core/services)

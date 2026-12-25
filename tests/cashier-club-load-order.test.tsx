@@ -566,7 +566,7 @@ describe('CashierTradePage club load ordering', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /open another club cashier/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not load your club cashiers.'
+      'Could Not Load Your Club Cashiers.'
     );
     expect(screen.queryByRole('option', { name: /Directory Club/i })).not.toBeInTheDocument();
 
@@ -796,7 +796,8 @@ describe('CashierTradePage club load ordering', () => {
     const panel = await openHistory();
     const totals = within(panel).getByLabelText('Club Totals For These Filters');
     await waitFor(() => expect(totals).toHaveTextContent('123,456,789,012,345,678.91'));
-    expect(totals).toHaveTextContent('0.000000001');
+    // Two decimals on screen, cut (Dan 2026-11-27); the text twin stays exact.
+    expect(totals).not.toHaveTextContent('0.000000001');
   });
 
   it('stops a late incomplete total from scheduling reads after history closes', async () => {
@@ -920,7 +921,7 @@ describe('CashierTradePage club load ordering', () => {
         handler({ source: 'cashout_approved', userId: USER_ID });
     });
     await waitFor(() => expect(headReads).toBeGreaterThan(before), { timeout: 3000 });
-    await within(panel).findByText('Could not load your transaction history.', { exact: false });
+    await within(panel).findByText('Could Not Load Your Transaction History.', { exact: false });
     // The older page answers AFTER the failure. It continues a book that is no
     // longer on screen, so it must not be painted or merged by Retry.
     await act(async () => {
@@ -1317,7 +1318,7 @@ describe('CashierTradePage club load ordering', () => {
 
     expect(screen.getByText('Cashier Offline; Money Actions Are Locked')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reconcile Now' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Claim Back' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cashier Actions' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Open The Club Bank Cashier' })).toBeDisabled();
   });
 
@@ -1428,13 +1429,24 @@ describe('CashierTradePage club load ordering', () => {
 
     await waitFor(() => expect(screen.getByText('Transfer Recovery Required')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('Recovered Player')).toBeInTheDocument());
+    const retry = screen.getByRole('button', { name: 'Review And Retry' });
+    fireEvent.click(screen.getByRole('button', { name: 'History', exact: true }));
+    expect(await screen.findByRole('tabpanel', { name: 'Transaction History' })).toBeVisible();
+    expect(retry).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^Tickets:/ }));
+    expect(await screen.findByRole('heading', { name: 'Ticket Vault' })).toBeVisible();
+    expect(retry).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Players', exact: true }));
+    expect(retry).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
 
     await waitFor(() =>
       expect(screen.getByRole('dialog', { name: /Send Out/ })).toBeInTheDocument()
     );
     expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('42.5');
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+    ).toBeEnabled();
     expect(localStorage.length).toBe(1);
   });
 
@@ -1525,12 +1537,13 @@ describe('CashierTradePage club load ordering', () => {
       const portrait = screen.getByText('ID: P-2').parentElement!;
       expect(portrait.querySelector('img')).not.toBeNull();
       fireEvent.click(player);
-      fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Send Diamonds' })).toBeInTheDocument();
       expect(
         within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Ticket' })
       ).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Out' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
         target: { value: '10' },
       });
@@ -1540,7 +1553,9 @@ describe('CashierTradePage club load ordering', () => {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       });
       try {
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        fireEvent.click(
+          screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+        );
         if (serverUnavailable) {
           await waitFor(() =>
             expect(toastMocks.error).toHaveBeenCalledWith(

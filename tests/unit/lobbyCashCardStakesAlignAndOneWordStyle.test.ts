@@ -28,8 +28,11 @@ describe('the cash lobby card lines up and fills its bays', () => {
     expect(zone).toContain('align-items: center');
   });
 
-  it('a one-word style prints larger than the multi-line style text', () => {
-    const single = rule('.has-premium-chassis tbody tr[data-id] .premium-cash-style--single > span');
-    expect(single).toContain('clamp(14px, 4.6cqw, 34px) * var(--fit, 1)');
+  it('the cash style uses a full-height bold label alongside a dedicated waiting count', () => {
+    const single = rule(
+      '.has-premium-chassis tbody tr[data-id] .premium-cash-style--single > span'
+    );
+    expect(rule('.has-premium-chassis')).toContain('--cash-style-size: clamp(15px, 4.9cqw, 36px)');
+    expect(single).toContain('var(--cash-style-size) * var(--fit, 1)');
   });
 });

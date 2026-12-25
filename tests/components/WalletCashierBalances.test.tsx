@@ -205,7 +205,8 @@ describe('the open cashier reads the balances that changed elsewhere', () => {
       />
     );
     await flush();
-    expect(screen.getByRole('heading', { name: 'Send Out' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Club Bank' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Send Out' })).toHaveAttribute('aria-selected', 'true');
     const card = screen.getByRole('region', { name: 'Selected Player' });
     expect(card).toHaveTextContent('KingFish');
     const selector = within(card).getByRole('combobox', { name: 'Send Into' });
@@ -222,6 +223,7 @@ describe('the open cashier reads the balances that changed elsewhere', () => {
     expect(input).toHaveValue('100,000');
     fireEvent.click(screen.getByRole('tab', { name: 'Transaction Ledger' }));
     await flush();
+    expect(screen.getByRole('heading', { name: 'Club Bank' })).toBeInTheDocument();
     expect(fixture.rpc).toHaveBeenCalledWith(
       'fn_club_bank_ledger',
       expect.objectContaining({ p_club_id: CLUB, p_offset: 0 })

@@ -1,0 +1,79 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horsePostflopFlipsAreDecidedByConvergedEv",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO / Horse strategy lane lead-20 worker nocoin2b 2026-12-13 (owner ruling: no Horse decision is decided by a coin flip; stage 2b, postflop, the successor of horsePostflopIsPricedNeverRolled whose grade was Evidence NOT MET). PLO4/PLO5 cash and NLH cash, Lightning and tournaments, flop/turn/river; default off (read === true); preflop untouched (stage 3) and the value sites untouched (stage 2c). The rolled bluff sites are priced as horseBluffIsPricedNeverRolled prices them, their size inside the engine's own band by the same price; the main postflop equity estimate is converged (3x, node-seeded); the V38 indifference draw is replaced by the highest converged EV, always (no tie rule, no passive default). It turns no other option on (HorsePostflopFlipsAreDecidedByConvergedEv.ts).",
+    "since": "2026-12-13",
+    "receipts": [
+      {
+        "key": "horse_postflop_flips_converged_ev_decided",
+        "consumer": "HorseLogic.decide (horsePostflopFlipsAreDecidedByConvergedEv frame)",
+        "note": "a site of the option decided in this decision where the option-off answer is a draw; it names the action decided (before: none) (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_bluff_bet",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "a rolled bluff site was priced and the bet beat the check on the measured fold (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_bluff_check",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "a rolled bluff site was priced and the check was worth at least the bet (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_bluff_size",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "a rolled bluff size was set to the low or high end of the engine's own size band because the bluff price valued it above the midpoint (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_plan",
+        "consumer": "HorseLogic.decidePostflop planBarrel (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "the barrel-plan intent was the continuation's price on the next street, not a draw (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_v38_pick",
+        "consumer": "HorseEvEngine.evaluateSpot / riverCallVerdict (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "the V38 mix window held more than one action and the highest converged EV was taken: no draw, no tie rule (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_flips_converged_ev_equity",
+        "consumer": "HorseLogic.decidePostflop main equity (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "note": "the main postflop equity estimate ran at 3x its budget in the node-keyed stream (horsePostflopFlipsAreDecidedByConvergedEv)",
+        "since": "2026-12-13"
+      }
+    ]
+  },
+  "costLaw": "engine/aHorsePostflopFlipsAreDecidedByConvergedEvIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["horse_postflop_flips_converged_ev_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_postflop_flips_are_decided_by_converged_ev",
+      "variants": ["plo4", "plo5", "nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "horsePostflopFlipsAreDecidedByConvergedEv": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePostflopFlipsAreDecidedByConvergedEv.ts": "the default-off stage 2b of the no-coin-flips ruling (lead-20 nocoin2b, 2026-12-13, horsePostflopFlipsAreDecidedByConvergedEv): the rolled bluff size inside the engine's own band by the bluff price, and the decision trace of the highest-converged-EV pick; no tie rule, no value price"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_postflop_flips_converged_ev_decided"]
+  }
+}

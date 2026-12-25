@@ -203,8 +203,16 @@ describe('the Stage job', () => {
     expect(job.if).not.toContain('always()');
   });
 
+  // 2026-11-27 (the estate App starts the next cycle): the send moved to its
+  // own job, start-backup-as-estate-app, because the App key lives in another
+  // main-only environment than the Messenger note's. The pins below follow the
+  // send to that job unchanged; the recording job can no longer send at all.
+  const sender = stage.jobs['start-backup-as-estate-app'];
   it('dispatches one workflow and sends one note, nothing else; the key lives only in the note step', () => {
-    expect(job.permissions).toEqual({ actions: 'write', contents: 'read' });
+    expect(job.permissions).toEqual({ actions: 'read', contents: 'read' });
+    expect(sender.permissions).toEqual({ actions: 'write' });
+    expect(sender.needs).toEqual(['detect', 'next-candidate-after-cycle']);
+    expect(sender['continue-on-error']).toBeUndefined();
     expect(job.environment).toBe('ci-main');
     expect(job['continue-on-error']).toBeUndefined();
     type Step = {
@@ -232,13 +240,25 @@ describe('the Stage job', () => {
     expect(JSON.stringify(next)).not.toMatch(/secrets\./);
     expect(next?.run).toContain('echo "did_not_seal=true" >> "$GITHUB_OUTPUT"');
     const run = steps.map((s) => s.run ?? '').join('\n');
-    const writes = [...run.matchAll(/gh api --method (\w+) "([^"]+)"/g)].map(
-      (m) => `${m[1]} ${m[2]}`
-    );
-    expect(writes).toEqual(['POST repos/$REPO/actions/workflows/backup-engine.yml/dispatches']);
+    const writesOf = (text: string) =>
+      [...text.matchAll(/gh api --method (\w+) "([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+    // The recording job writes nothing to GitHub; the sending job writes the
+    // one dispatch, once in its source (one send function, one body).
+    expect(writesOf(run)).toEqual([]);
+    const sending = (sender.steps as Step[]).map((s) => s.run ?? '').join('\n');
+    expect(writesOf(sending)).toEqual([
+      'POST repos/$REPO/actions/workflows/backup-engine.yml/dispatches',
+    ]);
     // O27b: the body is the one the recorded intent printed, never typed here.
     expect(run).not.toContain('inputs[refresh]');
+    expect(sending).not.toContain('inputs[refresh]');
     expect(run).toContain(
+      'echo "dispatch_body=$(cat "$RUNNER_TEMP/keep-serving-dispatch.json")" >> "$GITHUB_OUTPUT"'
+    );
+    expect(sending).toContain(
+      'printf \'%s\' "$DISPATCH_BODY" > "$RUNNER_TEMP/keep-serving-dispatch.json"'
+    );
+    expect(sending).toContain(
       'gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/keep-serving-dispatch.json"'
     );
     // One wait, bounded by the plan and the job timeout.
@@ -248,7 +268,7 @@ describe('the Stage job', () => {
   });
 
   it('names the run it started or fails out loud', () => {
-    const run = job.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+    const run = sender.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
     expect(run).toContain('title="Backup after keep-serving $RELEASE_DATE $INTENT_NONCE"');
     expect(run).toContain('no \\"$title\\" run appeared');
   });
@@ -267,27 +287,48 @@ describe('the Stage job', () => {
     const decided = at((s) => s.id === 'next');
     const wrote = at((s) => s.id === 'intent');
     const published = at((s) => String(s.uses ?? '').startsWith('actions/upload-artifact@'));
-    const sent = at((s) => String(s.run ?? '').includes('/dispatches'));
     expect(decided).toBeGreaterThan(0);
     expect(wrote).toBeGreaterThan(decided);
     expect(published).toBe(wrote + 1);
-    expect(sent).toBe(published + 1);
-    for (const index of [wrote, published, sent])
+    // Nothing in the recording job sends; the send is the job that needs it,
+    // so it can only start after the intent is recorded and published.
+    expect(at((s) => String(s.run ?? '').includes('/dispatches'))).toBe(-1);
+    for (const index of [wrote, published])
       expect(steps[index].if).toBe("steps.next.outputs.did_not_seal == 'true'");
+    expect(job.outputs).toEqual({
+      did_not_seal: '${{ steps.next.outputs.did_not_seal }}',
+      reason: '${{ steps.next.outputs.reason }}',
+      nonce: '${{ steps.intent.outputs.nonce }}',
+      dispatch_body: '${{ steps.intent.outputs.dispatch_body }}',
+    });
+    const sendSteps = sender.steps as Step[];
+    const sent = sendSteps.findIndex((s) => String(s.run ?? '').includes('/dispatches'));
+    expect(sent).toBeGreaterThan(-1);
+    expect(sender.needs).toContain(JOB);
+    // Gated on the recording job's result and on its published intent (the
+    // sending job's first step), never on a job output GitHub can drop.
+    expect(sender.if).toContain(`needs.${JOB}.result == 'success'`);
+    expect(sendSteps[sent].if).toBe("steps.decide.outputs.send == 'true'");
+    expect(sender.if).toContain('github.run_attempt == 1');
+    expect(sender.if).not.toContain('always()');
     expect(steps[wrote].run).toContain(
       'node scripts/ci/dispatch-intent.mjs write --operation backup-after-keep-serving --dir "$RUNNER_TEMP/dispatch-intents"'
     );
-    expect(steps[wrote].run).toContain('--input "after_cycle=$RELEASE_DATE" --input refresh=true');
+    expect(steps[wrote].run).toContain('--input "after_cycle=$RELEASE_DATE" --input refresh=false');
     expect(steps[published].with).toMatchObject({
       name: 'dispatch-intents-${{ github.run_attempt }}',
       path: '${{ runner.temp }}/dispatch-intents',
       'if-no-files-found': 'error',
     });
-    // The sender checks the body it is about to send against what it decided.
-    expect(steps[sent].run).toContain(
-      '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "true" and .inputs.intent_nonce == $nonce'
+    // The sender checks the body it is about to send against what was
+    // decided and against this exact run attempt, and admits no other field.
+    expect(sendSteps[sent].run).toContain(
+      '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and .inputs.intent_nonce == $nonce'
     );
-    expect(steps[sent].run).toContain('[[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]]');
+    expect(sendSteps[sent].run).toContain(
+      'and .inputs.intent_run_id == $run and .inputs.intent_run_attempt == $attempt and ((.inputs | keys | length) == 5) and ((keys | length) == 2)'
+    );
+    expect(sendSteps[sent].run).toContain('[[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]]');
     // The sparse checkout carries the script it runs.
     expect(JSON.stringify(steps[0])).toContain('scripts/ci/dispatch-intent.mjs');
     // The wait/decide step sends nothing any more.
@@ -295,7 +336,7 @@ describe('the Stage job', () => {
   });
 
   it('fails when the run it started skipped its refresh job, and says "could not tell" as a warning (O27b)', () => {
-    const run = job.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+    const run = sender.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
     expect(run).toContain('"repos/$REPO/actions/runs/$backup_id/jobs?per_page=100"');
     expect(run).toContain(
       'if . == null then "unknown" elif .conclusion == "skipped" then "skipped" else "admitted" end'
@@ -307,33 +348,41 @@ describe('the Stage job', () => {
     // Bounded reads, no open-ended loop.
     expect(run).toContain('for _ in $(seq 1 24); do');
     expect(run).not.toMatch(/while (true|:)/);
-    // It no longer claims the completion starts the election.
+    // It claims the completion starts the election only for a run GitHub
+    // itself records as started by the estate App (read back, never assumed
+    // from the token that was used), and says the opposite for any other.
     expect(run).not.toContain('starts the next election');
-    expect(run).toContain('Its completion does not start the election');
+    expect(run).toMatch(
+      /if \[ "\$actor" = 'smarter-poker-autopilot\[bot\]' \]; then\n\s*elects="Its completion starts the next cycle's election \(started by \$actor\)\."\n\s*else\n\s*elects="Its completion does not start the election/
+    );
+    expect(run.match(/Its completion starts the next cycle's election/g)).toHaveLength(1);
   });
 });
 
 describe('the keep-serving Backup proves its intent and is never green for nothing (O27b)', () => {
   const ADMITTED = "(github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')";
+  const WAKEUP_ADMITTED =
+    "(github.event_name == 'workflow_dispatch' && inputs.wakeup_reason != '')";
   const REFUSAL =
     "!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]'))";
   const PROVE = 'Prove a job-token dispatch is the exact intent its trusted sender recorded';
 
   it.each(['refresh', 'certify'])(
-    '%s admits exactly the after_cycle dispatch and proves it first',
+    '%s admits exactly the after_cycle and wakeup_reason dispatches and proves them first',
     (name) => {
       const job = backup.jobs[name];
       expect(job.if).toContain(
-        `(${REFUSAL} || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || ${ADMITTED})`
+        `(${REFUSAL} || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || ${ADMITTED} || ${WAKEUP_ADMITTED})`
       );
       const first = job.steps[0];
       expect(first.name).toBe(PROVE);
       expect(first.if).toContain(
         "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch')"
       );
-      expect(first.run).toMatch(
-        /if \[ "\$\{GITHUB_EVENT_NAME:-\}" = workflow_dispatch \]; then\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-keep-serving\n\s*else\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-seal\n\s*fi/
-      );
+      expect(first.run).toContain('prove --receiver backup-after-keep-serving');
+      expect(first.run).toContain('prove --receiver backup-after-migration');
+      expect(first.run).toContain('prove --receiver backup-readiness-rescue');
+      expect(first.run).toContain('prove --receiver backup-after-seal');
       // Nothing of the job runs before the proof.
       expect(JSON.stringify(first)).not.toMatch(/secrets\./);
     }
@@ -344,6 +393,7 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
     for (const key of ['intent_run_id', 'intent_run_attempt', 'intent_nonce'])
       expect(inputs[key]).toMatchObject({ required: false, type: 'string', default: '' });
     expect(inputs.sha).toMatchObject({ required: false, type: 'string', default: '' });
+    expect(inputs.wakeup_reason).toMatchObject({ required: false, type: 'string', default: '' });
     expect(Object.keys(inputs).sort()).toEqual([
       'after_cycle',
       'intent_nonce',
@@ -351,6 +401,7 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
       'intent_run_id',
       'refresh',
       'sha',
+      'wakeup_reason',
     ]);
   });
 
@@ -370,6 +421,10 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
       REFRESH: '${{ needs.refresh.result }}',
       DEFERRED: '${{ needs.refresh.outputs.deferred }}',
       CERTIFY: '${{ needs.certify.result }}',
+      YIELDED: '${{ needs.certify.outputs.yielded }}',
+    });
+    expect(backup.jobs.certify.outputs).toMatchObject({
+      yielded: '${{ steps.certify.outputs.yielded }}',
     });
     // Run the step's own script against the outcomes that matter.
     const outcome = (env: Record<string, string>) =>
@@ -457,6 +512,21 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
         CERTIFY: 'skipped',
       }).status
     ).toBe(0);
+    // O37b (BUG 1C): a keep-serving run that yielded mid-soak exits 0 cleanly
+    // and never falsely reports "was refreshed and certified".
+    const yielded = outcome({
+      PLAN: 'success',
+      PLANNED: sha,
+      REFRESH: 'success',
+      DEFERRED: '',
+      CERTIFY: 'success',
+      YIELDED: '1',
+    });
+    expect(yielded.status, yielded.stderr).toBe(0);
+    expect(yielded.stdout).toContain(
+      'certify yielded mid-soak (candidate became unselectable); host handed back cleanly, nothing certified.'
+    );
+    expect(yielded.stdout).not.toContain('was refreshed and certified');
   });
 
   it("a person's manual dispatch is untouched: the refusal names only the job token", () => {
@@ -618,6 +688,240 @@ describe('the owner note says it plainly, once per cycle', () => {
     );
     expect(noteFor('2026-11-25T16', 'false', { reason: 'something new' })).toContain(
       'no new build was ready'
+    );
+  });
+
+  it('reads refusedCandidates so pending soak, safety refusal, and failed prequal give exact plain reasons', () => {
+    expect(
+      noteFor('2026-11-27T13', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [{ sha: 'f'.repeat(40), reason: 'Backup certificate is pending' }],
+      })
+    ).toBe(
+      'Engine cutover at 1:00 PM CST did not happen: the newest build was still finishing its test at the cutoff. The current engine keeps running, and the next build is being tested for the 4:00 PM CST cutover.'
+    );
+    expect(
+      noteFor('2026-11-27T07', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [
+          {
+            sha: 'a'.repeat(40),
+            reason: 'Engine release prequalification unavailable (failure)',
+          },
+        ],
+      })
+    ).toContain(
+      'did not happen: the newest build did not pass pre-release checks before the cutoff.'
+    );
+    expect(
+      noteFor('2026-11-27T07', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [{ sha: 'b'.repeat(40), reason: 'Backup Engine refused the candidate' }],
+      })
+    ).toContain('did not happen: the newest build failed its safety test before the cutoff.');
+    // Real engine-release-installed-migrations.py judge() schema-drift wording & cutoff/control/error refusals
+    for (const driftReason of [
+      "Backup copy does not hold production's definition of migration 20261127172908",
+      'Backup copy lacks the exact candidate migration 20261127172908',
+      'Backup copy holds migration production does not have: 20261127172908',
+      'Backup copy holds a different name for migration 20261127172908',
+    ]) {
+      expect(
+        noteFor('2026-11-27T16', 'false', {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [{ sha: 'c'.repeat(40), reason: driftReason }],
+        }),
+        driftReason
+      ).toContain('did not happen: a database update landed after the new build was tested.');
+    }
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [
+          { sha: 'd'.repeat(40), reason: 'protected release controls differ from head' },
+        ],
+      })
+    ).toContain('did not happen: release controls changed after the newest build was tested.');
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [
+          {
+            sha: 'e'.repeat(40),
+            reason: 'Backup certificate certified after the selection cutoff',
+          },
+        ],
+      })
+    ).toContain('did not happen: the newest build finished its test just after the cutoff.');
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [{ sha: '1'.repeat(40), reason: 'Backup certificate is error' }],
+      })
+    ).toContain('did not happen: the test runner hit an error before finishing the safety test.');
+    // FM6: an older orphaned pending candidate must NEVER hijack a newer candidate's failure reason.
+    const newestFailedOlderPending = noteFor('2026-11-28T13', 'false', {
+      reason: NO_EVIDENCE,
+      deferredCandidates: [],
+      refusedCandidates: [
+        { sha: '9'.repeat(40), reason: 'Backup certificate is failure' },
+        { sha: '8'.repeat(40), reason: 'Backup certificate is pending' },
+      ],
+    });
+    expect(newestFailedOlderPending).toContain('failed its safety test');
+    expect(newestFailedOlderPending).not.toContain('still finishing its test');
+  });
+
+  it('classifies specific Wave J failure causes before generic fallbacks and keeps plain-copy bounds', () => {
+    const cases: Array<[string, object, string]> = [
+      [
+        'database_refresh_failed',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            { sha: 'a'.repeat(40), reason: 'Backup certificate is error: database_refresh_failed' },
+          ],
+        },
+        'the Backup server could not refresh its database copy before the cutoff',
+      ],
+      [
+        'hand_gap_unintended_delay_exceeded',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'b'.repeat(40),
+              reason:
+                'Backup certificate is failure: Backup Engine refused: hand_gap_unintended_delay_exceeded',
+            },
+          ],
+        },
+        'the newest build tripped the hand-gap pacing check during its Backup test',
+      ],
+      [
+        'rollback_rehearsal_failed',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'c'.repeat(40),
+              reason: 'Backup certificate is failure: rollback_rehearsal_failed',
+            },
+          ],
+        },
+        'the newest build failed its rollback rehearsal on the Backup server',
+      ],
+      [
+        'stale-pending',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'd'.repeat(40),
+              reason:
+                'Backup certificate is stale-pending (run 47123456789 completed without verdict)',
+            },
+          ],
+        },
+        'the Backup test runner stopped without finishing its verdict before the cutoff',
+      ],
+      [
+        'uninstalled ordinary migration',
+        {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [
+            {
+              sha: 'e'.repeat(40),
+              reason: 'uninstalled ordinary migration 20261205120000 still absent from production',
+            },
+          ],
+        },
+        'a merged database migration did not finish installing in production before the cutoff',
+      ],
+      [
+        'carries uninstalled',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: '1'.repeat(40),
+              reason: 'DEFERRED: carries uninstalled migration(s) 20261205130000',
+            },
+          ],
+        },
+        'a merged database migration did not finish installing in production before the cutoff',
+      ],
+      [
+        'control_inputs mismatch in detail',
+        {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [
+            {
+              sha: '2'.repeat(40),
+              reason: 'prequalification unavailable',
+              detail: 'control_inputs mismatch against selected control',
+            },
+          ],
+        },
+        'release controls changed after the newest build was tested',
+      ],
+    ];
+
+    for (const [label, selection, expectedPlain] of cases) {
+      const rendered = noteFor('2026-12-05T13', 'false', selection);
+      expect(rendered, label).toContain(`did not happen: ${expectedPlain}.`);
+      expect(rendered, label).not.toContain('—');
+      expect(rendered, label).not.toMatch(/[0-9a-f]{12}/);
+      expect(rendered.length, label).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('detail_summary names the 12-char blocking SHA, refusal reason, and uninstalled migration versions', () => {
+    const detailFor = (selection: object) =>
+      py('detail', '--selection', sel(selection)).out.detail ?? '';
+
+    const withMigrations = detailFor({
+      reason: NO_EVIDENCE,
+      deferredCandidates: [
+        {
+          sha: 'abcdef1234567890abcdef1234567890abcdef12',
+          reason: 'Backup copy lacks installed migration 20261205120000, 20261205121500',
+        },
+      ],
+    });
+    expect(withMigrations).toContain('blocking_sha=abcdef123456');
+    expect(withMigrations).toContain(
+      'reason=Backup copy lacks installed migration 20261205120000, 20261205121500'
+    );
+    expect(withMigrations).toContain('migrations=20261205120000,20261205121500');
+
+    const withRefusedDetail = detailFor({
+      reason: NO_EVIDENCE,
+      refusedCandidates: [
+        {
+          sha: '9988776655443322110099887766554433221100',
+          reason: 'prequalification unavailable',
+          detail: 'control_inputs mismatch',
+        },
+      ],
+    });
+    expect(withRefusedDetail).toBe(
+      'blocking_sha=998877665544; reason=prequalification unavailable (control_inputs mismatch)'
+    );
+
+    const withUninstalledArray = detailFor({
+      reason: 'carries uninstalled ordinary migration',
+      uninstalledMigrations: ['20261205140000', '20261205140000'],
+    });
+    expect(withUninstalledArray).toBe(
+      'reason=carries uninstalled ordinary migration; migrations=20261205140000'
+    );
+
+    expect(detailFor({ reason: 'current', deferredCandidates: [], refusedCandidates: [] })).toBe(
+      ''
     );
   });
 

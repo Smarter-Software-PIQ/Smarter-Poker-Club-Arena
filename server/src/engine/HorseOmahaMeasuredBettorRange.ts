@@ -31,6 +31,13 @@
  * record may justify folding more; the bound is never applied to a record. Identity never enters: the same
  * arithmetic for every opponent.
  */
+import { noteFire } from './BrainTelemetry.js';
+import {
+  noteRecordComparison,
+  ownReferenceOf,
+  recordCensusOn,
+  recordKeyOf,
+} from './HorseRecordKey.js';
 import tables from './HorseOmahaFacingBetRangeTables.json' with { type: 'json' };
 
 export type OmahaMeasuredStreet = 'flop' | 'turn' | 'river';
@@ -183,6 +190,8 @@ export interface OmahaMeasuredRange {
   source: 'record' | 'prior';
   /** F6 raised the no-record prior to the cell's minimum-defence share */
   bounded: boolean;
+  /** true when his record was read against its own-cell population reference (omahaRecordReadsItsOwnCell) */
+  ownCellRead?: boolean;
 }
 
 /** The histogram with at least `air` in its weakest bin; every other bin keeps its share of the rest. */
@@ -218,14 +227,45 @@ export function omahaMeasuredBettorRange(
   line: OmahaMeasuredLine,
   potFrac: number,
   into: OmahaMeasuredInto,
-  input: { record: OmahaMeasuredRecord | null; readFactor: number; minDefence: boolean }
+  input: {
+    record: OmahaMeasuredRecord | null;
+    readFactor: number;
+    minDefence: boolean;
+    /** Emit `omaha_record_own_cell_read` telemetry only when explicitly opted in (`telemetry === true`). Default false. */
+    telemetry?: boolean;
+  }
 ): OmahaMeasuredRange | null {
   const hist = omahaMeasuredBettorHist(variant, street, line, potFrac, into);
   if (!hist) return null;
   const tableWeak = omahaMeasuredWeakShare(hist);
   const rec = input.record;
   if (rec && line !== 'raise' && rec.shown >= OMAHA_MEASURED_RECORD_MIN_SHOWN - 1e-9) {
-    const sPop = omahaMeasuredPopulationShownWeak(variant, street, potFrac);
+    // omahaRecordReadsItsOwnCell: the record's own-cell reference (people's shown not-value share of his cell)
+    const own = ownReferenceOf(rec);
+    const sPop = own ? own.value : omahaMeasuredPopulationShownWeak(variant, street, potFrac);
+    const ownCellRead = Boolean(own && sPop !== null);
+    if (ownCellRead && input.telemetry === true) noteFire('omaha_record_own_cell_read');
+    // his record against the measured population's shown weak share: the comparison's keys, for the record-key census
+    if (sPop !== null && recordCensusOn())
+      noteRecordComparison(
+        'measuredRange',
+        rec,
+        own?.key ??
+          recordKeyOf({
+            store: 'people',
+            game: ((g: string) => (g === 'plo4' || g === 'plo5' ? g : 'any'))(
+              String(variant).toLowerCase()
+            ),
+            street,
+            line: 'any',
+            bands: 'measured',
+            band: omahaMeasuredBucketOf(potFrac),
+            pot: 'any',
+            field: 'any',
+            counts: 'shown',
+            value: 'beats80',
+          })
+      );
     if (sPop !== null) {
       const weakShown = Math.max(0, rec.shown - Math.min(rec.shown, Math.max(0, rec.value)));
       const sHim =
@@ -241,6 +281,7 @@ export function omahaMeasuredBettorRange(
         tableWeak,
         source: 'record',
         bounded: false,
+        ...(ownCellRead ? { ownCellRead: true } : {}),
       };
     }
   }

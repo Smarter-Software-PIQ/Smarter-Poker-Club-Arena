@@ -1,0 +1,398 @@
+/* In WebKit an inset-only backdrop initially excludes the document's
+   scrollbar until the body scroll lock takes effect. Size to the viewport
+   from first paint so opening details cannot resize the card. */
+.glp-backdrop:has(> .glp--showcase) {
+  width: 100dvw;
+}
+.glp.glp.glp--showcase {
+  width: min(
+    100%,
+    980px,
+    calc(100dvh - var(--ca-global-header-height, 0px) - var(--ca-bottom-chrome-h, 0px) + 28px)
+  );
+  min-width: min(100%, 480px);
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  align-self: center;
+  position: relative;
+  background: #030710;
+  box-shadow: 0 18px 85px #000;
+}
+.glp.glp.glp--showcase > .glp__head {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 2;
+  padding: 0;
+  min-height: 0;
+  height: auto;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.glp--showcase .glp__head-title {
+  display: none;
+}
+.glp.glp--showcase .glp__close {
+  background: #030914de;
+  border-radius: 50%;
+  color: white;
+  box-shadow: inset 0 0 0 1px #9baccc88;
+}
+.glp.glp--showcase .glp__scroll {
+  /* A classic scrollbar must reserve its width before details open. Otherwise
+     the container units rescale the entire card in narrow WebKit views. */
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  display: block;
+  padding: 0;
+  flex: auto;
+  overscroll-behavior: contain;
+}
+.es {
+  container-type: inline-size;
+  font:
+    italic 900 16px/1.05 Inter,
+    Arial,
+    sans-serif;
+  color: white;
+  text-transform: uppercase;
+  isolation: isolate;
+}
+.es-banner {
+  aspect-ratio: 1.78;
+  background: #02091c url('./console-art/diamond-showcase.webp') center/100% 100% no-repeat;
+  display: flex;
+  align-items: center;
+}
+.es-banner[data-board-scene] {
+  background-image: linear-gradient(90deg, #01081466, transparent 62%), var(--panorama);
+  background-size: cover;
+}
+.es-banner > div {
+  width: 51%;
+  text-align: center;
+  transform: skew(-4deg);
+}
+.es h2,
+.es strong,
+.es h3,
+.es dd,
+.es dt,
+.es dl {
+  margin: 0;
+  padding: 0;
+}
+.es h2,
+.es strong,
+.es h3,
+.es-count {
+  background: linear-gradient(
+    #fff 4%,
+    #c1c9da 30%,
+    #747e92 48%,
+    #f8fdff 56%,
+    #fff 76%,
+    #8491a5 97%
+  );
+  background-size: 100% 1em;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0.025em #b6c6de) drop-shadow(0.01em 0.055em 0.025em #000)
+    drop-shadow(0 0.03em 0.06em #265fbf);
+  -webkit-text-stroke: 0.012em #fff;
+}
+.es h2 {
+  font: inherit;
+  font-size: 8.45cqw;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  transform: rotate(-5deg);
+  margin: 0 auto 4.4cqw;
+}
+.es small,
+.es em,
+.es strong {
+  display: block;
+}
+.es-banner small,
+.es-banner em {
+  font-size: 3.55cqw;
+  text-shadow:
+    0 2px 4px #000,
+    0 0 14px #237aff;
+}
+.es-banner small:before,
+.es-banner small:after {
+  content: '';
+  display: inline-block;
+  width: 6cqw;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #94eaff, transparent);
+  margin: 0 1cqw;
+  vertical-align: middle;
+}
+.es-banner strong {
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.es-banner em {
+  text-transform: none;
+}
+.es-case {
+  position: relative;
+  padding: 2.8cqw 3.6cqw 3.7cqw;
+  border: 0.85cqw solid transparent;
+  border-radius: 5cqw;
+  background:
+    radial-gradient(ellipse at top, #1c2634aa, transparent 65%) padding-box,
+    linear-gradient(115deg, #111621, #040509 55%, #121824) padding-box,
+    linear-gradient(
+        120deg,
+        #535d68,
+        #fff 6%,
+        #333 10%,
+        #acb6c4 23%,
+        #f8ffff 27%,
+        #1d2631 37%,
+        #fff 56%,
+        #5c6573 65%,
+        #fafcff 76%,
+        #121d2f 93%,
+        #bcc6cd
+      )
+      border-box;
+  box-shadow:
+    inset 0 0 0 0.4cqw #05070b,
+    inset 0 0 0 0.55cqw #708198,
+    inset 0 0 3cqw #000,
+    0 0 1.7cqw #065eee;
+}
+.es-case:before,
+.es-case:after {
+  position: absolute;
+  content: '';
+  left: 35%;
+  width: 30%;
+  height: 0.35cqw;
+  top: -0.6cqw;
+  background: linear-gradient(90deg, transparent, #2daeff, white, #2daeff, transparent);
+  box-shadow: 0 0 1.3cqw #007aff;
+}
+.es-case:after {
+  top: auto;
+  bottom: -0.6cqw;
+}
+.es-line,
+.es-actions,
+.es-people,
+.es dl {
+  display: flex;
+  align-items: center;
+}
+.es-line {
+  gap: 2cqw;
+  min-height: 13.5cqw;
+  padding-bottom: 1.7cqw;
+}
+.es h3 {
+  flex: 1;
+  font: inherit;
+  font-size: 4.15cqw;
+  letter-spacing: -0.04em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.es-people span,
+.es-people b {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  width: 9cqw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0.24cqw solid #bfd2e6;
+  box-shadow: 0 0.3cqw 1cqw #2667a8;
+}
+.es-people img {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  object-fit: cover;
+}
+.es-people b {
+  background: radial-gradient(#2f5d98, #090f20);
+  margin-left: 0.7cqw;
+  border: 0.4cqw dotted #71dfff;
+  color: white;
+  font: normal 6cqw/1 Arial;
+  text-shadow: 0 0 1cqw #009dff;
+}
+.es-count {
+  font-size: 5cqw;
+  text-align: center;
+  border-left: 1px solid #708398;
+  padding-left: 2cqw;
+}
+.es-count small {
+  font-size: 2.4cqw;
+  color: white;
+}
+.es dl {
+  padding: 2cqw 0;
+  border-block: 1px solid #707d91;
+  align-items: stretch;
+  text-align: center;
+}
+.es dl div {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.45cqw;
+  overflow-wrap: anywhere;
+}
+.es dl div + div {
+  border-left: 1px solid #78899a;
+}
+.es dt {
+  white-space: nowrap;
+  font-size: max(9px, 1.85cqw);
+  font-weight: 600;
+  color: #d5e1ef;
+  margin-bottom: 0.9cqw;
+}
+.es dd {
+  color: #f6f9ff;
+  text-shadow: 0 1px 2px black;
+  font-size: max(12px, 3cqw);
+  letter-spacing: -0.04em;
+}
+.es-actions {
+  align-items: stretch;
+  gap: 2cqw;
+  margin-top: 3cqw;
+}
+.es-actions button,
+.es-actions .es-invite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.7cqw;
+  padding: 1cqw 1.4cqw;
+  min-height: max(46px, 9.5cqw);
+  height: auto;
+  border-radius: 1.8cqw;
+  border: 0.3cqw solid #b8eaff;
+  background: linear-gradient(170deg, #7fdfff 0%, #097bff 17%, #0041dc 52%, #001995 90%, #007cff);
+  color: white;
+  box-shadow:
+    inset 0 0 1cqw #00bfff,
+    0 0 1.5cqw #0059ff;
+  text-shadow: 0 0.28cqw 0.3cqw #021048;
+  cursor: pointer;
+  font: inherit;
+  font-size: 3.85cqw;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  flex: 1;
+}
+.es-actions .es-invite {
+  flex: 0 1 25%;
+  font-size: 2.95cqw;
+  background: linear-gradient(165deg, #394451, #080a0e 60%);
+  box-shadow:
+    inset 0 0 0.65cqw #aabbcb,
+    0 0.2cqw 0.4cqw #000;
+  border-color: #abb6c1;
+}
+.es-actions .es-invite svg {
+  width: 3.6cqw;
+  height: 3.6cqw;
+}
+.es-actions button:disabled {
+  filter: grayscale(0.85);
+  cursor: default;
+}
+.es-actions button:active {
+  transform: translateY(1px);
+}
+.es-destination {
+  text-align: center;
+  font-size: 3.2cqw;
+  padding: 1cqw;
+  overflow-wrap: anywhere;
+}
+.es-more,
+.es-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  color: #b9d6fa;
+  padding: 0 16px;
+}
+.es-more button,
+.es-details summary {
+  background: none;
+  border: none;
+  color: #90d2ff;
+  font: inherit;
+  cursor: pointer;
+  min-height: 44px;
+}
+.es-details summary:after {
+  content: '+';
+}
+.es-details[open] summary:after {
+  content: '−';
+}
+.es-details {
+  padding-bottom: 8px;
+}
+.es-details > * + * {
+  margin: 10px;
+}
+.es-actions button:focus-visible,
+.glp--showcase :is(button, summary):focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+/* Global heading shadows otherwise paint black over the clipped silver fill. */
+.glp--showcase .es :is(h2, h3, strong) {
+  text-shadow: none !important;
+}
+.glp--showcase .es-banner small {
+  color: #fff;
+}
+.es-actions button[data-zone] svg {
+  width: 4.5cqw;
+  height: 4.5cqw;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  filter: drop-shadow(0 2px 1px #002176);
+}
+.es-actions button[data-zone] {
+  background: linear-gradient(
+    180deg,
+    #6eeaff,
+    #087eff 8%,
+    #0457ef 32%,
+    #043acb 55%,
+    #00188b 86%,
+    #207bff 96%,
+    #6befff
+  );
+  box-shadow:
+    inset 0 0 1.2cqw #00c8ff,
+    0 0 1.5cqw #0059ff;
+}
+.es-actions button[data-tone='red'] {
+  background: #91182a;
+  box-shadow: none;
+}
+.glp--showcase .es-actions .es-invite svg {
+  min-width: 3.6cqw;
+  min-height: 3.6cqw;
+}

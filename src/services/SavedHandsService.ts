@@ -13,10 +13,19 @@
  */
 
 import { getFreshAccessToken } from '../lib/authToken';
+import { parseJwtPayload } from '../lib/authUtils';
 
 export const SAVED_HANDS_ENDPOINT = '/api/poker/saved-hands';
 export const PERSONAL_ASSISTANT_REVIEW_PATH = '/hub/personal-assistant/review';
+export const SAVED_HANDS_BROADCAST_CHANNEL = 'smarter-poker-saved-hands';
 export const DEFAULT_SAVED_HANDS_TIMEOUT_MS = 15_000;
+export const MAX_SAVED_HANDS_BATCH_SIZE = 50;
+export const MAX_SAVED_HANDS_BATCH_TOTAL = 250;
+
+export const SAVED_HANDS_TAB_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? `ca-${crypto.randomUUID()}`
+    : `ca-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 
 export const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,6 +63,335 @@ export interface SavedHandsRequestOptions {
   signal?: AbortSignal;
   accessToken?: string;
   timeoutMs?: number;
+  userId?: string | null;
+}
+
+export interface SavedHandBatchEntry {
+  id: string;
+  savedAt: string | null;
+  status: string | null;
+  reviewUrl: string;
+}
+
+export type SavedHandsBatchMap = Record<string, SavedHandBatchEntry>;
+
+export interface SavedHandBroadcastMessage {
+  type: 'saved-hand-updated';
+  source: 'club-arena';
+  handId: string;
+  savedRowId: string;
+  reviewUrl: string;
+  tabId: string;
+  at: number;
+}
+
+export interface CachedSavedHandEntry {
+  savedHandId: string;
+  status: 'saved' | 'already_saved';
+  reviewUrl: string;
+  savedAt?: string | null;
+}
+
+export type SavedHandCacheUpdateEvent =
+  | {
+      type: 'updated';
+      userId: string;
+      handId: string;
+      entry: CachedSavedHandEntry;
+    }
+  | {
+      type: 'deleted';
+      userId: string | null;
+      handId: string | null;
+      savedHandId: string | null;
+    };
+
+type SavedHandUpdateListener = (event: SavedHandCacheUpdateEvent) => void;
+
+let activeCacheUserId: string | null = null;
+const savedHandCache = new Map<string, CachedSavedHandEntry>();
+const savedHandUpdateListeners = new Set<SavedHandUpdateListener>();
+let sharedBroadcastChannel: BroadcastChannel | null = null;
+
+function notifySavedHandListeners(event: SavedHandCacheUpdateEvent): void {
+  for (const listener of savedHandUpdateListeners) {
+    try {
+      listener(event);
+    } catch {
+      /* isolate subscriber failures */
+    }
+  }
+}
+
+function closeSharedBroadcastChannel(): void {
+  if (!sharedBroadcastChannel) return;
+  try {
+    sharedBroadcastChannel.close();
+  } catch {
+    /* ignore close failures */
+  } finally {
+    sharedBroadcastChannel = null;
+  }
+}
+
+function handleIncomingBroadcastMessage(rawData: unknown): void {
+  if (!isPlainObject(rawData)) return;
+  if (typeof rawData.tabId === 'string' && rawData.tabId === SAVED_HANDS_TAB_ID) {
+    return;
+  }
+
+  const msgType = typeof rawData.type === 'string' ? rawData.type : '';
+  const msgUserId = normalizeUserId(rawData.userId);
+
+  if (msgUserId && activeCacheUserId && msgUserId !== activeCacheUserId) {
+    return;
+  }
+
+  if (msgType === 'saved-hand-updated') {
+    const sourceHandId =
+      normalizeCanonicalUuid(rawData.sourceHandId) ?? normalizeCanonicalUuid(rawData.handId);
+    const savedRowId =
+      normalizeSavedHandId(rawData.savedRowId) ??
+      normalizeSavedHandId(rawData.savedHandId) ??
+      normalizeSavedHandId(rawData.id);
+    const targetUserId = activeCacheUserId ?? msgUserId;
+    if (!targetUserId || !sourceHandId || !savedRowId) return;
+
+    const reviewUrl =
+      typeof rawData.reviewUrl === 'string' &&
+      rawData.reviewUrl.startsWith(`${PERSONAL_ASSISTANT_REVIEW_PATH}?`)
+        ? rawData.reviewUrl
+        : buildPersonalAssistantReviewUrl(savedRowId);
+    const savedAt = typeof rawData.savedAt === 'string' ? rawData.savedAt : null;
+
+    setCachedSavedHand(targetUserId, sourceHandId, {
+      savedHandId: savedRowId,
+      status: rawData.status === 'already_saved' ? 'already_saved' : 'saved',
+      reviewUrl,
+      savedAt,
+    });
+    return;
+  }
+
+  if (msgType === 'saved-hand-deleted') {
+    const sourceHandId =
+      normalizeCanonicalUuid(rawData.sourceHandId) ?? normalizeCanonicalUuid(rawData.handId);
+    const savedRowId =
+      normalizeSavedHandId(rawData.savedRowId) ??
+      normalizeSavedHandId(rawData.savedHandId) ??
+      normalizeSavedHandId(rawData.id);
+    if (!sourceHandId && !savedRowId) return;
+
+    const lowerSourceHandId = sourceHandId ? sourceHandId.toLowerCase() : null;
+    const evicted: Array<{ userId: string; handId: string; savedHandId: string }> = [];
+
+    for (const [cacheKey, entry] of Array.from(savedHandCache.entries())) {
+      const sep = cacheKey.indexOf(':');
+      if (sep <= 0) continue;
+      const entryUserId = cacheKey.slice(0, sep);
+      const entryHandId = cacheKey.slice(sep + 1);
+      if (msgUserId && entryUserId !== msgUserId) continue;
+
+      const matchesHand = lowerSourceHandId !== null && entryHandId === lowerSourceHandId;
+      const matchesRow = savedRowId !== null && entry.savedHandId === savedRowId;
+      if (matchesHand || matchesRow) {
+        savedHandCache.delete(cacheKey);
+        evicted.push({
+          userId: entryUserId,
+          handId: entryHandId,
+          savedHandId: entry.savedHandId,
+        });
+      }
+    }
+
+    if (evicted.length > 0) {
+      for (const item of evicted) {
+        notifySavedHandListeners({
+          type: 'deleted',
+          userId: item.userId,
+          handId: item.handId,
+          savedHandId: item.savedHandId,
+        });
+      }
+    } else {
+      notifySavedHandListeners({
+        type: 'deleted',
+        userId: msgUserId ?? activeCacheUserId,
+        handId: sourceHandId,
+        savedHandId: savedRowId,
+      });
+    }
+  }
+}
+
+/**
+ * Lazily initialize the persistent singleton BroadcastChannel listener so
+ * cross-tab saves and World Hub deletions propagate into Club Arena immediately.
+ */
+export function ensureSavedHandsBroadcastListener(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  if (sharedBroadcastChannel) return sharedBroadcastChannel;
+  try {
+    const channel = new BroadcastChannel(SAVED_HANDS_BROADCAST_CHANNEL);
+    const onMessage = (event: MessageEvent) => {
+      handleIncomingBroadcastMessage(event?.data);
+    };
+    if (typeof channel.addEventListener === 'function') {
+      channel.addEventListener('message', onMessage);
+    } else {
+      channel.onmessage = onMessage;
+    }
+    sharedBroadcastChannel = channel;
+    return channel;
+  } catch {
+    /* Safari / restricted browsing contexts may disallow BroadcastChannel */
+    return null;
+  }
+}
+
+function normalizeUserId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function makeCacheKey(userId: string, handId: string): string {
+  return `${userId}:${handId.toLowerCase()}`;
+}
+
+function extractJwtSub(token: string): string | null {
+  const payload = parseJwtPayload(token);
+  return normalizeUserId(payload?.sub);
+}
+
+/**
+ * Align the in-memory cache with the active authenticated account.
+ * Clears all cached saved-hand entries immediately on any user switch.
+ */
+export function setActiveSavedHandsUser(userId: string | null | undefined): void {
+  const normalized = normalizeUserId(userId);
+  if (activeCacheUserId === normalized) return;
+  savedHandCache.clear();
+  activeCacheUserId = normalized;
+}
+
+/**
+ * Clear the in-memory saved-hand cache (all entries, or only a specific user's entries).
+ */
+export function clearSavedHandsCache(userId?: string | null): void {
+  const normalized = normalizeUserId(userId);
+  if (!normalized) {
+    savedHandCache.clear();
+    activeCacheUserId = null;
+    closeSharedBroadcastChannel();
+    return;
+  }
+  const prefix = `${normalized}:`;
+  for (const key of savedHandCache.keys()) {
+    if (key.startsWith(prefix)) {
+      savedHandCache.delete(key);
+    }
+  }
+  if (activeCacheUserId === normalized) {
+    activeCacheUserId = null;
+  }
+}
+
+/**
+ * Read a cached saved-hand entry for `(userId, handId)`.
+ * Enforces strict per-user isolation and clears stale entries if the user changed.
+ */
+export function getCachedSavedHand(
+  userId: string | null | undefined,
+  handId: string | null | undefined
+): CachedSavedHandEntry | null {
+  const normalizedUser = normalizeUserId(userId);
+  const normalizedHand = normalizeCanonicalUuid(handId);
+  if (!normalizedUser || !normalizedHand) return null;
+  if (activeCacheUserId !== null && activeCacheUserId !== normalizedUser) {
+    savedHandCache.clear();
+    activeCacheUserId = normalizedUser;
+    return null;
+  }
+  return savedHandCache.get(makeCacheKey(normalizedUser, normalizedHand)) ?? null;
+}
+
+/**
+ * Write a cached saved-hand entry for `(userId, handId)` and notify in-tab listeners.
+ */
+export function setCachedSavedHand(
+  userId: string | null | undefined,
+  handId: string | null | undefined,
+  entry: Omit<CachedSavedHandEntry, 'reviewUrl'> & { reviewUrl?: string }
+): void {
+  const normalizedUser = normalizeUserId(userId);
+  const normalizedHand = normalizeCanonicalUuid(handId);
+  const normalizedSavedId = normalizeSavedHandId(entry.savedHandId);
+  if (!normalizedUser || !normalizedHand || !normalizedSavedId) return;
+
+  if (activeCacheUserId !== null && activeCacheUserId !== normalizedUser) {
+    savedHandCache.clear();
+  }
+  activeCacheUserId = normalizedUser;
+
+  const cacheKey = makeCacheKey(normalizedUser, normalizedHand);
+  const existing = savedHandCache.get(cacheKey);
+  const resolvedStatus: 'saved' | 'already_saved' =
+    entry.status === 'already_saved' ||
+    (existing?.savedHandId === normalizedSavedId && existing.status === 'already_saved')
+      ? 'already_saved'
+      : 'saved';
+
+  const normalizedEntry: CachedSavedHandEntry = {
+    savedHandId: normalizedSavedId,
+    status: resolvedStatus,
+    reviewUrl:
+      typeof entry.reviewUrl === 'string' &&
+      entry.reviewUrl.startsWith(`${PERSONAL_ASSISTANT_REVIEW_PATH}?`)
+        ? entry.reviewUrl
+        : buildPersonalAssistantReviewUrl(normalizedSavedId),
+    savedAt: entry.savedAt ?? existing?.savedAt ?? null,
+  };
+
+  savedHandCache.set(cacheKey, normalizedEntry);
+
+  notifySavedHandListeners({
+    type: 'updated',
+    userId: normalizedUser,
+    handId: normalizedHand,
+    entry: normalizedEntry,
+  });
+}
+
+/**
+ * Subscribe to in-tab and cross-tab saved-hand cache updates so HandDetailModal,
+ * HandHistoryPanel, and the Table HUD stay instantaneously in sync.
+ */
+export function subscribeSavedHandsUpdates(listener: SavedHandUpdateListener): () => void {
+  ensureSavedHandsBroadcastListener();
+  savedHandUpdateListeners.add(listener);
+  return () => {
+    savedHandUpdateListeners.delete(listener);
+  };
+}
+
+function broadcastSavedHandUpdate(handId: string, savedRowId: string, reviewUrl: string): void {
+  const channel = ensureSavedHandsBroadcastListener();
+  if (!channel) return;
+  try {
+    const message: SavedHandBroadcastMessage = {
+      type: 'saved-hand-updated',
+      source: 'club-arena',
+      handId,
+      savedRowId,
+      reviewUrl,
+      tabId: SAVED_HANDS_TAB_ID,
+      at: Date.now(),
+    };
+    channel.postMessage(message);
+  } catch {
+    /* Safari / restricted browsing contexts may disallow BroadcastChannel */
+  }
 }
 
 export type LogClubArenaHandErrorCode =
@@ -331,9 +669,24 @@ export async function logClubArenaHand(
   }
 
   const alreadySaved = response.status === 200 && payload.alreadySaved === true;
+  const resolvedStatus = alreadySaved ? 'already_saved' : 'saved';
+  const reviewUrl = buildPersonalAssistantReviewUrl(savedHandId);
+  const resolvedUserId = normalizeUserId(options.userId) ?? extractJwtSub(token);
+
+  if (!options.signal?.aborted) {
+    if (resolvedUserId) {
+      setCachedSavedHand(resolvedUserId, canonicalHandId, {
+        savedHandId,
+        status: resolvedStatus,
+        reviewUrl,
+      });
+    }
+    broadcastSavedHandUpdate(canonicalHandId, savedHandId, reviewUrl);
+  }
+
   return {
     ok: true,
-    status: alreadySaved ? 'already_saved' : 'saved',
+    status: resolvedStatus,
     savedHandId,
     alreadySaved,
   };
@@ -458,6 +811,17 @@ export async function findSavedClubArenaHand(
         possiblyCommitted: true,
       });
     }
+    if (!options.signal?.aborted) {
+      const reviewUrl = buildPersonalAssistantReviewUrl(savedHandId);
+      const resolvedUserId = normalizeUserId(options.userId) ?? extractJwtSub(token);
+      if (resolvedUserId) {
+        setCachedSavedHand(resolvedUserId, canonicalHandId, {
+          savedHandId,
+          status: 'already_saved',
+          reviewUrl,
+        });
+      }
+    }
     return { found: true, savedHandId };
   }
 
@@ -482,6 +846,17 @@ export async function findSavedClubArenaHand(
         possiblyCommitted: true,
       });
     }
+    if (!options.signal?.aborted) {
+      const reviewUrl = buildPersonalAssistantReviewUrl(savedHandId);
+      const resolvedUserId = normalizeUserId(options.userId) ?? extractJwtSub(token);
+      if (resolvedUserId) {
+        setCachedSavedHand(resolvedUserId, canonicalHandId, {
+          savedHandId,
+          status: 'already_saved',
+          reviewUrl,
+        });
+      }
+    }
     return { found: true, savedHandId };
   }
 
@@ -493,4 +868,173 @@ export async function findSavedClubArenaHand(
     httpStatus: response.status,
     possiblyCommitted: true,
   });
+}
+
+/**
+ * Batch saved-status lookup for Club Arena hand history rows.
+ *
+ * Calls `GET /api/poker/saved-hands?source=club-arena&handIds=<csv up to 50 valid UUIDs>`
+ * with the current Supabase Bearer token, caller abort signal, and request deadline.
+ *
+ * Always degrades fail-open: offline/network errors, timeouts, 401/5xx responses,
+ * or malformed payloads return `{}` without blocking the history UI.
+ */
+export async function checkSavedHandsBatch(
+  handIds: readonly (string | null | undefined)[],
+  options: SavedHandsRequestOptions = {}
+): Promise<SavedHandsBatchMap> {
+  if (!Array.isArray(handIds) || handIds.length === 0) {
+    return {};
+  }
+
+  // Filter to valid canonical UUIDs, deduplicate case-insensitively, cap safely at 250 total.
+  const validIds: string[] = [];
+  const requestedByLower = new Map<string, string>();
+  for (const rawId of handIds) {
+    const canonical = normalizeCanonicalUuid(rawId);
+    if (!canonical) continue;
+    const lower = canonical.toLowerCase();
+    if (requestedByLower.has(lower)) continue;
+    requestedByLower.set(lower, canonical);
+    validIds.push(canonical);
+    if (validIds.length >= MAX_SAVED_HANDS_BATCH_TOTAL) break;
+  }
+
+  if (validIds.length === 0) {
+    return {};
+  }
+
+  const expectedUserId = normalizeUserId(options.userId);
+  if (expectedUserId) {
+    setActiveSavedHandsUser(expectedUserId);
+  }
+
+  let token: string | null = null;
+  let aborted = false;
+  try {
+    const resolved = await resolveBearerToken(options.accessToken, options.signal);
+    token = resolved.token;
+    aborted = resolved.aborted;
+  } catch {
+    return {};
+  }
+
+  if (aborted || !token) {
+    return {};
+  }
+
+  const tokenUserId = extractJwtSub(token);
+  if (expectedUserId && tokenUserId && tokenUserId !== expectedUserId) {
+    // Late or mismatched account token — degrade cleanly without crossing accounts.
+    return {};
+  }
+
+  const resolvedUserId = expectedUserId ?? tokenUserId;
+  if (resolvedUserId) {
+    setActiveSavedHandsUser(resolvedUserId);
+  }
+
+  const result: SavedHandsBatchMap = {};
+
+  for (let offset = 0; offset < validIds.length; offset += MAX_SAVED_HANDS_BATCH_SIZE) {
+    if (options.signal?.aborted) {
+      return result;
+    }
+    if (resolvedUserId && activeCacheUserId !== null && activeCacheUserId !== resolvedUserId) {
+      return {};
+    }
+
+    const chunk = validIds.slice(offset, offset + MAX_SAVED_HANDS_BATCH_SIZE);
+    const url = `${SAVED_HANDS_ENDPOINT}?source=club-arena&handIds=${chunk.join(',')}`;
+    const reqSignal = createRequestSignal(options.signal, options.timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal: reqSignal.signal,
+      });
+    } catch {
+      continue;
+    } finally {
+      reqSignal.cleanup();
+    }
+
+    if (options.signal?.aborted) {
+      return result;
+    }
+    if (!response) {
+      continue;
+    }
+    if (response.status === 401 || response.status === 403) {
+      return result;
+    }
+    if (!response.ok) {
+      continue;
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      continue;
+    }
+
+    if (
+      options.signal?.aborted ||
+      !isPlainObject(payload) ||
+      payload.success !== true ||
+      !isPlainObject(payload.savedByHandId)
+    ) {
+      continue;
+    }
+
+    // If the active account switched while this batch request was in flight,
+    // discard the stale user's results so they cannot bleed into the new account.
+    if (resolvedUserId && activeCacheUserId !== null && activeCacheUserId !== resolvedUserId) {
+      return {};
+    }
+
+    for (const [rawHandId, rawEntry] of Object.entries(payload.savedByHandId)) {
+      const canonicalKey = normalizeCanonicalUuid(rawHandId);
+      if (!canonicalKey) continue;
+      const requestedKey = requestedByLower.get(canonicalKey.toLowerCase());
+      if (!requestedKey || !isPlainObject(rawEntry)) continue;
+
+      const savedRowId = normalizeSavedHandId(rawEntry.id);
+      if (!savedRowId) continue;
+
+      const reviewUrl =
+        typeof rawEntry.reviewUrl === 'string' &&
+        rawEntry.reviewUrl.startsWith(`${PERSONAL_ASSISTANT_REVIEW_PATH}?`)
+          ? rawEntry.reviewUrl
+          : buildPersonalAssistantReviewUrl(savedRowId);
+      const savedAt = typeof rawEntry.savedAt === 'string' ? rawEntry.savedAt : null;
+      const status = typeof rawEntry.status === 'string' ? rawEntry.status : null;
+
+      result[requestedKey] = {
+        id: savedRowId,
+        savedAt,
+        status,
+        reviewUrl,
+      };
+
+      if (resolvedUserId) {
+        const existing = getCachedSavedHand(resolvedUserId, requestedKey);
+        setCachedSavedHand(resolvedUserId, requestedKey, {
+          savedHandId: savedRowId,
+          status:
+            existing?.savedHandId === savedRowId && existing.status === 'already_saved'
+              ? 'already_saved'
+              : 'saved',
+          reviewUrl,
+          savedAt,
+        });
+      }
+    }
+  }
+
+  return result;
 }

@@ -340,7 +340,7 @@ describe('a publisher stopped at a fence re-arms itself with a fresh writer', ()
   const REARM_MS = (journal as unknown as { HORSE_JOURNAL_REARM_MS?: number })
     .HORSE_JOURNAL_REARM_MS;
   const setup = (writers: Writer[]) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const first = new Writer(),
       notes: string[] = [];
     const restart = vi.fn(() => {

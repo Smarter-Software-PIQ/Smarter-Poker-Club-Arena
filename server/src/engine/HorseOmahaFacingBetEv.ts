@@ -80,6 +80,10 @@ import {
   omahaPricedRealizationCap,
 } from './HorseOmahaPricedMode.js';
 import { OMAHA_RUNOUT_ROW, omahaRunoutRealization } from './HorseOmahaRunoutRealization.js';
+import {
+  OMAHA_DEEP_TURN_MIN_REALIZATION,
+  omahaDeepTurnRealization,
+} from './HorseOmahaDeepTurnRealization.js';
 
 export const OMAHA_FACING_BET_EV_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
 
@@ -204,6 +208,15 @@ export interface OmahaFacingBetEvRead {
   /** omahaFacingBetPriorIsPeopleMeasured (default off), river only: the bettor's measured weights on the three regions
    *  (core value region / middle / weakest pool; sum 1). With them the river verdict prices each region apart. */
   pricedRegions?: { core: number; middle: number; bottom: number } | null;
+  /** omahaHiddenBetsArePricedAsGiveUps (default off), turn only: the part of pricedShare that is the give-up class
+   *  (people's hidden bets: he checked and folded later, or mucked). The turn verdict prices it as his weakest
+   *  OMAHA_EV_BLUFF_POOL of holdings at the verdict's own realization: that factor already averages over every river
+   *  line of the bettor, his check-downs and give-ups included, so the give-up class gets no second realization. */
+  pricedGiveUp?: number | null;
+  /** omahaGiveUpPricedTurnCallIsAtIndifference (default off), turn only, with pricedGiveUp: the call is made at
+   *  EV >= 0 instead of EV > the safety margin (2% of the final pot). The price is an exact count on a measured
+   *  range; the hands between zero and the margin are the ones a bluffer's price makes indifferent. */
+  pricedIndifference?: boolean;
 }
 export const OMAHA_EV_UNKNOWN_READ: OmahaFacingBetEvRead = Object.freeze({
   measured: false,
@@ -342,6 +355,21 @@ let sixCardFastCount = true;
  *  never a number (the two counters are equal on every tested hand), and no production code calls it. */
 export function omahaEvSixCardFastCount(on: boolean): void {
   sixCardFastCount = on === true;
+}
+
+/**
+ * plo6-bluff (2026-12-08): run `fn` with six-card holding counts on the six-card counter, exactly as evHandCounts
+ * does for a six-card hand (the same integers, faster), restoring the previous mode after. For callers that count
+ * six-card holdings outside evHandCounts (HorsePlo6RiverBluff's exact card-removal bins).
+ */
+export function withSixCardCount<T>(fn: () => T): T {
+  const before = sixCardCount;
+  sixCardCount = sixCardFastCount;
+  try {
+    return fn();
+  } finally {
+    sixCardCount = before;
+  }
 }
 
 /** The same count over the cards of the mask (allLo, allHi) only. */
@@ -844,6 +872,9 @@ export interface OmahaEvHandCounts {
     /** the value region reaches the weakest pool: no holding lies between them */
     middleEmpty?: boolean;
   };
+  /** turn only: against the weakest OMAHA_EV_BLUFF_POOL of holdings as they rank on the turn board, averaged over
+   *  every river card. Counted only when asked (omahaHiddenBetsArePricedAsGiveUps). */
+  bottomOf?: () => OmahaEvShares;
 }
 
 /**
@@ -1157,6 +1188,7 @@ function evHandCounts(
   const noBnow = cnt('B', () => Bnow);
   const noBTnow = cnt('BT', () => BTnow);
   const topMemo = new Map<number, OmahaEvShares & { share: number }>();
+  let bottomShares: OmahaEvShares | null = null;
   return {
     street: 'turn',
     unseen: m,
@@ -1171,6 +1203,34 @@ function evHandCounts(
     other: othN > 0 ? { win: othWin / othN, tie: othTie / othN } : { win: 0, tie: 0 },
     valueShare: v.above / total,
     runout,
+    bottomOf() {
+      if (bottomShares) return bottomShares;
+      const pool = topShareThreshold(core, 1 - OMAHA_EV_BLUFF_POOL, memo);
+      const P = pairsAbove(scores, m, pool.t, false);
+      let bN = 0;
+      let bWin = 0;
+      let bTie = 0;
+      for (let k = 0; k < m; k++) {
+        const { B, BT } = rivers[k];
+        const one = (name: string, bar: () => PairSet): number => {
+          counts++;
+          let c = core.counted.get(name);
+          if (c === undefined) {
+            c = countHoldingsWithout(m, n, bar(), k);
+            core.counted.set(name, c);
+          }
+          return c;
+        };
+        const noP = one(`${k}:P${pool.t}`, () => P);
+        const noBP = one(`${k}:B+P${pool.t}`, () => B.union(P));
+        const noBTP = one(`${k}:BT+P${pool.t}`, () => BT.union(P));
+        bN += noP;
+        bWin += noBTP;
+        bTie += noBP - noBTP;
+      }
+      bottomShares = bN > 0 ? { win: bWin / bN, tie: bTie / bN } : { win: 0, tie: 0 };
+      return bottomShares;
+    },
     top: (s: number) => {
       const kk = Math.round(s * 1000);
       let r = topMemo.get(kk);
@@ -1219,6 +1279,9 @@ export interface OmahaFacingBetEvSpot {
   allIn: boolean;
   /** No chips of consequence are left after the call (or it is the river): no later decision. */
   final: boolean;
+  /** omahaTurnCallAgainstAnAllInIsFinal: present (true) only where that option made a turn call final because every
+   *  other live player is all in (nobody can bet after the call); the spot is otherwise the same */
+  callEndsTheBetting?: true;
   /** On a non-final turn, whether the bettor keeps enough stack behind (>25% final pot) to barrel the river. */
   bettorCanBarrelRiver?: boolean;
   /** The value share used for this bet and line. */
@@ -1231,6 +1294,23 @@ export interface OmahaFacingBetEvSpot {
 export interface OmahaFacingBetEvSpotScope {
   /** plo6FacingBetIsPriced's own caller: a PLO6 cash turn or river spot (HorsePlo6FacingBetIsPriced.ts). */
   plo6Priced?: boolean;
+  /** omahaTurnCallAgainstAnAllInIsFinal (default off): a turn call after which nobody can bet is final. */
+  callEndsTheBettingIsFinal?: boolean;
+}
+
+/**
+ * omahaTurnCallAgainstAnAllInIsFinal: after the Horse calls, nobody can bet: every other player still in the hand is
+ * all in (a stack of zero counts as all in). False when nobody else is in the hand.
+ */
+export function omahaNobodyCanBetAfterTheCall(player: SeatPlayer, gs: HorseGameStateV2): boolean {
+  let others = 0;
+  for (const p of gs.players ?? []) {
+    if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+    others++;
+    const stack = Number.isFinite(p.stack) ? p.stack : 0;
+    if (!(p.is_all_in || stack <= 0.005)) return false;
+  }
+  return others > 0;
 }
 
 /**
@@ -1393,10 +1473,21 @@ export function omahaFacingBetEvSpot(
     const winnable = gs.pot - uncovered;
     if (!(winnable > 0)) return null;
     const leftBehind = player.stack - paid;
-    const final =
+    const finalByStack =
       street === 'river' ||
       allIn ||
       leftBehind <= OMAHA_FACING_BET_EV_TRIVIAL_BEHIND * (winnable + paid);
+    // omahaTurnCallAgainstAnAllInIsFinal (default off; PLO lead-18 worker turn-gap 2026-12-10): on the turn, when every
+    // other live player is all in (the bettor included), the Horse's call ends the betting: the hand is dealt out and
+    // the equity is realised in full, so the call is final (realization 1, no river-barrel discount). Before it, only
+    // the Horse's own stack made a call final, and a call against an all-in bettor took the 0.85 / 0.92 realization
+    // and the turn caps as if the bettor could still bet the river. Public stacks only; the same for every bettor.
+    const callEndsTheBetting =
+      scope?.callEndsTheBettingIsFinal === true &&
+      !finalByStack &&
+      street === 'turn' &&
+      omahaNobodyCanBetAfterTheCall(player, gs);
+    const final = finalByStack || callEndsTheBetting;
     const bettorCanBarrelRiver =
       street === 'turn' &&
       !bettor.is_all_in &&
@@ -1512,7 +1603,10 @@ export function omahaFacingBetEvSpot(
       winnable,
       allIn,
       final,
-      ...(street === 'turn' ? { bettorCanBarrelRiver } : {}),
+      ...(callEndsTheBetting ? { callEndsTheBetting: true as const } : {}),
+      ...(street === 'turn'
+        ? { bettorCanBarrelRiver: callEndsTheBetting ? false : bettorCanBarrelRiver }
+        : {}),
       valueShare,
       priorBluff,
     };
@@ -1548,6 +1642,10 @@ export interface OmahaFacingBetEvVerdict {
   riverBluffCatch?: OmahaRiverBluffCatchVerdict;
   /** omahaTurnCallRealizationByRunout: the runout factor, when it was the one read */
   runoutRealization?: number;
+  /** omahaHiddenBetsArePricedAsGiveUps: the give-up share priced as the weakest pool (at the verdict's realization) */
+  giveUp?: number;
+  /** omahaGiveUpPricedTurnCallIsAtIndifference: the call was decided at EV >= 0 (margin is still reported) */
+  indifference?: true;
   /** pot odds of the call, for the record */
   price: number;
   /** omahaPairedBoardRiverIsPriced: present when call, ev, pWin and pTie were priced on the bettor's
@@ -1561,6 +1659,12 @@ export interface OmahaFacingBetEvVerdict {
 export interface OmahaFacingBetEvContext {
   /** the marginal rake on the pot, as a fraction (0 when capped or none) */
   rake?: number;
+  /**
+   * omahaTurnBetPriorIsPotTypeSplit (re-raised pots only): the paired-turn realization of a non-boat hand is the
+   * measured check-down share after people's called turn bets on a paired turn (HorseOmahaTurnPotPrior), in place of
+   * the constant 0.42. Absent: unchanged.
+   */
+  pairedTurnRealization?: number;
   /**
    * omahaStrategyInTournaments: the tournament survival premium on this call
    * (HorseOmahaTournamentScope.omahaTournamentIcmPremium), in equity. It is
@@ -1590,6 +1694,16 @@ export interface OmahaFacingBetEvContext {
    */
   runoutRealization?: { inPosition: boolean };
   /**
+   * omahaDeepTurnRealizationIsDynamic (default off): conditions turn realization on effective river SPR,
+   * nut redraw outs / runout robustness, and opponent's river aggression (r.betCk / r.rBet).
+   */
+  deepTurnRealization?: {
+    inPosition: boolean;
+    sprAfterCall: number;
+    riverBetCkDelta: number;
+    riverRaiseDelta: number;
+  };
+  /**
    * omahaFacingBetEvShownField (WooWoo F-04/F-11 C3): present only with the
    * option on. A turn or river call with another player in the hand is then
    * priced by HorseOmahaFacingBetEvShownField (joint field in the flop form,
@@ -1605,6 +1719,12 @@ export interface OmahaFacingBetEvContext {
    * (HorseOmahaRiverBluffCatch). `mixUnit` from public state only.
    */
   riverBluffCatch?: { mixUnit: number; rows?: readonly OmahaRiverRow[] };
+  /**
+   * omahaMultiwayFieldIsPeopleMeasured (default off): present only with the option on, in a PLO4/PLO5 cash spot with
+   * a caller or a player still to act. A caller then holds the strongest `callerWidth` of holdings and a player
+   * still to act continues at `behindContinue` with the strongest `callerWidth` (HorseOmahaMultiwayPeopleField).
+   */
+  peopleField?: { callerWidth: number; behindContinue: number };
 }
 
 /**
@@ -1683,21 +1803,96 @@ export function omahaFacingBetEvVerdict(
   // keeps no showdown record of a player's calls by wager size, so there is
   // no per-caller read to move it (audit 2026-11-15, item 8: the unfed
   // callerShown input was removed).
-  const baseCallerShare = OMAHA_EV_CALLER_SHARE[spot.street];
+  // omahaMultiwayFieldIsPeopleMeasured (default off): the caller width and the continue rate behind are the
+  // people-measured ones (HorseOmahaMultiwayPeopleField); absent, the stated constants exactly.
+  const peopleField = hole.length !== 6 ? ctx.peopleField : undefined;
+  const baseCallerShare = peopleField
+    ? peopleField.callerWidth
+    : OMAHA_EV_CALLER_SHARE[spot.street];
   const callerShare =
     spot.potFrac < 0.25 ? 1 - (1 - baseCallerShare) * (spot.potFrac / 0.25) : baseCallerShare;
   if (spot.callers > 0) field *= need(callerShare, true) ** spot.callers;
   if (spot.allIns > 0) field *= need(OMAHA_EV_ALL_IN_SHARE, true) ** spot.allIns;
-  if (spot.behind > 0) field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
+  if (spot.behind > 0 && peopleField) {
+    const t = counted.top(callerShare);
+    field *= (1 - peopleField.behindContinue * (1 - (t.win + t.tie * 0.5))) ** spot.behind;
+  } else if (spot.behind > 0) field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
   pWin *= field;
   pTie *= field;
   let realization = spot.final
     ? 1
     : Math.max(0.5, Math.min(1, Number.isFinite(ctx.realization) ? ctx.realization! : 0.85));
   let runoutRealization: number | undefined;
+  let runoutRobustShare: number | null = null;
   if (!spot.final && ctx.runoutRealization && hole.length !== 6) {
     const r = omahaRunoutRealization(counted.runout, q, ctx.runoutRealization.inPosition === true);
-    if (r) realization = runoutRealization = r.realization;
+    if (r) {
+      realization = runoutRealization = r.realization;
+      runoutRobustShare = r.robustShare;
+    }
+  }
+  if (
+    !spot.final &&
+    ctx.deepTurnRealization &&
+    spot.street === 'turn' &&
+    hole.length !== 6 &&
+    board.length === 4
+  ) {
+    if (runoutRobustShare === null) {
+      const r = omahaRunoutRealization(
+        counted.runout,
+        q,
+        ctx.deepTurnRealization.inPosition === true
+      );
+      runoutRobustShare = r ? r.robustShare : null;
+    }
+    const boardIsPaired = new Set(board.map((c) => c.rank)).size < board.length;
+    const draw = omahaDrawQuality(hole, board, false);
+    const nutRedrawOuts = (!boardIsPaired && draw.nutFlushDraw ? 9 : 0) + draw.nutStraightOuts;
+    const flatBase = ctx.deepTurnRealization.inPosition ? 0.92 : 0.85;
+    const priorRealization =
+      runoutRealization ?? (Number.isFinite(ctx.realization) ? ctx.realization! : flatBase);
+    const alreadyDiscounted =
+      runoutRealization !== undefined ||
+      (Number.isFinite(ctx.realization) && (ctx.realization as number) < flatBase - 1e-6);
+    if (alreadyDiscounted) {
+      // Runout realization or mode-split turn realization already discounted baseline OOP / robustShare drag;
+      // apply only the incremental SPR, river-aggression, and nut-redraw delta relative to baseline (SPR 1.5,
+      // neutral opponent river aggression, 0 nut redraw outs) so robustShare is never double-discounted to 0.35.
+      const dynActual = omahaDeepTurnRealization({
+        inPosition: ctx.deepTurnRealization.inPosition,
+        sprAfterCall: ctx.deepTurnRealization.sprAfterCall,
+        riverBetCkDelta: ctx.deepTurnRealization.riverBetCkDelta,
+        riverRaiseDelta: ctx.deepTurnRealization.riverRaiseDelta,
+        nutRedrawOuts,
+        robustShare: runoutRobustShare,
+        baseRealization: flatBase,
+      });
+      const dynBaseline = omahaDeepTurnRealization({
+        inPosition: ctx.deepTurnRealization.inPosition,
+        sprAfterCall: 1.5,
+        riverBetCkDelta: 0,
+        riverRaiseDelta: 0,
+        nutRedrawOuts: 0,
+        robustShare: runoutRobustShare,
+        baseRealization: flatBase,
+      });
+      realization = Math.max(
+        OMAHA_DEEP_TURN_MIN_REALIZATION,
+        Math.min(1, priorRealization + (dynActual.realization - dynBaseline.realization))
+      );
+    } else {
+      const dyn = omahaDeepTurnRealization({
+        inPosition: ctx.deepTurnRealization.inPosition,
+        sprAfterCall: ctx.deepTurnRealization.sprAfterCall,
+        riverBetCkDelta: ctx.deepTurnRealization.riverBetCkDelta,
+        riverRaiseDelta: ctx.deepTurnRealization.riverRaiseDelta,
+        nutRedrawOuts,
+        robustShare: runoutRobustShare,
+        baseRealization: Number.isFinite(ctx.realization) ? ctx.realization : undefined,
+      });
+      realization = dyn.realization;
+    }
   }
   if (!spot.final && spot.behind > 0) realization = Math.min(realization, 0.85);
   // omahaFacingBetRangeIsContinuous (default off): the two size lines below are weights, not steps.
@@ -1732,7 +1927,11 @@ export function omahaFacingBetEvVerdict(
     if (boatOuts === 0)
       realization = Math.min(
         realization,
-        continuousSize ? omahaPricedRealizationCap(spot.potFrac, 0.2, 0.6, 0.42) : 0.42
+        Number.isFinite(ctx.pairedTurnRealization)
+          ? Math.max(0, Math.min(1, ctx.pairedTurnRealization as number))
+          : continuousSize
+            ? omahaPricedRealizationCap(spot.potFrac, 0.2, 0.6, 0.42)
+            : 0.42
       );
   }
   // Hand #59749333: on a non-final turn facing a >= 70%-pot barrel from an
@@ -1760,6 +1959,28 @@ export function omahaFacingBetEvVerdict(
   }
   pWin *= realization;
   pTie *= realization;
+  // omahaHiddenBetsArePricedAsGiveUps (default off): heads-up turn bet, the give-up part g of the non-value share q is
+  // priced as his weakest pool instead of the non-value region, at the SAME realization as the rest of the range. The
+  // realization above is the caller's average over every river line of the bettor, his check-downs and give-ups
+  // included (the paired-board and aggressor caps say so: "realizing equity only on river check-downs"); granting the
+  // give-up class realization 1 on top of it counted those rivers twice and over-called most where the factor is
+  // smallest: the bettor who also bet the flop (lead-10 lane EFIX 2026-11-28, l10-efix/BUILD.md).
+  let giveUpPriced: number | undefined;
+  const g0 = spot.street === 'turn' && !spot.isRaise ? read?.pricedGiveUp : null;
+  if (
+    typeof g0 === 'number' &&
+    g0 > 0 &&
+    q > 0 &&
+    hole.length !== 6 &&
+    spot.callers + spot.allIns + spot.behind === 0 &&
+    counted.bottomOf
+  ) {
+    const g = Math.min(q, g0);
+    const bottom = counted.bottomOf();
+    pWin += g * (bottom.win - counted.other.win) * realization;
+    pTie += g * (bottom.tie - counted.other.tie) * realization;
+    giveUpPriced = g;
+  }
   const rake = Math.max(0, Math.min(0.2, Number.isFinite(ctx.rake) ? ctx.rake! : 0));
   const win = spot.winnable * (1 - rake);
   const pLose = Math.max(0, 1 - pWin - pTie);
@@ -1880,8 +2101,11 @@ export function omahaFacingBetEvVerdict(
       counts: counted.counts,
     };
   }
+  // omahaGiveUpPricedTurnCallIsAtIndifference (default off): only where the give-up share was priced above
+  const atIndifference = giveUpPriced !== undefined && read?.pricedIndifference === true;
   return {
-    call: ev > margin && !plo6FoldStands,
+    call: (atIndifference ? ev >= 0 : ev > margin) && !plo6FoldStands,
+    ...(atIndifference ? { indifference: true as const } : {}),
     ...(plo6FoldStands ? { plo6FoldStands: true } : {}),
     ev,
     margin,
@@ -1894,6 +2118,7 @@ export function omahaFacingBetEvVerdict(
     field,
     realization,
     ...(runoutRealization !== undefined ? { runoutRealization } : {}),
+    ...(giveUpPriced !== undefined ? { giveUp: giveUpPriced } : {}),
     price: spot.paid / (spot.winnable + spot.paid),
     pairsScored: counted.pairsScored,
     counts: counted.counts,

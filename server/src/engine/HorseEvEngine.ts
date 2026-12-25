@@ -89,7 +89,7 @@ import {
   continuationMixWindow,
   type BarrelContinuation,
 } from './HorseContinuation.js';
-import { noteFire } from './BrainTelemetry.js';
+import { decisionEvSiteOpen, noteDecisionEvSite, noteFire } from './BrainTelemetry.js';
 import {
   HORSE_INDIFFERENCE_EV_BAND_BB,
   indifferenceStyleSeedsFor,
@@ -136,6 +136,11 @@ export interface HorseEvIndifferenceContext {
    * every decision without the option: the band as it is.
    */
   aggressionBandMul?: number;
+  /**
+   * horseCoreEvIsDeterministic (default off): zero +/-0.02 BB hash jitter in
+   * resolveIndifferenceTieBreak. Absent/false: byte-identical.
+   */
+  deterministicEv?: boolean;
 }
 
 export interface EvSpot {
@@ -202,6 +207,38 @@ export interface EvSpot {
   /** PRNG for the mixed strategy */
   rand: () => number;
   /**
+   * horseCoreEvIsDeterministic (default off): pick strict deterministic argmax EV
+   * with canonical tie-break (check > call > bet > raise > fold; smaller wager on
+   * equal kind within 1e-9), consuming zero spot.rand() draws. Absent/false:
+   * byte-identical to today.
+   */
+  deterministicEv?: boolean;
+  /**
+   * horsePostflopIsPricedNeverRolled (default off; HorsePostflopIsPricedNeverRolled.ts): the standard error of the
+   * converged equity. Present (and deterministicEv not set): no indifference draw. The best action is picked when its EV
+   * gap over each other action exceeds PRICED_TIE_SE standard errors of that gap (the equity's SE times the gap's slope
+   * in equity, measured by pricing the spot again at equity + SE); otherwise the action that puts the fewest chips at
+   * risk among those it cannot be told from (fold / check, then call, then the smaller wager). Absent: unchanged.
+   */
+  pricedTie?: { equitySe: number };
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv (default off; HorsePostflopFlipsAreDecidedByConvergedEv.ts): true (and
+   * deterministicEv not set): no indifference draw and no tie rule; the pick is the highest-EV candidate, always.
+   * Absent: unchanged.
+   */
+  convergedEvPick?: boolean;
+  /**
+   * omahaSeatRelativeAggressionIsPriced (W1-C2): optional bet-branch-only realization override
+   * (applied strictly to called/raised bet continuation, never to checkEV). Absent: equals `realization`.
+   */
+  betRealization?: number;
+  /**
+   * omahaSeatRelativeAggressionIsPriced (W1-C2): optional excess IP flop raise-back probability
+   * penalty [0..0.5] applied strictly to the bet branch when not facing a bet (never to checkEV).
+   * Absent/0: unchanged.
+   */
+  betRaiseBackPenalty?: number;
+  /**
    * omahaFlopBetPricesTheRaise (default off; HorseOmahaFlopBetRaiseBranch):
    * the third answer to a bet facing no bet, heads-up. For the wager `s` it
    * gives the share of his WHOLE range that raises it (taken from the top of
@@ -211,6 +248,36 @@ export interface EvSpot {
    * every bet is priced fold or call, exactly as before.
    */
   raiseBranch?: (wager: number) => EvRaiseBranch | null;
+  /**
+   * omahaFlopTurnBluffIsLinePriced (default off; HorseOmahaV38PeopleFold.omahaLineContinuationValue): heads-up, facing
+   * no bet, the chips a CALLED bet still earns on the later streets by folding him out (his measured turn and river
+   * answers), given the pot after the call and the stack left behind. It is credited on the part of the called range
+   * the hero is behind (1 - equity against it), where the showdown realization pays nothing. Absent: unchanged.
+   */
+  lineContinuation?: (potAfterCall: number, stackBehind: number) => number;
+  /**
+   * omahaFlopTurnBluffIsLinePriced (lead-12 lane line2 2026-12-01; HorseOmahaV38PeopleFold.omahaLineCheckContinuation):
+   * the same later-street value for the CHECK line (he checks it through, the Horse bets the next street), given the
+   * pot now and the stack. Credited on the share he is behind (1 - equity), on the same footing as the bet's.
+   * Absent: unchanged.
+   */
+  checkContinuation?: (potNow: number, stackNow: number) => number;
+  /**
+   * omahaFlopTurnBluffIsLinePriced L3/L4 (lead-12 lane line2 2026-12-01): the measurement error of the people / record
+   * cells the line price reads, PER CELL (cell key -> signed contribution per unit of sensitivity). Present (heads-up,
+   * nothing to call): the decision is deterministic, the best bet size when its EV beats the check's by more than
+   * SE(Delta), the check otherwise; no indifference roll. SE(Delta) = the norm of the per-cell DIFFERENCE of the two
+   * lines' errors (the lines read the same cells: their errors are summed per cell before squaring):
+   *   foldErr(potFacing, wager, f): his fold share's error, per unit of dEV/df (= P - EV of the continuing branch);
+   *   betContErr / checkContErr: the errors of the later-line values lineContinuation / checkContinuation return;
+   *   raiseErr(potFacing, wager): the raise share's error, per unit of dEV/drho (raiseBranch present only).
+   */
+  lineGate?: {
+    foldErr: (potFacing: number, wager: number, f: number) => Record<string, number>;
+    betContErr: (potAfterCall: number, stackBehind: number) => Record<string, number>;
+    checkContErr: (potNow: number, stackNow: number) => Record<string, number>;
+    raiseErr?: (potFacing: number, wager: number) => Record<string, number>;
+  };
 }
 
 /** One wager's raise branch (EvSpot.raiseBranch). */
@@ -233,6 +300,8 @@ export type EvAction =
       foldEquity: number;
       /** EvSpot.raiseBranch only: the raising share priced into this wager's EV */
       raiseShare?: number;
+      /** EvSpot.lineGate only: this wager's EV error per measured cell it reads (cell -> signed contribution) */
+      gateErr?: Record<string, number>;
       /** EvSpot.raiseBranch only: the same wager priced fold or call (the price without the branch) */
       evWithoutRaise?: number;
     };
@@ -244,7 +313,17 @@ export interface EvVerdict {
   best: EvAction;
   /** every candidate with its EV, best first */
   candidates: EvAction[];
+  /** Present and true only when deterministicEv === true bypassed a multi-candidate mix pool. */
+  deterministicMixResolved?: boolean;
+  /** EvSpot.pricedTie only: 'ev' = the best by more than PRICED_TIE_SE SE of every gap; 'lower_variance' = the tie
+   * rule picked the lowest-risk action among those within it. */
+  pricedTie?: 'ev' | 'lower_variance';
+  /** EvSpot.convergedEvPick only: the pick is the best; flip = the mix window held more than one candidate. */
+  convergedEv?: { flip: boolean };
 }
+
+/** horsePostflopIsPricedNeverRolled: the gap a pick needs over another action, in standard errors of that gap. */
+export const PRICED_TIE_SE = 2;
 
 /** Share of the folded part of a range that hero was beating anyway. */
 const FOLDED_HANDS_HERO_BEAT = 0.85;
@@ -344,11 +423,57 @@ function personallyIndifferent(
     handKey: context.handKey,
     street,
     ...(bandMul !== undefined ? { bandMul } : {}),
+    ...(context.deterministicEv === true ? { deterministicEv: true } : {}),
   });
 }
 
+const DETERMINISTIC_EV_TIE_EPS = 1e-9;
+const deterministicActionRank = (kind: EvAction['kind']): number => {
+  switch (kind) {
+    case 'check':
+      return 0;
+    case 'call':
+      return 1;
+    case 'bet':
+      return 2;
+    case 'raise':
+      return 3;
+    case 'fold':
+      return 4;
+  }
+};
+const compareDeterministicEv = (a: EvAction, b: EvAction): number => {
+  const diff = b.ev - a.ev;
+  if (Math.abs(diff) > DETERMINISTIC_EV_TIE_EPS) return diff;
+  const r = deterministicActionRank(a.kind) - deterministicActionRank(b.kind);
+  if (r !== 0) return r;
+  if ('amount' in a && 'amount' in b) return a.amount - b.amount;
+  return 0;
+};
+
+/**
+ * THE PRICED SITE IS RECORDED (2026-12-13, lead-20 worker evidence20; BrainTelemetry.noteDecisionEvSite): the verdict
+ * below is returned unchanged; its candidates and their EVs (chips) are copied into the open decision's record after
+ * the verdict exists. Nothing reads the copy to decide. No draw, no state.
+ */
 export function evaluateSpot(spot: EvSpot): EvVerdict {
+  const verdict = evaluateSpotPriced(spot);
+  if (decisionEvSiteOpen())
+    noteDecisionEvSite(
+    `ev_spot_${spot.street}`,
+    verdict.candidates.map((a) => ({ action: a.kind, amount: 'amount' in a ? a.amount : null, ev: a.ev }))
+  );
+  return verdict;
+}
+
+function evaluateSpotPriced(spot: EvSpot): EvVerdict {
   const r = clamp(spot.realization > 0 ? spot.realization : 1, 0.3, 1);
+  const betR =
+    spot.betRealization !== undefined &&
+    Number.isFinite(spot.betRealization) &&
+    spot.betRealization > 0
+      ? clamp(spot.betRealization, 0.3, 1)
+      : r;
   const rake = clamp(spot.rakeMarg ?? 0, 0, 0.5);
   const risk = clamp(spot.riskPremium ?? 0, 0, 0.15);
   const P = Math.max(0.01, spot.pot);
@@ -356,6 +481,13 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
   const effectivePotWin = P + sideBonus;
   const c = Math.max(0, Math.min(spot.toCall, spot.stack));
   const facing = c > 0;
+  const betRaiseBackPenalty =
+    !facing &&
+    spot.betRaiseBackPenalty !== undefined &&
+    Number.isFinite(spot.betRaiseBackPenalty) &&
+    spot.betRaiseBackPenalty > 0
+      ? clamp(spot.betRaiseBackPenalty, 0, 0.5)
+      : 0;
   const stack = Math.max(0, spot.stack);
   const eff = Math.max(0, Math.min(stack, spot.effectiveStack > 0 ? spot.effectiveStack : stack));
   const eq = clamp(spot.equity, 0, 1);
@@ -420,9 +552,16 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
     // A check with the lead is not a free card: the opponent gets to bet
     // the pot hero declined to, and part of the equity never gets realized.
     const checkMul = spot.initiative && hasResponder ? 0.85 : 1;
+    const contCheck =
+      spot.checkContinuation !== undefined && opps === 1
+        ? (() => {
+            const v = spot.checkContinuation(P, eff);
+            return Number.isFinite(v) && v > 0 ? v * (1 - effectiveEq) : 0;
+          })()
+        : 0;
     candidates.push({
       kind: 'check',
-      ev: realized(0) * checkMul * P + realized(0) * sideBonus * 0.5 + runoutCheckBonus,
+      ev: realized(0) * checkMul * P + realized(0) * sideBonus * 0.5 + runoutCheckBonus + contCheck,
     });
   }
 
@@ -490,14 +629,40 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
     const realizedCont = clamp(
       // Putting the effective stack in ends future betting. Discounting
       // this equity for later folds made short-stack value jams check instead.
-      eqCont * wagerRealization(r, c + s, eff) * (1 - rake) - risk * Math.sqrt(clamp(share, 0, 1)),
+      eqCont * wagerRealization(betR, c + s, eff) * (1 - rake) -
+        risk * Math.sqrt(clamp(share, 0, 1)),
       0,
       1
     );
     // When called: final pot = P + c + s (hero) + s (caller); hero's cost c + s.
     // Multiway callers are folded into the equity number already.
-    const evCalled = realizedCont * (effectivePotWin + c + 2 * s) - (c + s);
+    const contLine =
+      spot.lineContinuation !== undefined && !facing && opps === 1
+        ? (() => {
+            const v = spot.lineContinuation(P + c + 2 * s, Math.max(0, eff - (c + s)));
+            return Number.isFinite(v) && v > 0 ? v * (1 - eqCont) : 0;
+          })()
+        : 0;
+    const evCalled = realizedCont * (effectivePotWin + c + 2 * s) - (c + s) + contLine;
     let ev = foldAll * effectivePotWin + (1 - foldAll) * evCalled;
+    const gate = spot.lineGate !== undefined && !facing && opps === 1 ? spot.lineGate : undefined;
+    const addErr = (dst: Record<string, number>, src: Record<string, number>, w: number) => {
+      if (!Number.isFinite(w) || w === 0) return;
+      for (const k in src) {
+        const x = src[k] * w;
+        if (Number.isFinite(x)) dst[k] = (dst[k] ?? 0) + x;
+      }
+    };
+    let gateErr: Record<string, number> | undefined;
+    if (gate) {
+      gateErr = {};
+      addErr(gateErr, gate.foldErr(P + c, s, foldAll), effectivePotWin - evCalled);
+      addErr(
+        gateErr,
+        gate.betContErr(P + c + 2 * s, Math.max(0, eff - (c + s))),
+        (1 - foldAll) * (1 - eqCont)
+      );
+    }
     let raiseShare: number | undefined;
     let evWithoutRaise: number | undefined;
     if (spot.raiseBranch !== undefined && !facing && opps === 1) {
@@ -521,19 +686,38 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
             ? clamp((cont * eqCont - rho * clamp(rb.equityRaise, 0, 1)) / (cont - rho), 0, 1)
             : eqCont;
         const realizedBand = clamp(
-          eqBand * wagerRealization(r, c + s, eff) * (1 - rake) -
+          eqBand * wagerRealization(betR, c + s, eff) * (1 - rake) -
             risk * Math.sqrt(clamp(share, 0, 1)),
           0,
           1
         );
-        const evCalledBand = realizedBand * (effectivePotWin + c + 2 * s) - (c + s);
-        ev =
-          foldAll * effectivePotWin +
-          (cont - rho) * evCalledBand +
-          rho * Math.max(-(c + s), rb.evFacingRaise);
+        // the band keeps the line continuation as the two-branch called branch does (L4)
+        const contBand =
+          spot.lineContinuation !== undefined && opps === 1
+            ? (() => {
+                const v = spot.lineContinuation(P + c + 2 * s, Math.max(0, eff - (c + s)));
+                return Number.isFinite(v) && v > 0 ? v * (1 - eqBand) : 0;
+              })()
+            : 0;
+        const evCalledBand = realizedBand * (effectivePotWin + c + 2 * s) - (c + s) + contBand;
+        const evRaised = Math.max(-(c + s), rb.evFacingRaise);
+        ev = foldAll * effectivePotWin + (cont - rho) * evCalledBand + rho * evRaised;
+        if (gate) {
+          gateErr = {};
+          addErr(gateErr, gate.foldErr(P + c, s, foldAll), effectivePotWin - evCalledBand);
+          addErr(
+            gateErr,
+            gate.betContErr(P + c + 2 * s, Math.max(0, eff - (c + s))),
+            (cont - rho) * (1 - eqBand)
+          );
+          if (gate.raiseErr) addErr(gateErr, gate.raiseErr(P + c, s), evRaised - evCalledBand);
+        }
         raiseShare = rho;
         evWithoutRaise = foldAll * effectivePotWin + (1 - foldAll) * evCalled;
       }
+    }
+    if (betRaiseBackPenalty > 0) {
+      ev -= betRaiseBackPenalty * Math.max(0, ev + c + s);
     }
     candidates.push({
       kind: facing ? 'raise' : 'bet',
@@ -542,11 +726,52 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
       sizeFrac: s / potForSizing,
       foldEquity: foldAll,
       ...(raiseShare !== undefined ? { raiseShare, evWithoutRaise } : {}),
+      ...(gateErr !== undefined ? { gateErr } : {}),
     });
   }
 
-  candidates.sort((a, b) => b.ev - a.ev);
+  if (spot.deterministicEv === true) candidates.sort(compareDeterministicEv);
+  else candidates.sort((a, b) => b.ev - a.ev);
   const best = candidates[0];
+
+  // omahaFlopTurnBluffIsLinePriced L3: deterministic, bet only on a measured edge over the check.
+  if (spot.lineGate !== undefined && !facing && opps === 1) {
+    const chk = candidates.find((a) => a.kind === 'check');
+    const bet = candidates.find(
+      (a): a is Extract<EvAction, { kind: 'bet' | 'raise' }> => a.kind === 'bet'
+    );
+    if (chk) {
+      let pickG: EvAction = chk;
+      if (bet) {
+        const d: Record<string, number> = { ...(bet.gateErr ?? {}) };
+        const ce = spot.lineGate.checkContErr(P, eff);
+        for (const k in ce) {
+          const x = ce[k] * (1 - effectiveEq);
+          if (Number.isFinite(x)) d[k] = (d[k] ?? 0) - x;
+        }
+        let s2 = 0;
+        for (const k in d) s2 += d[k] * d[k];
+        const se = Math.sqrt(s2);
+        if (bet.ev - chk.ev > se) pickG = bet;
+      }
+      return { pick: pickG, best, candidates };
+    }
+  }
+
+  // horsePostflopIsPricedNeverRolled: no draw; the best when it is told apart from every other action by its EV gap,
+  // else the lowest-risk action it cannot be told from.
+  if (spot.pricedTie !== undefined && spot.deterministicEv !== true)
+    return pricedTieVerdict(spot, candidates, best, c);
+  // horsePostflopFlipsAreDecidedByConvergedEv: no draw and no tie rule; the highest EV, always.
+  if (spot.convergedEvPick === true && spot.deterministicEv !== true) {
+    const windowC = continuationMixWindow(P, eff, MIX_WINDOW_POT);
+    return {
+      pick: best,
+      best,
+      candidates,
+      convergedEv: { flip: candidates.some((a) => a !== best && best.ev - a.ev <= windowC) },
+    };
+  }
 
   // Mixed strategy at indifference: every candidate within the window is
   // weighted by how close it sits to the best. The best keeps at least the
@@ -554,6 +779,14 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
   // A near-indifference mix cannot cost a large part of the chips behind.
   const window = continuationMixWindow(P, eff, MIX_WINDOW_POT);
   const legacyPool = candidates.filter((a) => best.ev - a.ev <= window);
+  if (spot.deterministicEv === true) {
+    return {
+      pick: best,
+      best,
+      candidates,
+      ...(legacyPool.length > 1 ? { deterministicMixResolved: true } : {}),
+    };
+  }
   let pick = best;
   if (legacyPool.length > 1) {
     // Consume exactly the existing draw even if the BB cap removes every alternative.
@@ -583,6 +816,47 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
   return { pick, best, candidates };
 }
 
+/** EvSpot.pricedTie (horsePostflopIsPricedNeverRolled): see the field. Pure; draws nothing. */
+function pricedTieVerdict(
+  spot: EvSpot,
+  candidates: EvAction[],
+  best: EvAction,
+  toCall: number
+): EvVerdict {
+  const raw = spot.pricedTie?.equitySe;
+  const se = typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0;
+  if (!(se > 0) || candidates.length < 2) return { pick: best, best, candidates, pricedTie: 'ev' };
+  const eq0 = clamp(spot.equity, 0, 1);
+  const h = eq0 + se <= 1 ? se : -se;
+  const shifted = evaluateSpot({
+    ...spot,
+    equity: eq0 + h,
+    pricedTie: undefined,
+    deterministicEv: true,
+    indifference: undefined,
+    rand: () => 0.5,
+  });
+  const keyOf = (a: EvAction): string => `${a.kind}|${'amount' in a ? a.amount : ''}`;
+  const evAt = new Map(shifted.candidates.map((a) => [keyOf(a), a.ev] as const));
+  const slope = (a: EvAction): number => {
+    const v = evAt.get(keyOf(a));
+    return v === undefined || !Number.isFinite(v) ? 0 : (v - a.ev) / h;
+  };
+  const sBest = slope(best);
+  const pool = candidates.filter(
+    (a) => a === best || best.ev - a.ev <= PRICED_TIE_SE * Math.abs(sBest - slope(a)) * se
+  );
+  if (pool.length === 1) return { pick: best, best, candidates, pricedTie: 'ev' };
+  const risk = (a: EvAction): number =>
+    a.kind === 'fold' || a.kind === 'check'
+      ? 0
+      : a.kind === 'call'
+        ? toCall
+        : toCall + ('amount' in a ? a.amount : 0);
+  pool.sort((x, y) => risk(x) - risk(y) || y.ev - x.ev);
+  return { pick: pool[0], best, candidates, pricedTie: 'lower_variance' };
+}
+
 /**
  * The river fold/call line, from the same arithmetic: on the river r = 1,
  * so the call is right exactly when equity against the betting range clears
@@ -590,7 +864,21 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
  * the reads enter through the equity (the caller's range narrowing) and the
  * opponent model, not through a flat line.
  */
-export function riverCallVerdict(args: {
+/** The river call priced (riverCallVerdictPriced), returned unchanged; its two prices are copied into the open
+ * decision's record (fold 0, call evCall, chips), as evaluateSpot's. */
+export function riverCallVerdict(
+  args: Parameters<typeof riverCallVerdictPriced>[0]
+): ReturnType<typeof riverCallVerdictPriced> {
+  const verdict = riverCallVerdictPriced(args);
+  if (decisionEvSiteOpen())
+    noteDecisionEvSite('river_call', [
+    { action: 'fold', amount: null, ev: 0 },
+    { action: 'call', amount: null, ev: verdict.evCall },
+  ]);
+  return verdict;
+}
+
+function riverCallVerdictPriced(args: {
   equity: number;
   pot: number;
   toCall: number;
@@ -600,8 +888,28 @@ export function riverCallVerdict(args: {
   callDeductionFraction?: number;
   riskPremium?: number;
   indifference?: HorseEvIndifferenceContext;
+  /** horseCoreEvIsDeterministic (default off): strict deterministic evCall >= 0, zero args.rand() draw. */
+  deterministicEv?: boolean;
+  /**
+   * horsePostflopIsPricedNeverRolled (default off): the converged equity's SE. Present (deterministicEv not set): no
+   * draw; the call when the equity clears the price by more than PRICED_TIE_SE SE, the fold (the lower-variance answer)
+   * when it is within that of it, the fold below it.
+   */
+  pricedTie?: { equitySe: number };
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv (default off): true (deterministicEv not set): no draw; the call exactly
+   * when its EV is not below the fold's.
+   */
+  convergedEvPick?: boolean;
   rand: () => number;
-}): { call: boolean; required: number; evCall: number } {
+}): {
+  call: boolean;
+  required: number;
+  evCall: number;
+  deterministicBandResolved?: boolean;
+  pricedTie?: 'ev' | 'lower_variance';
+  convergedEv?: { flip: boolean };
+} {
   const c = Math.max(0, Math.min(args.toCall, args.stack));
   const exact = Number.isFinite(args.callDeductionFraction);
   const rake = exact ? clamp(args.callDeductionFraction!, 0, 1) : clamp(args.rakeMarg ?? 0, 0, 0.5);
@@ -623,6 +931,23 @@ export function riverCallVerdict(args: {
   // Indifference band: within 1.5 equity points of the required number the
   // solver mixes; so does this.
   const gap = args.equity - required;
+  if (args.pricedTie !== undefined && args.deterministicEv !== true) {
+    const raw = args.pricedTie.equitySe;
+    const se = typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0;
+    if (Math.abs(gap) > PRICED_TIE_SE * se && gap !== 0)
+      return { call: gap > 0, required, evCall, pricedTie: 'ev' };
+    return { call: false, required, evCall, pricedTie: 'lower_variance' };
+  }
+  if (args.convergedEvPick === true && args.deterministicEv !== true)
+    return { call: evCall >= 0, required, evCall, convergedEv: { flip: Math.abs(gap) <= 0.015 } };
+  if (args.deterministicEv === true) {
+    return {
+      call: evCall >= 0,
+      required,
+      evCall,
+      ...(Math.abs(gap) <= 0.015 ? { deterministicBandResolved: true } : {}),
+    };
+  }
   if (Math.abs(gap) <= 0.015) {
     const draw = args.rand();
     if (args.indifference) {

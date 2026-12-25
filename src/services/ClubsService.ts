@@ -19,6 +19,10 @@ import { reportError } from '../utils/errorReporter';
 import { serverRefusalMessage } from '../utils/safeErrorMessage';
 import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
 import { ClubCardGenerator } from './ClubCardGenerator';
+import {
+  CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  compressImageForUpload,
+} from '../utils/compressImageForUpload';
 import { captureCashoutAccountGuard } from './CashoutService';
 import {
   prepareCashoutOperation,
@@ -195,10 +199,13 @@ export async function createClub(clubData: CreateClubData): Promise<Club> {
     try {
       const logoResponse = await fetch(clubData.logoPreview);
       if (!logoResponse.ok) throw new Error('The selected logo could not be read.');
-      const logoBlob = await logoResponse.blob();
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(logoBlob.type)) {
+      const rawLogoBlob = await logoResponse.blob();
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(rawLogoBlob.type)) {
         throw new Error('Club logos must be PNG, JPG, or WEBP images.');
       }
+      const logoBlob = await compressImageForUpload(rawLogoBlob, {
+        maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+      });
       if (logoBlob.size > 2 * 1024 * 1024) {
         throw new Error('The optimized club logo must be 2MB or smaller.');
       }
@@ -596,14 +603,18 @@ export async function joinClub(
     let cName = knownClubName || '';
     if (!cName) {
       try {
-        const { data: cData } = await supabase
+        const { data: cData, error: clubNameError } = await supabase
           .from('clubs')
           .select('name')
           .eq('id', resolvedId)
           .maybeSingle();
-        if (cData?.name) cName = cData.name;
+        if (clubNameError) {
+          reportError(clubNameError, 'ClubsService.joinClub.club_name_read');
+        } else if (cData?.name) {
+          cName = cData.name;
+        }
       } catch (e) {
-        /* ignore */
+        reportError(e, 'ClubsService.joinClub.club_name_read');
       }
     }
     masterBus.emit('CLUB_JOINED', { clubId: resolvedId, clubName: cName, action: 'member_joined' });
@@ -689,12 +700,14 @@ export async function leaveClub(clubId: string): Promise<void> {
    * A failure here is NOT non-critical and is no longer swallowed. If the chips
    * cannot be brought back out of escrow, leaving would strand them, so we stop
    * and say so rather than completing a departure that loses money. */
+  const PENDING_CASHOUT_LEAVE_LIMIT = 100;
   const { data: pendingCashouts, error: pendingErr } = await supabase
     .from('cashout_requests')
     .select('id, club_id, player_id, amount::text, status')
     .eq('club_id', resolvedId)
     .eq('player_id', userId)
-    .eq('status', 'pending');
+    .eq('status', 'pending')
+    .limit(PENDING_CASHOUT_LEAVE_LIMIT + 1);
 
   assertCurrent();
   if (pendingErr) {
@@ -704,7 +717,10 @@ export async function leaveClub(clubId: string): Promise<void> {
     );
   }
 
-  for (const row of pendingCashouts ?? []) {
+  const hasMorePendingCashouts = (pendingCashouts?.length ?? 0) > PENDING_CASHOUT_LEAVE_LIMIT;
+  const pendingCashoutBatch = (pendingCashouts ?? []).slice(0, PENDING_CASHOUT_LEAVE_LIMIT);
+
+  for (const row of pendingCashoutBatch) {
     assertCurrent();
     const amount = Number(row.amount);
     if (
@@ -736,6 +752,12 @@ export async function leaveClub(clubId: string): Promise<void> {
     if (!recovery.found) await runCashoutOperation(start);
     assertCashoutStartCurrent(start);
     assertCurrent();
+  }
+
+  if (hasMorePendingCashouts) {
+    throw new Error(
+      'You had more than 100 pending cashout requests. The first 100 were cancelled; please leave again so no escrowed chips are stranded.'
+    );
   }
 
   assertCurrent();
@@ -900,19 +922,26 @@ async function _getUserMembershipsUncached(
     if (clubIds.length > 0) {
       try {
         // RPC returns {club_id, member_count} grouped — 1 row per club instead of N rows
-        const { data: counts } = await supabase.rpc('fn_batch_club_member_counts', {
-          p_club_ids: clubIds,
-        });
-        const countMap = new Map<string, number>();
-        for (const row of counts || []) {
-          countMap.set(row.club_id, Number(row.member_count));
-        }
+        const { data: counts, error: countsError } = await supabase.rpc(
+          'fn_batch_club_member_counts',
+          {
+            p_club_ids: clubIds,
+          }
+        );
+        if (countsError) {
+          reportError(countsError, 'ClubsService.getUserClubs.member_counts');
+        } else {
+          const countMap = new Map<string, number>();
+          for (const row of counts || []) {
+            countMap.set(row.club_id, Number(row.member_count));
+          }
 
-        // Override stale member_count with live count
-        for (const m of memberships) {
-          const club = m.club as any;
-          if (club?.id && countMap.has(club.id)) {
-            club.member_count = countMap.get(club.id);
+          // Override stale member_count with live count
+          for (const m of memberships) {
+            const club = m.club as any;
+            if (club?.id && countMap.has(club.id)) {
+              club.member_count = countMap.get(club.id);
+            }
           }
         }
       } catch (e) {
@@ -955,11 +984,13 @@ export async function getClubMembers(clubId: string): Promise<ClubMember[]> {
     const chunkSize = 150;
     for (let i = 0; i < userIds.length; i += chunkSize) {
       const chunk = userIds.slice(i, i + chunkSize);
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', chunk);
-      if (profiles) {
+      if (profilesError) {
+        reportError(profilesError, 'ClubsService.getClubMembers.profiles_read');
+      } else if (profiles) {
         for (const p of profiles) profileMap[p.id] = p;
       }
     }
@@ -1033,12 +1064,14 @@ export async function getClubLeaderboard(
   const members = data || [];
   if (members.length > 0) {
     const userIds = members.map((m: any) => m.user_id);
-    const { data: profiles } = await supabase
+    const { data: profiles, error: profilesError } = await supabase
       .from('profiles')
       .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
       .in('id', userIds);
     const profileMap: Record<string, any> = {};
-    if (profiles) {
+    if (profilesError) {
+      reportError(profilesError, 'ClubsService.getClubLeaderboard.profiles_read');
+    } else if (profiles) {
       for (const p of profiles) profileMap[p.id] = p;
     }
     for (const m of members) {
@@ -1220,12 +1253,24 @@ export async function uploadClubLogo(clubId: string, file: File): Promise<string
     throw new Error('File too large. Maximum size is 2MB');
   }
 
+  const prepared = await compressImageForUpload(file, {
+    maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  });
+
   // Generate unique filename
-  const fileExt = file.name.split('.').pop();
+  const fileExt =
+    prepared.type === 'image/webp'
+      ? 'webp'
+      : prepared.type === 'image/png'
+        ? 'png'
+        : prepared.type === 'image/gif'
+          ? 'gif'
+          : prepared.name.split('.').pop() || 'jpg';
   const fileName = `${clubId}/logo-${Date.now()}.${fileExt}`;
 
   // Upload to Supabase Storage
-  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, file, {
+  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, prepared, {
+    contentType: prepared.type || file.type,
     cacheControl: '3600',
     upsert: true,
   });
@@ -1273,12 +1318,22 @@ export async function uploadClubBanner(clubId: string, file: File): Promise<stri
     throw new Error('File too large. Maximum size is 5MB');
   }
 
+  const prepared = await compressImageForUpload(file, {
+    maxDimension: CLUB_IMAGE_UPLOAD_MAX_DIMENSION,
+  });
+
   // Generate unique filename
-  const fileExt = file.name.split('.').pop();
+  const fileExt =
+    prepared.type === 'image/webp'
+      ? 'webp'
+      : prepared.type === 'image/png'
+        ? 'png'
+        : prepared.name.split('.').pop() || 'jpg';
   const fileName = `${clubId}/banner-${Date.now()}.${fileExt}`;
 
   // Upload to Supabase Storage
-  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, file, {
+  const { data, error } = await supabase.storage.from('club-assets').upload(fileName, prepared, {
+    contentType: prepared.type || file.type,
     cacheControl: '3600',
     upsert: true,
   });
@@ -1378,12 +1433,14 @@ export async function getLiveMemberCount(clubId: string): Promise<number> {
 
   // ── Source B: Denormalized clubs.member_count (trigger-maintained) ──
   try {
-    const { data: club } = await supabase
+    const { data: club, error: clubError } = await supabase
       .from('clubs')
       .select('member_count')
       .eq('id', resolvedId)
       .maybeSingle();
-    if (club?.member_count && Number.isFinite(club.member_count)) {
+    if (clubError) {
+      reportError(clubError, 'ClubsService.getClubMemberCount.club_read');
+    } else if (club?.member_count && Number.isFinite(club.member_count)) {
       candidates.push(club.member_count);
     }
   } catch (e) {

@@ -20,13 +20,96 @@ import './CardImage.css';
 import { reportError } from '../../utils/errorReporter';
 import { cardWords, FACE_DOWN_WORDS } from '../../utils/cardWords';
 import { normalizeFaceDeckId, type FaceDeckId } from '../../lib/faceDeck';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../../lib/desktopTableFit';
 import { useTableFaceDeck } from './faceDeckContext';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SINGLETON VIEWPORT REPAINT HUB — one set of global listeners for all cards
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const HIDDEN_MULTI_TABLE_SLOT_SELECTOR =
+  '.multi-table-page__table-slot:not(.multi-table-page__table-slot--active), .multi-table-page--hidden';
+
+interface ViewportRepaintEntry {
+  canvas: HTMLCanvasElement;
+  repaint: () => void;
+}
+
+const viewportRepaintEntries = new Set<ViewportRepaintEntry>();
+let viewportRepaintHubActive = false;
+let unsubViewportHubDpr: (() => void) | null = null;
+
+function isCanvasInHiddenMultiTableSlot(canvas: HTMLCanvasElement): boolean {
+  return Boolean(canvas.closest?.(HIDDEN_MULTI_TABLE_SLOT_SELECTOR));
+}
+
+function flushViewportRepaintHub(): void {
+  for (const entry of viewportRepaintEntries) {
+    if (!entry.canvas.isConnected || isCanvasInHiddenMultiTableSlot(entry.canvas)) continue;
+    entry.repaint();
+  }
+}
+
+function onViewportHubVisibilityChange(): void {
+  if (document.visibilityState === 'visible') {
+    flushViewportRepaintHub();
+  }
+}
+
+function armViewportHubDpr(): void {
+  if (!viewportRepaintHubActive || typeof window === 'undefined' || !window.matchMedia) return;
+  unsubViewportHubDpr?.();
+  unsubViewportHubDpr = null;
+  const dpr = window.devicePixelRatio || 1;
+  unsubViewportHubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+    flushViewportRepaintHub();
+    armViewportHubDpr();
+  });
+}
+
+function attachViewportRepaintHub(): void {
+  if (viewportRepaintHubActive || typeof window === 'undefined') return;
+  viewportRepaintHubActive = true;
+  document.addEventListener('visibilitychange', onViewportHubVisibilityChange);
+  window.addEventListener('pageshow', flushViewportRepaintHub);
+  window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, flushViewportRepaintHub);
+  armViewportHubDpr();
+}
+
+function detachViewportRepaintHub(): void {
+  if (!viewportRepaintHubActive || typeof window === 'undefined') return;
+  viewportRepaintHubActive = false;
+  document.removeEventListener('visibilitychange', onViewportHubVisibilityChange);
+  window.removeEventListener('pageshow', flushViewportRepaintHub);
+  window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, flushViewportRepaintHub);
+  unsubViewportHubDpr?.();
+  unsubViewportHubDpr = null;
+}
+
+/**
+ * Subscribe a card artwork canvas to the shared module-level viewport repaint
+ * hub (visibilitychange, pageshow, DESKTOP_DISPLAY_REPAIR_EVENT, and DPR
+ * resolution changes). Skips canvases inside hidden multi-table slots.
+ */
+export function subscribeViewportRepaint(canvas: HTMLCanvasElement, cb: () => void): () => void {
+  const entry: ViewportRepaintEntry = { canvas, repaint: cb };
+  viewportRepaintEntries.add(entry);
+  if (viewportRepaintEntries.size === 1) {
+    attachViewportRepaintHub();
+  }
+  return () => {
+    viewportRepaintEntries.delete(entry);
+    if (viewportRepaintEntries.size === 0) {
+      detachViewportRepaintHub();
+    }
+  };
+}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export type DeckStyle = '4color' | '2color';
+export type DeckStyle = '4color' | '2color' | 'colorblind';
 
 export interface Card {
   rank: '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'T' | 'J' | 'Q' | 'K' | 'A';
@@ -155,7 +238,8 @@ export function getCardImagePath(card: Card, deckStyle: DeckStyle = '4color'): s
   // path must attach `withPngFallback` (or equivalent) as the img onError
   // handler so environments without generated WebP degrade to the PNGs.
   const base = MEDIA_BASE;
-  return `${base}cards/${deckStyle}/${suitName}_${rankName}.webp`;
+  const assetDeck = deckStyle === 'colorblind' ? '4color' : deckStyle;
+  return `${base}cards/${assetDeck}/${suitName}_${rankName}.webp`;
 }
 
 /**
@@ -212,6 +296,32 @@ export const SUIT_COLOR: Record<string, string> = {
   spades: '#1e293b',
 };
 
+/**
+ * CVD-safe high-contrast suit palette for the Color-Blind Accessible Deck,
+ * paired with distinct geometric corner letter badges (S / H / D / C).
+ */
+export const COLORBLIND_SUIT_COLOR: Record<string, string> = {
+  s: '#0F172A',
+  h: '#DC2626',
+  d: '#1D4ED8',
+  c: '#0D9488',
+  spades: '#0F172A',
+  hearts: '#DC2626',
+  diamonds: '#1D4ED8',
+  clubs: '#0D9488',
+};
+
+export const COLORBLIND_SUIT_BADGE: Record<string, 'S' | 'H' | 'D' | 'C'> = {
+  s: 'S',
+  h: 'H',
+  d: 'D',
+  c: 'C',
+  spades: 'S',
+  hearts: 'H',
+  diamonds: 'D',
+  clubs: 'C',
+};
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -260,16 +370,45 @@ export function CardImage({
   useLayoutEffect(() => {
     const canvas = artworkRef.current;
     if (!canvas) return;
-    const paint = () => {
-      if (loading === 'eager' && imagePath !== null) drawDecodedCardImage(imagePath, canvas);
+    if (loading !== 'eager' || imagePath === null) {
+      delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
+      if (canvas.width !== 0) canvas.width = 0;
+      if (canvas.height !== 0) canvas.height = 0;
+      return;
+    }
+    let rafId = 0;
+    let pendingForceRedraw = false;
+    const paint = (forceRedraw = false) => {
+      drawDecodedCardImage(imagePath, canvas, forceRedraw);
     };
-    paint();
+    const schedulePaint = (forceRedraw = false) => {
+      if (forceRedraw) pendingForceRedraw = true;
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const force = pendingForceRedraw;
+        pendingForceRedraw = false;
+        paint(force);
+      });
+    };
+    const onResizePaint = () => schedulePaint(false);
+    const onForceRepaint = () => schedulePaint(true);
+    paint(false);
     // Table switches and responsive layouts change the actual card resolution.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(paint);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResizePaint);
     observer?.observe(canvas.parentElement ?? canvas);
+    const unsubViewportRepaint = subscribeViewportRepaint(canvas, onForceRepaint);
     return () => {
+      unsubViewportRepaint();
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       observer?.disconnect();
       delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
       canvas.width = 0;
       canvas.height = 0;
     };
@@ -277,7 +416,12 @@ export function CardImage({
   const sizeClass = SIZE_CLASSES[size];
   /* `null` means the card could not be read at all. See getCardImagePath:
      showing a guessed card here would be worse than showing nothing. */
-  const unreadable = imagePath === null;
+  const cbUnreadable =
+    effectiveDeckStyle === 'colorblind' &&
+    (!COLORBLIND_SUIT_COLOR[card.suit] ||
+      !COLORBLIND_SUIT_BADGE[card.suit] ||
+      !SUIT_CHAR[card.suit]);
+  const unreadable = imagePath === null || cbUnreadable;
 
   // UI-AUDIT #8: track the broken-image state in React (not via manual DOM
   // mutation) and reset it whenever the image path changes, so a slot that once
@@ -352,8 +496,51 @@ export function CardImage({
     );
   }
 
+  if (effectiveDeckStyle === 'colorblind') {
+    const suitName = SUIT_MAP[card.suit];
+    const rankName = RANK_MAP[card.rank];
+    const displayRank = rankName === '10' ? '10' : rankName.toUpperCase();
+    const suitColor = COLORBLIND_SUIT_COLOR[card.suit];
+    const suitBadge = COLORBLIND_SUIT_BADGE[card.suit];
+
+    return (
+      <div
+        className={`${classes} card-image--colorblind notranslate`}
+        translate="no"
+        data-face-deck={explicitFaceDeckId}
+        data-deck-style="colorblind"
+        data-suit={suitName}
+        role="img"
+        aria-label={cardWords(card)}
+        style={{ '--cb-suit-color': suitColor } as React.CSSProperties}
+      >
+        <div
+          className="card-image__cb-face"
+          aria-hidden="true"
+          style={{ color: suitColor, borderColor: suitColor }}
+        >
+          <div className="card-image__cb-top">
+            <span
+              className={`card-image__cb-rank${displayRank === '10' ? ' card-image__cb-rank--ten' : ''}`}
+            >
+              {displayRank}
+            </span>
+            <span
+              className={`card-image__cb-badge card-image__cb-badge--${suitBadge.toLowerCase()}`}
+              data-suit-badge={suitBadge}
+              style={{ backgroundColor: suitColor }}
+            >
+              {suitBadge}
+            </span>
+          </div>
+          <div className="card-image__cb-pip">{SUIT_CHAR[card.suit]}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={classes} data-face-deck={explicitFaceDeckId}>
+    <div className={`${classes} notranslate`} translate="no" data-face-deck={explicitFaceDeckId}>
       <img
         loading={loading}
         decoding={loading === 'eager' ? 'sync' : 'async'}
@@ -647,14 +834,26 @@ export function hasPurchasedCardBack(
  * U5.3 is that media may be served from an R2 bucket on another origin, and a
  * hardcoded `url()` cannot know that.
  */
+/**
+ * Versioned compact card-back directory. Bump when replacing compact artwork so
+ * 30-day HTTP `Cache-Control` (Caddyfile), Vercel CDN, and persistent SW
+ * `MEDIA_CACHE` immediately serve the updated crisp art on first paint.
+ */
+export const CARD_BACK_COMPACT_VERSION = 'compact-v2';
+
 export function cardBackImageUrl(style: string | undefined | null): string {
   return `${MEDIA_BASE}cards/backs/table/${normalizeCardBack(style)}.webp`;
+}
+
+/** High-DPI 160x240 compact card-back artwork URL for villain fans & mini cards. */
+export function cardBackCompactImageUrl(style: string | undefined | null): string {
+  return `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${normalizeCardBack(style)}.webp`;
 }
 
 export function CardBack({ style, size = 'md', className = '' }: CardBackProps) {
   const sizeClass = SIZE_CLASSES[size];
   const backStyle = normalizeCardBack(style);
-  const compact = `${MEDIA_BASE}cards/backs/table/compact/${backStyle}.webp`;
+  const compact = cardBackCompactImageUrl(backStyle);
   const classes = ['card-image', 'card-image--back', sizeClass, className]
     .filter(Boolean)
     .join(' ');
@@ -666,7 +865,12 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
      is what an <img alt> would have been, and this draws its face with a CSS
      background rather than an <img>. */
   return (
-    <div className={classes} role="img" aria-label={FACE_DOWN_WORDS}>
+    <div
+      className={`${classes} notranslate`}
+      translate="no"
+      role="img"
+      aria-label={FACE_DOWN_WORDS}
+    >
       <div
         className={`card-back card-back--${backStyle}`}
         style={

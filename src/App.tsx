@@ -8,13 +8,14 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
  * Root application with routing, auth guards, and global providers
  */
 
-import { Suspense, lazy, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Suspense, useState, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
 // LIGHTNING PHASE 8: lazy, so the Lightning component tree stays out of the
 // entry chunk every player downloads before first paint (entry-chunk gate).
-const LightningSessionSummaryHost = lazy(() =>
+const LightningSessionSummaryHost = lazyWithRetry(() =>
   import('./components/lightning/LightningSessionSummary').then((m) => ({
     default: m.LightningSessionSummaryHost,
   }))
@@ -28,16 +29,29 @@ import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
-import { OfflineQueueService } from './services/OfflineQueueService';
-import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
+const GlobalWaitlistListener = lazyWithRetry(
+  () => import('./components/common/GlobalWaitlistListener')
+);
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
+// renders nothing off staff paths and loads the prompt only on them.
+const StaffTwoFactorPromptGate = lazyWithRetry(
+  () => import('./components/security/StaffTwoFactorPromptGate')
+);
+// Its own chunk: the note dialog host and its store stay out of the entry
+// chunk every player downloads before first paint (entry-chunk-delta).
+const PlayerNoteDialogHost = lazyWithRetry(
+  () => import('./components/common/PlayerNoteDialogHost')
+);
+const ClubMessageEditorHost = lazyWithRetry(
+  () => import('./components/club/ClubMessageEditorHost')
+);
 const IncomingCallAlertHost = lazyWithRetry(
   () => import('./components/common/IncomingCallAlertHost')
 );
 import UnionSkinGuard from './components/common/UnionSkinGuard';
-import { ChallengeToastListener } from './components/notifications/ChallengeToastListener';
 import LastClubTracker from './components/common/LastClubTracker';
 import WaitlistBanner from './components/common/WaitlistBanner';
 
@@ -47,25 +61,36 @@ import { useInterfaceThemeHydration } from './hooks/useInterfaceThemeHydration';
 import { useShellUpdateGate } from './hooks/useShellUpdateGate';
 import { startShellTelemetry } from './services/ShellTelemetryService';
 
+import { ConsoleSkinProvider } from './components/console/consoleSkin';
 // Layouts
 import AppLayout from './components/layouts/AppLayout';
-import LegacyClubToolRedirect from './components/navigation/LegacyClubToolRedirect';
+const LegacyClubToolRedirect = lazyWithRetry(
+  () => import('./components/navigation/LegacyClubToolRedirect')
+);
 import { ToastProvider } from './components/common/Toast';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 import { PageErrorBoundary } from './components/common/PageErrorBoundary';
 import { LoadingState } from './components/common/EmptyState';
-import OfflineQueueBadge from './components/common/OfflineQueueBadge';
+const OfflineQueueBadge = lazyWithRetry(() => import('./components/common/OfflineQueueBadge'));
 import NavigationProgress from './components/common/NavigationProgress';
-import ConnectionStatusBar from './components/ConnectionStatusBar';
+const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionStatusBar'));
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
-import MilestoneToast from './components/common/MilestoneToast';
+const MaintenanceBreakDialogHost = lazyWithRetry(() =>
+  import('./components/tournament/maintenanceBreakDialog').then((m) => ({
+    default: m.MaintenanceBreakDialogHost,
+  }))
+);
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
-import { ProfileAccountSync } from './hooks/useProfileAccountSync';
+const ProfileAccountSync = lazyWithRetry(() =>
+  import('./hooks/useProfileAccountSync').then((m) => ({
+    default: m.ProfileAccountSync,
+  }))
+);
 import ClubBottomNav from './components/club/ClubBottomNav';
 import {
   shouldShowClubFooterForVisitor,
@@ -76,8 +101,8 @@ import { useInTabLobbyActive, useInTabLobbyClubId } from './components/club/inTa
 
 // Auth Guards
 import { AuthGuard, GuestGuard } from './components/auth/AuthGuard';
-import ClubMemberGuard from './components/auth/ClubMemberGuard';
-import GameCreationGuard from './components/auth/GameCreationGuard';
+const ClubMemberGuard = lazyWithRetry(() => import('./components/auth/ClubMemberGuard'));
+const GameCreationGuard = lazyWithRetry(() => import('./components/auth/GameCreationGuard'));
 import TOSGuard from './components/legal/TOSGuard';
 /* THE APP ONLY (store readiness, phase 3). Both load through a dynamic import
    behind the compile-time constant, so the web bundle carries neither the age
@@ -86,7 +111,6 @@ import TOSGuard from './components/legal/TOSGuard';
    shape: a wrapper here re-indents 1,500 lines and every text pin on them. */
 const AgeGate = lazyWithRetry(() => import('./components/legal/AgeGate'));
 const ConsentPrompt = lazyWithRetry(() => import('./components/legal/ConsentPrompt'));
-import { lazyWithRetry } from './utils/lazyWithRetry';
 
 // Push maintenance is intentionally delayed inside these components (four
 // seconds for the silent subscription refresh, twenty seconds for the first
@@ -98,6 +122,10 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 const MaintenanceClockSync = lazyWithRetry(
   () => import('./components/common/MaintenanceClockSync')
 );
+/* 2026-12-01: tells an open tab a newer build is served, and reloads it only
+   when no table, unsaved work or cashier step can be lost. Lazy: nothing in
+   it is needed for first paint. */
+const NewVersionBanner = lazyWithRetry(() => import('./components/common/NewVersionBanner'));
 const PushSubscriptionSync = lazyWithRetry(
   () => import('./components/notifications/PushSubscriptionSync')
 );
@@ -175,6 +203,7 @@ const SettlementPage = lazyWithRetry(() => import('./pages/SettlementPage'));
 const LeaderboardPage = lazyWithRetry(() => import('./pages/LeaderboardPage'));
 const HandHistoryPage = lazyWithRetry(() => import('./pages/HandHistoryPage'));
 const PlayerWalletPage = lazyWithRetry(() => import('./pages/PlayerWalletPage'));
+const BankrollChallengePage = lazyWithRetry(() => import('./pages/BankrollChallengePage'));
 const NotificationsPage = lazyWithRetry(() => import('./pages/NotificationsPage'));
 const MessengerDockHost = lazyWithRetry(() => import('./components/messenger/MessengerDockHost'));
 const NavigateToMessenger = lazyWithRetry(() => import('./pages/NavigateToMessenger'));
@@ -186,6 +215,8 @@ const CashierStatementsPage = lazyWithRetry(() => import('./pages/CashierStateme
 const SuperAgentDashboard = lazyWithRetry(() => import('./pages/SuperAgentDashboard'));
 const AchievementsPage = lazyWithRetry(() => import('./pages/AchievementsPage'));
 const ClubPlayersDoor = lazyWithRetry(() => import('./pages/ClubPlayersDoor'));
+const ClubRosterExportPage = lazyWithRetry(() => import('./pages/club/ClubRosterExportPage'));
+const ClubChangeHistoryPage = lazyWithRetry(() => import('./pages/club/ClubChangeHistoryPage'));
 const ClubMemberDoor = lazyWithRetry(() => import('./pages/ClubMemberDoor'));
 const PlayerStatisticsPage = lazyWithRetry(() => import('./pages/PlayerStatisticsPage'));
 const PromoVaultPage = lazyWithRetry(() => import('./pages/PromoVaultPage'));
@@ -325,6 +356,7 @@ const HealthCheckPage = lazyWithRetry(() => import('./pages/HealthCheckPage'));
 
 // Legal Pages
 const TermsOfServicePage = lazyWithRetry(() => import('./pages/legal/TermsOfServicePage'));
+const PromoChipRulesPage = lazyWithRetry(() => import('./pages/legal/PromoChipRulesPage'));
 const ClubPromotionRulesPage = lazyWithRetry(() => import('./pages/legal/PromotionsPage'));
 const FairGamingPage = lazyWithRetry(() => import('./pages/legal/FairGamingPage'));
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/legal/PrivacyPolicyPage'));
@@ -348,6 +380,11 @@ const DiamondStaffDeskPage = lazyWithRetry(() => import('./pages/admin/DiamondSt
    reveal's charge through the audited staff door. PlatformStaffGuard closes
    the route; fn_staff_correct_rabbit_hunt_charge checks staff again. */
 const RabbitHuntDeskPage = lazyWithRetry(() => import('./pages/admin/RabbitHuntDeskPage'));
+/* Smarter HUD Desk (2026-12-06, wave 3): platform staff run the HUD rollout (beta list, removals,
+   problem reports). PlatformStaffGuard closes the route; every database door checks staff again. */
+const HudStaffDeskPage = lazyWithRetry(() => import('./pages/admin/HudStaffDeskPage'));
+/* What Is The Smarter HUD (2026-12-06): the help page the HUD key and Player Stats open. */
+const SmarterHudHelpPage = lazyWithRetry(() => import('./pages/SmarterHudHelpPage'));
 
 // Loading fallback
 function LoadingSpinner() {
@@ -363,6 +400,18 @@ function LoadingSpinner() {
  */
 function TableRouteSurface() {
   return null;
+}
+
+/**
+ * The legacy `/clubs/:clubId/jackpot` page ("The Pools" / promo-slice breakdown)
+ * is removed from all public forward-facing routes (owner direction, 2026-12-23).
+ * Any direct link or bookmark redirects to the club lobby and opens the live
+ * Bad Beat Jackpot modal (current pool, previous winners, qualifying hands).
+ */
+function ClubJackpotModalRedirect() {
+  const { clubId } = useParams<{ clubId: string }>();
+  if (!clubId) return <Navigate to="/" replace />;
+  return <Navigate to={`/clubs/${clubId}?bbj=1`} replace />;
 }
 
 // Imported from centralized storage keys
@@ -400,6 +449,7 @@ function FullApp() {
   // deterministic customization harness supplies its own isolated identity.
   useInterfaceThemeHydration(location.pathname !== '/dev/customization');
   const inTabLobbyActive = useInTabLobbyActive();
+  const playing = !inTabLobbyActive && /^\/(table|multi)(?:\/|$)/.test(location.pathname);
   const inTabLobbyClubId = useInTabLobbyClubId();
   /* A signed-out visitor on a public page (landing, Help Center, legal) is
      not shown the authenticated footer; see shouldShowClubFooterForVisitor. */
@@ -420,6 +470,19 @@ function FullApp() {
   // service worker. An update must never reboot a page after it has appeared.
   useShellUpdateGate();
   useEffect(() => installPlayerSessionRevocationEvents(), []);
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./lib/transientSearchInputGuard')
+      .then((m) => {
+        if (!cancelled) dispose = m.installTransientSearchInputGuard();
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
   // Persist bounded freshness observations without disturbing an open page.
   useEffect(() => {
     startShellTelemetry();
@@ -442,9 +505,9 @@ function FullApp() {
     const goOnline = () => {
       setIsOffline(false);
       // Replay queued mutations on reconnect
-      OfflineQueueService.replayQueue().catch((err) =>
-        console.warn('[App] Offline queue replay error:', err)
-      );
+      import('./services/OfflineQueueService')
+        .then(({ OfflineQueueService }) => OfflineQueueService.replayQueue())
+        .catch((err) => console.warn('[App] Offline queue replay error:', err));
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
@@ -462,6 +525,26 @@ function FullApp() {
   // the 'smarter-poker-auth' localStorage key on the same domain.
   // IdentityDNA handles session loading via onAuthStateChange listener.
   // ═══════════════════════════════════════════════════════════════════════════
+
+  // ── Signup bonus: a recent player who qualified while the door could not
+  // pay is asked again when Club Arena opens (src/lib/signupBonusAsk.ts).
+  useEffect(() => {
+    const ask = () => {
+      void import('./lib/signupBonusAsk')
+        .then((m) => m.askSignupBonusOnce())
+        .catch((err) => console.warn('[App] signup bonus ask failed to load', err));
+    };
+    ask();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN') ask();
+      else if (event === 'SIGNED_OUT') {
+        void import('./lib/signupBonusAsk')
+          .then((m) => m.resetSignupBonusAskOnSignOut())
+          .catch(() => undefined);
+      }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   // ── Clean up realtime subscriptions on page unload ──
   // Prevents memory leaks and orphaned connections when user navigates away
@@ -609,8 +692,7 @@ function FullApp() {
 
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <ChallengeToastListener />
+      <ToastProvider playing={playing}>
         {/* Web push enrolment. Club Arena had no path to a push subscription at
           all until 2026-08-27: the prompt lived in the World Hub's _app.js,
           which this SPA never loads, so 2,432 seat offers in seven days were
@@ -633,7 +715,9 @@ function FullApp() {
           <MaintenanceClockSync />
         </Suspense>
         <HeaderAppearanceSync />
-        <ProfileAccountSync />
+        <Suspense fallback={null}>
+          <ProfileAccountSync />
+        </Suspense>
         {/* The signed-in player's presence heartbeat, mounted once: without it a
           person using only the arena read offline everywhere while a horse could
           read online (src/lib/presenceHeartbeat.ts). */}
@@ -650,12 +734,25 @@ function FullApp() {
         <UnionSkinGuard />
         <BusToastBridge />
         <ConfirmHost />
+        {/* 2026-12-02: the ONE note dialog a tapped post-it beside a name opens,
+          so no surface that prints a post-it carries modal plumbing of its own. */}
+        <Suspense fallback={null}>
+          <PlayerNoteDialogHost />
+        </Suspense>
+        {/* Dan 2026-12-06: the ONE Club Message editor. The row under the Player
+          Wallet Balance and the Club Message door in the menu both open it. */}
+        <Suspense fallback={null}>
+          <ClubMessageEditorHost />
+        </Suspense>
         {/* Dan 2026-08-25: the ONE tournament buy-in confirmation. Mounted here
           for the same reason ConfirmHost is - every register button in the app
           goes through useTournamentRegistration, which awaits this imperatively,
           and it must be reachable from the club lobby, the tournament page, XMTT
           and union games alike, not only from the tournament details route. */}
         <SignUpHost />
+        <Suspense fallback={null}>
+          <MaintenanceBreakDialogHost />
+        </Suspense>
         {/* Dan 2026-08-18: Session Complete now pops in the LOBBY, so its host
           lives outside <Routes> - it has to survive the navigate() off the
           table, and "the lobby" is HomePage OR ClubHomePage (which now serves
@@ -682,8 +779,12 @@ function FullApp() {
         <Suspense fallback={null}>
           <TournamentAutoSeat />
         </Suspense>
-        <MilestoneToast />
-        <ConnectionStatusBar />
+        <Suspense fallback={null}>
+          <ConnectionStatusBar />
+        </Suspense>
+        <Suspense fallback={null}>
+          <NewVersionBanner />
+        </Suspense>
         {/* Accessibility: Skip to main content link */}
         <a href="#main-content" className="skip-link">
           Skip To Main Content
@@ -708,14 +809,16 @@ function FullApp() {
               <ConsentPrompt />
             </Suspense>
           )}
-          <GlobalWaitlistListener />
+          <Suspense fallback={null}>
+            <GlobalWaitlistListener />
+          </Suspense>
           <Suspense fallback={null}>
             <MessageAlertsHost />
           </Suspense>
           <Suspense fallback={null}>
             <IncomingCallAlertHost />
           </Suspense>
-          <WaitlistBanner />
+          <WaitlistBanner playing={playing} />
           {/* Offline Banner — subtle amber bar, only for navigator.onLine === false.
               2026-09-04 (disconnect audit item 7): NOT over a table. Dan: "all
               disconnection, reconnecting messages should be on the table, not
@@ -730,7 +833,7 @@ function FullApp() {
               aria-live="polite"
               style={{
                 position: 'fixed',
-                top: 0,
+                top: 'var(--ca-notice-top, 16px)',
                 left: 0,
                 right: 0,
                 zIndex: 9999,
@@ -746,7 +849,9 @@ function FullApp() {
               Reconnecting - Your Actions Are Saved And Will Sync Automatically
             </div>
           )}
-          <OfflineQueueBadge />
+          <Suspense fallback={null}>
+            <OfflineQueueBadge />
+          </Suspense>
           <Suspense
             fallback={
               <>
@@ -878,7 +983,7 @@ function FullApp() {
               />
 
               {/* Protected routes with AppLayout shell — RouteErrorBoundary on each */}
-              <Route element={<AppLayout />}>
+              <Route element={<AppLayout staffReminder={<StaffTwoFactorPromptGate />} />}>
                 {/* RouteErrorBoundary wraps all AppLayout children */}
 
                 {/* ── /clubs IS THE OLD LOBBY. IT IS GONE. ──────────────────
@@ -1346,6 +1451,17 @@ function FullApp() {
                     </AuthGuard>
                   }
                 />
+                {/* The 25 To 1K Bankroll Challenge rules and progress (Dan
+                    2026-12-02). Open to everyone: the rules are public and the
+                    progress panel asks a signed-out visitor to sign in. */}
+                <Route
+                  path="bankroll-challenge"
+                  element={
+                    <PageErrorBoundary pageName="Bankroll Challenge">
+                      <BankrollChallengePage />
+                    </PageErrorBoundary>
+                  }
+                />
                 <Route
                   path="wallet"
                   element={
@@ -1628,6 +1744,30 @@ function FullApp() {
                     </AuthGuard>
                   }
                 />
+                <Route
+                  path="clubs/:clubId/roster-export"
+                  element={
+                    <AuthGuard>
+                      <ClubMemberGuard>
+                        <PageErrorBoundary pageName="Roster Export">
+                          <ClubRosterExportPage />
+                        </PageErrorBoundary>
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="clubs/:clubId/change-history"
+                  element={
+                    <AuthGuard>
+                      <ClubMemberGuard>
+                        <PageErrorBoundary pageName="Change History">
+                          <ClubChangeHistoryPage />
+                        </PageErrorBoundary>
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
                 {/* THE DIAMOND WHEEL (Dan 2026-09-07). A member spins diamonds for
                     chips, diamonds or nothing at 80 percent return; the wheel never
                     pays more than it takes in. Player route here, operator console
@@ -1818,10 +1958,20 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
+                        <ClubJackpotModalRedirect />
+                      </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="admin/clubs/:clubId/jackpot"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
                         <PageErrorBoundary pageName="Bad Beat Jackpot">
                           <BadBeatJackpotPage />
                         </PageErrorBoundary>
-                      </ClubMemberGuard>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
@@ -1936,7 +2086,7 @@ function FullApp() {
                 <Route
                   path="invite"
                   element={
-                    <AuthGuard>
+                    <AuthGuard publicFallback={<InviteSignupRedirect />}>
                       <PageErrorBoundary pageName="Invite">
                         <LegacyClubToolRedirect destination="invite" toolName="Club Invite" />
                       </PageErrorBoundary>
@@ -2411,17 +2561,17 @@ function FullApp() {
                 <Route
                   path="dev/club-ui"
                   element={
-                    clubButtonsPreviewEnabled ? (
-                      <PageErrorBoundary pageName="Club Wallet Preview">
-                        <ClubWalletPreviewPage />
-                      </PageErrorBoundary>
-                    ) : (
-                      <AuthGuard>
+                    <AuthGuard>
+                      {clubButtonsPreviewEnabled ? (
+                        <PageErrorBoundary pageName="Club Wallet Preview">
+                          <ClubWalletPreviewPage />
+                        </PageErrorBoundary>
+                      ) : (
                         <PageErrorBoundary pageName="ClubButtons UI Laboratory">
                           <ClubButtonsShowcasePage />
                         </PageErrorBoundary>
-                      </AuthGuard>
-                    )
+                      )}
+                    </AuthGuard>
                   }
                 />
                 <Route
@@ -2463,6 +2613,14 @@ function FullApp() {
                   element={
                     <PageErrorBoundary pageName="TermsOfService">
                       <TermsOfServicePage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="legal/promo-chips"
+                  element={
+                    <PageErrorBoundary pageName="Promo Chip Rules">
+                      <PromoChipRulesPage />
                     </PageErrorBoundary>
                   }
                 />
@@ -2527,6 +2685,28 @@ function FullApp() {
                   }
                 />
                 <Route
+                  path="hud-staff-desk"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
+                        <PageErrorBoundary pageName="Smarter HUD Desk">
+                          <HudStaffDeskPage />
+                        </PageErrorBoundary>
+                      </PlatformStaffGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="smarter-hud"
+                  element={
+                    <AuthGuard>
+                      <PageErrorBoundary pageName="What Is The Smarter HUD">
+                        <SmarterHudHelpPage />
+                      </PageErrorBoundary>
+                    </AuthGuard>
+                  }
+                />
+                <Route
                   path="diamond-staff-desk"
                   element={
                     <AuthGuard>
@@ -2554,9 +2734,11 @@ function FullApp() {
                   path="analytics"
                   element={
                     <AuthGuard>
-                      <PageErrorBoundary pageName="Analytics Dashboard">
-                        <AnalyticsDashboard />
-                      </PageErrorBoundary>
+                      <PlatformStaffGuard>
+                        <PageErrorBoundary pageName="Analytics Dashboard">
+                          <AnalyticsDashboard />
+                        </PageErrorBoundary>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
@@ -2612,10 +2794,18 @@ export default function App() {
     return <ClubFooterProbe />;
   }
 
+  /* #SMARTERDESIGN EVERYWHERE (Dan 2026-11-27): "THE SAME #SMARTERDESIGN
+     UPGRADE TO EVERY SINGLE PAGE, SUBPAGE, BUTTON AND EVERYTHING ELSE". One
+     provider at the root dresses every SpadeConsole in the app - lobby, club
+     home, profile, achievements, cashier, tournaments, settings, and the
+     root-mounted modals (welcome, terms, push prompt) - in the arena
+     workspace language. The table layer already provided it
+     (MultiTableSurface). The skin is its own few-line module
+     (consoleSkin.ts), recorded in scripts/ci/entry-chunk.d. */
   return (
-    <>
+    <ConsoleSkinProvider value="smarterdesign">
       <ClubBrandRedirect />
       <FullApp />
-    </>
+    </ConsoleSkinProvider>
   );
 }

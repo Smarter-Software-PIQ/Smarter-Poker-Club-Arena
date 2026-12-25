@@ -27,6 +27,8 @@ export interface ClubPendingCashouts {
   loaded: boolean;
   unavailable: boolean;
   reload: () => void;
+  /** Debounced and visibility-gated reload for realtime row-change bursts. */
+  scheduleReload: () => void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -44,6 +46,7 @@ export function useClubPendingCashoutsRead(
   const { user } = useAuthUser();
   const viewerId = user?.id ?? null;
   const scope = enabled && clubUuid && viewerId ? `${viewerId}:${clubUuid}` : null;
+  const scheduleReloadRef = useRef<(() => void) | null>(null);
   const [state, setState] = useState<{
     scope: string | null;
     requests: CashoutRequest[];
@@ -79,27 +82,65 @@ export function useClubPendingCashoutsRead(
     }
   }, [scope, clubUuid, viewerId]);
 
-  // Bus events (a request, cancellation or approval anywhere on this client)
-  // and window focus re-read; several in a burst collapse into one read.
+  // Bus events (a request, cancellation or approval in this club) and visible
+  // return re-read; hidden tabs defer until visible, and bursts collapse.
   useEffect(() => {
-    if (!scope) return;
-    void load();
+    if (!scope || !clubUuid) return;
+    let pendingWhileHidden = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (isHidden()) {
+      pendingWhileHidden = true;
+    } else {
+      void load();
+    }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
+      if (isHidden()) {
+        pendingWhileHidden = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void load(), 500);
+      timer = setTimeout(() => {
+        timer = null;
+        if (isHidden()) {
+          pendingWhileHidden = true;
+          return;
+        }
+        void load();
+      }, 500);
     };
-    const offBalance = masterBus.subscribe('BALANCE_UPDATED', soon);
-    const offMutation = masterBus.subscribe('DATA_MUTATED', soon);
+    const forThisClub = (event: { payload?: Record<string, unknown> } | null) => {
+      const eventClub =
+        typeof event?.payload?.clubId === 'string' ? event.payload.clubId : undefined;
+      if (eventClub && eventClub.toLowerCase() !== clubUuid.toLowerCase()) return;
+      soon();
+    };
+    const onVisibility = () => {
+      if (!isHidden() && pendingWhileHidden) {
+        pendingWhileHidden = false;
+        soon();
+      }
+    };
+    const offBalance = masterBus.subscribe('BALANCE_UPDATED', forThisClub);
+    const offMutation = masterBus.subscribe('DATA_MUTATED', forThisClub);
     window.addEventListener('focus', soon);
+    document.addEventListener('visibilitychange', onVisibility);
+    scheduleReloadRef.current = soon;
+    const gen = generation;
     return () => {
-      generation.current++;
+      gen.current++;
+      scheduleReloadRef.current = null;
       if (timer) clearTimeout(timer);
       offBalance?.();
       offMutation?.();
       window.removeEventListener('focus', soon);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [scope, load]);
+  }, [scope, clubUuid, load]);
 
   const requests = state.scope === scope && scope ? state.requests : EMPTY;
   const playerIds = useMemo<ReadonlySet<string>>(
@@ -113,6 +154,9 @@ export function useClubPendingCashoutsRead(
     loaded: state.scope === scope && scope !== null && state.loaded,
     unavailable: state.scope === scope && scope !== null && state.unavailable,
     reload: () => void load(),
+    scheduleReload: () => {
+      scheduleReloadRef.current?.();
+    },
   };
 }
 
@@ -125,13 +169,15 @@ export function useClubPendingCashouts(
   const read = useClubPendingCashoutsRead(clubUuid, enabled);
   const scope = enabled && clubUuid && user?.id ? `${user.id}:${clubUuid}` : null;
   // Requests made from other devices arrive through the club's cashout rows.
+  // Route through the debounced/visibility-gated scheduler so row bursts do not
+  // fire unthrottled fn_cashout_queue refetches (including in hidden tabs).
   useMasterBusChannel({
     channelName: scope ? `club-pending-cashouts:${scope}` : null,
     table: 'cashout_requests',
     filter: clubUuid ? `club_id=eq.${clubUuid}` : null,
     event: '*',
     enabled: !!scope,
-    onPayload: () => read.reload(),
+    onPayload: () => read.scheduleReload(),
   });
   return read;
 }

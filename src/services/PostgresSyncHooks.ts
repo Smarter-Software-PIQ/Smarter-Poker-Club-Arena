@@ -1,4 +1,5 @@
 import { subscribeRealtime } from '../lib/subscribeRealtime';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -41,6 +42,7 @@ const USER_TABLE_SETTING_COLUMNS = [
   'animation_speed',
   'color_theme',
   'four_color_deck',
+  'color_blind_deck',
   'show_pot_odds',
   'show_bet_size_presets',
   'auto_muck',
@@ -63,6 +65,80 @@ const THEME_SETTING_COLUMNS = [
   'cards_id',
 ] as const;
 
+/* What a club_members row is compared on. The balances decide BALANCE_UPDATED;
+   the rest decide CLUB_UPDATED, which every open club page reads as "your
+   access in this club may have changed". */
+const MEMBERSHIP_BALANCE_COLUMNS = ['chip_balance', 'promo_balance', 'locked_chips'] as const;
+const MEMBERSHIP_ACCESS_COLUMNS = [
+  'role',
+  'status',
+  'is_active',
+  'agent_id',
+  'parent_agent_id',
+  'membership_lifecycle_status',
+  'departed_at',
+  'nickname',
+  'display_name',
+  'credit_limit',
+  'credit_used',
+  'commission_rate',
+  'rakeback_rate',
+] as const;
+/** The authoritative read of the viewer's own rows, every column above. */
+const MEMBERSHIP_BASELINE_SELECT = [
+  'club_id',
+  ...MEMBERSHIP_BALANCE_COLUMNS,
+  ...MEMBERSHIP_ACCESS_COLUMNS,
+].join(',');
+/** A baseline read that has not answered by then is an unknown answer. */
+const MEMBERSHIP_BASELINE_TIMEOUT_MS = 10_000;
+
+interface MembershipSnapshot {
+  balances: string;
+  membership: string;
+}
+
+/* One spelling for one value, whichever door it came through. PostgREST and
+   the realtime feed do not agree on how a numeric or a timestamptz is written
+   ("1500" or 1500, "...+00:00" or "... +00"), and a comparison of the raw
+   values would read every reconnect as a changed membership: the exact false
+   alarm this baseline exists to stop. */
+function canonicalMembershipValue(value: unknown): unknown {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  const stamp = text.match(
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|z|[+-]\d{2}(?::?\d{2})?)?$/
+  );
+  if (stamp) {
+    let zone = stamp[3] ?? 'Z';
+    if (/^[+-]\d{2}$/.test(zone)) zone += ':00';
+    else if (/^[+-]\d{4}$/.test(zone)) zone = `${zone.slice(0, 3)}:${zone.slice(3)}`;
+    const at = Date.parse(`${stamp[1]}T${stamp[2]}${zone.toUpperCase()}`);
+    if (Number.isFinite(at)) return `@${at}`;
+  }
+  return value;
+}
+
+function membershipSnapshot(row: Record<string, unknown>): MembershipSnapshot {
+  const pick = (columns: readonly string[]) =>
+    JSON.stringify(columns.map((column) => canonicalMembershipValue(row[column])));
+  return {
+    balances: pick(MEMBERSHIP_BALANCE_COLUMNS),
+    membership: pick(MEMBERSHIP_ACCESS_COLUMNS),
+  };
+}
+
+/** A recipient-addressed club_identity_changed that is NOT a retirement. */
+function isClubPresentationEdit(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const detail = payload as Record<string, unknown>;
+  if (detail.lifecycle_status === 'retired' || detail.operation === 'retire') return false;
+  return detail.operation === 'insert' || detail.operation === 'update';
+}
+
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * POSTGRES SYNC HOOKS (Phase 7: Absolute Sync Perfection + Phase 11 Optimizations)
@@ -84,7 +160,22 @@ class PostgresSyncHooksService {
   private _userId: string | null = null; // FIX: Track current user for re-init detection
   private generation = 0;
   private admission: AbortController | null = null;
-  private lastSeenMemberships = new Map<string, { balances: string; membership: string }>();
+  /* WHAT THIS CLIENT LAST SAW OF EACH OF ITS OWN MEMBERSHIPS (2026-11-29).
+     It outlives a reconnect of the same account on purpose. It used to be
+     cleared on every SUBSCRIBED, and a rejoin happens on every tab return, so
+     the very next ordinary club_members write - a buy-in moving the balance -
+     was a "first sighting" and went out as CLUB_UPDATED: every open tab then
+     re-verified the club, wiped its cashier statement and re-read its
+     operations figures. Now a rejoin reads this account's own rows once and
+     reports only what differs from this baseline (reconcileMembershipBaseline).
+     It is forgotten when the account changes. */
+  private lastSeenMemberships = new Map<string, MembershipSnapshot>();
+  private membershipBaselineUserId: string | null = null;
+  /** True once an authoritative read of this account's rows has answered. */
+  private membershipBaselineComplete = false;
+  private membershipBaselineRead = 0;
+  /** Clubs a live event touched while the current baseline read was out. */
+  private membershipTouchedDuringRead: Set<string> | null = null;
 
   // Phase 11: Internal debounce timers to batch rapid-fire events
   /* What this client last saw for each mirrored row, keyed by primary key.
@@ -109,10 +200,18 @@ class PostgresSyncHooksService {
     if (this.cleanupWakeListeners || typeof window === 'undefined') return;
     const recoverIfNeeded = () => {
       if (!this.initialized || this._userId !== userId) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      )
+        return;
       const state = (this.channel as unknown as { state?: string } | null)?.state;
-      const isLive = state === 'joined' || state === 'joining';
-      if (!this.channel || !isLive || this.retryCount >= PostgresSyncHooksService.MAX_RETRIES) {
+      const retiredByFailure = Boolean(
+        (this.channel as unknown as { __retiredByRealtimeFailure?: boolean } | null)
+          ?.__retiredByRealtimeFailure
+      );
+      const isLive = (state === 'joined' || state === 'joining') && !retiredByFailure;
+      if (!this.channel || !isLive) {
         if (this.reconnectTimer) {
           clearTimeout(this.reconnectTimer);
           this.reconnectTimer = null;
@@ -134,12 +233,22 @@ class PostgresSyncHooksService {
     };
     window.addEventListener('online', recoverIfNeeded);
     window.addEventListener('focus', recoverIfNeeded);
+    window.addEventListener('pageshow', recoverIfNeeded);
+    window.addEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', recoverIfNeeded);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
     this.cleanupWakeListeners = () => {
       window.removeEventListener('online', recoverIfNeeded);
       window.removeEventListener('focus', recoverIfNeeded);
+      window.removeEventListener('pageshow', recoverIfNeeded);
+      window.removeEventListener(NATIVE_RESUME_EVENT, recoverIfNeeded);
+      conn?.removeEventListener?.('change', recoverIfNeeded);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }
@@ -176,8 +285,13 @@ class PostgresSyncHooksService {
     // FIX: Also track userId to detect user switches (e.g., logout → login as different user)
     if (this.initialized && this.channel && this._userId === userId) return;
 
-    // Clean up any prior stale channel before creating a new one (idempotent)
-    this.destroy();
+    // Clean up any prior stale channel before creating a new one (idempotent).
+    // A reconnect of the same account keeps its membership baseline.
+    this.teardown(this.membershipBaselineUserId === userId);
+    if (this.membershipBaselineUserId !== userId) {
+      this.forgetMembershipBaseline();
+      this.membershipBaselineUserId = userId;
+    }
 
     // FIX: Set initialized BEFORE any async work to prevent re-entrancy
     this.initialized = true;
@@ -348,6 +462,7 @@ class PostgresSyncHooksService {
           >;
           if (row?.user_id !== userId || typeof row.club_id !== 'string' || !row.club_id) return;
           const clubId = row.club_id;
+          this.membershipTouchedDuringRead?.add(clubId);
           if (payload.eventType === 'DELETE') {
             // DELETE is unfilterable. The actual PK is (club_id,user_id), so
             // only this account's deletion may invalidate its access/balance.
@@ -359,24 +474,7 @@ class PostgresSyncHooksService {
             });
             return;
           }
-          const next = {
-            balances: JSON.stringify([row.chip_balance, row.promo_balance, row.locked_chips]),
-            membership: JSON.stringify([
-              row.role,
-              row.status,
-              row.is_active,
-              row.agent_id,
-              row.parent_agent_id,
-              row.membership_lifecycle_status,
-              row.departed_at,
-              row.nickname,
-              row.display_name,
-              row.credit_limit,
-              row.credit_used,
-              row.commission_rate,
-              row.rakeback_rate,
-            ]),
-          };
+          const next = membershipSnapshot(row);
           const previous = this.lastSeenMemberships.get(clubId);
           this.lastSeenMemberships.set(clubId, next);
           if (!previous || previous.balances !== next.balances) {
@@ -385,6 +483,11 @@ class PostgresSyncHooksService {
               userId,
             });
           }
+          /* A membership change is reported when it is KNOWN: the row differs
+             from the one this client last saw, or the row is new (an INSERT,
+             or a row the account's last full read did not hold). A row never
+             compared only gets here before the first baseline read has
+             answered, and is then reported, as a change it may be. */
           if (!previous || previous.membership !== next.membership) {
             this.debouncedEmit(`membership_${clubId}`, 'CLUB_UPDATED', { clubId });
           }
@@ -407,6 +510,22 @@ class PostgresSyncHooksService {
           if (row.event_type === 'club_identity_changed') {
             const clubId = typeof row.club_id === 'string' ? row.club_id : undefined;
             if (!clubId) return;
+            /* WHAT THIS EVENT MEANS (read from supabase/migrations, 2026-11-29).
+               The database writes club_identity_changed two ways. An edit of a
+               club's tagline, lobby message or description (the clubs trigger,
+               fn_emit_management_content_event) is a SCOPE event with no
+               recipient, payload {operation: 'update'}: it never matches this
+               recipient filter, and useGameManagementRealtime turns it into
+               CLUB_UPDATED alone. Only a RETIREMENT addresses each member by
+               recipient (20261002152925, 20261031184340), payload
+               {operation: 'retire', lifecycle_status: 'retired'}, and that
+               one does end the membership. So a presentation edit, should one
+               ever be addressed here, is CLUB_UPDATED and nothing more; every
+               other recipient event keeps retiring the club from the page. */
+            if (isClubPresentationEdit(row.payload)) {
+              this.debouncedEmit(`membership_${clubId}`, 'CLUB_UPDATED', { clubId });
+              return;
+            }
             this.lastSeenMemberships.delete(clubId);
             masterBus.emit('CLUB_LEFT', { clubId });
             this.debouncedEmit(`membership_${clubId}`, 'CLUB_UPDATED', { clubId });
@@ -444,11 +563,9 @@ class PostgresSyncHooksService {
               clearTimeout(this.reconnectTimer);
               this.reconnectTimer = null;
             }
-            this.lastSeenMemberships.clear();
-            this.debouncedEmit('wallet_balance', 'BALANCE_UPDATED', {
-              source: 'postgres_sync_connected',
-              userId,
-            });
+            // Events may have been missed while the channel was down: compare
+            // this account's rows with what was last seen, never forget it.
+            void this.reconcileMembershipBaseline(userId, ownsSubscription, signal);
             console.info(`[PostgresSync] Realtime Hook Active for user ${userId}.`);
             masterBus.emit('REALTIME_CONNECTED', { channelName });
             this.retryCount = 0; // Reset on success
@@ -472,6 +589,7 @@ class PostgresSyncHooksService {
           case 'CLOSED':
             console.info(`[PostgresSync] Channel closed for user ${userId}.`);
             masterBus.emit('REALTIME_DISCONNECTED', { channelName, reason: 'Channel closed' });
+            this.scheduleReconnect(userId);
             break;
         }
       },
@@ -480,15 +598,16 @@ class PostgresSyncHooksService {
   }
 
   /**
-   * Phase 16: Exponential backoff reconnect.
-   * Tears down the dead channel and re-inits after a delay.
+   * Phase 16: Capped exponential backoff reconnect with jitter.
+   * Tears down the dead channel and re-inits after a bounded delay (up to 30s),
+   * never permanently dying because global_db_sync is not registered in MasterBus.
    */
   private scheduleReconnect(userId: string): void {
-    if (this.retryCount >= PostgresSyncHooksService.MAX_RETRIES) {
-      console.warn(
-        `[PostgresSync] Max retries (${PostgresSyncHooksService.MAX_RETRIES}) reached - ` +
-          `will rely on MasterBus health monitor or IdentityDNA token refresh for recovery.`
-      );
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      // attachWakeListeners resumes immediately when foregrounded or online.
       return;
     }
 
@@ -498,9 +617,7 @@ class PostgresSyncHooksService {
       ];
     this.retryCount++;
 
-    console.info(
-      `[PostgresSync] Reconnect attempt ${this.retryCount}/${PostgresSyncHooksService.MAX_RETRIES} in ${delay}ms`
-    );
+    console.info(`[PostgresSync] Reconnect attempt ${this.retryCount} in ${delay}ms`);
 
     // Clear any pending reconnect timer
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -520,14 +637,122 @@ class PostgresSyncHooksService {
     }, delay);
   }
 
+  /**
+   * Read this account's own club_members rows once and report only what
+   * differs from the retained baseline. A first sighting seeds the baseline
+   * (its balance is announced, because the client cannot tell whether it moved
+   * while the channel was joining); a known row is announced only when its
+   * balance or its membership fields changed; a known row that is gone is
+   * announced as a membership change so the club pages ask again. A read that
+   * fails or times out changes no baseline and announces only the balance
+   * catch-up, as every SUBSCRIBED used to.
+   */
+  private async reconcileMembershipBaseline(
+    userId: string,
+    ownsSubscription: () => boolean,
+    admission: AbortSignal
+  ): Promise<void> {
+    const read = ++this.membershipBaselineRead;
+    const touched = new Set<string>();
+    this.membershipTouchedDuringRead = touched;
+    const current = () =>
+      ownsSubscription() && read === this.membershipBaselineRead && !admission.aborted;
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), MEMBERSHIP_BASELINE_TIMEOUT_MS);
+    const stop = () => deadline.abort();
+    admission.addEventListener('abort', stop, { once: true });
+    let rows: Record<string, unknown>[] | null = null;
+    try {
+      const { data, error } = await supabase
+        .from('club_members')
+        .select(MEMBERSHIP_BASELINE_SELECT)
+        .eq('user_id', userId)
+        .abortSignal(deadline.signal);
+      if (!error && Array.isArray(data) && !deadline.signal.aborted) {
+        rows = data as unknown as Record<string, unknown>[];
+      }
+    } catch {
+      rows = null;
+    } finally {
+      clearTimeout(timer);
+      admission.removeEventListener('abort', stop);
+    }
+    if (!current()) return;
+    this.membershipTouchedDuringRead = null;
+
+    const announceBalance = () =>
+      this.debouncedEmit('wallet_balance', 'BALANCE_UPDATED', {
+        source: 'postgres_sync_connected',
+        userId,
+      });
+    if (!rows) {
+      announceBalance();
+      return;
+    }
+
+    let balanceMoved = false;
+    const present = new Set<string>();
+    for (const row of rows) {
+      const clubId = typeof row.club_id === 'string' ? row.club_id : '';
+      if (!clubId) continue;
+      present.add(clubId);
+      /* A live event for this club arrived while the read was out. It has
+         already been compared and announced, and it is at least as new as
+         what it saw; any later change brings its own event. */
+      if (touched.has(clubId)) continue;
+      const next = membershipSnapshot(row);
+      const previous = this.lastSeenMemberships.get(clubId);
+      this.lastSeenMemberships.set(clubId, next);
+      if (!previous || previous.balances !== next.balances) balanceMoved = true;
+      if (previous && previous.membership !== next.membership) {
+        this.debouncedEmit(`membership_${clubId}`, 'CLUB_UPDATED', { clubId });
+      }
+    }
+    for (const clubId of [...this.lastSeenMemberships.keys()]) {
+      if (present.has(clubId) || touched.has(clubId)) continue;
+      this.lastSeenMemberships.delete(clubId);
+      balanceMoved = true;
+      this.debouncedEmit(`membership_${clubId}`, 'CLUB_UPDATED', { clubId });
+    }
+    this.membershipBaselineComplete = true;
+    if (balanceMoved) announceBalance();
+  }
+
+  private forgetMembershipBaseline(): void {
+    this.lastSeenMemberships.clear();
+    this.membershipBaselineComplete = false;
+    this.membershipBaselineRead += 1;
+    this.membershipTouchedDuringRead = null;
+  }
+
+  /**
+   * Replace the channel for the same account, keeping what it last saw of its
+   * memberships (a token refresh, CLAUDE.md: the old channel was joined with
+   * the previous JWT). A different account starts from nothing, as init does.
+   */
+  reconnect(userId: string): void {
+    this.initialized = false;
+    this.init(userId);
+  }
+
+  /** Full shutdown: the account's baseline goes with it (sign-out, tests). */
   destroy() {
+    this.teardown(false);
+    this.forgetMembershipBaseline();
+    this.membershipBaselineUserId = null;
+  }
+
+  private teardown(keepMembershipBaseline: boolean) {
     this.generation++;
     if (this.cleanupWakeListeners) {
       this.cleanupWakeListeners();
     }
     this.admission?.abort();
     this.admission = null;
-    this.lastSeenMemberships.clear();
+    if (!keepMembershipBaseline) this.forgetMembershipBaseline();
+    // A read still out belongs to the channel being replaced.
+    this.membershipBaselineRead += 1;
+    this.membershipTouchedDuringRead = null;
     // Clear any pending reconnect timer
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);

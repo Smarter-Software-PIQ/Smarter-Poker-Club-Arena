@@ -87,6 +87,7 @@ function fake() {
   // setImmediate stays real so flush() lets promises settle WITHOUT any clock
   // time passing: a fold seen after flush() alone had no think time.
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
 }
@@ -316,6 +317,51 @@ describe('a Lightning horse that is already folding folds right away (the host)'
     expect(fired.lightning_horse_fast_fold).toBe(2);
     expect(fired.lightning_horse_fast_fold_considered).toBeUndefined();
     expect(fired.lightning_original_hand_bound).toBeGreaterThanOrEqual(2);
+  });
+
+  // 2026-12-22 (bugtrace25). Production: every Horse fold with no decision record since December 18 was a Lightning
+  // fast fold (hand 73a385bc: seat 1 folds 3 ms after the action before it, no record; a847bdd4: the flop fold has
+  // none and the same Horse's preflop call has two). The fold was pressed off the turn, so it was only queued; the
+  // record looked for "this player's latest action" before the fold was one.
+  it('a fold pressed off the turn keeps its record on its own action, written when the fold lands', async () => {
+    fake();
+    const random = () => 0.5;
+    // The button (it owes the whole big blind) thinks for four seconds and calls; the small blind (it owes half)
+    // is already folding and presses long before that, off its turn: its fold is queued until the button has acted.
+    const t = await scriptedHand(
+      4150,
+      (snap) => {
+        const owed = Number(snap.gameState.toCall);
+        if (!(owed > 0)) return 'check';
+        return owed >= Number(snap.gameState.bigBlind)
+          ? { action: 'call', thinkTime: 4_000 }
+          : 'fold';
+      },
+      { random }
+    );
+    const { sb, btn } = t.formed;
+    // Pressed, and not an action yet: the button is still thinking.
+    expect(await stepUntil(() => t.h.pendingFolds.has(sb), MAX + 100)).toBeGreaterThan(0);
+    expect(actionsBy(t, sb)).toEqual([]);
+    expect(actionsBy(t, btn)).toEqual([]);
+    const elapsed = await stepUntil(() => actionsBy(t, sb).length > 0, 8_000);
+    expect(elapsed).toBeGreaterThan(0);
+    const acts = t.h.actions as Array<{ userId?: string; action: string }>;
+    const records = t.h.horseDecisionRecords as Array<{
+      userId: string;
+      entry: { o: number; a: string };
+    }>;
+    const ordinal = acts.findIndex((a) => a.userId === sb && a.action === 'fold');
+    expect(ordinal).toBeGreaterThan(acts.findIndex((a) => a.userId === btn && a.action === 'call'));
+    // Exactly one record for the small blind, on its fold's own place in the hand's action list.
+    expect(records.filter((r) => r.userId === sb).map((r) => [r.entry.o, r.entry.a])).toEqual([
+      [ordinal, 'fold'],
+    ]);
+    // And the button's record is its own call, not displaced.
+    const btnOrdinal = acts.findIndex((a) => a.userId === btn && a.action === 'call');
+    expect(records.filter((r) => r.userId === btn).map((r) => [r.entry.o, r.entry.a])).toEqual([
+      [btnOrdinal, 'call'],
+    ]);
   });
 
   it('uses the same door a person uses: handlePlayerAction fast_fold with the hand context', async () => {

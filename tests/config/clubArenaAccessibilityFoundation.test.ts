@@ -46,6 +46,9 @@ describe('Club Arena accessibility foundation', () => {
     expect(source).toContain('ref={mainRef}');
     expect(source).toContain('tabIndex={-1}');
     expect(source).toContain('mainRef.current?.focus({ preventScroll: true })');
+    expect(source).toContain("focusRouteKey.startsWith('/legal/')");
+    expect(source).toContain("window.location.hash === '#' + target.id");
+    expect(source).toContain('mainRef.current?.contains(target)');
     expect(mainSource).toContain("import './styles/club-engine.css'");
     expect(engineStyles).toContain('.skip-link {');
     expect(engineStyles).toContain('transform: translateY(calc(-100% - 16px))');
@@ -140,8 +143,9 @@ describe('Club Arena accessibility foundation', () => {
     expect(source).not.toContain('onClick={() => navigate(`/unions/${union.id}`)}');
     expect(source).toContain('aria-label={`Open ${union.name} Union`}');
     expect(source).toContain('role="progressbar"');
-    expect(source).toContain('<LoadingState message="Opening Union Networks" />');
-    expect(source).toContain('<ErrorState message={loadError} onRetry={loadUnions} />');
+    // #SmarterDesign batch U1: the same states on the arena state screens.
+    expect(source).toContain('<ArenaLoadingState message="Opening Union Networks" />');
+    expect(source).toContain('<ArenaErrorState message={loadError} onRetry={loadUnions} />');
   });
 
   it('exposes contextual route families as a labelled current-page navigation rail', () => {
@@ -165,11 +169,13 @@ describe('Club Arena accessibility foundation', () => {
     const layoutSource = read('src/components/layouts/AppLayout.tsx');
 
     expect(pageSource).toContain('aria-labelledby={`ops-${group.id}`}');
-    expect(pageSource).toContain('<ul className={styles.toolGrid}>');
+    expect(pageSource).toContain(
+      '<ul className={`arena-ops-rows arena-ops-rows--single ${styles.toolGrid}`}>'
+    );
     expect(pageSource).toContain('aria-describedby={descriptionId}');
     expect(railBodySource).toContain('aria-label="Club Operations Sections"');
     expect(railBodySource).toContain("aria-current={isActive ? 'page' : undefined}");
-    expect(railSource).toContain("lazy(() => import('./ClubOperationsRailBody'))");
+    expect(railSource).toContain("lazyWithRetry(() => import('./ClubOperationsRailBody'))");
     expect(layoutSource).toContain(
       '{showGlobalHeader && !immersiveGame && <ClubOperationsRail />}'
     );

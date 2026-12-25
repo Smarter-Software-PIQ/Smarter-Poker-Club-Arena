@@ -1,0 +1,282 @@
+{
+  "schema": "horse-opponent-read-sources/v1",
+  "note": "Where every opponent read in HorseMind takes its record from (law: everyOpponentReadSaysWhereItsRecordComesFrom.law.test.ts; root cause: docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md). Keys are method:receiver.counter as the law enumerates them from source. shared = consults the entry-read floor windows under its option (or is that read's fallback); shared-persisted = the persisted floor-wide public profile; own-measured = stays on the deciding Horse's own view with a measured reason recorded in the root-cause doc; population / current-hand = not a player record. A read that is none of these must not be added: the law's frozen list of unmeasured reads may only shrink.",
+  "sharedHelpers": {
+    "vpipRateOf": "observerEntryReadsTheFloorRecordWindowed",
+    "probeTallyOf": "observerEntryReadsTheFloorRecordWindowed",
+    "foldVsAggressionRate": "observerEntryReadsTheFloorRecordWindowed",
+    "pfrRateOf": "preflopRaiseReadsTheFloorRecordWindowed"
+  },
+  "notAReadMethods": {
+    "observe": "learning: files a hand into the counters",
+    "observeHandComplete": "learning: files a completed hand's showdown counters",
+    "importStats": "persistence: loads rows into the entry",
+    "importScoped": "persistence: loads scoped rows",
+    "importDurableOpponentProfiles": "persistence: loads durable rows",
+    "readStats": "the accessor every read goes through (its own gate is SCOPE_MIN_HANDS)",
+    "snapshotDecisionReads": "copies the decision's state for the second look (floor windows included)",
+    "selfImageOf": "the deciding Horse's own image, not an opponent",
+    "floorPfrReadDiffersFor": "offline replay change marker",
+    "entryFloorReadDiffersFor": "offline replay change marker",
+    "getStats": "diagnostics accessor",
+    "getScopedStats": "diagnostics accessor",
+    "scopedFor": "learning: creates a scoped row",
+    "exportDirty": "persistence",
+    "exportDirtyScoped": "persistence"
+  },
+  "reads": {
+    "bandFor:omahaEnv.vpip": {
+      "source": "population",
+      "via": "exploitEnvelopeFor(",
+      "why": "the game's population envelope, not a player record"
+    },
+    "bandFor:omahaExact.hands": {
+      "source": "shared-persisted",
+      "via": "this.decisionExploitCounters(",
+      "why": "the decision's exploit counters from the persisted floor-wide public profile"
+    },
+    "bandFor:omahaExact.vpip": {
+      "source": "shared-persisted",
+      "via": "this.decisionExploitCounters(",
+      "why": "the decision's exploit counters from the persisted floor-wide public profile"
+    },
+    "bandFor:read.stats.threeBet": {
+      "source": "shared-persisted",
+      "via": "this.opponentRead(",
+      "why": "the opponent read of the persisted floor-wide public profile (every table, every worker)"
+    },
+    "bandFor:thin.hands": {
+      "source": "shared-persisted",
+      "option": "holdemThinViewBandReadsThePlatformRecord",
+      "via": "this.thinViewBandReadOf(",
+      "why": "the hands of the platform row of this game and format (the persisted floor-wide public profile) behind the band read of an own row under 8 hands; the two rates come through the shared opponent read"
+    },
+    "bandFor:s.hands": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED row gates (bandFor, isLagBully, legacyExploit hands)"
+    },
+    "blendDurableRead:exact.hands": {
+      "source": "shared-persisted",
+      "via": "exploitCounters",
+      "why": "the durable exploit row's hand count (persisted floor-wide profile)"
+    },
+    "fastCalldownRead:life.riverBetFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "fastCalldownRead:life.riverBetOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "fastCalldownRead:pooled.rvCalls": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "fastCalldownRead:pooled.rvOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "foldTo3BetOf:s.f3bFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to 3-bet"
+    },
+    "foldTo3BetOf:s.f3bOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to 3-bet"
+    },
+    "foldToCbetCountsOf:s.cbetFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to c-bet"
+    },
+    "foldToCbetCountsOf:s.cbetOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to c-bet"
+    },
+    "foldToCbetOf:s.cbetFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to c-bet"
+    },
+    "foldToCbetOf:s.cbetOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED fold to c-bet"
+    },
+    "foldVsAggressionRate:floor.facedAggr": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed"
+    },
+    "foldVsAggressionRate:floor.folds": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed"
+    },
+    "foldVsAggressionRate:floor.hands": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed"
+    },
+    "foldVsAggressionRateToday:rec.rFacedAggr": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed",
+      "fallbackOf": "foldVsAggressionRate",
+      "why": "today's read, reached only when the option is off or the floor holds no window for the player"
+    },
+    "foldVsAggressionRateToday:rec.rFolds": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed",
+      "fallbackOf": "foldVsAggressionRate",
+      "why": "today's read, reached only when the option is off or the floor holds no window for the player"
+    },
+    "foldVsAggressionRateToday:s.facedAggr": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed",
+      "fallbackOf": "foldVsAggressionRate",
+      "why": "today's read, reached only when the option is off or the floor holds no window for the player"
+    },
+    "foldVsAggressionRateToday:s.folds": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed",
+      "fallbackOf": "foldVsAggressionRate",
+      "why": "today's read, reached only when the option is off or the floor holds no window for the player"
+    },
+    "foldVsAggressionRateToday:s.hands": {
+      "source": "shared",
+      "option": "observerEntryReadsTheFloorRecordWindowed",
+      "fallbackOf": "foldVsAggressionRate",
+      "why": "today's read, reached only when the option is off or the floor holds no window for the player"
+    },
+    "isLagBully:read.stats.pfr": {
+      "source": "shared-persisted",
+      "via": "this.opponentRead(",
+      "why": "the opponent read of the persisted floor-wide public profile (every table, every worker)"
+    },
+    "isLagBully:read.stats.threeBet": {
+      "source": "shared-persisted",
+      "via": "this.opponentRead(",
+      "why": "the opponent read of the persisted floor-wide public profile (every table, every worker)"
+    },
+    "isLagBully:read.stats.vpip": {
+      "source": "shared-persisted",
+      "via": "this.opponentRead(",
+      "why": "the opponent read of the persisted floor-wide public profile (every table, every worker)"
+    },
+    "isLagBully:s.hands": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED row gates (bandFor, isLagBully, legacyExploit hands)"
+    },
+    "isLagBully:s.postAggr": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "isLagBully:s.postPassive": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "legacyExploit:c.postAggr": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "legacyExploit:c.postPassive": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "legacyExploit:inHand.aggr": {
+      "source": "current-hand",
+      "via": "currentHandWagers",
+      "why": "the wagers of the hand being decided (public history), taken out of the record; not a record read"
+    },
+    "legacyExploit:inHand.passive": {
+      "source": "current-hand",
+      "via": "currentHandWagers",
+      "why": "the wagers of the hand being decided (public history), taken out of the record; not a record read"
+    },
+    "legacyExploit:inHand.postAggr": {
+      "source": "current-hand",
+      "via": "currentHandWagers",
+      "why": "the wagers of the hand being decided (public history), taken out of the record; not a record read"
+    },
+    "legacyExploit:inHand.postPassive": {
+      "source": "current-hand",
+      "via": "currentHandWagers",
+      "why": "the wagers of the hand being decided (public history), taken out of the record; not a record read"
+    },
+    "legacyExploit:s.hands": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED row gates (bandFor, isLagBully, legacyExploit hands)"
+    },
+    "legacyExploit:s.postAggr": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "legacyExploit:s.postPassive": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED postflop aggression (legacyExploit, isLagBully)"
+    },
+    "limpReraiseOf:s.lrOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED limp-reraise"
+    },
+    "limpReraiseOf:s.lrRaises": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED limp-reraise"
+    },
+    "riverBetFoldRecordOf:s.riverBetFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "riverBetFoldRecordOf:s.riverBetOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "riverFoldRate:s.riverBetFolds": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "riverFoldRate:s.riverBetOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river fold and fast call-down"
+    },
+    "riverLastToActRead:s.riverLastToActBets": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river bet last to act"
+    },
+    "riverLastToActRead:s.riverLastToActOpps": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED river bet last to act"
+    },
+    "targetingOf:g.hands": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED pair reads (targetingOf)"
+    },
+    "targetingOf:g.threeBet": {
+      "source": "own-measured",
+      "measure": "docs/horse-root-causes.d/the-preflop-raise-read-ran-on-the-deciding-horses-own-view.md",
+      "result": "MEASURED pair reads (targetingOf)"
+    }
+  }
+}

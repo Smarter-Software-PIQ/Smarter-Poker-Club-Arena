@@ -86,7 +86,7 @@ function engineAndPlayers(verified = true) {
     ])
   );
   engine.currentHandWinners = [{ userId: 'b', amount: 20 }];
-  engine.currentHandStartedAt = Date.now() - 1000;
+  engine.currentHandStartedAt = Date.UTC(2026, 11, 11, 18, 0, 0) - 1000;
   engine.lifecycleCanMutate = () => true;
   engine.hasCurrentEngineLeaseAuthority = () => true;
   engine.getEngineLeaseAuthority = () => ({ verified, generation: 'generation', scope: 'cash' });

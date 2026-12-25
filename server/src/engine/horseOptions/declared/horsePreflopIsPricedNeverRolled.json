@@ -1,0 +1,92 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horsePreflopIsPricedNeverRolled",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO / Horse strategy lane lead-20 worker nocoin3 2026-12-13 (owner ruling: no Horse decision is decided by a random draw; stage 3 = preflop). PLO4/PLO5 cash, NLH cash and NLH tournaments, preflop; default off (read === true). Every preflop draw takes a priced replacement: open / 3-bet / 4-bet sizes and the PLO pot shade by range EV over the size function's own band (measured fold shares and realised net, each player once, cells over 30% refused; ties within 0.12 bb: the smallest tied size, never by the cards), the bluff / squeeze / trap / limp mixes and the PLO elite 3-bet by the EV of each branch on the Horse's cards against the measured range, the Nash chart's mixed cells by chip EV against the chart's own ranges, the V38 band by its price, no strength jitter, no VPIP-floor call of a raise. Implies no other determinism option (HorsePreflopPricedNeverRolled.ts).",
+    "since": "2026-12-13",
+    "receipts": [
+      {
+        "key": "horse_preflop_priced_never_rolled_size",
+        "consumer": "HorseLogic.decidePreflopV7Glue / HorsePreflop (horsePreflopIsPricedNeverRolled)",
+        "note": "a preflop size was the highest range EV of the size function's own band, not a draw (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_mix",
+        "consumer": "HorseLogic.decidePreflopV7Glue / HorsePreflop (horsePreflopIsPricedNeverRolled)",
+        "note": "a preflop mix (bluff, squeeze, trap, limp) was decided by the EV of its branches, not a roll (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_chart",
+        "consumer": "HorseLogic.decidePreflopV7Glue (horsePreflopIsPricedNeverRolled)",
+        "note": "a Nash chart mixed cell was decided by chip EV against the chart's own ranges, not a roll (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_band",
+        "consumer": "HorseLogic.decidePreflopV7Glue (horsePreflopIsPricedNeverRolled)",
+        "note": "the V38 call band called iff its price was met, not a coin (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_unjittered",
+        "consumer": "HorseLogic.decidePreflopV7Glue (horsePreflopIsPricedNeverRolled)",
+        "note": "the preflop strength carried no jitter (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_plo_three_bet",
+        "consumer": "HorseLogic.decidePreflopV7Glue / HorsePreflop (horsePreflopIsPricedNeverRolled)",
+        "note": "the PLO elite 3-bet mix was EV(3-bet) against EV(call) on the opener's measured range, not a share (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_vpip_floor",
+        "consumer": "HorseLogic.vpipFloorCallDown (horsePreflopIsPricedNeverRolled)",
+        "note": "the VPIP floor did not call a raise (owner ruling: limp or limp-fold only) (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_refused_draw",
+        "consumer": "HorseLogic.decidePreflopV7Glue / HorsePreflop (horsePreflopIsPricedNeverRolled)",
+        "note": "a draw reached the refusing sentinel (must never fire) (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_preflop_priced_never_rolled_decided",
+        "consumer": "HorseLogic.decide (horsePreflopIsPricedNeverRolled frame)",
+        "note": "a priced preflop site ran in the decision; it names the action decided (before: none, the option-off answer is a draw) (horsePreflopIsPricedNeverRolled)",
+        "since": "2026-12-13"
+      }
+    ]
+  },
+  "costLaw": "engine/aHorsePreflopIsPricedNeverRolledIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "actedReceipts": {
+    "prefixes": ["horse_preflop_priced_never_rolled_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_preflop_is_priced_never_rolled",
+      "variants": ["plo4", "plo5", "nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "horsePreflopIsPricedNeverRolled": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePreflopPricedNeverRolled.ts": "the default-off price of every preflop draw site (lead-20 nocoin3, 2026-12-13, horsePreflopIsPricedNeverRolled): sizes by range EV, mixes by branch EV, chart cells by chip EV",
+    "src/engine/HorsePreflopPricedNeverRolled.data.ts": "the measured preflop fold / raise shares and realised net of horsePreflopIsPricedNeverRolled (hands Nov 16 - Dec 14 03:28Z, each player once, cells over 30% refused)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_preflop_priced_never_rolled_decided"]
+  }
+}

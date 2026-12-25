@@ -30,6 +30,36 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
   GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 bash "$(git rev-parse --show-toplevel)/scripts/guard-bare-flip.sh"
 
+# ── A PUSH TO THE CLAIM STORE CARRIES NO CODE (2026-12-17) ──────────────────
+# scripts/agents/claim-branch.mjs records branch and feature claims as commits
+# on the `agent-claims` branch (docs/BRANCH-CLAIMS.md). Those commits hold only
+# README.md and claims/*.json, never a source file, so none of the code checks
+# below apply to them. This is not a way around them: a push qualifies only
+# when EVERY ref it updates is refs/heads/agent-claims and every pushed commit's
+# tree holds nothing but those files. Anything else falls through to the full
+# hook unchanged, with the ref list handed back on standard input.
+PRE_PUSH_REFS=$(cat)
+if [ -n "$PRE_PUSH_REFS" ] &&
+  ! printf '%s\n' "$PRE_PUSH_REFS" | awk '{print $3}' | grep -qvx 'refs/heads/agent-claims'; then
+  CLAIM_STORE_ONLY=1
+  while read -r _L CLAIM_SHA _R _RS; do
+    [ "$CLAIM_SHA" = "0000000000000000000000000000000000000000" ] && { CLAIM_STORE_ONLY=0; break; }
+    if git ls-tree -r --name-only "$CLAIM_SHA" | grep -qvE '^(README\.md|claims/[^/]+\.json)$'; then
+      CLAIM_STORE_ONLY=0
+      break
+    fi
+  done <<<"$PRE_PUSH_REFS"
+  if [ "$CLAIM_STORE_ONLY" = 1 ]; then
+    echo "[club-arena pre-push] claim store push (claims only): OK"
+    exit 0
+  fi
+fi
+if [ -n "$PRE_PUSH_REFS" ]; then
+  exec < <(printf '%s\n' "$PRE_PUSH_REFS")
+else
+  exec </dev/null
+fi
+
 # ── One working tree per agent (rule 1a) ────────────────────────────────────
 # Runs FIRST, for the same reason it runs first on pre-commit: if this push
 # should not be coming from this tree at all, none of the content checks below
@@ -402,6 +432,10 @@ fi
 # owned checkout read-only; never install into a shared symlink from a hook.
 # Missing dependencies refuse the affected check instead of deferring it to CI.
 CA_TREE_TOP="$(git rev-parse --show-toplevel)"
+# The type checks carry their own heap (2026-12-17): the server program outgrew Node's default heap, so a
+# push that touched server/ was refused by an out-of-memory abort on main itself. Sized from a measured peak.
+# shellcheck source=scripts/ci/pre-push-tsc-heap.sh
+. "$CA_TREE_TOP/scripts/ci/pre-push-tsc-heap.sh"
 # Direct policy verification and one actual-result receipt in this worktree's
 # private Git metadata. A failed check keeps its original failing exit status.
 POLICY_PRECHECK_STARTED=$(date +%s)
@@ -470,6 +504,10 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
     refs/heads/*)
       bash "$(git rev-parse --show-toplevel)/scripts/guard-merged-branch.sh" \
         "${REMOTE_REF#refs/heads/}" "$REMOTE" "$URL"
+      # Another session's live claim on this branch (docs/BRANCH-CLAIMS.md).
+      # Warns, never blocks; an unreadable store prints a note and moves on.
+      node "$CA_TREE_TOP/scripts/agents/claim-branch.mjs" check --warn-only \
+        --branch "${REMOTE_REF#refs/heads/}" --remote "$REMOTE" || true
       ;;
   esac
 
@@ -816,7 +854,7 @@ $FILES"
       FAIL=1
     elif [ -x "$TSC" ]; then
       echo "[club-arena pre-push] type-checking src/ ..."
-      if ! "$TSC" --noEmit; then
+      if ! NODE_OPTIONS="$(ca_tsc_node_options)" "$TSC" --noEmit; then
         echo ""
         echo "[club-arena pre-push] BLOCKED: src/ does not type-check."
         echo "                      Fix the errors above. CI's TypeScript Check"
@@ -1082,6 +1120,18 @@ if [ "$CASH_INPUT_CHANGED" = yes ]; then
   fi
 fi
 
+# FAST NEW-MIGRATION LAW INVARIANT CHECK (2026-12-02): catch banned dashes,
+# the install-budget cost shape CI's required vitest check refuses (2026-12-08,
+# migration-cost-shape.mjs) and referencing migration-corpus law tests in ~2s
+# BEFORE waiting in heavy-queue
+# (placed above CA_HEAVY_PATHS so prePushRunsOnlyRelatedTests selection slices stay pure).
+if [ -f "$CA_TREE_TOP/scripts/ci/check-new-migration-law-invariants.mjs" ]; then
+  if ! node "$CA_TREE_TOP/scripts/ci/check-new-migration-law-invariants.mjs"; then
+    echo "[club-arena pre-push] BLOCKED: new migration failed fast law-invariant gate."
+    exit 1
+  fi
+fi
+
 # LOCAL TEST SCOPE (Dan, 2026-11-19 12:54 Chicago). The owner order, verbatim:
 # "WHAT CAN WE DO TO CHANGE THE 7 LAYER VERIFICATIONS BEFORE EVERYTHING IS
 # PUSHED AND PUBLISHED?! THAT SEEMS HIGHLY EXCESSIVE AND CAN BE OPTIMIZED AND
@@ -1192,6 +1242,15 @@ ca_heavy_slot() {
   fi
   return 0
 }
+
+# Bound every Vitest execution in pre-push against fork deadlocks (2026-12-02).
+# Keeps the array empty in isolated unit-test slices where
+# scripts/ops/vitest-stall-guard.mjs is not present, while wrapping every real
+# pre-push Vitest run with bounded teardown/idle/overall stall protection.
+CA_VITEST_GUARD_CMD=()
+if [ -f "$CA_TREE_TOP/scripts/ops/vitest-stall-guard.mjs" ] && command -v node >/dev/null 2>&1; then
+  CA_VITEST_GUARD_CMD=(node "$CA_TREE_TOP/scripts/ops/vitest-stall-guard.mjs" --)
+fi
 
 # BEGIN TARGETED CLIENT PREFLIGHT
 # Select executable contracts for every changed path, including documents,
@@ -1369,7 +1428,7 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
     else
       if [ -n "$CHANGED_TESTS" ]; then
         echo "[club-arena pre-push] running changed tests and contracts that read changed files..."
-        if ! "$VITEST" run $CHANGED_TESTS; then
+        if ! ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$VITEST" run $CHANGED_TESTS; then
           echo "[club-arena pre-push] BLOCKED: an applicable local test failed. Repair the cause; never skip it."
           FAIL=1
         fi
@@ -1385,7 +1444,7 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
         done
         # An empty remainder is valid only after a nonempty direct pass.
         if [ -n "$CHANGED_TESTS" ]; then RELATED_TEST_ARGS+=(--passWithNoTests); fi
-        if ! "$VITEST" related --run $CHANGED_SRC "${RELATED_TEST_ARGS[@]}"; then
+        if ! ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$VITEST" related --run $CHANGED_SRC "${RELATED_TEST_ARGS[@]}"; then
           echo "[club-arena pre-push] BLOCKED: a related local test failed."
           FAIL=1
         fi
@@ -1393,7 +1452,7 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
     fi
     if [ -n "$NODE_TESTS" ]; then
       echo "[club-arena pre-push] running affected Node test contracts..."
-      if ! node --test --test-concurrency=4 $NODE_TESTS; then
+      if ! ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} node --test --test-concurrency=4 $NODE_TESTS; then
         echo "[club-arena pre-push] BLOCKED: an affected Node contract failed."
         FAIL=1
       fi
@@ -1401,6 +1460,25 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
   fi
 fi
 # END TARGETED CLIENT PREFLIGHT
+
+# PRODUCTION-ONLY SPECS (2026-12-17). Some browser specs run only after a
+# publish (post-deploy-e2e.yml), so a change that breaks what they assert is
+# first seen on production: #13267 (header portrait) and #13456 (Lightning
+# deal) both merged green on 2026-12-16/17. tests/e2e/production-spec-guards.json
+# names each spec's contracts, their sources and their pre-merge guards; run
+# the unit guards of every contract this push touches, and refuse a touched
+# contract that has none. Exit 3 (could not read the change set) is reported,
+# not a block: the law test holds the manifest in CI either way.
+if [ -n "$FILES" ] && [ -f "$CA_TREE_TOP/scripts/ci/production-spec-guards.mjs" ]; then
+  CA_PSG_STATUS=0
+  # shellcheck disable=SC2086
+  node "$CA_TREE_TOP/scripts/ci/production-spec-guards.mjs" --run --files $FILES || CA_PSG_STATUS=$?
+  case "$CA_PSG_STATUS" in
+    0) ;;
+    3) echo "[club-arena pre-push] production-spec guards could not tell (exit 3); CI still runs every guard." ;;
+    *) echo "[club-arena pre-push] BLOCKED: a production-only spec's contract is unguarded or its guard failed."; FAIL=1 ;;
+  esac
+fi
 
 # Compile the engine inputs before submission, using its own package root.
 if echo "$FILES" | grep -qE '^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$'; then
@@ -1410,7 +1488,7 @@ if echo "$FILES" | grep -qE '^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lo
     echo "[club-arena pre-push] BLOCKED: the required local server compiler is unavailable."
     echo "  remedy: (cd \"$CA_TREE_TOP/server\" && npm ci --ignore-scripts --no-audit --no-fund)"
     FAIL=1
-  elif ! (cd server && "$SERVER_TSC" --noEmit); then
+  elif ! (cd server && NODE_OPTIONS="$(ca_tsc_node_options)" "$SERVER_TSC" --noEmit); then
     echo "[club-arena pre-push] BLOCKED: the server does not type-check."
     FAIL=1
   fi
@@ -1434,6 +1512,19 @@ fi
 # Provisioning is necessary and it is not sufficient; this is the part that
 # enforces.
 SERVER_VITEST="$CA_TREE_TOP/server/node_modules/.bin/vitest"
+# A TIMING LAW IS MEASURED ALONE (2026-12-11). A server test file that measures
+# real time (a cost quotient, a time bar; server/src/testing/timingLaws.ts
+# derives the set) is run first, one file at a time in one worker, and the rest
+# of the same selection in parallel after it: scripts/ci/server-timing-laws-first.sh.
+# Six engine prequalification runs of 2026-12-10 and 2026-12-11 failed such a
+# law by at most 6% on commits that had not touched the measured code, because
+# its worker shared the runner with the other workers of its shard. The array
+# stays empty in the isolated slices the hook's own tests run, like the stall
+# guard's above, and the command then runs as it always did.
+CA_TIMING_LAWS_FIRST_CMD=()
+if [ -f "$CA_TREE_TOP/scripts/ci/server-timing-laws-first.sh" ] && [ -f "$CA_TREE_TOP/server/src/testing/timingLaws.ts" ]; then
+  CA_TIMING_LAWS_FIRST_CMD=(bash "$CA_TREE_TOP/scripts/ci/server-timing-laws-first.sh")
+fi
 if [ -f server/package.json ]; then
   SRV_TESTS=""
   SRV_SRC=""
@@ -1501,7 +1592,7 @@ if [ -f server/package.json ]; then
     FAIL=1
   elif [ -n "$SRV_TESTS" ]; then
     echo "[club-arena pre-push] running the server test files you changed..."
-    if ! ( cd server && "$SERVER_VITEST" run $SRV_TESTS ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_TESTS ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: a server test you changed is failing."
       echo "                      auto-deploy-hetzner.yml runs the server suite BEFORE"
@@ -1597,7 +1688,7 @@ if [ -f server/package.json ]; then
   fi
   if [ "$SERVER_DEPENDENCY_MODE" = local ] && [ -n "$SRV_CONTRACTS" ] && [ -x "$SERVER_VITEST" ]; then
     echo "[club-arena pre-push] running the source-contract laws your server changes touch..."
-    if ! ( cd server && "$SERVER_VITEST" run $SRV_CONTRACTS ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_CONTRACTS ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: a source-contract law over your server change failed."
       FAIL=1
@@ -1649,7 +1740,7 @@ if [ -f server/package.json ]; then
       SERVER_RELATED_ARGS+=(--exclude "$tested_file")
     done
     if [ -n "$SRV_TESTS$SRV_CONTRACTS" ]; then SERVER_RELATED_ARGS+=(--passWithNoTests); fi
-    if ! ( cd server && "$SERVER_VITEST" related --run $SRV_SRC "${SERVER_RELATED_ARGS[@]}" ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" related --run $SRV_SRC "${SERVER_RELATED_ARGS[@]}" ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: your engine change breaks a test that covers it."
       echo "                      If the test pins behaviour you deliberately replaced,"

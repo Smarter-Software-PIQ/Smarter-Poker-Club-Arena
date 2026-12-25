@@ -7,7 +7,7 @@
  * in the entry chunk that EVERY player downloads before first paint:
  *
  *   TournamentStartingTicker  mounts at the app root, outside <Routes>
- *   TableService              reached from App via TournamentRankingHost
+ *   TableService              reached from App via TournamentRankingHost (until 2026-12-23)
  *
  * Table Management shipped with a static import in each, and the measured
  * cost was +11kB gzipped on the initial load: a 1,482-line lobby view-model
@@ -29,17 +29,29 @@ const ROOT = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 describe('the eager app shell stays free of lazy-only code', () => {
-  it('initializes React lazy before module-level loaders in the Vite dev shell', () => {
-    // Vite's CommonJS interop emits React named imports as const bindings at
-    // their source position. ES module import hoisting does not protect a
-    // loader evaluated before those bindings, even when the production build works.
+  it('initializes lazyWithRetry before module-level loaders in the Vite dev shell', () => {
+    // Module-level lazy loaders in App.tsx must evaluate after their loader
+    // binding is imported so Vite dev mode cannot hit a TDZ ReferenceError
+    // before the helper (and its top-of-file React.lazy import) is initialized.
     const app = read('src/App.tsx');
-    const reactImport = app.match(/import\s*\{[^}]*\blazy\b[^}]*\}\s*from\s*['"]react['"]/);
-    expect(reactImport).not.toBeNull();
-    const loader = app.indexOf('const LightningSessionSummaryHost = lazy(');
+    const loaderImport = app.match(
+      /import\s*\{[^}]*\blazyWithRetry\b[^}]*\}\s*from\s*['"]\.\/utils\/lazyWithRetry['"]/
+    );
+    expect(loaderImport).not.toBeNull();
+    const loader = app.indexOf('const LightningSessionSummaryHost = lazyWithRetry(');
     expect(loader).toBeGreaterThan(-1);
-    expect(reactImport!.index).toBeLessThan(loader);
+    expect(loaderImport!.index).toBeLessThan(loader);
     expect(app).toContain("import('./components/lightning/LightningSessionSummary')");
+  });
+
+  it('measures web vitals in development only, so no player downloads the library', () => {
+    // Its one reader is the development console. A static import put it in every
+    // first download and left main on its size gate (2026-12-22, 321kB of 320kB).
+    const vitals = read('src/core/WebVitals.ts');
+    expect(vitals).not.toMatch(/^import\s+(?!type\b)[^;]*['"]web-vitals['"]/m);
+    const init = sliceBlockAfter(vitals, 'export function initWebVitals()');
+    expect(init.indexOf('if (!isDev) return;')).toBeGreaterThan(-1);
+    expect(init.indexOf('if (!isDev) return;')).toBeLessThan(init.indexOf("import('web-vitals')"));
   });
 
   it('the ranking host loads persisted format routing only inside Play Again', () => {
@@ -55,6 +67,19 @@ describe('the eager app shell stays free of lazy-only code', () => {
     expect(guarded).toContain('isTournamentEntryUnavailable(candidate,');
     expect(action).toContain('play_again_sibling_lookup_failed');
     expect(action).toContain('playAgainBusyRef.current = false');
+  });
+
+  it('nothing in the first load imports the table service statically', () => {
+    // The two paths that put the 27kB module there: the root-mounted ranking host (one use, in
+    // Play Again) and useTableStore, which MasterBus imports. Main was over its size gate again
+    // (2026-12-23, 321kB of 320kB).
+    const host = read('src/components/tournament/TournamentRankingHost.tsx');
+    const store = read('src/stores/useTableStore.ts');
+    for (const source of [host, store])
+      expect(source).not.toMatch(/^import\s+(?!type\b)[^;]*TableService['"]/m);
+    const action = sliceBlockAfter(host, 'const playAgain = useCallback');
+    expect(sliceBlockAfter(action, 'try')).toContain("await import('../../services/TableService')");
+    expect(store).toContain("await import('../services/TableService')");
   });
 
   it('keeps the complete Daily Challenges fallback graph behind its route', () => {

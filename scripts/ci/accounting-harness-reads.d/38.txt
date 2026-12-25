@@ -1,0 +1,10 @@
+scripts/ci/fixtures/backed-payout-scan/wallet-cover-native.py
+scripts/ci/fixtures/private-record-gateway-access-setup.sql
+scripts/ci/fixtures/reporting-shared-day-facts.sql
+scripts/qualification/fixtures/spin-history-retention/completed-start-authority.json
+supabase/migrations/20260917230925_cash_funding_retains_original_participant_custody.sql
+supabase/migrations/20261010090246_player_command_utc_daily_facts_advance_atomically.sql
+supabase/migrations/20261022103651_club_data_chicago_day_facts_and_writer.sql
+supabase/migrations/20261104020635_nov3_guarantee_preserves_cancelled_offer_history.sql
+tests/fixtures/accounting-agreement-history/bootstrap.sql
+tests/fixtures/weekly-close-scale/prelude.sql

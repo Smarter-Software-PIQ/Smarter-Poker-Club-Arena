@@ -47,6 +47,7 @@ import type {
 import { buildHorseDecisionKey } from './protocol.js';
 import {
   HorseDecisionWorkerRuntime,
+  liveGcProfile,
   liveThreadCpuMs,
   type HorseDecisionWorkerDependencies,
 } from './workerRuntime.js';
@@ -122,6 +123,8 @@ interface Run {
 
 /** On: every request is posted before the worker runs any (work is queued behind each decision). */
 const burst = { on: false };
+/** On: after the FAST answers, each request's second look (DECIDE_DEEP, deepEquity 2) is sent from its fast result. */
+const secondLooks = { on: false };
 
 async function run(
   requests: FastHorseDecisionRequest[],
@@ -203,6 +206,22 @@ async function run(
   const fasts = messages.filter((m): m is FastHorseDecisionResult => m.type === 'FAST_RESULT');
   if (fasts.length !== requests.length)
     throw new Error(`expected ${requests.length} FAST results: ${JSON.stringify(messages.at(-1))}`);
+  if (secondLooks.on) {
+    requests.forEach((request, i) =>
+      runtime.receive({
+        ...request,
+        type: 'DECIDE_DEEP',
+        requestId: request.requestId + 1000,
+        rngBefore: fasts[i]!.rngBefore,
+        deepEquity: 2,
+      } as never)
+    );
+    await runtime.drain();
+    if (messages.filter((m) => m.type === 'DEEP_RESULT').length !== requests.length)
+      throw new Error(
+        `expected ${requests.length} DEEP results: ${JSON.stringify(messages.at(-1))}`
+      );
+  }
   drainFires();
   return { fasts, calls, features, latency, staged, journaled, events, responseMs };
 }
@@ -247,13 +266,21 @@ import {
   OPTION_SHADOW_STAGE_SLOW_MS,
   OPTION_SHADOW_STAGE_SLOW_STRIKES,
   OPTION_SHADOW_STAGE_WINDOW,
+  optionShadowStageAllocatedBytes,
   optionShadowStageChargedMs,
   optionShadowStageCompanions,
+  optionShadowStageGcOnlySlow,
+  optionShadowStageMajorGcMs,
   OptionShadowStageGuard,
   optionShadowStageDirection,
   optionShadowStageGameOf,
   optionShadowStageInScope,
+  optionShadowStageIsLightning,
+  optionShadowStageOptionSkipKeys,
+  optionShadowStagePloDirectionKeys,
+  optionShadowStagePloSize,
   optionShadowStageWallOnlySlow,
+  OPTION_SHADOW_STAGE_MAX_ROWS,
   type OptionShadowStageTable,
 } from '../HorseOptionShadowStage.js';
 import { OPTION_SWITCH_REGISTRY } from '../HorseOptionSwitch.js';
@@ -315,16 +342,19 @@ describe('the stage table', () => {
       const entry = OPTION_SHADOW_STAGE[name]!;
       expect(/plo6|plo8/i.test(name), name).toBe(false);
       expect(entry.games.length, name).toBeGreaterThan(0);
-      if (name.startsWith('omaha')) {
-        // an Omaha option is staged in PLO4/PLO5 cash only, exactly as before 2026-11-24
-        for (const g of entry.games) expect([4, 5], name).toContain(g);
+      const allowed = name.startsWith('omaha')
+        ? name === 'omahaBombPotFacingBetIsPriced'
+          ? ['plo5_bomb_pot']
+          : [4, 5]
+        : name === 'opponentWagerFrequencyPricesTheCall'
+          ? [4, 5, 'nlh_cash', 'nlh_lightning']
+          : name.startsWith('horse') || name === 'preflopDecisionIsDeterministic'
+            ? [4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament']
+            : ['nlh_cash', 'nlh_lightning', 'nlh_tournament'];
+      for (const g of entry.games) expect(allowed as readonly unknown[], name).toContain(g);
+      if (name.startsWith('omaha'))
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
-      } else {
-        // HOLD'EM SHADOW (2026-11-24): any other option is staged in hold'em games only, with no companion
-        for (const g of entry.games)
-          expect(['nlh_cash', 'nlh_lightning', 'nlh_tournament'], name).toContain(g);
-        expect(entry.companions, name).toBeUndefined();
-      }
+      else expect(entry.companions, name).toBeUndefined();
       // a listed name is inert until the registry holds it; once it does, it must take on_shadow or shadow
       const reg = registered.get(name);
       if (reg) expect(reg.states.includes('on_shadow'), name).toBe(true);
@@ -631,11 +661,79 @@ describe('timing: a staged re-decision runs only after the answer has been sent'
       expect(r.calls).toHaveLength(4);
       expect(r.staged.map((x) => x.requestId)).toEqual([3]);
       expect(r.features.filter((k) => k === 'option_shadow_skipped_backlog_seen')).toHaveLength(2);
+      // BACKLOG PERSON SPLIT (2026-12-01): a person was dealt in, so both skips are person-present skips, shared and
+      // per option (before the fix every backlog skip was counted Horse-only: 0 here)
+      expect(
+        r.features.filter((k) => k === 'option_shadow_skipped_backlog_person_seen')
+      ).toHaveLength(2);
+      expect(
+        r.features.filter((k) => k === `option_shadow_${STAGED}_stage_skipped_backlog_person_seen`)
+      ).toHaveLength(2);
       const lastAnswer = r.events.lastIndexOf('send:FAST_RESULT');
       expect(r.events.lastIndexOf('decide')).toBeGreaterThan(lastAnswer);
       expect(r.events.slice(0, lastAnswer).filter((e) => e === 'decide')).toHaveLength(3);
     } finally {
       burst.on = false;
+    }
+  });
+
+  it('work queued behind a Horse-only decision: its backlog skips are not counted as person-present', async () => {
+    const requests = [1, 2, 3].map((i) => fastRequest(plo4With('horses'), i));
+    burst.on = true;
+    try {
+      const r = await run(requests, brain, { [STAGED]: 'shadow' }, stage());
+      expect(r.features.filter((k) => k === 'option_shadow_skipped_backlog_seen')).toHaveLength(2);
+      expect(
+        r.features.filter((k) => k === `option_shadow_${STAGED}_stage_skipped_backlog_seen`)
+      ).toHaveLength(2);
+      expect(r.features.filter((k) => k.includes('backlog_person'))).toHaveLength(0);
+    } finally {
+      burst.on = false;
+    }
+  });
+
+  it('a second look that answers differently from the fast answer the stage compared against is counted (telemetry only)', async () => {
+    // the fast look calls, the second look (deepEquity set) raises; the option flipped changes nothing
+    const deepRaises: Decide = (_p, _g, _s, _m, o = {}) => {
+      fastRandom();
+      fastRandom();
+      return { ...((o as { deepEquity?: number }).deepEquity ? RAISE : CALL) };
+    };
+    const sameBoth: Decide = (_p, _g, _s, _m) => {
+      fastRandom();
+      fastRandom();
+      return { ...CALL };
+    };
+    secondLooks.on = true;
+    try {
+      const moved = await run(
+        [fastRequest(plo4With('person'))],
+        deepRaises,
+        { [STAGED]: 'shadow' },
+        stage()
+      );
+      const key = `option_shadow_${STAGED}_second_look_moved_call_to_raise`;
+      expect(moved.features.filter((k) => k === `${key}_seen`)).toHaveLength(1);
+      expect(moved.features.filter((k) => k === `${key}_person_seen`)).toHaveLength(1);
+      // the acted answers are untouched: the fast one calls
+      expect(moved.fasts[0]!.decision.action).toBe('call');
+      const same = await run(
+        [fastRequest(plo4With('horses'))],
+        sameBoth,
+        { [STAGED]: 'shadow' },
+        stage()
+      );
+      expect(same.features.filter((k) => k.includes('_second_look_moved_'))).toHaveLength(0);
+      // an option that is not staged hands nothing over: no second-look count
+      const none = await run(
+        [fastRequest(plo4With('person'))],
+        deepRaises,
+        { [STAGED]: 'off' },
+        stage()
+      );
+      expect(none.features.filter((k) => k.includes('_second_look_moved_'))).toHaveLength(0);
+    } finally {
+      secondLooks.on = false;
     }
   });
 
@@ -786,17 +884,288 @@ describe("hold'em options in the stage (2026-11-24): NLH cash, Lightning and tou
     expect(shadowKeys(same.features).filter((k) => k.includes('_dir_'))).toEqual([]);
   });
 
-  it('a PLO staged re-decision counts no direction (its counters are those it counted before)', async () => {
+  it('a PLO staged re-decision counts its direction and its street x size cell (2026-11-27); a same answer none', async () => {
+    const request = fastRequest(plo4With('person'));
     const shadow = await run(
-      [fastRequest(plo4With('person'))],
+      [request],
       scripted(STAGED, true, CALL, RAISE),
       { [STAGED]: 'shadow' },
       stage()
     );
-    expect(shadowKeys(shadow.features).filter((k) => k.includes('_dir_'))).toEqual([]);
+    expect(
+      shadowKeys(shadow.features).filter((k) => k.includes('_dir_') || k.includes('_cell_'))
+    ).toEqual([
+      `option_shadow_${STAGED}_dir_call_to_raise_seen`,
+      `option_shadow_${STAGED}_dir_call_to_raise_person_seen`,
+      `option_shadow_${STAGED}_cell_preflop_any_call_to_raise_seen`,
+      `option_shadow_${STAGED}_cell_preflop_any_call_to_raise_person_seen`,
+    ]);
+    // a table decision is not a Lightning one: no fmt_l_ copy
+    expect(shadow.features.filter((k) => k.startsWith('fmt_l_option_shadow_'))).toEqual([]);
     expect(
       shadow.latency.filter(([s]) => s === 'option_shadow_stage_redecide_game_plo4')
     ).toHaveLength(1);
+    // PER-OPTION STAGE COUNTERS: its own time scope
+    expect(
+      shadow.latency.filter(([s]) => s === `option_shadow_stage_redecide_opt_${STAGED}`)
+    ).toHaveLength(1);
+    const same = await run(
+      [request],
+      scripted(STAGED, true, CALL, CALL),
+      { [STAGED]: 'shadow' },
+      stage()
+    );
+    expect(same.features).toContain(`option_shadow_${STAGED}_same_seen`);
+    expect(
+      shadowKeys(same.features).filter((k) => k.includes('_dir_') || k.includes('_cell_'))
+    ).toEqual([]);
+  });
+
+  it('a Lightning PLO staged re-decision counts every receipt counter again under fmt_l_ (2026-11-27)', async () => {
+    const s = plo4With('person');
+    (
+      s.gameState as unknown as { publicMemoryDomain?: Record<string, unknown> }
+    ).publicMemoryDomain = {
+      ...((s.gameState as unknown as { publicMemoryDomain?: Record<string, unknown> })
+        .publicMemoryDomain ?? {}),
+      speed: 'lightning',
+    };
+    const plain = await run([fastRequest(s)], scripted(STAGED, true, CALL, RAISE), null, stage());
+    const shadow = await run(
+      [fastRequest(s)],
+      scripted(STAGED, true, CALL, RAISE),
+      { [STAGED]: 'shadow' },
+      stage()
+    );
+    expect(comparable(shadow.fasts[0]!)).toBe(comparable(plain.fasts[0]!));
+    expect(shadow.features.filter((k) => k.startsWith('fmt_l_option_shadow_'))).toEqual([
+      `fmt_l_option_shadow_${STAGED}_changed_seen`,
+      `fmt_l_option_shadow_${STAGED}_changed_person_seen`,
+      `fmt_l_option_shadow_${STAGED}_dir_call_to_raise_seen`,
+      `fmt_l_option_shadow_${STAGED}_dir_call_to_raise_person_seen`,
+      `fmt_l_option_shadow_${STAGED}_cell_preflop_any_call_to_raise_seen`,
+      `fmt_l_option_shadow_${STAGED}_cell_preflop_any_call_to_raise_person_seen`,
+    ]);
+  });
+
+  it('the size cell a PLO decision faced: public actions, street bets and the pot only', () => {
+    const seat = (seatNo: number, bet: number) => ({ seat: seatNo, bet });
+    const gs = (
+      stage: string,
+      bets: Array<[number, number]>,
+      pot: number,
+      history: Array<{ stage: string; seat: number; action: string; amount: number }>
+    ) => ({ stage, pot, players: bets.map(([a, b]) => seat(a, b)), actionHistory: history });
+    const hero = seat(1, 0);
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'preflop',
+          [
+            [1, 0],
+            [2, 40],
+          ],
+          60,
+          []
+        )
+      )
+    ).toBe('any');
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 0],
+          ],
+          100,
+          []
+        )
+      )
+    ).toBe('unopened');
+    // pot 100 before a 30 bet: the pot now 130
+    const bet = (amount: number) => [{ stage: 'turn', seat: 2, action: 'bet', amount }];
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 30],
+          ],
+          130,
+          bet(30)
+        )
+      )
+    ).toBe('facing_lt40');
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 50],
+          ],
+          150,
+          bet(50)
+        )
+      )
+    ).toBe('facing_40to70');
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 70],
+          ],
+          170,
+          bet(70)
+        )
+      )
+    ).toBe('facing_70plus');
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 120],
+          ],
+          220,
+          bet(120)
+        )
+      )
+    ).toBe('facing_70plus');
+    expect(
+      optionShadowStagePloSize(
+        seat(1, 30),
+        gs(
+          'turn',
+          [
+            [1, 30],
+            [2, 120],
+          ],
+          250,
+          [
+            { stage: 'turn', seat: 1, action: 'bet', amount: 30 },
+            { stage: 'turn', seat: 2, action: 'raise', amount: 120 },
+          ]
+        )
+      )
+    ).toBe('facing_raise');
+    // the street's actions do not reproduce the bets on the table
+    expect(
+      optionShadowStagePloSize(
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 70],
+          ],
+          170,
+          bet(50)
+        )
+      )
+    ).toBe('facing_unread');
+    expect(optionShadowStagePloSize(null, null)).toBe('unopened');
+    expect(optionShadowStagePloSize(hero, { stage: 'river', players: 7 })).toBe('facing_unread');
+    const receipt = (changed: boolean) => ({
+      option: 'o',
+      changed,
+      personDealt: false,
+      street: 'turn',
+      actual: { action: 'fold' },
+      would: { action: 'call' },
+    });
+    expect(
+      optionShadowStagePloDirectionKeys(
+        receipt(true),
+        hero,
+        gs(
+          'turn',
+          [
+            [1, 0],
+            [2, 70],
+          ],
+          170,
+          bet(70)
+        )
+      )
+    ).toEqual([
+      'option_shadow_o_dir_fold_to_call_seen',
+      'option_shadow_o_cell_turn_facing_70plus_fold_to_call_seen',
+    ]);
+    expect(optionShadowStagePloDirectionKeys(receipt(false), hero, null)).toEqual([]);
+    expect(optionShadowStageIsLightning({ publicMemoryDomain: { speed: 'lightning' } })).toBe(true);
+    expect(
+      optionShadowStageIsLightning({
+        gameMode: 'tournament',
+        publicMemoryDomain: { speed: 'lightning' },
+      })
+    ).toBe(false);
+    expect(optionShadowStageIsLightning(null)).toBe(false);
+    expect(optionShadowStageOptionSkipKeys('o', 'backlog', true)).toEqual([
+      'option_shadow_o_stage_skipped_backlog_seen',
+      'option_shadow_o_stage_skipped_backlog_person_seen',
+    ]);
+  });
+
+  it('THREE rows in shadow (2026-11-27): each decision re-decides at most one, the acted decisions are those of no row, and every counter names its option', async () => {
+    const OPTS = [
+      STAGED,
+      'omahaReraisedPotCallIsPriced',
+      'omahaReraisedPotReraiseIsPriced',
+    ] as const;
+    expect(OPTS.length).toBe(OPTION_SHADOW_STAGE_MAX_ROWS);
+    const table: OptionShadowStageTable = Object.fromEntries(
+      OPTS.map((o) => [o, { games: [4, 5] }])
+    );
+    const anyOn: Decide = (_p, _g, _s, _m, o = {}) => {
+      fastRandom();
+      fastRandom();
+      return { ...(OPTS.some((x) => (o as Record<string, unknown>)[x] === true) ? RAISE : CALL) };
+    };
+    // 24 decisions with distinct decision keys (the pick hashes the key; the key reads the decision hour)
+    const requests = Array.from({ length: 24 }, (_, i) => {
+      const r = {
+        ...fastRequest(plo4With('person'), i + 1),
+        decisionTimeMs: DECISION_TIME_MS + i * 3_600_000,
+      };
+      return { ...r, decisionKey: buildHorseDecisionKey(r) } as FastHorseDecisionRequest;
+    });
+    expect(new Set(requests.map((r) => r.decisionKey)).size).toBe(requests.length);
+    const plain = await run(requests, anyOn, null, stage(table));
+    const states = Object.fromEntries(OPTS.map((o) => [o, 'shadow'])) as OptionSwitchStates;
+    const shadow = await run(requests, anyOn, states, stage(table));
+    expect(shadow.fasts.map(comparable)).toEqual(plain.fasts.map(comparable));
+    // one acted call per decision + at most one re-decision per decision
+    expect(shadow.calls.length).toBeGreaterThan(requests.length);
+    expect(shadow.calls.length).toBeLessThanOrEqual(2 * requests.length);
+    for (const c of shadow.calls)
+      expect(OPTS.filter((o) => c[o] === true).length).toBeLessThanOrEqual(1);
+    // the samples are spread over the options by decision key, and each receipt and time names its option
+    const picked = new Set(shadow.staged.map((x) => x.receipt.option));
+    expect(picked.size).toBeGreaterThan(1);
+    for (const o of picked) {
+      const n = shadow.staged.filter((x) => x.receipt.option === o).length;
+      expect(shadow.features.filter((k) => k === `option_shadow_${o}_changed_seen`)).toHaveLength(
+        n
+      );
+      expect(
+        shadow.latency.filter(([sc]) => sc === `option_shadow_stage_redecide_opt_${o}`)
+      ).toHaveLength(n);
+    }
+    expect(shadow.latency.filter(([sc]) => sc === 'option_shadow_stage_redecide')).toHaveLength(
+      shadow.staged.length
+    );
   });
 
   it('out of its games the option is not re-decided at all (the tournament option at a cash table, and back)', async () => {
@@ -1208,6 +1577,146 @@ describe('the breaker charges the time a re-decision ran: a pause it did not cau
     expect(r.staged.map((x) => x.receipt)).toEqual(plain.staged.map((x) => x.receipt));
     const none = await run(requests, brain, null, stage());
     expect(r.fasts.map(comparable)).toEqual(none.fasts.map(comparable));
+  });
+
+  // A SLOW RE-DECISION IS A GARBAGE-COLLECTION PAUSE (2026-12-02, PLO-OWNER lead-13 lane cost): the major collection
+  // inside a staged re-decision is not charged to the option; a re-decision that computes still trips as before
+  it('the charge less the major collection: never below 0, never above the run time; no reading = as before', () => {
+    expect(optionShadowStageChargedMs(107.96, 106.47, 80)).toBeCloseTo(26.47, 6);
+    expect(optionShadowStageChargedMs(74.17, 73.98, 0)).toBe(73.98);
+    expect(optionShadowStageChargedMs(40, 30, 90)).toBe(0);
+    for (const none of [undefined, null, Number.NaN, -3])
+      expect(optionShadowStageChargedMs(195.8, 20, none)).toBe(20);
+    expect(optionShadowStageChargedMs(Number.NaN, 5, 3)).toBeNaN();
+    expect(optionShadowStageGcOnlySlow(107.96, 106.47, 80)).toBe(true);
+    expect(optionShadowStageGcOnlySlow(107.96, 106.47, 10)).toBe(false);
+    expect(optionShadowStageGcOnlySlow(30, 30, 25)).toBe(false);
+    const g = new OptionShadowStageGuard();
+    expect(
+      g.note('a', OPTION_SHADOW_STAGE_HARD_MS + 40, OPTION_SHADOW_STAGE_HARD_MS + 39, 160)
+    ).toBe(false);
+    expect(g.note('a', OPTION_SHADOW_STAGE_HARD_MS + 40, OPTION_SHADOW_STAGE_HARD_MS + 39, 0)).toBe(
+      true
+    );
+  });
+
+  it('the profile readings: major phases only (scavenges stay charged); bytes = used delta + what collections freed', () => {
+    const st = (gcType: string, cost: number, before = 0, after = 0) => ({
+      gcType,
+      cost,
+      beforeGC: { heapStatistics: { usedHeapSize: before } },
+      afterGC: { heapStatistics: { usedHeapSize: after } },
+    });
+    const stats = [
+      st('Scavenge', 2000, 9e6, 6e6),
+      st('MarkSweepCompact', 70_000, 8e6, 3e6),
+      st('IncrementalMarking', 500),
+      st('ProcessWeakCallbacks', 100),
+    ];
+    expect(optionShadowStageMajorGcMs(stats)).toBeCloseTo(70.6, 6);
+    expect(optionShadowStageMajorGcMs([st('Scavenge', 9000)])).toBe(0);
+    expect(optionShadowStageMajorGcMs(null)).toBeNaN();
+    expect(optionShadowStageAllocatedBytes(5e6, 4e6, stats)).toBe(4e6 - 5e6 + 3e6 + 5e6);
+    expect(optionShadowStageAllocatedBytes(Number.NaN, 4e6, stats)).toBeNaN();
+    const live = liveGcProfile();
+    expect(live).not.toBeNull();
+    const junk: unknown[] = [];
+    for (let i = 0; i < 2e5; i++) junk.push({ i });
+    const read = live!.stop();
+    expect(junk.length).toBe(2e5);
+    expect(read.allocatedBytes).toBeGreaterThan(1e6);
+    expect(read.majorGcMs).toBeGreaterThanOrEqual(0);
+  });
+
+  /** A GC profile dependency that reports `majorGcMs` for every profiled span (a staged re-decision or acted decide). */
+  const gcOf = (majorGcMs: number) => () => ({ stop: () => ({ majorGcMs, allocatedBytes: 0 }) });
+
+  it('(d) through the worker: a re-decision slow only by a major collection does not trip and is counted; the acted rate is counted', async () => {
+    const requests = four();
+    const r = await run(
+      requests,
+      slowly(spin),
+      { [STAGED]: 'shadow' },
+      {
+        ...stage(),
+        threadCpuMs: liveThreadCpuMs,
+        gcProfile: gcOf(OPTION_SHADOW_STAGE_HARD_MS + 15),
+      }
+    );
+    expect(r.calls).toHaveLength(8);
+    expect(count(r, 'option_shadow_stage_self_disabled_seen')).toBe(0);
+    expect(count(r, 'option_shadow_stage_gc_only_slow_seen')).toBe(4);
+    expect(count(r, `option_shadow_${STAGED}_stage_gc_only_slow_seen`)).toBe(4);
+    expect(count(r, `option_shadow_${STAGED}_stage_major_gc_seen`)).toBe(4);
+    expect(count(r, `option_shadow_${STAGED}_stage_gc_profiled_seen`)).toBe(4);
+    expect(count(r, `option_shadow_${STAGED}_stage_slow_seen`)).toBe(0);
+    expect(count(r, 'decide_gc_profiled_seen')).toBe(4);
+    expect(count(r, 'decide_major_gc_seen')).toBe(4);
+    // the raw time stays recorded under the option
+    for (const [, ms] of r.latency.filter(
+      ([k]) => k === `option_shadow_stage_redecide_opt_${STAGED}`
+    ))
+      expect(ms).toBeGreaterThan(OPTION_SHADOW_STAGE_HARD_MS);
+    expect(r.latency.filter(([k]) => k === 'option_shadow_stage_redecide_major_gc')).toHaveLength(
+      4
+    );
+    const none = await run(requests, slowly(spin), null, stage());
+    expect(r.fasts.map(comparable)).toEqual(none.fasts.map(comparable));
+  });
+
+  it('(e) through the worker: with no major collection in it, a re-decision that computes trips exactly as before', async () => {
+    const requests = four();
+    const r = await run(
+      requests,
+      slowly(spin),
+      { [STAGED]: 'shadow' },
+      { ...stage(), threadCpuMs: liveThreadCpuMs, gcProfile: gcOf(0) }
+    );
+    const before = await run(
+      requests,
+      slowly(spin),
+      { [STAGED]: 'shadow' },
+      { ...stage(), threadCpuMs: liveThreadCpuMs }
+    );
+    for (const x of [r, before]) {
+      expect(x.calls).toHaveLength(5);
+      expect(count(x, 'option_shadow_stage_self_disabled_seen')).toBe(1);
+      expect(count(x, 'option_shadow_stage_gc_only_slow_seen')).toBe(0);
+    }
+    expect(count(r, 'decide_major_gc_seen')).toBe(0);
+    expect(r.fasts.map(comparable)).toEqual(before.fasts.map(comparable));
+  });
+
+  it('(f) an unreadable or throwing profile changes nothing: the charge and counters are those of no profile', async () => {
+    const requests = four();
+    const plain = await run(
+      requests,
+      slowly(spin),
+      { [STAGED]: 'shadow' },
+      { ...stage(), threadCpuMs: liveThreadCpuMs }
+    );
+    for (const gcProfile of [
+      () => null,
+      gcOf(Number.NaN),
+      () => {
+        throw new Error('no profiler');
+      },
+      () => ({
+        stop: () => {
+          throw new Error('stop failed');
+        },
+      }),
+    ]) {
+      const r = await run(
+        requests,
+        slowly(spin),
+        { [STAGED]: 'shadow' },
+        { ...stage(), threadCpuMs: liveThreadCpuMs, gcProfile }
+      );
+      expect(count(r, 'option_shadow_stage_self_disabled_seen')).toBe(1);
+      expect(count(r, 'decide_gc_profiled_seen')).toBe(0);
+      expect(r.fasts.map(comparable)).toEqual(plain.fasts.map(comparable));
+    }
   });
 });
 

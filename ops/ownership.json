@@ -2,11 +2,66 @@
   "$comment": [
     "CODE-AREA OWNERSHIP MAP (Dan, 2026-11-19 17:26 Chicago). Read by scripts/ci/ownership-check.mjs on every pull request (.github/workflows/ownership-map.yml).",
     "Why: on 2026-11-19 three agents rewrote the same database function (fn_ca_alarm_drill) in three open pull requests and each merge overwrote the last.",
-    "A pull request names its lane with a line 'Lane: <lane-id>' in its description. The check comments and warns when a pull request touches a path or database function owned by another lane, or a database function another OPEN pull request also defines. It fails only when a pull request touches a locked area without declaring that area's lane.",
+    "A pull request names its lane with a line 'Lane: <lane-id>' in its description. The check comments and warns when a pull request touches a path or database function owned by another lane, or a database function another OPEN pull request also defines. It fails when a pull request touches a locked area without declaring that area's lane, and when an earlier open pull request already replaces the same database function or holds a claim on the same area (see claims).",
     "Areas are matched in order: the first area whose pattern matches owns the path or function. Path patterns: '**' crosses directories, '*' stays inside one. Function patterns: '*' matches any run of characters. Names are compared without schema and in lower case.",
     "Seeded from AGENTS.md (engine release custody), CLAUDE.md sections 1, 2 and 13, docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md (sections 1a to 1d), docs/ENGINE-RELEASE-RUNBOOK.md and PUBLISHING.md. Add a lane or an area here in the same pull request that creates new owned code."
   ],
   "version": 1,
+  "claims": {
+    "$comment": [
+      "AREA CLAIMS (2026-12-24). A pull request holds an area with a line 'Claim: money' (or terms, registration; several separated by commas) in its description. While it is open, a later pull request that changes the same area fails the Ownership map check and names the holder. A shared database function needs no claim line: replacing it in a migration is the claim, and the later of two open pull requests replacing the same function fails.",
+      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks."
+    ],
+    "money": {
+      "why": "Two changes to how chips, wallets, rake or settlements move cannot be reviewed apart from each other.",
+      "paths": [
+        "supabase/accounting/**",
+        "src/services/Cashier*.ts",
+        "src/services/WalletService.ts",
+        "src/services/AgentWalletIntent.ts"
+      ],
+      "functions": [
+        "fn_accounting_*",
+        "fn_settle_*",
+        "fn_ca_ledger_*",
+        "fn_ca_escrow_*",
+        "fn_ca_mint_*",
+        "fn_agent_wallet_*",
+        "fn_promo_wallet_*",
+        "fn_wallet_*",
+        "fn_cashier_*",
+        "fn_union_*wallet*",
+        "fn_*credit_wallet*",
+        "fn_credit_player_wallet*",
+        "fn_transfer_chips",
+        "fn_purchase_chips",
+        "fn_mint_*chips*",
+        "fn_ca_rake_*"
+      ]
+    },
+    "terms": {
+      "why": "The revision the client sends and the revision the database accepts must change together, or nobody can enter Club Arena (2026-12-23 and 2026-12-24).",
+      "paths": [
+        "src/components/legal/legalDates.ts",
+        "src/components/legal/TOSAcceptanceModal.tsx",
+        "src/components/legal/TOSGuard.tsx",
+        "src/pages/legal/**"
+      ],
+      "functions": ["fn_ca_accept_terms_revision", "fn_*accept_tos*"]
+    },
+    "registration": {
+      "why": "Entry, late entry, tickets and refunds share one set of functions, and a half-merged pair takes a buy-in without giving a seat.",
+      "paths": ["src/components/tournament/details/entryTerms.ts"],
+      "functions": [
+        "fn_*register_for_tournament*",
+        "fn_*unregister*tournament*",
+        "fn_tournament_atomic_register",
+        "fn_seat_late_registrant*",
+        "fn_tournament_late_registration_open",
+        "fn_take_seat_and_buy_in"
+      ]
+    }
+  },
   "lanes": {
     "release-custody": {
       "description": "Engine release controls: staging, certification, cutover transaction, seal, rollback, Backup engine and the owner windows. One custodian at a time (AGENTS.md).",
@@ -15,6 +70,14 @@
         "docs/ENGINE-RELEASE-RUNBOOK.md",
         "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"
       ]
+    },
+    "commander-floor": {
+      "description": "Club Commander dealer rotation, cash break and close, and must-move transactional operations.",
+      "sources": ["PUBLISHING.md"]
+    },
+    "commander-membership": {
+      "description": "Club Commander paid membership access and earned venue play rewards.",
+      "sources": ["PUBLISHING.md"]
     },
     "migration-install": {
       "description": "How merged migrations reach production: Apply Merged Migration, its dispatcher and the applied-migration ledger.",
@@ -64,12 +127,91 @@
       "description": "The poker engine on the Hetzner host: table engines, dealing, settlement, GameServer.",
       "sources": ["CLAUDE.md", "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"]
     },
+    "message-notifications": {
+      "description": "Ordinary messenger send transactions, durable notification intent, receipt-bound push claims and their regression proof.",
+      "sources": ["docs/changelog/2026-12-10-message-notification-intent.md"]
+    },
     "club-arena-client": {
       "description": "The Club Arena web client.",
       "sources": ["CLAUDE.md"]
+    },
+    "signup-notifications": {
+      "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
+      "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
+    },
+    "account-security": {
+      "description": "Player account protection: new-device sign-in notices, the sign-in device record, Sign Out Everywhere and its audit.",
+      "sources": ["docs/checkpoints/2026-12-11-player-protection.md"]
+    },
+    "database-and-hosts": {
+      "description": "Database and host health: database waits, replication, connection and RPC errors, deadlocks, IOPS and disk, host capacity and heartbeats. Owns the alerts of the Reliability Controller classes database and host_capacity.",
+      "sources": ["docs/reliability-controller/CLASS-CATALOG.md"]
+    }
+  },
+  "alertOwners": {
+    "$comment": [
+      "ONE OWNER PER ALERT (2026-12-17). On 2026-12-16 two agent chats built the same fix for the hand-gap alert (#13500 merged, #13507 thrown away, declaring a lane this map does not have), because no alert named an owning lane.",
+      "Every alert has exactly one Reliability Controller incident class: smarter_private.reliability_classify(source, alertname, severity, resolved) picks the first matching row of smarter_private.reliability_alert_classes by priority, and the incident row carries it as reliability_incidents.incident_class. Each class names exactly one lane here, so every alert has exactly one owning lane.",
+      "Look it up: read the incident's incident_class (or run reliability_classify read-only), then byIncidentClass below. Only that lane's agents fix the alert; any other lane reports what it found to that lane. A pull request that fixes an alert says so with 'Alert: <alertname>' and 'Incident class: <class>' lines in its description; the Ownership map check warns when the declared lane is not the alert's owner or another open pull request names the same alert.",
+      "tests/every-alert-has-one-owning-lane.law.test.ts fails when a class that any migration writes, or any alert the repo emits resolves to, has no lane here, names a lane this map does not define, or is listed twice. This is agent routing only: who gets paged is unchanged."
+    ],
+    "byIncidentClass": {
+      "client_health": "club-arena-client",
+      "cluster": "lightning",
+      "database": "database-and-hosts",
+      "development_notification": "reliability-controller",
+      "engine_crash": "table-engine",
+      "horse_decision_delivery": "horse-brain",
+      "horse_exposure_analysis": "horse-brain",
+      "horse_fleet_throughput": "horse-brain",
+      "horse_policy_domain": "horse-brain",
+      "host_capacity": "database-and-hosts",
+      "money_integrity": "money-and-accounting",
+      "monitoring_self": "alarms-and-watches",
+      "product_health": "daily-digest",
+      "release": "release-custody",
+      "reliability_drill": "alarms-and-watches",
+      "security_access": "account-security",
+      "spin_lifecycle": "tournaments",
+      "stats": "table-engine",
+      "table_liveness": "table-engine",
+      "tournament_lifecycle": "tournaments",
+      "unclassified": "reliability-controller"
     }
   },
   "areas": [
+    {
+      "lane": "account-security",
+      "paths": [
+        "supabase/migrations/*_a_player_is_told_when_a_new_device_signs_in_and_can_sign_out.sql",
+        "tests/sql/player-protection-2026-12-11/**",
+        "tests/a-sign-in-device-record-stays-off-the-browser.law.test.ts",
+        "docs/laws.d/a-sign-in-device-record-stays-off-the-browser.md",
+        "docs/checkpoints/2026-12-11-player-protection.md"
+      ],
+      "functions": ["fn_account_sign_in_device*", "fn_account_sign_out_everywhere*"]
+    },
+    {
+      "lane": "signup-notifications",
+      "paths": [
+        "supabase/migrations/*_club_invite_join_notification_receipts.sql",
+        "scripts/ci/fixtures/signup-notification/**",
+        "tests/a-club-join-has-a-notification-receipt.law.test.ts",
+        "docs/checkpoints/2026-12-10-signup-notifications.md",
+        "scripts/ops/recover-kingfish-join-notices-20261210.sql",
+        "supabase/migrations/*_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql",
+        "scripts/ops/recover-missing-join-notices-20261211.sql",
+        "docs/changelog/2026-12-11-join-notices-reach-the-upline.md",
+        "docs/laws.d/a-club-join-has-a-notification-receipt.md"
+      ],
+      "functions": [
+        "fn_club_invite_emit_joined",
+        "fn_club_invite_notify",
+        "club_invite_join_notification_recipient",
+        "club_invite_join_upline_recipients",
+        "club_invite_join_deliver"
+      ]
+    },
     {
       "lane": "release-custody",
       "locked": true,
@@ -107,6 +249,56 @@
       "functions": ["fn_ca_release_*", "ca_cutover_*", "fn_ca_engine_release_*"]
     },
     {
+      "lane": "commander-floor",
+      "paths": [
+        "supabase/migrations/20261211022000_commander_floor_staff_transitions.sql",
+        "supabase/migrations/20261211022100_commander_safe_cash_close.sql",
+        "supabase/migrations/20261211033000_commander_atomic_table_break.sql",
+        "supabase/migrations/20261211200000_commander_floor_call_urgent_alerts.sql",
+        "supabase/migrations/20261211201000_commander_floor_call_resolved_at.sql",
+        "supabase/migrations/20261211203500_commander_floor_sandbox_flag.sql"
+      ],
+      "functions": [
+        "commander_floor_dealer",
+        "commander_floor_promote",
+        "commander_floor_close_cash",
+        "commander_floor_break",
+        "commander_floor_break_seats",
+        "commander_floor_call_stamp_resolved_at",
+        "commander_sandbox_venue_flag_guard",
+        "commander_sandbox_rows_stay_in_sandbox",
+        "commander_floor_sandbox_audit"
+      ]
+    },
+    {
+      "lane": "commander-membership",
+      "paths": [
+        "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
+        "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql",
+        "supabase/migrations/20261212012023_commander_members_user_id_and_horse_links.sql",
+        "supabase/migrations/20261212021935_commander_members_user_id_index.sql",
+        "supabase/migrations/20261212053229_commander_comp_totals_rpc.sql",
+        "supabase/migrations/20261212225922_commander_comp_rpcs_hardening.sql",
+        "supabase/migrations/20261213014445_commander_comp_log_indexes.sql",
+        "supabase/migrations/20261213014636_commander_promo_comp_atomic_rpcs.sql",
+        "supabase/migrations/20261213064537_commander_phase5_atomic_rpcs_hardening.sql"
+      ],
+      "functions": [
+        "commander_member_play_rewards",
+        "commander_record_reward_seat",
+        "fn_commander_comp_totals",
+        "issue_manual_comp",
+        "redeem_comps",
+        "commander_txn_award_comp",
+        "commander_adjust_member_balances",
+        "fn_commander_comp_liability_aging",
+        "fn_commander_jackpot_ledger_mutate",
+        "fn_commander_promo_payout_atomic",
+        "fn_commander_display_heartbeat_telemetry",
+        "fn_commander_table_displays_touch_updated_at"
+      ]
+    },
+    {
       "lane": "migration-install",
       "paths": [
         ".github/workflows/apply-merged-migration.yml",
@@ -136,10 +328,20 @@
         ".github/workflows/cron-failure-watch-reaches-the-board.yml",
         ".github/workflows/a-silent-job-cannot-hide.yml",
         ".github/workflows/a-job-failing-every-run-is-named.yml",
-        ".github/workflows/hand-gap-watch-proof.yml"
+        ".github/workflows/hand-gap-watch-proof.yml",
+        "operations/ops-mac/hetzner_network_watch.py",
+        "operations/ops-mac/launchd/com.smarter-poker.hetzner-network-watch.plist.template",
+        "supabase/migrations/*_a_hetzner_suspension_is_paged_in_two_minutes.sql",
+        "supabase/migrations/*_hetzner_network_alerts_are_engine_crash_incidents.sql",
+        "scripts/ci/test-a-hetzner-suspension-is-paged.py",
+        "scripts/ci/fixtures/hetzner-network-watch/**",
+        "tests/a-hetzner-suspension-is-paged.law.test.ts",
+        "docs/laws.d/tests-a-hetzner-suspension-is-paged.md"
       ],
       "functions": [
         "fn_ca_alarm_*",
+        "fn_ca_hetzner_network_*",
+        "ca_hetzner_*",
         "fn_ca_cron_*",
         "fn_cron_*",
         "fn_ca_hand_gap_*",
@@ -152,8 +354,24 @@
     },
     {
       "lane": "daily-digest",
-      "paths": [".github/workflows/estate-digest*.yml", ".github/workflows/digest-*.yml"],
-      "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
+      "paths": [
+        ".github/workflows/estate-digest*.yml",
+        ".github/workflows/digest-*.yml",
+        ".github/scripts/domain-registration-readiness.mjs",
+        "tests/operations/domain-registration-readiness.test.mjs",
+        "scripts/ci/test-digest-synthetic-drills.mjs",
+        "tests/digest-explicit-synthetic-drills.law.test.ts",
+        "tests/fixtures/digest-explicit-synthetic-drill-preimages.sql",
+        "docs/laws.d/digest-explicit-synthetic-drills.md"
+      ],
+      "functions": [
+        "fn_sp_daily_digest*",
+        "fn_sp_digest_*",
+        "*_digest",
+        "*_digest_payload",
+        "fn_sp_daily_metrics_compute",
+        "fn_sp_original_alert_proof"
+      ]
     },
     {
       "lane": "engine-maintenance",
@@ -168,6 +386,18 @@
       ]
     },
     {
+      "lane": "message-notifications",
+      "paths": [
+        "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
+        "scripts/ci/test-message-notification-intent.py",
+        "scripts/ci/fixtures/messenger-notification/**",
+        "tests/message-notification-required-ci.test.ts",
+        "scripts/ops/verify-message-notification-intent.sql",
+        "docs/changelog/2026-12-10-message-notification-intent.md"
+      ],
+      "functions": ["fn_send_message_once", "fn_claim_message_push"]
+    },
+    {
       "lane": "ci-and-agent-tooling",
       "paths": [
         ".husky/**",
@@ -180,8 +410,10 @@
         ".github/workflows/ci.yml",
         ".github/workflows/ci-supersede.yml",
         ".github/workflows/ownership-map.yml",
+        "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
-        "ops/ownership.json"
+        "ops/ownership.json",
+        "tests/engine-public-path-diagnostic.law.test.ts"
       ],
       "functions": []
     },
@@ -199,6 +431,11 @@
       "functions": ["fn_ca_horse_*", "fn_horse_*", "horse_*", "fn_gto_*", "fn_training_*"]
     },
     {
+      "lane": "diamond",
+      "paths": ["tests/fixtures/diamond-spins-unplayed/**"],
+      "functions": ["fn_choice_round_moved"]
+    },
+    {
       "lane": "lightning",
       "paths": [
         "server/src/lightning/**",
@@ -212,7 +449,43 @@
       "lane": "tournaments",
       "paths": [
         "server/src/tournament/**",
+        "src/components/tournament/Mtt*",
+        "scripts/mtt-gallery-previews.ts",
+        "src/components/tournament/mtt*",
+        "src/components/tournament/mtt-art/**",
+        "src/pages/tournament/useMyTournamentBoard.ts",
+        "src/pages/tournament/myLiveStandings.ts",
+        "tests/unit/myLiveStandings.test.ts",
+        "src/components/tournament/details/FinalTableResults.tsx",
+        "src/lib/mtt*",
+        "src/services/mttBranding.ts",
+        "src/services/mttOperatorPolicy.ts",
+        "src/services/mttBrandingPolicy.ts",
+        "src/services/mttCreateRefusal.ts",
+        "src/components/tournament/useStudioInspection.ts",
+        "src/hooks/useMttNotificationArt.ts",
+        "tests/sql/mtt-branding-policy.psql",
+        "tests/sql/mtt-operator-fixture.psql",
+        "tests/sql/mtt-operators.psql",
+        "tests/sql/mtt-private-stages.psql",
+        "tests/sql/mtt-festivals.psql",
+        "scripts/ci/schema-manifest.d/mtt-festival.json",
+        "src/services/mttFestivals.ts",
+        "scripts/ci/schema-manifest.d/mtt-operators.json",
+        "tests/sql/mtt-week.psql",
+        "src/services/mttEntryAccess.ts",
+        "src/components/tournament/details/SeriesPanel*",
+        "src/components/tournament/details/readSeries.ts",
+        "src/components/tournament/details/linkedTournament.ts",
+        "tests/unit/seriesPanel.test.tsx",
+        "tests/unit/myTournamentBoard.test.tsx",
+        "src/services/readMttArtworkProjection.ts",
+        "src/utils/mtt*",
+        "tests/components/mtt*",
+        "tests/unit/mtt*",
+        "tests/sql/mtt-artwork.psql",
         "scripts/tournament-schedules/**",
+        "scripts/ci/schema-manifest.d/multi-day-qualifiers.json",
         "docs/tournament-schedules/**",
         "ops/tournament-monitor/**",
         "scripts/ci/test-spin-cancellation-reporting-postgres.py",
@@ -221,6 +494,14 @@
       ],
       "functions": [
         "fn_ca_tournament_*",
+        "set_mtt_*",
+        "manage_mtt_branding",
+        "mtt_entry_access",
+        "mtt_branding_policy",
+        "mtt_operator_policy",
+        "mtt_festivals",
+        "copy_mtt_week",
+        "create_private_mtt_request",
         "fn_ca_satellite_*",
         "fn_mystery_bounty_*",
         "fn_spin_*",
@@ -228,14 +509,52 @@
         "fn_ca_midway_*",
         "fn_settle_tournament_*",
         "fn_complete_tournament_*",
+        "fn_can_continue_multi_day",
         "fn_register_for_tournament*",
         "*tournament*"
       ]
     },
     {
       "lane": "diamond",
-      "paths": ["docs/DIAMOND-*"],
-      "functions": ["fn_poker_diamond_*", "fn_ca_diamond_*", "fn_diamond_*"]
+      "paths": [
+        "docs/DIAMOND-*",
+        "docs/audits/2026-12-22-diamond-spins-dead-versions.md",
+        "tests/a-diamond-game-starts-only-from-a-won-prize.law.test.ts",
+        "tests/sql/diamond-game-starts-only-from-a-won-prize.sql",
+        "docs/laws.d/a-diamond-game-starts-only-from-a-won-prize.md",
+        "supabase/migrations/*_a_diamond_game_starts_only_from_a_won_wheel_prize.sql",
+        "scripts/ci/diamond-spins-version-register.json",
+        "scripts/ops/diamond-spins-version-evidence.sql",
+        "scripts/dev/test-diamond-spins-dead-versions-postgres.sh",
+        "tests/fixtures/diamond-spins-dead-versions/**",
+        "tests/helpers/diamondSpinsVersionRegister.ts",
+        "tests/the-diamond-spins-dead-versions-are-dropped.law.test.ts",
+        "tests/a-new-diamond-spins-contract-version-clears-the-dead-ones.law.test.ts",
+        "docs/laws.d/the-diamond-spins-dead-versions-are-dropped.md",
+        "docs/laws.d/a-new-diamond-spins-contract-version-clears-the-dead-ones.md",
+        "supabase/migrations/*_diamond_spins_dead_versions_are_dropped.sql",
+        "supabase/migrations/*_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+      ],
+      "functions": [
+        "fn_poker_diamond_*",
+        "fn_ca_diamond_*",
+        "fn_diamond_*",
+        "fn_choice_round_moved"
+      ]
+    },
+    {
+      "lane": "diamond",
+      "paths": [
+        "supabase/migrations/*_diamond_spins_contract_seven_*.sql",
+        "tests/sql/diamond-spins-contract-seven.sql",
+        "tests/sql/diamond-spins-historical-rounds.sql",
+        "scripts/dev/test-diamond-spins-pool-race.sh",
+        "tests/fixtures/diamond-spins-contract-7.json",
+        "tests/diamond-spins-contract-seven-sends-no-odds.law.test.ts",
+        "docs/laws.d/diamond-spins-contract-seven-sends-no-odds.md",
+        "src/utils/sealedGame.ts"
+      ],
+      "functions": ["fn_wheel_spin_v7", "fn_wheel_spin_v7_core"]
     },
     {
       "lane": "money-and-accounting",
@@ -271,7 +590,27 @@
     },
     {
       "lane": "club-arena-client",
-      "paths": ["src/**", "public/**"],
+      "paths": [
+        "src/**",
+        "public/**",
+        "tests/components/memberTimeoutReport.test.tsx",
+        "tests/components/dailyChallengesCycleFocus.test.tsx",
+        "tests/unit/promoRetryTouchTarget.test.tsx",
+        "tests/e2e/support/livePortraitSources.ts",
+        "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md",
+        "tests/table-entry-retains-recovery.law.test.ts",
+        "docs/laws.d/table-entry-retains-recovery.md",
+        "docs/changelog/2026-12-09-spectator-entry-recovery.md",
+        "scripts/ci/test-account-settings-contract.mjs",
+        "tests/fixtures/account-settings-contract/**",
+        "supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql",
+        "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
+      ],
+      "functions": ["fn_patch_account_settings"]
+    },
+    {
+      "lane": "database-and-hosts",
+      "paths": ["docs/runbooks/database-replies-lost.md", "docs/runbooks/event-db-bulkhead.md"],
       "functions": []
     }
   ]

@@ -20,15 +20,35 @@
  * asked for, five seconds long, and counting it would page about a feature.
  */
 
+export type NextHandGapMode = 'cash' | 'tournament';
+
 export interface NextHandGapSample {
   readonly tableId: string;
+  /** Game mode; defaults to 'cash' when omitted by legacy callers/tests. */
+  readonly mode?: NextHandGapMode;
   /** ms from completion to the deal. */
   readonly gapMs: number;
   /** ms spent in each loop phase between completion and the deal. */
   readonly phases: Readonly<Record<string, number>>;
   /** True when the gap contained a rebuy pause; such samples are kept but reported separately. */
   readonly rebuyPaused: boolean;
+  /** True when the gap contained intentional cluster/Lightning dealing halt dwell. */
+  readonly clusterHalted?: boolean;
   readonly at: number;
+}
+
+export interface NextHandGapModeSnapshot {
+  samples: number;
+  p50Ms: number | null;
+  p90Ms: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+  over: number;
+  withRebuyPause: number;
+  withClusterHalt: number;
+  phaseP50Ms: Record<string, number>;
+  phaseP90Ms: Record<string, number>;
+  phaseP95Ms: Record<string, number>;
 }
 
 export interface NextHandGapSnapshot {
@@ -36,24 +56,46 @@ export interface NextHandGapSnapshot {
   restMs: number;
   p50Ms: number | null;
   p90Ms: number | null;
+  p95Ms: number | null;
   maxMs: number | null;
-  /** Samples (without a rebuy pause) whose gap exceeded restMs + slackMs. */
+  /** Samples (without a rebuy pause or cluster halt) whose gap exceeded restMs + slackMs. */
   over: number;
   slackMs: number;
   withRebuyPause: number;
+  /** Samples containing intentional cluster/Lightning halt dwell, excluded from live over/maxMs. */
+  withClusterHalt: number;
   /** p50 of each phase's share, over the samples that visited it. */
   phaseP50Ms: Record<string, number>;
   /** p90 by phase; percentiles from different samples must not be added. */
   phaseP90Ms: Record<string, number>;
-  /** Five slowest non-rebuy gaps over the threshold, with their own phase timings. */
+  /** p95 by phase; percentiles from different samples must not be added. */
+  phaseP95Ms: Record<string, number>;
+  /** Mode-split breakdown so tournament and cash lag cannot mask each other. */
+  byMode: Record<NextHandGapMode, NextHandGapModeSnapshot>;
+  /** Five slowest live (non-rebuy, non-cluster-halt) gaps over the threshold, with their own phase timings. */
   slowest: NextHandGapSample[];
   windowMs: number;
 }
 
 const WINDOW_MS = 10 * 60_000;
-const MAX_SAMPLES = 2000;
+const MAX_SAMPLES = 10_000;
 /** How far past the rest a gap may run before it counts as over. */
 export const NEXT_HAND_GAP_SLACK_MS = 500;
+/** Loop phases representing intentional cluster/Lightning dealing halts, not live hand-gap lag. */
+export const CLUSTER_HALT_GAP_PHASES: ReadonlySet<string> = new Set([
+  'cluster_dealing_halted',
+  'recover_busted_horses_halted',
+]);
+
+export function isClusterHaltedSample(
+  sample: Pick<NextHandGapSample, 'phases' | 'clusterHalted'>
+): boolean {
+  if (sample.clusterHalted === true) return true;
+  for (const phase of Object.keys(sample.phases)) {
+    if (CLUSTER_HALT_GAP_PHASES.has(phase)) return true;
+  }
+  return false;
+}
 
 function percentile(sorted: number[], p: number): number | null {
   if (sorted.length === 0) return null;
@@ -61,8 +103,65 @@ function percentile(sorted: number[], p: number): number | null {
   return sorted[i];
 }
 
+function summarizeSamples(
+  samples: readonly NextHandGapSample[],
+  restMs: number
+): NextHandGapModeSnapshot & { plain: NextHandGapSample[] } {
+  let withClusterHalt = 0;
+  let withRebuyPause = 0;
+  const plain: NextHandGapSample[] = [];
+  for (const s of samples) {
+    if (isClusterHaltedSample(s)) {
+      withClusterHalt++;
+    } else if (s.rebuyPaused) {
+      withRebuyPause++;
+    } else {
+      plain.push(s);
+    }
+  }
+  const gaps = plain.map((s) => s.gapMs).sort((a, b) => a - b);
+  const phaseValues = new Map<string, number[]>();
+  for (const s of plain) {
+    for (const [phase, ms] of Object.entries(s.phases)) {
+      const arr = phaseValues.get(phase) ?? [];
+      arr.push(ms);
+      phaseValues.set(phase, arr);
+    }
+  }
+  const phaseP50Ms: Record<string, number> = {};
+  const phaseP90Ms: Record<string, number> = {};
+  const phaseP95Ms: Record<string, number> = {};
+  for (const [phase, arr] of phaseValues) {
+    arr.sort((a, b) => a - b);
+    phaseP50Ms[phase] = Math.round(percentile(arr, 0.5) ?? 0);
+    phaseP90Ms[phase] = Math.round(percentile(arr, 0.9) ?? 0);
+    phaseP95Ms[phase] = Math.round(percentile(arr, 0.95) ?? 0);
+  }
+  return {
+    samples: samples.length,
+    p50Ms: percentile(gaps, 0.5),
+    p90Ms: percentile(gaps, 0.9),
+    p95Ms: percentile(gaps, 0.95),
+    maxMs: gaps.length ? gaps[gaps.length - 1] : null,
+    over: gaps.filter((g) => g > restMs + NEXT_HAND_GAP_SLACK_MS).length,
+    withRebuyPause,
+    withClusterHalt,
+    phaseP50Ms,
+    phaseP90Ms,
+    phaseP95Ms,
+    plain,
+  };
+}
+
 export class NextHandGapRecorder {
   private samples: NextHandGapSample[] = [];
+  private mutationGen = 0;
+  private cachedSnapshot: {
+    gen: number;
+    nowMs: number;
+    secondBucket: number;
+    value: NextHandGapSnapshot;
+  } | null = null;
 
   constructor(private readonly restMs: number) {}
 
@@ -70,45 +169,82 @@ export class NextHandGapRecorder {
     this.samples.push(sample);
     if (this.samples.length > MAX_SAMPLES)
       this.samples.splice(0, this.samples.length - MAX_SAMPLES);
+    this.mutationGen++;
+  }
+
+  private static cloneSnapshot(src: NextHandGapSnapshot): NextHandGapSnapshot {
+    return {
+      ...src,
+      phaseP50Ms: { ...src.phaseP50Ms },
+      phaseP90Ms: { ...src.phaseP90Ms },
+      phaseP95Ms: { ...src.phaseP95Ms },
+      byMode: {
+        cash: {
+          ...src.byMode.cash,
+          phaseP50Ms: { ...src.byMode.cash.phaseP50Ms },
+          phaseP90Ms: { ...src.byMode.cash.phaseP90Ms },
+          phaseP95Ms: { ...src.byMode.cash.phaseP95Ms },
+        },
+        tournament: {
+          ...src.byMode.tournament,
+          phaseP50Ms: { ...src.byMode.tournament.phaseP50Ms },
+          phaseP90Ms: { ...src.byMode.tournament.phaseP90Ms },
+          phaseP95Ms: { ...src.byMode.tournament.phaseP95Ms },
+        },
+      },
+      slowest: src.slowest.map((s) => ({ ...s, phases: { ...s.phases } })),
+    };
   }
 
   snapshot(now: number = Date.now()): NextHandGapSnapshot {
+    const secondBucket = Math.floor(now / 1000);
+    if (
+      this.cachedSnapshot !== null &&
+      this.cachedSnapshot.gen === this.mutationGen &&
+      now >= this.cachedSnapshot.nowMs &&
+      secondBucket === this.cachedSnapshot.secondBucket
+    ) {
+      return NextHandGapRecorder.cloneSnapshot(this.cachedSnapshot.value);
+    }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
-    const plain = this.samples.filter((s) => !s.rebuyPaused);
-    const gaps = plain.map((s) => s.gapMs).sort((a, b) => a - b);
-    const phaseValues = new Map<string, number[]>();
-    for (const s of plain) {
-      for (const [phase, ms] of Object.entries(s.phases)) {
-        const arr = phaseValues.get(phase) ?? [];
-        arr.push(ms);
-        phaseValues.set(phase, arr);
-      }
+    const all = summarizeSamples(this.samples, this.restMs);
+    const cashSamples: NextHandGapSample[] = [];
+    const tournamentSamples: NextHandGapSample[] = [];
+    for (const s of this.samples) {
+      if (s.mode === 'tournament') tournamentSamples.push(s);
+      else cashSamples.push(s);
     }
-    const phaseP50Ms: Record<string, number> = {};
-    const phaseP90Ms: Record<string, number> = {};
-    for (const [phase, arr] of phaseValues) {
-      arr.sort((a, b) => a - b);
-      phaseP50Ms[phase] = Math.round(percentile(arr, 0.5) ?? 0);
-      phaseP90Ms[phase] = Math.round(percentile(arr, 0.9) ?? 0);
-    }
-    return {
-      samples: this.samples.length,
+    const { plain: _cashPlain, ...cash } = summarizeSamples(cashSamples, this.restMs);
+    const { plain: _tournPlain, ...tournament } = summarizeSamples(tournamentSamples, this.restMs);
+    const computed: NextHandGapSnapshot = {
+      samples: all.samples,
       restMs: this.restMs,
-      p50Ms: percentile(gaps, 0.5),
-      p90Ms: percentile(gaps, 0.9),
-      maxMs: gaps.length ? gaps[gaps.length - 1] : null,
-      over: gaps.filter((g) => g > this.restMs + NEXT_HAND_GAP_SLACK_MS).length,
+      p50Ms: all.p50Ms,
+      p90Ms: all.p90Ms,
+      p95Ms: all.p95Ms,
+      maxMs: all.maxMs,
+      over: all.over,
       slackMs: NEXT_HAND_GAP_SLACK_MS,
-      withRebuyPause: this.samples.length - plain.length,
-      phaseP50Ms,
-      phaseP90Ms,
-      slowest: plain
+      withRebuyPause: all.withRebuyPause,
+      withClusterHalt: all.withClusterHalt,
+      phaseP50Ms: all.phaseP50Ms,
+      phaseP90Ms: all.phaseP90Ms,
+      phaseP95Ms: all.phaseP95Ms,
+      byMode: { cash, tournament },
+      slowest: all.plain
         .filter((s) => s.gapMs > this.restMs + NEXT_HAND_GAP_SLACK_MS)
         .sort((a, b) => b.gapMs - a.gapMs)
         .slice(0, 5)
         .map((s) => ({ ...s, phases: { ...s.phases } })),
       windowMs: WINDOW_MS,
     };
+    this.cachedSnapshot = {
+      gen: this.mutationGen,
+      nowMs: now,
+      secondBucket,
+      value: computed,
+    };
+    return NextHandGapRecorder.cloneSnapshot(computed);
   }
 }

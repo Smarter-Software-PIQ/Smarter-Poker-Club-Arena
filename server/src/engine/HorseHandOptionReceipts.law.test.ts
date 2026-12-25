@@ -19,6 +19,7 @@
  *     await at all; the table's count is one synchronous in-memory call; and the only database write is in the
  *     hand save, detached (`void`), after the hand's own commit, for hands with a person only.
  */
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,6 +27,7 @@ import {
   HAND_OPTION_RECEIPT_DECISIONS_MAX,
   HAND_OPTION_RECEIPT_KINDS,
   HAND_OPTION_RECEIPT_OPTIONS,
+  HAND_OPTION_RULE_RECEIPTS,
   HAND_OPTION_RECEIPT_ROW,
   HAND_OPTION_RECEIPTS_PER_DECISION_MAX,
   HAND_OPTION_RECEIPTS_PER_HAND_MAX,
@@ -88,6 +90,7 @@ describe('A. no card of any kind in a receipt', () => {
     expect([...HAND_OPTION_RECEIPT_OPTIONS]).toEqual([
       'holdemTournamentAllInCallIsPriced',
       'cashDefenceTrimColdCalls',
+      ...new Set(Object.values(HAND_OPTION_RULE_RECEIPTS)),
     ]);
     for (const k of HAND_OPTION_RECEIPT_KINDS) expect(handOptionReceiptKind(k)).toBe(k);
     for (const bad of [
@@ -246,7 +249,7 @@ describe('A. no card of any kind in a receipt', () => {
 
   it('the two options record action words only where they change the action (no amount is handed over)', () => {
     const logic = code('engine/HorseLogic.ts');
-    for (const option of HAND_OPTION_RECEIPT_OPTIONS) {
+    for (const option of ['holdemTournamentAllInCallIsPriced', 'cashDefenceTrimColdCalls']) {
       const calls = logic.match(
         new RegExp(`noteDecisionRuleReceipt\\(\\s*'${option}',[\\s\\S]*?\\);`, 'g')
       );
@@ -265,13 +268,108 @@ describe('A. no card of any kind in a receipt', () => {
   });
 });
 
+describe('A2. the over-fold and bluff options record per hand through their named rule receipts (2026-12-01)', () => {
+  it('every mapped rule receipt is recorded by the engine, and maps to a listed option', () => {
+    const engine = [
+      code('engine/HorseLogic.ts'),
+      code('engine/HorseOmahaReraisedPotPricedRule.ts'),
+      // lead-13 RECEIPTS 2026-12-03: the re-raised flop fold price records its call where it makes it
+      code('engine/HorseOmahaReraisedFlopFoldPriced.ts'),
+      // lead-14 RECEIPTS 2026-12-03: the raise of the Horse's own bet records its call where it makes it
+      code('engine/HorseOmahaRaisedOwnBetRecord.ts'),
+      // 2026-12-10 (registry-split): a declared option records its receipt in the sources its declaration names
+      // (horseOptions/declared/<option>.json "referenceDecisionSources"), never by adding a line to this list
+      ...HORSE_OPTION_DECLARATIONS.flatMap((d) => Object.keys(d.referenceDecisionSources ?? {}))
+        .filter((p) => p.endsWith('.ts'))
+        .map((p) => code(p.replace(/^src\//, ''))),
+    ].join('\n');
+    for (const [receipt, option] of Object.entries(HAND_OPTION_RULE_RECEIPTS)) {
+      expect(HAND_OPTION_RECEIPT_OPTIONS as readonly string[], receipt).toContain(option);
+      expect(
+        engine.includes(`noteDecisionRuleReceipt('${receipt}'`) ||
+          engine.includes(`noteDecisionRuleReceipt(\n        '${receipt}'`) ||
+          new RegExp(`noteDecisionRuleReceipt\\(\\s*'${receipt}'`).test(engine) ||
+          // the facing-bet rule names its receipt through one variable (one receipt per change)
+          new RegExp(`\\? '${receipt}'|: '${receipt}'`).test(engine),
+        receipt
+      ).toBe(true);
+    }
+  });
+
+  it('a mapped receipt becomes the option and two action words; its amount never leaves the worker', () => {
+    const out = handOptionReceiptsOf([
+      {
+        receipt: 'omaha_turn_line_prior_changed',
+        before: { action: 'fold' },
+        after: { action: 'call', amount: 18 } as never,
+      },
+      {
+        receipt: 'omaha_aces_committed_reraise',
+        before: { action: 'call' },
+        after: { action: 'all_in' },
+      },
+      {
+        receipt: 'wager_rules.omaha_facing_bet_ev',
+        before: { action: 'fold' },
+        after: { action: 'call' },
+      },
+      { receipt: 'omaha_flop_people_priced_equity_call', before: null, after: { action: 'call' } },
+    ]);
+    expect(out).toEqual([
+      { option: 'omahaTurnFacingBetPriorIsLineSplit', before: 'fold', after: 'call' },
+      { option: 'omahaAcesReraiseWhenCommitted', before: 'call', after: 'all_in' },
+      { option: 'omahaFlopFacingBetEquityIsPeoplePriced', before: null, after: 'call' },
+    ]);
+    expect(JSON.stringify(out)).not.toMatch(/amount|18/);
+  });
+});
+
 describe('B. nothing awaited on the turn path', () => {
   it('the receipt module imports nothing and is synchronous: it cannot reach I/O', () => {
-    const module = code('engine/HorseHandOptionReceipts.ts');
+    // 2026-12-10 (registry-split): its ONE import is the declared options (horseOptions/HorseOptionDeclarations.ts),
+    // frozen data read once at module load; that module is held below to read files only at load, never after.
+    const DECLARATIONS_IMPORT =
+      "import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';\n";
+    const full = code('engine/HorseHandOptionReceipts.ts');
+    expect(full.split(DECLARATIONS_IMPORT)).toHaveLength(2);
+    const module = full.replace(DECLARATIONS_IMPORT, '');
     expect(module).not.toMatch(/\bimport\b|\brequire\s*\(/);
     expect(module).not.toMatch(
       /\bawait\b|\basync\b|\bPromise\b|\.then\(|setTimeout|setImmediate|queueMicrotask|\bfetch\b|supabase|process\.|\bfs\b/
     );
+  });
+
+  it('the declarations module it imports reads its files once, at load, and nothing it exports awaits (2026-12-10)', () => {
+    const decl = code('engine/horseOptions/HorseOptionDeclarations.ts');
+    expect(decl).not.toMatch(
+      /\bawait\b|\basync\b|\bPromise\b|\.then\(|setTimeout|setImmediate|queueMicrotask|\bfetch\b|supabase|process\.env/
+    );
+    // imports: node's fs, path and url only
+    expect([...decl.matchAll(/^import [^;]* from '([^']+)';$/gm)].map((m) => m[1]).sort()).toEqual([
+      'node:fs',
+      'node:path',
+      'node:url',
+    ]);
+    // every file read is inside readHorseOptionDeclarationFiles or the one load at module evaluation
+    const reads = [...decl.matchAll(/\b(readFileSync|readdirSync|existsSync)\(/g)].map(
+      (m) => m.index!
+    );
+    const allowed = [
+      'export function readHorseOptionDeclarationFiles(',
+      'function loadHorseOptionDeclarationsFromDisk(',
+    ].map((sig) => {
+      const s = decl.indexOf(sig);
+      expect(s, sig).toBeGreaterThan(0);
+      return [s, decl.indexOf('\n}\n', s)] as const;
+    });
+    expect(reads.length).toBeGreaterThan(0);
+    for (const at of reads)
+      expect(
+        allowed.some(([s, e]) => at > s && at < e),
+        String(at)
+      ).toBe(true);
+    // and the load runs once, at module evaluation
+    expect(decl.match(/loadHorseOptionDeclarationsFromDisk\(\)/g)).toHaveLength(2);
   });
 
   it('the brain holds no await at all, so the two receipt sites cannot have added one', () => {
@@ -355,7 +453,7 @@ describe('B. nothing awaited on the turn path', () => {
     // when its decision replaced it.
     expect(count(turns, 'pendingOptionReceipts = fastResult.optionReceipts;')).toBe(1);
     expect(count(turns, 'pendingOptionReceipts = deepResult.optionReceipts;')).toBe(1);
-    // The count is per hand: cleared at the deal, copied into the settlement snapshot.
+    // The count is per hand: a new one at the deal, handed to the settlement snapshot as itself.
     expect(
       count(
         code('engine/ServerTableEngineDealing.ts'),
@@ -363,9 +461,10 @@ describe('B. nothing awaited on the turn path', () => {
       )
     ).toBe(1);
     const settlement = code('engine/ServerTableEngineSettlement.ts');
-    expect(settlement).toMatch(
-      /horseOptionReceipts:\s*this\.currentHandOptionReceipts instanceof Map && this\.currentHandOptionReceipts\.size > 0\s*\? \(Object\.fromEntries\(this\.currentHandOptionReceipts\) as Record<string, number>\)\s*: undefined,/
-    );
+    // Handed over as the hand's own Map (never copied at settlement: a hand-ending fold is counted after it;
+    // aPerHandListReachesTheSaveByReference.law.test.ts), and turned into rows only after the hand's commit.
+    expect(settlement).toContain('horseOptionReceipts: this.currentHandOptionReceipts,');
+    expect(settlement.match(/this\.currentHandOptionReceipts\b/g)).toHaveLength(1);
     expect(settlement).not.toMatch(/HorseHandOptionReceipts/);
     // Lightning's copy is the module's total one: a count that is missing, empty or holds anything but
     // receipt texts gives nothing.
@@ -413,13 +512,17 @@ describe('B. nothing awaited on the turn path', () => {
     expect(count(save, 'writeHorseHandReceipts(')).toBe(1);
     expect(save).not.toMatch(/await\s+writeHorseHandReceipts/);
     expect(save).toMatch(
-      /if \(\s*handId &&\s*inserted\.settlementCommitted &&\s*handWritesOptionReceipts\(rosterHasHuman, params\.horseOptionReceipts\)\s*\)\s*void writeHorseHandReceipts\(handId, params\.horseOptionReceipts\);/
+      /if \(\s*handId &&\s*inserted\.settlementCommitted &&\s*handWritesOptionReceipts\(rosterHasHuman, optionReceiptCounts\)\s*\)\s*void writeHorseHandReceipts\(handId, optionReceiptCounts\);/
     );
     // It follows the commit (the `inserted` receipt exists) and the receipts never enter the hand row.
     expect(save.indexOf('void writeHorseHandReceipts(')).toBeGreaterThan(
       save.indexOf('insertHandHistoryRow(')
     );
-    expect(count(save, 'horseOptionReceipts')).toBe(3);
+    expect(count(save, 'horseOptionReceipts')).toBe(5);
+    // the hand's Map is read into rows after the commit
+    expect(save.indexOf('const optionReceiptCounts')).toBeGreaterThan(
+      save.indexOf('const inserted = await insertHandHistoryRow(')
+    );
     const writer = code('services/HorseHandReceipts.ts');
     expect(writer).toMatch(/rosterHasHuman === true/);
     expect(writer).toContain(

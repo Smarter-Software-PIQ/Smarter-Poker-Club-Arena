@@ -1,4 +1,5 @@
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import { lobbyTabLabel } from './support/lobbyGameTabs';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  CLUB LOBBY — real-browser click-through (LOBBY V2, line-based)
@@ -19,7 +20,7 @@ import { openLobbyGameSection } from './support/lobbyGameSections';
  * SIGNED OUT this file skips, exactly like the other authenticated specs:
  * expectRoute() calls test.skip() the moment it lands on /auth.
  */
-import { test, expect, type Page, type Response } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Response } from '@playwright/test';
 import { expectRoute } from './routes/utils';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { diamondEntryRead, settleDiamondSpinsOffer } from './support/diamondInvitationOffer';
@@ -52,7 +53,7 @@ async function lobbySettled(page: Page): Promise<void> {
 /** Cash-door cases must not inherit another case's durable MTT/PLO filter. */
 async function selectAllGames(page: Page): Promise<void> {
   await openLobbyGameSection(page, 'ALL');
-  const all = page.getByRole('tab', { name: 'ALL', exact: true });
+  const all = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
   await all.click();
   await expect(all).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.club-home__games .lt-row[data-kind="cash"]').first()).toBeVisible({
@@ -237,7 +238,7 @@ test.describe('Club lobby', () => {
     // includes registering/late entries; use the actual MTT category instead
     // of silently skipping when that subset is temporarily empty.
     await openLobbyGameSection(page, 'MTT');
-    await page.getByRole('tab', { name: "MTT'S", exact: true }).click();
+    await page.getByRole('tab', { name: lobbyTabLabel('MTT'), exact: true }).click();
     await expect(page.locator('.club-home__games .lt-row[data-kind="mtt"]').first()).toBeVisible({
       timeout: 45_000,
     });
@@ -338,6 +339,95 @@ test.describe('Club lobby', () => {
   });
 });
 
+// The production suite owns an authenticated, isolated account. Follow the
+// public controls and the real Hub host. Never enter a table or claim an offer.
+for (const width of [390, 1440]) {
+  test.describe(`Poker Tutorial At ${width}px`, () => {
+    const mobile = width === 390;
+    test.use({
+      viewport: { width, height: mobile ? 844 : 900 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+
+    test(`Watch Tutorial, install guides and Club Promotions at ${width}px`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const press = (button: Locator) => (mobile ? button.tap() : button.click());
+      const dialog = page.getByRole('dialog', { name: 'Poker Arena Tutorial', exact: true });
+      const skip = dialog.getByRole('button', { name: 'Skip Tour', exact: true });
+      const host = page.locator('[data-first-table]');
+      const promotions = page.getByTestId('club-lobby-promotions-pill');
+      const offer = diamondEntryRead(page);
+      await page.addLocatorHandler(
+        dialog,
+        async () => {
+          await press(skip);
+          await expect(host).toHaveCount(0, { timeout: 10_000 });
+        },
+        { times: 1 }
+      );
+      await page.goto(LOBBY, { waitUntil: 'domcontentloaded' });
+      await prepareCashLobbyActions(page);
+      await expect(promotions).toBeVisible({ timeout: 45_000 });
+      await settleDiamondSpinsOffer(page, offer);
+      await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
+      const watch = page.getByRole('button', { name: 'Watch Tutorial', exact: true });
+      await expect(watch).toBeInViewport();
+      await page.removeLocatorHandler(dialog);
+      const writes: string[] = [];
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (
+          path === '/api/hub/claim-tutorial' ||
+          /\/(fn_cash_game_join|atomic_table_buyin|fn_lightning_join|fn_lightning_buy_in)$/.test(
+            path
+          )
+        )
+          writes.push(path);
+      });
+      const before = page.url();
+      await press(watch);
+      await expect(skip).toBeInViewport({ timeout: 25_000 });
+      await expect(host).toHaveCount(1);
+      await press(skip);
+      await expect(host).toHaveCount(0, { timeout: 10_000 });
+      await expect(page).toHaveURL(before);
+      const watchInstall = async (platform: 'iPhone' | 'Android', scroll = false) => {
+        const guide = page.getByRole('group', { name: 'Install The Web App', exact: true });
+        const choice = guide.getByRole('button', { name: platform, exact: true });
+        if (scroll) await choice.scrollIntoViewIfNeeded();
+        await expect(choice).toBeInViewport();
+        expect((await choice.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        await press(choice);
+        const lesson = page.getByRole('dialog', {
+          name: platform + ' Web App Tutorial',
+          exact: true,
+        });
+        const skipGuide = lesson.getByRole('button', { name: 'Skip Tour', exact: true });
+        await expect(skipGuide).toBeInViewport({ timeout: 25_000 });
+        await expect(host).toHaveCount(1);
+        await press(skipGuide);
+        await expect(host).toHaveCount(0, { timeout: 10_000 });
+      };
+      await press(page.getByRole('button', { name: 'Open Menu', exact: true }));
+      await watchInstall(mobile ? 'iPhone' : 'Android');
+      await expect(page).toHaveURL(before);
+      await expect(promotions).toContainText(/View Offers And Bonuses|\d+ Rewards? Ready/);
+      await press(promotions);
+      await expect(page).toHaveURL((url) => url.pathname.endsWith(`/clubs/${CLUB_ID}/promotions`));
+      await expect(
+        page.getByRole('region', { name: 'More Ways To Earn', exact: true })
+      ).toBeVisible({
+        timeout: 30_000,
+      });
+      const offers = page.url();
+      await watchInstall(mobile ? 'Android' : 'iPhone', true);
+      await expect(page).toHaveURL(offers);
+      expect(writes).toEqual([]);
+    });
+  });
+}
+
 // This is the ordinary must-move game, distinct from Lightning. Read only:
 // opening a card and refreshing it must never admit a player or buy chips.
 for (const width of [393, 1440]) {
@@ -388,7 +478,7 @@ for (const width of [393, 1440]) {
     await expect(page).not.toHaveURL(/\/auth(?:\/|\?|$)/);
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const all = page.getByRole('tab', { name: 'ALL', exact: true });
+    const all = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await expect(all).toBeVisible({ timeout: 45_000 });
     await settleDiamondSpinsOffer(page, offer);
     await all.click();
@@ -454,9 +544,12 @@ for (const width of [393, 1440]) {
     expect(floor).toBeGreaterThan(0);
     expect(floor).toBeLessThanOrEqual(100);
     const fullRule = `${floor}% Minimum VPIP`;
-    // The compact row abbreviates Minimum; its title retains the full rule.
-    await expect(row.getByTitle(fullRule, { exact: true })).toHaveText(`${floor}% Min VPIP`);
-    await expect(row).toContainText('Big Blind Ante');
+    // Rules belong to the paired title row; the body still owns this game's Details door.
+    const heading = page.locator(`.club-home__games tr[data-game-heading="${id}"]:visible`);
+    await expect(heading).toHaveCount(1);
+    const rules = heading.locator('.lt-tournament-heading__format');
+    await expect(rules).toBeVisible();
+    await expect(rules).toHaveText(`Big Blind Ante - ${floor}% Min VPIP`);
     const details = row.getByRole('button', { name: /^Details:/ });
     if (await details.count()) await details.click();
     else await row.click();
@@ -474,6 +567,7 @@ for (const width of [393, 1440]) {
     await prepareCashLobbyActions(page);
     await expect(panel).toBeVisible({ timeout: 45000 });
     await expect(panel).toContainText('Madness');
+    await expect(panel).toContainText(fullRule);
     expect(new URL(page.url()).searchParams.get('game')).toBe(selected);
     expect(moneyCalls, 'reviewing or refreshing Madness must not spend chips').toEqual([]);
   });

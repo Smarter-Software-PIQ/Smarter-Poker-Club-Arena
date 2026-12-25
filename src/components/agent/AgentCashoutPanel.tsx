@@ -30,7 +30,14 @@
  * per-row stagger fade is unchanged.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+  type ComponentProps,
+} from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { cashoutService, CashoutRequest } from '../../services/CashoutService';
 import {
@@ -54,12 +61,49 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { formatRelativeShort } from '@/lib/date';
+import { sumChips } from '../../utils/cashierAmount';
+import { formatWalletChips } from '../../utils/format';
+import {
+  fetchPlayerCashoutVerification,
+  type PlayerCashoutVerification,
+} from '../../lib/clubMinCashout';
+import { escalateCashoutUnionRescue } from '../../services/CashoutSettingsService';
+import {
+  readFreerollSharedInfraFlags,
+  type FreerollSharedInfraFlag,
+} from '../../services/PromoOperatorAnalyticsService';
+import PlayerPromoForensicDrawer from '../promo/PlayerPromoForensicDrawer';
 import { titleCase } from '../../utils/titleCase';
+import { promoPayoutGate, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import './AgentCashoutPanel.css';
 import { reportError } from '../../utils/errorReporter';
 import { SpadeConsole } from '../console/SpadeConsole';
+import { ClubPageSection } from '../club/ClubPageSection';
+import './AgentCashoutArena.css';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
+
+const DEFAULT_CASHOUT_AVATAR = 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+
+function resolveCashoutAvatar(url?: string | null): string {
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed) return DEFAULT_CASHOUT_AVATAR;
+  if (/^data:image\/svg\+xml\b/i.test(trimmed)) {
+    let decoded = trimmed;
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch {
+      // keep raw
+    }
+    if (
+      (/<linearGradient\b/i.test(decoded) && /letter-spacing=["']1["']/i.test(decoded)) ||
+      /<text\b[^>]*>\s*[A-Za-z0-9?]{0,3}\s*<\/text>/i.test(decoded)
+    ) {
+      return DEFAULT_CASHOUT_AVATAR;
+    }
+  }
+  return trimmed.startsWith('/avatars/') ? `https://smarter.poker${trimmed}` : trimmed;
+}
 
 /**
  * The amount about to move prints exactly: whole when it is whole, to two
@@ -77,6 +121,21 @@ interface AgentCashoutPanelProps {
   eyebrow?: string;
   /** Present when the panel is opened as a dialog over the cashier. */
   onClose?: () => void;
+  /** True from a decision's tap until its outcome is known, so a host that
+   *  shows the panel as a dialog keeps it open until the operator sees it. */
+  onBusyChange?: (busy: boolean) => void;
+  /** #SmarterDesign (batch 6, 2026-11-28): a section of an arena workspace
+   *  page (Agent Team's Payouts tab and, since batch 7, the player record's
+   *  Cash Out Requested panel) wears the thin chrome case, chrome keys and
+   *  chrome rows instead of the painted console. The Cashier's dialog leaves
+   *  it off and keeps its console. */
+  arena?: boolean;
+}
+
+/** The arena case takes the console's own props, so the panel passes the
+ *  same title, eyebrow, pill and title id to either frame. */
+function ArenaCase(props: ComponentProps<typeof SpadeConsole>) {
+  return <ClubPageSection {...props} arena />;
 }
 
 export default function AgentCashoutPanel(props: AgentCashoutPanelProps) {
@@ -85,13 +144,26 @@ export default function AgentCashoutPanel(props: AgentCashoutPanelProps) {
   return <AgentCashoutContent key={key} {...props} />;
 }
 
+/** A promo cashout is late from the day it may be paid, not the day it was asked for. */
+function dueSince(cashout: { createdAt: string; payoutOpensAt?: string | null }): number {
+  const opens = Date.parse(cashout.payoutOpensAt ?? '');
+  const asked = Date.parse(cashout.createdAt);
+  return Number.isFinite(opens) ? Math.max(asked, opens) : asked;
+}
+
 function AgentCashoutContent({
   clubId,
   onCashoutProcessed,
   playerId,
   eyebrow = 'Agent Desk',
   onClose,
+  onBusyChange,
+  arena = false,
 }: AgentCashoutPanelProps) {
+  const Frame = arena ? ArenaCase : SpadeConsole;
+  const frameClass = arena ? 'acp acp--arena' : 'acp';
+  /** A painted-console class, worn only on the console. */
+  const painted = (cls: string) => (arena ? '' : ` ${cls}`);
   const isMounted = useIsMounted();
   const { user } = useAuthUser();
   const isCurrent = useCashoutScope(user?.id, clubId ?? 'all-clubs');
@@ -106,8 +178,29 @@ function AgentCashoutContent({
      to "Approve Cashout" the moment card B was tapped, and A's finish then
      cleared B's label. Keyed exactly like `inFlightRef`. */
   const [processing, setProcessing] = useState<ReadonlySet<string>>(() => new Set());
+  const deciding = processing.size > 0;
+  // Before paint, so no key lands between the tap and the host knowing. A panel
+  // that leaves mid-decision (account, club or role change) is no longer busy.
+  const reportBusy = useRef(onBusyChange);
+  reportBusy.current = onBusyChange;
+  useLayoutEffect(() => {
+    if (!deciding) return;
+    reportBusy.current?.(true);
+    return () => reportBusy.current?.(false);
+  }, [deciding]);
   const [error, setError] = useState<string | null>(null);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
+  const [openVerifications, setOpenVerifications] = useState<ReadonlySet<string>>(() => new Set());
+  const [verificationLoading, setVerificationLoading] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [verificationData, setVerificationData] = useState<
+    Record<string, PlayerCashoutVerification | null>
+  >({});
+  const [infraFlags, setInfraFlags] = useState<Record<string, FreerollSharedInfraFlag>>({});
+  const [forensicTarget, setForensicTarget] = useState<{ clubId: string; userId: string } | null>(
+    null
+  );
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   /**
@@ -166,6 +259,9 @@ function AgentCashoutContent({
           if (current()) setVisibleItems((prev) => new Set(prev).add(i));
         }, i * 60)
       );
+      if (pending.length === 0) {
+        setInfraFlags({});
+      }
     } catch (err) {
       reportError(err, 'AgentCashoutPanel.Failed_to_load_cashouts');
       if (current()) {
@@ -218,30 +314,35 @@ function AgentCashoutContent({
     let cancelled = false;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     const setupRealtime = async () => {
+      if (!user?.id) return;
       const resolved = clubId ? await resolveClubUUID(clubId) : null;
-      if (cancelled || !isMounted.current) return;
+      if (cancelled || !isMounted.current || (clubId && !resolved)) return;
 
       const changeFilter: {
         event: '*';
         schema: 'public';
         table: 'cashout_requests';
-        filter?: string;
-      } = { event: '*', schema: 'public', table: 'cashout_requests' };
-      if (resolved) changeFilter.filter = `club_id=eq.${resolved}`;
+        filter: string;
+      } = {
+        event: '*',
+        schema: 'public',
+        table: 'cashout_requests',
+        filter: resolved ? `club_id=eq.${resolved}` : `agent_id=eq.${user.id}`,
+      };
 
       const channel = masterBus.getOrCreateChannel(channelKey);
       acquiredChannel = channel;
-      channel
-        .on('postgres_changes', changeFilter, () => {
-          loadCashouts();
-        })
-        .on(
+      channel.on('postgres_changes', changeFilter, () => {
+        loadCashouts();
+      });
+      if (resolved) {
+        channel.on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_board',
-            ...(resolved ? { filter: `club_id=eq.${resolved}` } : {}),
+            filter: `club_id=eq.${resolved}`,
           },
           (payload: { new?: { cashout_id?: string } }) => {
             // Escalation leaves the financial request and its timestamps intact.
@@ -254,14 +355,16 @@ function AgentCashoutContent({
             if (inFlightRef.current.size === 0) rowsCurrent.current = null;
             void loadCashouts();
           }
-        )
+        );
+      }
+      channel
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'club_notice_access_events',
-            filter: `user_id=eq.${user?.id}`,
+            filter: `user_id=eq.${user.id}`,
           },
           (payload: { new: { club_id?: string; can_access?: boolean } }) => {
             if (resolved && payload.new.club_id !== resolved) return;
@@ -471,19 +574,113 @@ function AgentCashoutContent({
     }
   };
 
+  const handleRescueEscalate = async (cashout: CashoutRequest) => {
+    if (
+      !user?.id ||
+      !isCurrent() ||
+      !rowsCurrent.current?.() ||
+      cashout.isEscalated ||
+      inFlightRef.current.has(cashout.id)
+    )
+      return;
+    const current = rowsCurrent.current;
+    inFlightRef.current.add(cashout.id);
+    decisions.invalidate();
+    setProcessing((prev) => new Set(prev).add(cashout.id));
+    setError(null);
+    try {
+      const res = await escalateCashoutUnionRescue(
+        cashout.clubId,
+        cashout.id,
+        'Overdue cashout escalated to club bank rescue lane'
+      );
+      if (!current()) return;
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setCashouts((rows) =>
+        rows.map((row) =>
+          row.id === cashout.id
+            ? {
+                ...row,
+                isEscalated: true,
+                canEscalate: false,
+                noticeId: res.noticeId,
+                approvalDestination: 'club_bank',
+              }
+            : row
+        )
+      );
+      onCashoutProcessed?.();
+    } finally {
+      inFlightRef.current.delete(cashout.id);
+      if (isCurrent()) {
+        setProcessing((prev) => {
+          const next = new Set(prev);
+          next.delete(cashout.id);
+          return next;
+        });
+        queuedCashoutReload.current = false;
+        void loadCashouts();
+      }
+    }
+  };
+
   const handleApprove = (cashout: CashoutRequest) => processCashout(cashout, 'approve');
   const handleReject = (cashout: CashoutRequest, reason?: string) =>
     processCashout(cashout, 'reject', reason);
 
+  const handleToggleVerification = async (cashout: CashoutRequest) => {
+    const isOpen = openVerifications.has(cashout.id);
+    if (isOpen) {
+      setOpenVerifications((prev) => {
+        const next = new Set(prev);
+        next.delete(cashout.id);
+        return next;
+      });
+      return;
+    }
+    setOpenVerifications((prev) => new Set(prev).add(cashout.id));
+    if (
+      Object.prototype.hasOwnProperty.call(verificationData, cashout.id) ||
+      verificationLoading.has(cashout.id)
+    ) {
+      return;
+    }
+    setVerificationLoading((prev) => new Set(prev).add(cashout.id));
+    try {
+      const [result, flags] = await Promise.all([
+        fetchPlayerCashoutVerification(cashout.clubId, cashout.playerId),
+        readFreerollSharedInfraFlags(cashout.clubId, [cashout.playerId]),
+      ]);
+      if (isCurrent()) {
+        setVerificationData((prev) => ({ ...prev, [cashout.id]: result }));
+        const flag = flags[cashout.playerId];
+        if (flag) {
+          setInfraFlags((prev) => ({ ...prev, [`${cashout.clubId}:${cashout.playerId}`]: flag }));
+        }
+      }
+    } finally {
+      if (isCurrent()) {
+        setVerificationLoading((prev) => {
+          const next = new Set(prev);
+          next.delete(cashout.id);
+          return next;
+        });
+      }
+    }
+  };
+
   if (loading || !rowsScope.current?.()) {
     return (
-      <SpadeConsole
+      <Frame
         eyebrow={eyebrow}
-        onClose={onClose}
+        onClose={deciding ? undefined : onClose}
         title="Pending Cashouts"
         titleId="agent-cashout-title"
         foot="foot"
-        className="acp"
+        className={frameClass}
       >
         <CashoutReceiptChecks checks={receiptChecks} />
         {/* The first-load skeleton: three engraved rows carrying the SAME two
@@ -506,48 +703,72 @@ function AgentCashoutContent({
             and were injected into the document on every render of the loading
             state for nothing. Deleted, not renamed: the real ones already
             exist. */}
-      </SpadeConsole>
+        {forensicTarget && (
+          <PlayerPromoForensicDrawer
+            clubId={forensicTarget.clubId}
+            userId={forensicTarget.userId}
+            onClose={() => setForensicTarget(null)}
+          />
+        )}
+      </Frame>
     );
   }
 
   if (error && cashouts.length === 0) {
     return (
-      <SpadeConsole
+      <Frame
         eyebrow={eyebrow}
-        onClose={onClose}
+        onClose={deciding ? undefined : onClose}
         title="Pending Cashouts"
         titleId="agent-cashout-title"
         foot="foot"
-        className="acp"
+        className={frameClass}
       >
         <CashoutReceiptChecks checks={receiptChecks} />
         {/* Words, not glyphs (launch audit D-19): the triangle rendered as an
             emoji on iOS and the arrows were font marks stuck on the glass. */}
         <div className="acp-state">
-          <p className="acp-state-text sc-copy sc-copy--center">Failed To Load Cashout Requests</p>
-          <button type="button" className="acp-word acp-word-blue" onClick={loadCashouts}>
-            Retry
-          </button>
+          <p className={`acp-state-text${painted('sc-copy sc-copy--center')}`}>
+            Failed To Load Cashout Requests
+          </p>
+          {/* Retry is one chrome key on the arena case; on the console the
+              wrapper lays nothing out (display: contents). */}
+          <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+            <button
+              type="button"
+              className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+              onClick={loadCashouts}
+            >
+              Retry
+            </button>
+          </div>
         </div>
-      </SpadeConsole>
+        {forensicTarget && (
+          <PlayerPromoForensicDrawer
+            clubId={forensicTarget.clubId}
+            userId={forensicTarget.userId}
+            onClose={() => setForensicTarget(null)}
+          />
+        )}
+      </Frame>
     );
   }
 
   return (
-    <SpadeConsole
+    <Frame
       eyebrow={eyebrow}
-      onClose={onClose}
+      onClose={deciding ? undefined : onClose}
       title="Pending Cashouts"
       titleId="agent-cashout-title"
       pill={String(cashouts.length)}
       foot="foot"
-      className="acp"
+      className={frameClass}
     >
       <CashoutReceiptChecks checks={receiptChecks} />
-      <div className="acp-tools">
+      <div className={arena ? 'acp-tools arena-switch arena-ops-keys' : 'acp-tools'}>
         <button
           type="button"
-          className="acp-word acp-word-blue"
+          className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
           onClick={loadCashouts}
           title="Refresh"
         >
@@ -556,116 +777,372 @@ function AgentCashoutContent({
       </div>
 
       {(error || decisions.error) && (
-        <div className="acp-error sc-ink--red" role="alert">
+        <div className={`acp-error${painted('sc-ink--red')}`} role="alert">
           {error || decisions.error}
         </div>
       )}
 
       {cashouts.length === 0 ? (
         <div className="acp-state">
-          <p className="acp-state-text sc-copy sc-copy--center">No Pending Cashout Requests</p>
+          <p className={`acp-state-text${painted('sc-copy sc-copy--center')}`}>
+            No Pending Cashout Requests
+          </p>
         </div>
       ) : (
         <div className="acp-list">
-          {cashouts.map((cashout, i) => (
-            <div
-              key={cashout.id}
-              className="acp-item"
-              style={{
-                opacity: visibleItems.has(i) ? 1 : 0,
-                transform: visibleItems.has(i) ? 'translateY(0)' : 'translateY(8px)',
-                transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-              }}
-            >
-              <div className="acp-row">
-                {/* A player without a picture gets no invented one; the name
-                    beside it is the identification (launch audit R-09). */}
-                <span className="acp-face" aria-hidden="true">
-                  {cashout.playerAvatar && (
+          {cashouts.map((cashout, i) => {
+            const gate = promoPayoutGate(cashout);
+            return (
+              <div
+                key={cashout.id}
+                className={arena ? 'acp-item arena-ledger-row' : 'acp-item'}
+                style={{
+                  opacity: visibleItems.has(i) ? 1 : 0,
+                  transform: visibleItems.has(i) ? 'translateY(0)' : 'translateY(8px)',
+                  transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+                }}
+              >
+                <div className="acp-row">
+                  <span className="acp-face" aria-hidden="true">
                     <img
                       loading="lazy"
                       decoding="async"
-                      src={cashout.playerAvatar}
+                      src={resolveCashoutAvatar(cashout.playerAvatar)}
                       alt=""
                       className="acp-face-img"
                     />
-                  )}
-                </span>
-                <span className="acp-who">
-                  <span className="acp-name sc-ink--silver">{cashout.playerName || 'Player'}</span>
-                  {/* Relative time is data, so it goes through the house
+                  </span>
+                  <span className="acp-who">
+                    <span className={`acp-name${painted('sc-ink--silver')}`}>
+                      {cashout.playerName || 'Player'}
+                    </span>
+                    {/* Relative time is data, so it goes through the house
                       transform: "8h Ago", never "8h ago" (launch audit R-09). */}
-                  <span className="acp-time">
-                    {titleCase(formatRelativeShort(cashout.createdAt))}
+                    <span className="acp-time">
+                      {titleCase(formatRelativeShort(cashout.createdAt))}
+                    </span>
+                    {(() => {
+                      const createdMs = dueSince(cashout);
+                      const ageHours = Number.isFinite(createdMs)
+                        ? Math.max(0, (Date.now() - createdMs) / 3_600_000)
+                        : 0;
+                      const flag = infraFlags[`${cashout.clubId}:${cashout.playerId}`];
+                      const showSla = ageHours > 4;
+                      const slaCritical = ageHours > 24;
+                      const showFlag = flag && flag.riskLevel !== 'none';
+                      if (!showSla && !showFlag) return null;
+                      return (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            gap: '6px',
+                            flexWrap: 'wrap',
+                            marginTop: '3px',
+                          }}
+                        >
+                          {showSla && (
+                            <span
+                              data-testid={`acp-sla-badge-${cashout.id}`}
+                              title={`Pending ${Math.floor(ageHours)} Hours`}
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: '3px',
+                                background: slaCritical
+                                  ? 'rgba(250, 56, 62, 0.22)'
+                                  : 'rgba(69, 173, 255, 0.18)',
+                                color: slaCritical ? '#FA383E' : '#74DFFF',
+                                border: `1px solid ${slaCritical ? 'rgba(250, 56, 62, 0.5)' : 'rgba(69, 173, 255, 0.5)'}`,
+                              }}
+                            >
+                              {slaCritical ? 'Waiting Over 24 Hours' : 'Waiting Over 4 Hours'}
+                            </span>
+                          )}
+                          {showFlag && (
+                            <span
+                              data-testid={`acp-infra-flag-${cashout.id}`}
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: '3px',
+                                background:
+                                  flag.riskLevel === 'high'
+                                    ? 'rgba(250, 56, 62, 0.22)'
+                                    : 'rgba(69, 173, 255, 0.18)',
+                                color: flag.riskLevel === 'high' ? '#FA383E' : '#74DFFF',
+                                border: `1px solid ${flag.riskLevel === 'high' ? 'rgba(250, 56, 62, 0.5)' : 'rgba(69, 173, 255, 0.5)'}`,
+                              }}
+                              title={`Shared Devices: ${flag.sharedDeviceAccounts}, Shared IPs: ${flag.sharedIpAccounts}, Open Abuse Flags: ${flag.openAbuseFlags}`}
+                            >
+                              Shared Device/IP ({flag.riskLevel === 'high' ? 'High' : 'Watch'})
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </span>
-                </span>
-                {/* The exact figure that is about to move between two wallets:
+                  {/* The exact figure that is about to move between two wallets:
                     separators, never an abbreviation. */}
-                <span className="acp-amount">
-                  <span className="acp-amount-value sc-ink--silver">
-                    {Number.isInteger(cashout.amount)
-                      ? cashout.amount.toLocaleString()
-                      : cashout.amount.toLocaleString(undefined, TWO_PLACES)}
+                  <span className="acp-amount">
+                    <span className={`acp-amount-value${painted('sc-ink--silver')}`}>
+                      {Number.isInteger(cashout.amount)
+                        ? cashout.amount.toLocaleString()
+                        : cashout.amount.toLocaleString(undefined, TWO_PLACES)}
+                    </span>
+                    <span className={`acp-amount-label${painted('sc-label sc-ink--blue')}`}>
+                      Chips
+                    </span>
                   </span>
-                  <span className="acp-amount-label sc-label sc-ink--blue">Chips</span>
-                </span>
-              </div>
-
-              {cashout.playerNote && (
-                <div className="acp-note">
-                  <strong>Note For Agent</strong>
-                  <br />
-                  {cashout.playerNote}
                 </div>
-              )}
 
-              {cashout.canDecide && !blockedDecisions.current.has(cashout.id) && (
-                <div className="acp-actions">
-                  <button
-                    type="button"
-                    className="acp-word acp-word-white"
-                    onClick={() => handleApprove(cashout)}
-                    disabled={
-                      processing.has(cashout.id) ||
-                      !decisions.get(`${cashout.id}:approve`, 'cashout_approve')
-                    }
+                {gate.state !== 'open' && (
+                  <div
+                    className="acp-gate"
+                    role="note"
+                    data-testid={`acp-owner-gate-${cashout.id}`}
                   >
-                    {processing.has(cashout.id) ? 'Approving...' : 'Approve Cashout'}
-                  </button>
-                  <button
-                    type="button"
-                    className="acp-word acp-word-red"
-                    onClick={() => handleReject(cashout, 'Request Declined')}
-                    disabled={
-                      processing.has(cashout.id) ||
-                      !decisions.get(`${cashout.id}:reject`, 'cashout_decline')
-                    }
-                  >
-                    {processing.has(cashout.id) ? 'Working...' : 'Reject'}
-                  </button>
-                </div>
-              )}
-              {cashout.canEscalate &&
-                !cashout.isEscalated &&
-                !blockedDecisions.current.has(cashout.id) && (
-                  <button
-                    type="button"
-                    className="acp-word acp-word-blue"
-                    disabled={processing.has(cashout.id)}
-                    onClick={() => handleEscalate(cashout)}
-                  >
-                    {processing.has(cashout.id) ? 'Sending...' : 'Send To Notice Board'}
-                  </button>
+                    <strong>{gate.title}</strong>
+                    <span>{gate.payout}</span>
+                  </div>
                 )}
-              <div className="acp-escrow sc-copy">
-                {cashout.isEscalated
-                  ? 'Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.'
-                  : 'Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player.'}
+
+                {cashout.playerNote && (
+                  <div className="acp-note">
+                    <strong>Note For Agent</strong>
+                    <br />
+                    {cashout.playerNote}
+                  </div>
+                )}
+
+                <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                  <button
+                    type="button"
+                    className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                    data-testid={`acp-verify-toggle-${cashout.id}`}
+                    onClick={() => void handleToggleVerification(cashout)}
+                  >
+                    {openVerifications.has(cashout.id) ? 'Hide Breakdown' : 'Verified Breakdown'}
+                  </button>
+                </div>
+
+                {openVerifications.has(cashout.id) && (
+                  <div className="acp-verify" data-testid={`acp-verify-strip-${cashout.id}`}>
+                    {verificationLoading.has(cashout.id) ? (
+                      <span className="acp-verify-status">Loading Verified Breakdown...</span>
+                    ) : verificationData[cashout.id] ? (
+                      (() => {
+                        const v = verificationData[cashout.id]!;
+                        return (
+                          <>
+                            <div className="acp-verify-grid">
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Wallet</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(v.wallet)}
+                                </span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Cashable</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(v.cashable)}
+                                </span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Promo Locked</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
+                                </span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Play-Through</span>
+                                <span className="acp-verify-val">{Math.round(v.percent)}%</span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Pending Rakeback</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(v.pendingRakeback)}
+                                </span>
+                              </span>
+                              {(v.isPromoOnly || cashout.payoutOpensAt || v.payoutOpensAt) && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-promo-only-badge-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">
+                                    {v.isPromoOnly ? 'Promo-Only' : 'Promo Cashout'}
+                                  </span>
+                                  <span className="acp-verify-val">
+                                    {promoPayoutLabel(cashout.payoutOpensAt ?? v.payoutOpensAt)}
+                                  </span>
+                                </span>
+                              )}
+                              {(
+                                [
+                                  ['Deposited', v.netDeposits],
+                                  ['Already Paid', v.cashoutsPaidTotal],
+                                  ['Left Of 10x Limit', v.promoCapRemaining],
+                                ] as const
+                              ).map(
+                                ([label, chips]) =>
+                                  typeof chips === 'number' && (
+                                    <span
+                                      key={label}
+                                      className="acp-verify-cell"
+                                      data-testid={`acp-${label.toLowerCase().replace(/ /g, '-')}-${cashout.id}`}
+                                    >
+                                      <span className="acp-verify-label">{label}</span>
+                                      <span className="acp-verify-val">
+                                        {formatWalletChips(chips)}
+                                      </span>
+                                    </span>
+                                  )
+                              )}
+                              {typeof v.lifetimeRake === 'number' && v.lifetimeRake >= 0 && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-lifetime-rake-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">Lifetime Rake</span>
+                                  <span className="acp-verify-val">
+                                    {formatWalletChips(v.lifetimeRake)}
+                                  </span>
+                                </span>
+                              )}
+                              {v.clusterMatched && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-cluster-flag-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">Cluster Review</span>
+                                  <span className="acp-verify-val">Owner Review Required</span>
+                                </span>
+                              )}
+                              {v.integrityHeld > 0 && (
+                                <span className="acp-verify-cell">
+                                  <span className="acp-verify-label">Review Hold</span>
+                                  <span className="acp-verify-val">
+                                    {formatWalletChips(v.integrityHeld)}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={
+                                arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'
+                              }
+                            >
+                              <button
+                                type="button"
+                                className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                                data-testid={`acp-forensic-btn-${cashout.id}`}
+                                onClick={() =>
+                                  setForensicTarget({
+                                    clubId: cashout.clubId,
+                                    userId: cashout.playerId,
+                                  })
+                                }
+                              >
+                                Forensic View
+                              </button>
+                            </div>
+                          </>
+                        );
+                      })()
+                    ) : (
+                      <span className="acp-verify-status">Verified Breakdown Unavailable</span>
+                    )}
+                  </div>
+                )}
+
+                {cashout.canDecide && !blockedDecisions.current.has(cashout.id) && (
+                  <div
+                    className={
+                      arena
+                        ? `acp-actions arena-switch arena-ops-keys${gate.state === 'waiting' ? '' : ' arena-ops-primary'}`
+                        : 'acp-actions'
+                    }
+                  >
+                    {gate.state !== 'waiting' && (
+                      <button
+                        type="button"
+                        className={arena ? 'acp-key' : 'acp-word acp-word-white'}
+                        onClick={() => handleApprove(cashout)}
+                        disabled={
+                          processing.has(cashout.id) ||
+                          !decisions.get(`${cashout.id}:approve`, 'cashout_approve')
+                        }
+                      >
+                        {processing.has(cashout.id) ? 'Approving...' : 'Approve Cashout'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={arena ? 'acp-key acp-key--decline' : 'acp-word acp-word-red'}
+                      onClick={() => handleReject(cashout, 'Request Declined')}
+                      disabled={
+                        processing.has(cashout.id) ||
+                        !decisions.get(`${cashout.id}:reject`, 'cashout_decline')
+                      }
+                    >
+                      {processing.has(cashout.id) ? 'Working...' : 'Reject'}
+                    </button>
+                  </div>
+                )}
+                {cashout.canEscalate &&
+                  !cashout.isEscalated &&
+                  !blockedDecisions.current.has(cashout.id) && (
+                    <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                      <button
+                        type="button"
+                        className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                        disabled={processing.has(cashout.id)}
+                        onClick={() => handleEscalate(cashout)}
+                      >
+                        {processing.has(cashout.id) ? 'Sending...' : 'Send To Notice Board'}
+                      </button>
+                    </div>
+                  )}
+                {!cashout.isEscalated &&
+                  !blockedDecisions.current.has(cashout.id) &&
+                  Number.isFinite(dueSince(cashout)) &&
+                  Date.now() - dueSince(cashout) > 12 * 3_600_000 && (
+                    <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                      <button
+                        type="button"
+                        className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                        data-testid={`acp-rescue-escalate-${cashout.id}`}
+                        disabled={processing.has(cashout.id)}
+                        onClick={() => void handleRescueEscalate(cashout)}
+                      >
+                        {processing.has(cashout.id)
+                          ? 'Escalating...'
+                          : 'Union/Admin Rescue Escalate'}
+                      </button>
+                    </div>
+                  )}
+                <div className={`acp-escrow${painted('sc-copy')}`}>
+                  {cashout.isEscalated
+                    ? 'Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.'
+                    : gate.state === 'owner'
+                      ? 'Only The Club Owner, CO-Owner Or Admin Can Decide This Promo Cashout. The Chips Stay Held Until They Do.'
+                      : gate.state === 'waiting'
+                        ? 'You Can Approve This Promo Cashout When Its Payout Opens. The Chips Stay Held Until Then. Rejection Returns Them To The Player.'
+                        : 'Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player.'}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
-    </SpadeConsole>
+      {forensicTarget && (
+        <PlayerPromoForensicDrawer
+          clubId={forensicTarget.clubId}
+          userId={forensicTarget.userId}
+          onClose={() => setForensicTarget(null)}
+        />
+      )}
+    </Frame>
   );
 }

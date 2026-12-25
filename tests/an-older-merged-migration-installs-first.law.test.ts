@@ -26,8 +26,11 @@ import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import {
+  drainNewerBlocked,
   installOlderFirst,
+  pendingNewerDrainFiles,
   pendingOlderFiles,
+  BATCH_BUDGET_MS,
   MAX_OLDER,
   ORDER_FLOOR,
 } from '../scripts/ci/install-older-merged-first.mjs';
@@ -140,19 +143,72 @@ describe('the target is sent only after every older file installed', () => {
     expect(code).toBe(3);
   });
 
-  it('a backlog beyond one run is refused with nothing sent and names the oldest file', () => {
-    const many = Array.from({ length: MAX_OLDER + 1 }, (_, i) => `2026112101000${i}_f${i}.sql`);
+  // 2026-12-22: one refused head held 18 merged migrations. A count cap that
+  // sent nothing meant no later run could ever empty the queue.
+  const backlog = Array.from({ length: 18 }, (_, i) => `202611210100${10 + i}_f${i}.sql`);
+  const run = (cost: number, install = backlog) => {
+    let now = 0;
     const sent: string[] = [];
     const lines: string[] = [];
     const code = installOlderFirst({
       target: D,
-      plan: { install: many, windowQueued: [], superseded: [] },
-      send: (f: string) => (sent.push(f), 0),
+      plan: { install, windowQueued: [], superseded: [] },
+      send: (f: string) => ((now += cost), sent.push(f), 0),
       log: (m: string) => lines.push(m),
+      clock: () => now,
     });
-    expect(code).toBe(1);
-    expect(sent).toEqual([]);
-    expect(lines.join('\n')).toContain(`Dispatch apply-merged-migration for ${many[0]} first`);
+    return { code, sent, log: lines.join('\n') };
+  };
+
+  it('a backlog that fits the run installs whole, oldest first, and then the target', () => {
+    const { code, sent } = run(8_000);
+    expect(code).toBe(0);
+    expect(sent).toEqual(backlog);
+  });
+
+  it('a backlog that outlasts the run installs its oldest files, never the target, and the next runs finish it', () => {
+    let left = backlog;
+    let runs = 0;
+    for (; ; runs += 1) {
+      const { code, sent, log } = run(40_000, left);
+      expect(sent).toEqual(left.slice(0, sent.length));
+      expect(sent.length).toBeGreaterThanOrEqual(Math.min(MAX_OLDER, left.length));
+      left = left.slice(sent.length);
+      if (code === 0) break;
+      expect(code).toBe(1);
+      expect(log).toContain(`The next run goes on from ${left[0]}`);
+      expect(runs).toBeLessThan(6);
+    }
+    expect(left).toEqual([]);
+  });
+
+  it('both phases fit the job: queue 15, one admission wait 12, and two batch budgets', () => {
+    expect(15 + 12 + (2 * BATCH_BUDGET_MS) / 60_000).toBeLessThan(35);
+  });
+
+  it('a stranded backlog drains whole after its head is fixed, within the same budget', () => {
+    for (const [cost, count] of [
+      [8_000, 18],
+      [60_000, MAX_OLDER],
+    ]) {
+      let now = 0;
+      const sent: string[] = [];
+      const code = drainNewerBlocked({
+        target: A,
+        plan: {
+          install: backlog,
+          windowQueued: [],
+          superseded: [],
+          deferredByCycle: [],
+          heldByFreeze: false,
+        },
+        send: (f: string) => ((now += cost), sent.push(f), 0),
+        log: () => {},
+        clock: () => now,
+      });
+      expect(code).toBe(0);
+      expect(sent).toEqual(backlog.slice(0, count));
+    }
   });
 
   it('an unreadable history is REFUSED with nothing sent', () => {
@@ -268,5 +324,124 @@ describe('the workflows carry the guarantee', () => {
     expect(src).toContain('declaresMaintenanceWindow(sql)');
     expect(src).not.toContain('--maintenance-window');
     expect(src).not.toContain('--owner-window');
+  });
+
+  it('the workflow drains stranded newer ordinary files after the target succeeds (incidents 13ba4d28 / c1b92486)', () => {
+    const target = APPLY_RUN.indexOf('node scripts/ci/apply-recorded-migration.mjs');
+    const drain = APPLY_RUN.indexOf('--drain-newer');
+    expect(target).toBeGreaterThan(0);
+    expect(drain).toBeGreaterThan(target);
+    const afterTarget = APPLY_RUN.slice(target);
+    expect(afterTarget).toContain('if [[ "$code" == "0" ]]');
+    expect(afterTarget).toContain('--drain-newer');
+  });
+
+  it('refreshes the default branch after the queue wait and before install-older-merged-first (incident 87465f61)', () => {
+    // 2026-12-07: run 47899465909 waited in the queue while 20261207164125 and
+    // 20261207180824 merged during a GitHub Actions startup_failure/ghost-queue
+    // blip. Running install-older-merged-first against the stale checkout
+    // missed both older migrations and left them stranded for 3 hours.
+    const queueDone = APPLY_RUN.indexOf('  sleep 15\ndone');
+    const refresh = APPLY_RUN.indexOf('git fetch --no-tags --depth=1 origin "$default_branch"');
+    const older = APPLY_RUN.indexOf('node scripts/ci/install-older-merged-first.mjs');
+    expect(queueDone).toBeGreaterThan(0);
+    expect(refresh).toBeGreaterThan(queueDone);
+    expect(older).toBeGreaterThan(refresh);
+    const block = APPLY_RUN.slice(queueDone, older);
+    expect(block).toContain('git checkout --detach FETCH_HEAD');
+    expect(block).toContain('if [[ "${GITHUB_REF_NAME:-}" == "$default_branch" ]]');
+    expect(block).toContain(
+      '[apply] REFUSED: could not refresh $default_branch after the queue wait'
+    );
+  });
+});
+
+describe('fixing a head-of-queue migration drains stranded newer files without breaking freeze or cycle holds', () => {
+  const HEAD_FIXED = '20261202003520_rejoin_floor_follows_returning_players_actual_exit_stack.sql';
+  const STRANDED = '20261202013927_weekly_pnl_precertify_alerts_close_on_completed_week.sql';
+  const NEW_IN_DEFERRAL = '20261202045500_merged_inside_deferral.sql';
+  const WINDOW_NEWER = '20261202020000_window_newer.sql';
+  const SUPERSEDED_NEWER = '20261202015000_superseded_newer.sql';
+
+  it('Dec 2 incident replay: at 05:06Z (23:06 CST, 39m before nightly freeze), draining after 20261202003520 installs stranded 20261202013927 while keeping newly deferred files held', () => {
+    const files = {
+      [HEAD_FIXED]: ORDINARY,
+      [STRANDED]: ORDINARY,
+      [NEW_IN_DEFERRAL]: ORDINARY,
+      [WINDOW_NEWER]: WINDOW,
+      [SUPERSEDED_NEWER]: `-- SUPERSEDED BY 20261202045500\n${ORDINARY}`,
+    };
+    const plan = pendingNewerDrainFiles({
+      target: HEAD_FIXED,
+      files: Object.keys(files),
+      readSql: (f) => files[f],
+      installed: [{ version: '20261202003520', name: 'rejoin_floor' }],
+      nowMs: Date.parse('2026-12-02T05:06:39Z'), // 23:06:39 CST (01:00 cycle deferral started 04:30Z)
+      cadence: 'three-hourly',
+    });
+    expect(plan.heldByFreeze).toBe(false);
+    expect(plan.install).toEqual([STRANDED]);
+    expect(plan.deferredByCycle).toEqual([NEW_IN_DEFERRAL]);
+    expect(plan.windowQueued).toEqual([WINDOW_NEWER]);
+    expect(plan.superseded).toEqual([SUPERSEDED_NEWER]);
+
+    const sent: string[] = [];
+    const code = drainNewerBlocked({
+      target: HEAD_FIXED,
+      plan,
+      send: (f: string) => (sent.push(f), 0),
+      log: () => {},
+    });
+    expect(code).toBe(0);
+    expect(sent).toEqual([STRANDED]);
+  });
+
+  it('never drains inside the 23:45-04:15 Chicago nightly release schema freeze without an explicit override', () => {
+    const files = { [HEAD_FIXED]: ORDINARY, [STRANDED]: ORDINARY };
+    const plan = pendingNewerDrainFiles({
+      target: HEAD_FIXED,
+      files: Object.keys(files),
+      readSql: (f) => files[f],
+      installed: [{ version: '20261202003520', name: 'rejoin_floor' }],
+      nowMs: Date.parse('2026-12-02T07:12:00Z'), // 01:12 CST (inside nightly freeze)
+      cadence: 'three-hourly',
+    });
+    expect(plan.heldByFreeze).toBe(true);
+    expect(plan.install).toEqual([]);
+    const sent: string[] = [];
+    expect(
+      drainNewerBlocked({
+        target: HEAD_FIXED,
+        plan,
+        send: (f: string) => (sent.push(f), 0),
+        log: () => {},
+      })
+    ).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it('outside freeze and cycle deferral, drains newer pending files in ascending order and stops on first refusal', () => {
+    const files = { [HEAD_FIXED]: ORDINARY, [STRANDED]: ORDINARY, [NEW_IN_DEFERRAL]: ORDINARY };
+    const plan = pendingNewerDrainFiles({
+      target: HEAD_FIXED,
+      files: Object.keys(files),
+      readSql: (f) => files[f],
+      installed: [{ version: '20261202003520', name: 'rejoin_floor' }],
+      nowMs: Date.parse('2026-12-02T16:15:00Z'), // 10:15 CST (open window)
+      cadence: 'three-hourly',
+    });
+    expect(plan.install).toEqual([STRANDED, NEW_IN_DEFERRAL]);
+    const sent: string[] = [];
+    const code = drainNewerBlocked({
+      target: HEAD_FIXED,
+      plan,
+      send: (f: string) => {
+        sent.push(f);
+        return f === STRANDED ? 1 : 0;
+      },
+      log: () => {},
+    });
+    expect(code).toBe(1);
+    expect(sent).toEqual([STRANDED]);
   });
 });

@@ -6,10 +6,15 @@
  * cache, the /health block, and - the part that matters for an alert - that
  * the always-on registry carries every memory gauge from the first scrape.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  buildMemoryHealthBreakdown,
   sampleProcessMemory,
   processMemoryHealth,
+  readMainArenaBytesFromPath,
   resetProcessMemorySampleForTests,
   type ProcessMemorySample,
 } from './processMemory.js';
@@ -110,6 +115,8 @@ describe('processMemoryHealth', () => {
       heapUsedMb: 651,
       heapTotalMb: 900,
       externalMb: 40,
+      arrayBuffersMb: 0,
+      nonHeapRssMb: 1247,
       heapLimitMb: 4000,
       hostTotalMb: 64000,
       constrainedMb: null,
@@ -147,6 +154,117 @@ describe('processMemoryHealth', () => {
     const h = processMemoryHealth();
     expect(h.rssMb).toBeGreaterThan(0);
     expect(h.heapUsedMb).toBeGreaterThan(0);
+    expect(h.nonHeapRssMb).toBeGreaterThanOrEqual(0);
+    expect(h.arrayBuffersMb).toBeGreaterThanOrEqual(0);
+  });
+
+  it('attributes non-heap RSS across resident RAM only and keeps on-disk Horse journal catalog informational', () => {
+    const base = processMemoryHealth({
+      rssBytes: 8_146_000_000,
+      heapTotalBytes: 1_411_000_000,
+      heapUsedBytes: 998_000_000,
+      externalBytes: 286_000_000,
+      arrayBuffersBytes: 64_000_000,
+      nativeMainArenaBytes: 470_000_000,
+      rssAnonBytes: 8_026_000_000,
+      threads: 42,
+      heapLimitBytes: 13_086_000_000,
+      hostTotalBytes: 65_839_000_000,
+      constrainedBytes: -1,
+      availableBytes: 51_676_000_000,
+      sampledAt: 0,
+    });
+    const breakdown = buildMemoryHealthBreakdown(
+      base,
+      [
+        { isolateMemory: { heapTotalBytes: 510_000_000, heapUsedBytes: 380_000_000 } },
+        { isolateMemory: { heapTotalBytes: 490_000_000, heapUsedBytes: 320_000_000 } },
+        { isolateMemory: null },
+      ],
+      1_375_000_000
+    );
+    expect(breakdown.arrayBuffersMb).toBe(64);
+    expect(breakdown.nonHeapRssMb).toBe(6735);
+    expect(breakdown.workerPoolEstimatedMb).toBe(1000);
+    expect(breakdown.workerPoolHeapUsedMb).toBe(700);
+    expect(breakdown.workerPoolSampledShards).toBe(2);
+    expect(breakdown.horseJournalCatalogMb).toBe(1375);
+    expect(breakdown.horseJournalCatalogDiskMb).toBe(1375);
+    // On-disk SQLite catalog bytes must NEVER be subtracted from process RAM nonHeapRssMb.
+    expect(breakdown.unattributedNonHeapMb).toBe(6735 - 286 - 1000);
+
+    // Even when the on-disk journal catalog exceeds total nonHeapRssMb (e.g. 12 GB on disk),
+    // unattributedNonHeapMb must NOT be clamped to 0 and hide native memory leaks.
+    const largeDiskJournal = buildMemoryHealthBreakdown(
+      base,
+      [{ isolateMemory: { heapTotalBytes: 1_000_000_000, heapUsedBytes: 700_000_000 } }],
+      12_000_000_000
+    );
+    expect(largeDiskJournal.horseJournalCatalogMb).toBe(12_000);
+    expect(largeDiskJournal.horseJournalCatalogDiskMb).toBe(12_000);
+    expect(largeDiskJournal.unattributedNonHeapMb).toBe(6735 - 286 - 1000);
+
+    // Wave 4B: externalBytes on decision workers AND equity worker pool memory (heap + external)
+    // are truthfully attributed so they are never misreported as an unattributed native leak.
+    const withExternalAndEquity = buildMemoryHealthBreakdown(
+      base,
+      [
+        {
+          isolateMemory: {
+            heapTotalBytes: 510_000_000,
+            heapUsedBytes: 380_000_000,
+            externalBytes: 120_000_000,
+          },
+        },
+        {
+          isolateMemory: {
+            heapTotalBytes: 490_000_000,
+            heapUsedBytes: 320_000_000,
+            externalBytes: 80_000_000,
+          },
+        },
+      ],
+      1_375_000_000,
+      [
+        { heapTotalBytes: 300_000_000, heapUsedBytes: 210_000_000, externalBytes: 45_000_000 },
+        { heapTotalBytes: 200_000_000, heapUsedBytes: 150_000_000, externalBytes: 55_000_000 },
+        null,
+      ]
+    );
+    expect(withExternalAndEquity.workerPoolExternalMb).toBe(200);
+    expect(withExternalAndEquity.equityWorkerPoolEstimatedMb).toBe(500);
+    expect(withExternalAndEquity.equityWorkerPoolHeapUsedMb).toBe(360);
+    expect(withExternalAndEquity.equityWorkerPoolExternalMb).toBe(100);
+    expect(withExternalAndEquity.equityWorkerPoolSampledWorkers).toBe(2);
+    expect(withExternalAndEquity.unattributedNonHeapMb).toBe(6735 - 286 - 1000 - 200 - 500 - 100);
+
+    // Wave 5B: Horse journal writer worker isolate memory (heap + external) is
+    // attributed and deducted from unattributedNonHeapMb alongside decision/equity workers.
+    const withJournalWorkers = buildMemoryHealthBreakdown(
+      base,
+      [
+        {
+          isolateMemory: {
+            heapTotalBytes: 510_000_000,
+            heapUsedBytes: 380_000_000,
+            externalBytes: 120_000_000,
+          },
+        },
+      ],
+      1_375_000_000,
+      [{ heapTotalBytes: 200_000_000, heapUsedBytes: 150_000_000, externalBytes: 50_000_000 }],
+      [
+        { heapTotalBytes: 90_000_000, heapUsedBytes: 60_000_000, externalBytes: 15_000_000 },
+        { heapTotalBytes: 110_000_000, heapUsedBytes: 70_000_000, externalBytes: 25_000_000 },
+      ]
+    );
+    expect(withJournalWorkers.journalWorkerPoolEstimatedMb).toBe(200);
+    expect(withJournalWorkers.journalWorkerPoolHeapUsedMb).toBe(130);
+    expect(withJournalWorkers.journalWorkerPoolExternalMb).toBe(40);
+    expect(withJournalWorkers.journalWorkerPoolSampledWorkers).toBe(2);
+    expect(withJournalWorkers.unattributedNonHeapMb).toBe(
+      6735 - 286 - 510 - 120 - 200 - 50 - 200 - 40
+    );
   });
 });
 
@@ -182,5 +300,34 @@ describe('the always-on registry carries the memory gauges', () => {
     expect(value('poker_engine_available_memory_bytes')).toBe(s.availableBytes);
     expect(value('poker_engine_threads')).toBe(s.threads);
     expect(value('poker_engine_native_main_arena_bytes')).toBe(s.nativeMainArenaBytes);
+  });
+});
+
+describe('readMainArenaBytesFromPath bounded chunked /proc/self/maps reader (1e532243 Phase 6)', () => {
+  it('parses [heap] even when split across a chunk boundary and returns -1 when absent or unreadable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'proc-maps-test-'));
+    try {
+      // Pad before [heap] so chunkBytes=256 splits the [heap] line itself across chunks.
+      const padLines = Array.from(
+        { length: 6 },
+        (_, i) => `0040${i}000-0040${i + 1}000 r-xp 00000000 08:01 12345 /usr/bin/node\n`
+      ).join('');
+      const heapLine = '55a000000000-55a038000000 rw-p 00000000 00:00 0          [heap]\n';
+      const tail = '7f0000000000-7f0000100000 rw-p 00000000 00:00 0\n'.repeat(20_000);
+      const mapsFile = join(dir, 'maps');
+      writeFileSync(mapsFile, padLines + heapLine + tail, 'utf8');
+
+      // Exact extent: 0x38000000 = 939,524,096 bytes, found even with a 256-byte chunk split.
+      expect(readMainArenaBytesFromPath(mapsFile, 256)).toBe(0x38000000);
+      expect(readMainArenaBytesFromPath(mapsFile, 8192)).toBe(0x38000000);
+
+      const noHeapFile = join(dir, 'maps-no-heap');
+      writeFileSync(noHeapFile, padLines + tail.slice(0, 4096), 'utf8');
+      expect(readMainArenaBytesFromPath(noHeapFile, 256, 2048)).toBe(-1);
+
+      expect(readMainArenaBytesFromPath(join(dir, 'missing-maps'))).toBe(-1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

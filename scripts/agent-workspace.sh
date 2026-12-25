@@ -298,8 +298,28 @@ create_worktree() {
 # server/node_modules and was BLOCKED with "required local server dependencies
 # are incomplete" and no command to type.
 TREE_NPM_CI="npm ci --ignore-scripts --no-audit --no-fund"
+
+# NEVER ALLOW A WORKTREE node_modules SYMLINK TO SURVIVE OR BE INSTALLED THROUGH (2026-11-28).
+# `npm ci` / `npm install` deletes and rewrites through a symlinked node_modules,
+# gutting the shared clone's install for every worktree on the machine at once.
+# Refuse read-only (without mutating the link or its target) and name the exact
+# safe unlink + isolated install command.
+refuse_symlinked_node_modules() {
+  local dst="$1" label="$2" target
+  if [ -L "$dst/node_modules" ]; then
+    target="$(readlink "$dst/node_modules" 2>/dev/null || echo 'unknown')"
+    echo "REFUSED: $label ($dst/node_modules) is a symlink (-> $target)." >&2
+    echo "  Running npm ci or npm install inside this worktree would write through the symlink and gut the shared node_modules." >&2
+    echo "  Remove ONLY the worktree symlink (never the target), then install isolated dependencies:" >&2
+    echo "    rm \"$dst/node_modules\" && (cd \"$dst\" && $TREE_NPM_CI)" >&2
+    return 1
+  fi
+  return 0
+}
+
 install_in_tree() {
   # $1 = absolute package dir, $2 = label
+  refuse_symlinked_node_modules "$1" "$2" || return 1
   if ! command -v npm >/dev/null 2>&1; then
     echo "# $2: npm is not on PATH - run: (cd \"$1\" && $TREE_NPM_CI)" >&2
     return 0
@@ -320,6 +340,8 @@ provision_node_modules() {
   local dst="$DIR${rel:+/$rel}"
   local label="${rel:-.}/node_modules"
 
+  refuse_symlinked_node_modules "$dst" "$label" || return 1
+
   if [ "$(uname -s)" = Darwin ]; then
     echo "# $label: automatic Mac provisioning disabled; prepare owned SSD dependencies for required local prechecks" >&2
     if [ -f "$dst/package.json" ] && [ -f "$dst/package-lock.json" ] \
@@ -334,7 +356,17 @@ provision_node_modules() {
   # but carries no manifest still gets ~700 packages dropped into it.
   [ -f "$dst/package.json" ] || return 0
 
-  [ -e "$dst/node_modules" ] && return 0
+  if [ -e "$dst/node_modules" ]; then
+    # Reused worktree lockfile parity (2026-12-02): a pre-existing server/node_modules
+    # or root node_modules whose lockfile moved would otherwise slip past presence checks
+    # and fail pre-push later. Repair only in-tree when non-Mac lockfile drifts.
+    if [ -f "$dst/package-lock.json" ] \
+       && ! node_modules_matches_lockfile "$dst/node_modules" "$dst/package-lock.json"; then
+      echo "# $label: existing install does not satisfy this tree's lockfile; syncing in-tree" >&2
+      install_in_tree "$dst" "$label"
+    fi
+    return 0
+  fi
 
   # PRESENT IS NOT USABLE, at the source either (2026-09-08). The World Hub's
   # main clone held ONE package (typescript) after an interrupted install and a
@@ -496,17 +528,29 @@ find_node_modules_donor() {
 # carries its own manifest" - so the next package added would have been silently
 # unprovisioned, which is the same failure one package later.
 provision_all_package_roots() {
-  provision_node_modules ""
-  while IFS= read -r _manifest; do
-  [ -n "$_manifest" ] || continue
-  provision_node_modules "${_manifest%/package.json}"
-  done <<EOF_PKGS
-$(cd "$ROOT" 2>/dev/null && find . -name package.json \
+  local _nested _manifest
+  _nested="$(cd "$ROOT" 2>/dev/null && find . -name package.json \
     -not -path '*/node_modules/*' -not -path './.git/*' \
     -not -path './.cowork-trees/*' -not -path './.agent-trees/*' \
-    -mindepth 2 -maxdepth 3 2>/dev/null | sed 's|^\./||')
+    -mindepth 2 -maxdepth 3 2>/dev/null | sed 's|^\./||')"
+  # Preflight EVERY package root before any clone/install runs so a symlinked
+  # nested package (e.g. server/node_modules) aborts cleanly without side effects.
+  refuse_symlinked_node_modules "$DIR" "./node_modules" || return 1
+  while IFS= read -r _manifest; do
+    [ -n "$_manifest" ] || continue
+    local _rel="${_manifest%/package.json}"
+    refuse_symlinked_node_modules "$DIR/$_rel" "$_rel/node_modules" || return 1
+  done <<EOF_SYMLINK_PREFLIGHT
+$_nested
+EOF_SYMLINK_PREFLIGHT
+
+  provision_node_modules ""
+  while IFS= read -r _manifest; do
+    [ -n "$_manifest" ] || continue
+    provision_node_modules "${_manifest%/package.json}"
+  done <<EOF_PKGS
+$_nested
 EOF_PKGS
-  unset _manifest
 }
 
 # ── PRESENT IS NOT THE SAME AS USABLE (2026-08-25) ──
@@ -530,6 +574,7 @@ verify_native_deps() {
   # this path must neither copy native packages nor remove incomplete ones.
   [ "$(uname -s)" = Darwin ] && return 0
   local dst="$1"
+  refuse_symlinked_node_modules "$dst" "$dst/node_modules" || return 1
   [ -d "$dst/node_modules" ] || return 0
 
   # ONLY THIS PLATFORM'S PACKAGE. npm creates a directory for every platform in
@@ -633,8 +678,12 @@ if [ -d "$DIR" ] && git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # startup, and a workspace script that said "leaving it as it is" and did.
     provision_all_package_roots
     verify_all_native_deps
-    node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
-    echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+    # smarter-poker-workers carries no policy bundle; its tree was made and then
+    # this script exited 1 (2026-12-24). A bundle that is there must still pass.
+    if [ -f "$DIR/docs/agent-policy/agent-policy.mjs" ]; then
+      node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
+      echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+    fi
     [ "$MODE" = "--print-path" ] && echo "$DIR" || echo "cd '$DIR'"
     exit 0
   fi
@@ -703,8 +752,12 @@ bash "$ROOT/scripts/check-checkout-freshness.sh" --quiet 2>&1 | sed "s/^/# /" >&
 provision_all_package_roots
 verify_all_native_deps
 
-node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
-echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+# smarter-poker-workers carries no policy bundle; its tree was made and then
+# this script exited 1 (2026-12-24). A bundle that is there must still pass.
+if [ -f "$DIR/docs/agent-policy/agent-policy.mjs" ]; then
+  node "$DIR/docs/agent-policy/agent-policy.mjs" check >&2
+  echo "# Read current policy: node '$DIR/docs/agent-policy/agent-policy.mjs' read" >&2
+fi
 echo "# worktree: $DIR" >&2
 echo "# branch:   $BRANCH  (from origin/main)" >&2
 if [ "$MODE" = "--print-path" ]; then

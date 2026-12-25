@@ -292,6 +292,7 @@
 
 html {
   font-size: 16px;
+  background: #0a0a1a;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -751,6 +752,17 @@ a {
    SKIP NAVIGATION LINK (Accessibility)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+/* Pre-hydration header-height fallback: active ONLY when #global-header is in
+   the document so live poker felt (no header) still resolves to 0px while
+   header-bearing routes reserve the exact GlobalHeader height on frame 0. */
+html:has(#global-header) {
+  --ca-header-fallback: var(--ca-header-estimated-height);
+}
+
+#main-content {
+  scroll-margin-top: var(--ca-notice-top, 16px);
+}
+
 .skip-link {
   position: absolute;
   top: -40px;
@@ -758,7 +770,7 @@ a {
   background: var(--royal-blue);
   color: var(--pure-white);
   padding: 8px 16px;
-  z-index: 10000;
+  z-index: var(--ca-z-toast, 10000);
   transition: top 0.3s ease-out;
   text-decoration: none;
   font-weight: 600;
@@ -767,7 +779,7 @@ a {
 }
 
 .skip-link:focus {
-  top: 0;
+  top: var(--ca-global-header-height, var(--ca-header-fallback, 0px));
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -796,9 +808,9 @@ textarea:focus-visible {
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not([data-motion='keep']):not([data-motion='keep'] *),
+  *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
+  *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

@@ -17,8 +17,9 @@ import { TableSettingsPanel } from './TableSettingsPanel';
 import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { supabase } from '../../lib/supabase';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
+import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './SettingsPanel.css';
 
@@ -37,6 +38,7 @@ export interface TableSettings {
   showPotOdds: boolean;
   animationSpeed: 'slow' | 'normal' | 'fast';
   fourColorDeck: boolean;
+  colorBlindDeck?: boolean;
   showStackInBB: boolean;
   showBetSizePresets: boolean;
   confirmAllIn: boolean;
@@ -53,7 +55,6 @@ export interface SettingsPanelProps {
   // Customization props
   userId?: string;
   currentAvatarUrl?: string;
-  isVip?: boolean;
   onAvatarChanged?: (url: string) => void;
 }
 
@@ -77,6 +78,7 @@ export const DEFAULT_TABLE_SETTINGS: TableSettings = {
   showPotOdds: false,
   animationSpeed: 'normal',
   fourColorDeck: true,
+  colorBlindDeck: false,
   showStackInBB: false,
   showBetSizePresets: true,
   confirmAllIn: true,
@@ -116,6 +118,7 @@ const RESETTABLE_KEYS = [
   'autoPostBlinds',
   'showPotOdds',
   'fourColorDeck',
+  'colorBlindDeck',
   'showBetSizePresets',
   'showTicker',
   'animationSpeed',
@@ -149,7 +152,6 @@ export function SettingsPanel({
   onSettingsChange,
   userId = '',
   currentAvatarUrl = '',
-  isVip = false,
   onAvatarChanged,
 }: SettingsPanelProps) {
   const [visibleSections, setVisibleSections] = useState<boolean[]>([]);
@@ -162,36 +164,9 @@ export function SettingsPanel({
     settings: v8Settings,
     loading: v8Loading,
     toggleSetting: v8Toggle,
-  } = useUserTableSettings(authUser?.id);
+  } = useUserTableSettings(authUser?.id || userId);
 
-  // VIP status for the asset gates below.
-  //
-  // TableModalsLayer renders this panel without an isVip prop, so the default
-  // (false) was the only value it ever had: ThemeSettingsModal locked every
-  // VIP-only theme behind a padlock and an upsell for PAYING VIPs. Resolving
-  // it here rather than threading a prop fixes it for every call site, and
-  // matches what TableMenu already does for the avatar gallery.
-  const [resolvedVip, setResolvedVip] = useState(isVip);
-  useEffect(() => {
-    if (isVip) {
-      setResolvedVip(true);
-      return;
-    }
-    const id = authUser?.id || userId;
-    if (!isOpen || !id) return;
-    let cancelled = false;
-    supabase
-      .from('profiles')
-      .select('is_vip, tier')
-      .eq('id', id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!cancelled && data) setResolvedVip(data.is_vip === true || data.tier === 'vip');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, isVip, authUser?.id, userId]);
+  const vip = useVIPStatus(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -207,6 +182,10 @@ export function SettingsPanel({
   // Handle toggle change
   const handleToggle = useCallback(
     (key: keyof TableSettings) => {
+      if (key === 'fourColorDeck' && settings.colorBlindDeck) {
+        onSettingsChange({ fourColorDeck: true, colorBlindDeck: false });
+        return;
+      }
       onSettingsChange({ [key]: !settings[key] });
     },
     [settings, onSettingsChange]
@@ -289,6 +268,10 @@ export function SettingsPanel({
           crest="flat"
           pill={settings.soundEnabled ? 'Sound On' : 'Muted'}
           pillInk={settings.soundEnabled ? 'green' : 'muted'}
+          onPillClick={() => handleToggle('soundEnabled')}
+          pillRole="switch"
+          pillAriaChecked={settings.soundEnabled}
+          pillAriaLabel={settings.soundEnabled ? 'Mute Table Sound' : 'Unmute Table Sound'}
           plates={{
             secondary: { label: 'Reset To Defaults', ink: 'silver', onClick: handleReset },
             primary: {
@@ -365,8 +348,15 @@ export function SettingsPanel({
             <SettingToggle
               label="Four-Color Deck"
               description="Hearts (Red), Diamonds (Blue), Clubs (Green), Spades (Black)"
-              checked={settings.fourColorDeck}
+              checked={settings.fourColorDeck && !settings.colorBlindDeck}
               onChange={() => handleToggle('fourColorDeck')}
+            />
+
+            <SettingToggle
+              label="Color-Blind Safe Deck"
+              description="High-Contrast Suits With Distinct Geometric Letter Badges"
+              checked={Boolean(settings.colorBlindDeck)}
+              onChange={() => handleToggle('colorBlindDeck')}
             />
 
             {/* FIX 220: Legacy showStackInBB toggle REMOVED — Bible V8 §11.1
@@ -481,6 +471,7 @@ export function SettingsPanel({
                   src={resolveAvatarDisplay(currentAvatarUrl, userId)}
                   alt=""
                   className="settings-avatar-preview"
+                  onError={handleAvatarImageError}
                 />
                 Change
               </button>
@@ -524,7 +515,8 @@ export function SettingsPanel({
         onClose={() => setShowAvatarGallery(false)}
         userId={authUser?.id || userId}
         currentAvatarUrl={currentAvatarUrl}
-        isVip={resolvedVip}
+        isVip={vip.isMember}
+        vipUnknown={!vip.known}
         onAvatarChanged={onAvatarChanged}
       />
 
@@ -533,7 +525,6 @@ export function SettingsPanel({
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={authUser?.id || userId}
-        isVip={resolvedVip}
       />
     </div>
   );

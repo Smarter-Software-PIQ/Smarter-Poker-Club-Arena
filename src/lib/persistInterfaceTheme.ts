@@ -1,5 +1,6 @@
 import type { InterfaceTheme as StoreInterfaceTheme } from '../stores/useSettingsStore';
 import { beginTableSettingIntent, confirmTableSettingIntent } from './tableSettingIntents';
+import { invalidateOwnProfileCache } from './ownProfile';
 import { supabase } from './supabase';
 
 export type InterfaceTheme = StoreInterfaceTheme;
@@ -105,6 +106,9 @@ export async function persistInterfaceTheme(
   const error = await task;
   if (writeTails.get(userId) === tail) writeTails.delete(userId);
 
-  if (!error) confirmTableSettingIntent(userId, 'interface-theme', mutationId);
+  if (!error) {
+    confirmTableSettingIntent(userId, 'interface-theme', mutationId);
+    invalidateOwnProfileCache(userId);
+  }
   return error ? { ok: false, error } : { ok: true };
 }

@@ -10,7 +10,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useEffect, useMemo, useCallback } from 'react';
+import { useEffect, useMemo, useCallback, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '../components/common/Toast';
@@ -51,7 +51,11 @@ import { useMissionCycleRoute } from '../components/challenges/dashboard/useMiss
 // and passes them live data and callbacks only.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export default function DailyChallengesPage() {
+export default function DailyChallengesPage({
+  cycleFocusRequest,
+}: {
+  cycleFocusRequest?: RefObject<Tier | null>;
+} = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const { cycle } = useParams<{ cycle?: string }>();
@@ -131,14 +135,16 @@ export default function DailyChallengesPage() {
   const freezeDialogRef = useFocusTrap(confirmingFreeze, '#freeze-purchase-title');
   useInertAppShell(!!reward || confirmingFreeze);
 
-  const { activeTier, openTier, handleTierKeyDown, handleOpenMission } = useMissionCycleRoute({
-    cycle,
-    location,
-    navigate,
-    routeClubId,
-    userId,
-    setConfirmingRerollId,
-  });
+  const { activeTier, openTier, handleTierKeyDown, handleOpenMission, focusActiveTab } =
+    useMissionCycleRoute({
+      cycle,
+      location,
+      navigate,
+      routeClubId,
+      userId,
+      setConfirmingRerollId,
+      cycleFocusRequest,
+    });
 
   useEffect(() => {
     document.body.dataset.toastTheme = 'daily-missions-casino';
@@ -249,7 +255,7 @@ export default function DailyChallengesPage() {
   return (
     <StandardContentLayout className={styles.container}>
       <div
-        className={styles.page}
+        className={`arena-workspace ${styles.page}`}
         id="daily-missions"
         data-arena-surface="missions"
         data-casino-realism="smarter-casino-realism"
@@ -308,13 +314,14 @@ export default function DailyChallengesPage() {
           />
         )}
 
-        <MissionAlertsPanel userId={userId} />
-
-        <section className={styles.missionBoard} aria-labelledby="mission-board-title">
+        <section
+          className={`arena-case ${styles.missionBoard}`}
+          aria-labelledby="mission-board-title"
+        >
           <span className={styles.bevelFrame} aria-hidden="true" />
           <header className={styles.boardHeader}>
             <div>
-              <h2 id="mission-board-title" tabIndex={-1}>
+              <h2 className="arena-section-title" id="mission-board-title" tabIndex={-1}>
                 {TIER_LABELS[activeTier]} Challenge Ledger
               </h2>
             </div>
@@ -331,6 +338,7 @@ export default function DailyChallengesPage() {
             tierCounts={tierCounts}
             onOpenTier={openTier}
             onTierKeyDown={handleTierKeyDown}
+            activeTabRef={focusActiveTab}
           />
 
           <MissionLedgerList
@@ -353,6 +361,8 @@ export default function DailyChallengesPage() {
             onOpenMission={handleOpenMission}
           />
         </section>
+
+        <MissionAlertsPanel userId={userId} />
 
         <MissionFooter onBrowseArena={goToArena} />
       </div>

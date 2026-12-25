@@ -33,6 +33,7 @@ import {
   NIGHT_CAP_PCT,
   NIGHT_MIN_PLAYERS,
   NIGHT_MIN_OPEN_TABLES,
+  resolveDesignedFleetFloorTables,
   nightTablesNeeded,
   isNightWindow,
   curvePctAt,
@@ -800,11 +801,16 @@ describe('Dan 2026-09-04 - Omaha 8 is PLO8o, and limit games stay available', ()
     expect(over.keep.sort()).toEqual(['a', 'b']);
   });
 
-  it('applies the 1/2 ceiling to limit games too, because flo8 is Omaha 8', async () => {
+  /* Owner 2026-11-29: "HORSES ARE ALLOWED TO PLAY ANY LIMIT GAME, REGUARDLESS
+     OF THE '1/2 LIMIT' LAW. THAT SHOULD NEVER APPLY TO LIMIT GAMES". This test
+     used to pin the opposite ("applies the 1/2 ceiling to limit games too,
+     because flo8 is Omaha 8"); the newer ruling wins for limit games. See
+     horsesPlayAnyLimitGame.law.test.ts. */
+  it('never applies the 1/2 ceiling to a limit game', async () => {
     const { planLimitGames } = await import('./StableHand.js');
     const p = planLimitGames([{ tableId: 'hi', variant: 'flo8', bb: 5, seated: 3 }], 100);
-    expect(p.close).toEqual(['hi']);
-    expect(p.keep).toEqual([]);
+    expect(p.close).toEqual([]);
+    expect(p.keep).toEqual(['hi']);
   });
 
   it('does not open a limit table for fewer than four horses', async () => {
@@ -979,7 +985,7 @@ describe('the night keeps open the tables it still needs', () => {
   });
 
   it('never goes below the hard floor for a small host', () => {
-    expect(nightTablesNeeded(nightCap(416), 4)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(nightTablesNeeded(nightCap(200), 4)).toBe(NIGHT_MIN_OPEN_TABLES);
     expect(nightTablesNeeded(0, 4)).toBe(NIGHT_MIN_OPEN_TABLES);
   });
 
@@ -990,6 +996,21 @@ describe('the night keeps open the tables it still needs', () => {
 
   it('four is the smallest table that is not 2-3 handed', () => {
     expect(NIGHT_MIN_PLAYERS).toBe(4);
+  });
+
+  it('resolves dynamic designed min tables honouring positive integers >= 1 with fail-closed NIGHT_MIN_OPEN_TABLES fallback', () => {
+    expect(resolveDesignedFleetFloorTables(1)).toBe(1);
+    expect(resolveDesignedFleetFloorTables(2)).toBe(2);
+    expect(resolveDesignedFleetFloorTables(5)).toBe(5);
+    expect(resolveDesignedFleetFloorTables(null)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(resolveDesignedFleetFloorTables(undefined)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(resolveDesignedFleetFloorTables(0)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(resolveDesignedFleetFloorTables(-2)).toBe(NIGHT_MIN_OPEN_TABLES);
+    expect(resolveDesignedFleetFloorTables(2.5)).toBe(NIGHT_MIN_OPEN_TABLES);
+
+    expect(nightTablesNeeded(0, 5, 1)).toBe(1);
+    expect(nightTablesNeeded(0, 20, 6)).toBe(6);
+    expect(nightTablesNeeded(0, 5, null)).toBe(NIGHT_MIN_OPEN_TABLES);
   });
 });
 

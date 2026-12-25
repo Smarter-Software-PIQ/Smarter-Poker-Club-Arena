@@ -119,7 +119,7 @@ export const WalletService = {
    *
    * THE LIVE POOLS, which every server money path actually moves:
    *   PLAYER   club_members.chip_balance   (+ locked_chips held at tables)
-   *   PROMO    club_members.promo_balance
+   *   PROMO    agents.promo_wallet_balance (+ club_members.promo_balance)
    *   BUSINESS agents.agent_wallet_balance (agents only; 0 for everyone else)
    *
    * Club-scoped by nature, so the totals here are the player's chips summed
@@ -147,7 +147,10 @@ export const WalletService = {
          Summed, not picked: the Business wallet is "Commissions And
          Settlements", so it is the sum across the clubs the player agents for,
          exactly as PLAYER is the sum across their club memberships. */
-      supabase.from('agents').select('agent_wallet_balance').eq('user_id', userId),
+      supabase
+        .from('agents')
+        .select('agent_wallet_balance, promo_wallet_balance')
+        .eq('user_id', userId),
     ]);
 
     /* ABSORBED FROM THE CASHIER AUDIT (2026-08-27, P2), whose fix landed on
@@ -167,7 +170,12 @@ export const WalletService = {
     const num = (v: unknown) => Number(v ?? 0) || 0;
     const playerTotal = rows.reduce((sum, r) => sum + num(r.chip_balance), 0);
     const playerLocked = rows.reduce((sum, r) => sum + num(r.locked_chips), 0);
-    const promoTotal = rows.reduce((sum, r) => sum + num(r.promo_balance), 0);
+    /* An agent's promo chips live on the agents row, not the membership: every
+       promo send credits and debits agents.promo_wallet_balance, the figure the
+       Cashier shows. The two columns are separate pots, so they add. */
+    const promoTotal =
+      rows.reduce((sum, r) => sum + num(r.promo_balance), 0) +
+      (agentRes.data || []).reduce((sum, r) => sum + num(r.promo_wallet_balance), 0);
     const businessTotal = (agentRes.data || []).reduce(
       (sum, r) => sum + num(r.agent_wallet_balance),
       0
@@ -277,7 +285,9 @@ export const WalletService = {
     // idempotency, and writes the chip_transactions mint row + audit log.
     const {
       data: { session },
+      error: sessionError,
     } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
     const token = session?.access_token;
     const minterId = session?.user?.id;
     if (!token || !minterId || callerId !== minterId) {
@@ -426,9 +436,16 @@ export const WalletService = {
 
     if (error) throw error;
     // A { success: false } body must never report as a paid disbursement.
-    const parsed = data as { success?: boolean; error?: string } | null;
+    const parsed = data as { success?: boolean; error?: string; amount?: number | string } | null;
     if (parsed?.success !== true) {
       throw new Error(parsed?.error || 'Promo disbursement outcome is unconfirmed');
+    }
+    // A replayed id answers with the ORIGINAL grant. The receipt is this grant
+    // only when it carries this amount.
+    if (parsed.amount == null || Number(parsed.amount) !== amount) {
+      throw new Error(
+        'The Promo Receipt Does Not Match This Grant. Check The Ledger Before Retrying'
+      );
     }
 
     masterBus.emit('BALANCE_UPDATED', { source: 'promo', userId: playerId });

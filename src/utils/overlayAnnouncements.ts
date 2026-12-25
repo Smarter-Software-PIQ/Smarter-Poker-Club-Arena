@@ -40,7 +40,7 @@
  *
  * Pure on purpose - no Supabase, no React, no clock of its own. The caller
  * fetches and renders; this decides. Same shape as tournamentScheduleWindow,
- * quickJoinRanking and satelliteAwardPlan.
+ * satelliteAwardPlan.
  */
 
 import { isUnlimitedTournamentFormat } from './tournamentPresentation';

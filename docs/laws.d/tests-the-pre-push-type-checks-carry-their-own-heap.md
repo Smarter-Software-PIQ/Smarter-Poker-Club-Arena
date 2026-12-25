@@ -1,0 +1,3 @@
+# tests/the-pre-push-type-checks-carry-their-own-heap.law.test.ts
+
+Every TypeScript compiler run in .husky/pre-push (found from the hook's own text, so a new one is covered) runs with NODE_OPTIONS from ca_tsc_node_options in scripts/ci/pre-push-tsc-heap.sh, sourced once before the first of them; a real node process under those options gets at least the pinned heap, a smaller caller heap is raised and a larger one is never lowered; and the pinned heap stays at least 1.5 times the measured server type-check peak (5.9 GB, 2026-12-17), because the server's tsc aborted out of memory at Node's default heap on main itself.

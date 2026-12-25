@@ -1,6 +1,7 @@
 /* October 10 owner direction: routed cashier pages follow the Players
-   directory layout without large frames. #ClubArenaConsole is the visual authority
-   of financial dialogs; their approved masters, handlers and guards remain.
+   directory layout without large frames. The three Cashier Actions share
+   the chooser skin. #ClubArenaConsole is the visual authority for the other
+   financial dialogs, which keep their approved masters.
    Page typography is bounded on desktop, controls retain 44px touch targets,
    and the compact directory uses the Players page inks and hairline rules. */
 
@@ -151,7 +152,7 @@
 }
 
 /* metallic-popups.css bevels every button inside a dialog with !important. */
-.consoleDialog :where(button:not(:global(.sc-plate))) {
+.consoleDialog:not(.actionsDialog, .formDialog) :where(button:not(:global(.sc-plate))) {
   border-color: transparent !important;
   box-shadow: none !important;
 }
@@ -355,24 +356,6 @@
 
 .entityCaret {
   flex: 0 0 auto;
-}
-
-.heroContent {
-  display: flex;
-  flex-direction: column;
-  gap: min(1.8cqw, 9px);
-  min-width: 0;
-}
-
-/* The live synchronisation line. Its warning state reads red; the class name
-   is kept because tests/cashier-casino-realism-phase2.test.ts pins it. */
-.securityLine {
-  color: var(--ink-green);
-  font-size: min(2.9cqw, 14.5px);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-shadow: var(--ink-green-glow);
-  text-transform: uppercase;
 }
 
 .simpleStatus.securityDotWarning {
@@ -819,28 +802,6 @@ arrow says the direction in force. */
   text-shadow: var(--ink-red-glow);
 }
 
-/* The selection mark is a word, not a drawn box. */
-.checkbox {
-  background: transparent;
-  border: 0;
-  min-height: 44px;
-  cursor: pointer;
-  flex: 0 0 auto;
-  min-width: min(13cqw, 65px);
-  color: var(--ink-muted);
-  font-size: min(2.6cqw, 13px);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-align: right;
-  text-shadow: var(--ink-muted-shadow);
-  text-transform: uppercase;
-}
-
-.checkboxOn {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
-}
-
 .classicLink,
 .loadMore {
   width: 100%;
@@ -920,16 +881,6 @@ arrow says the direction in force. */
   padding: min(0.6cqw, 3px) 0;
   border-top: 1px solid #000;
   box-shadow: var(--engraved-rule-lip);
-}
-
-.footerBtn {
-  min-height: 44px;
-  padding: min(1cqw, 5px);
-}
-
-.footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
 }
 
 /* ── Trade Record controls ────────────────────────────────────────────── */
@@ -1050,11 +1001,36 @@ arrow says the direction in force. */
   -webkit-backdrop-filter: none !important;
 }
 
+/* When the keyboard overlays the layout viewport, reserve only the portions
+   of the header and footer that still intersect the visible area. */
+.page .modalOverlay[data-keyboard-viewport='true'] {
+  box-sizing: border-box;
+  inset: var(--cashier-viewport-top) 0 auto;
+  height: var(--cashier-viewport-height);
+  padding-top: max(
+    12px,
+    calc(
+      var(
+          --ca-global-header-height,
+          var(--ca-in-tab-header-height, env(safe-area-inset-top, 0px))
+        ) -
+        var(--cashier-viewport-top) + 12px
+    )
+  );
+  padding-bottom: max(
+    12px,
+    env(safe-area-inset-bottom, 0px),
+    calc(var(--bottom-nav-stack-base, 0px) - var(--cashier-viewport-bottom-gap) + 12px)
+  );
+}
+
 /* Positioning only. The console inside is the whole visible dialog. */
 .consoleDialog {
   width: min(100%, 560px);
   max-height: 100%;
   overflow: visible auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 8px;
   outline: 0;
 }
 
@@ -1368,10 +1344,6 @@ arrow says the direction in force. */
   width: 52px;
   height: 52px;
 }
-.page .checkbox {
-  min-width: 64px;
-  font-size: 11px;
-}
 @media (max-width: 560px) {
   .page {
     padding-inline: 0;
@@ -1476,18 +1448,6 @@ arrow says the direction in force. */
   gap: 4px;
   margin-left: auto;
 }
-.selectedContext {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
-  color: #e4e7ec;
-  overflow-wrap: anywhere;
-  padding-block: 12px;
-}
-.selectedContext span {
-  color: #9aa5b3;
-}
 @media (max-width: 560px) {
   .page .rosterWallet .rowBalance {
     margin-left: 0;
@@ -1531,16 +1491,6 @@ arrow says the direction in force. */
   }
 }
 
-.modeToolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.modeToolbar > span {
-  color: var(--ink-muted);
-  font-size: 13px;
-}
 .modeToggle {
   min-height: 44px;
   padding: 8px 12px;
@@ -1552,15 +1502,12 @@ arrow says the direction in force. */
 }
 .page.simple {
   min-height: calc(100dvh - 140px);
-  /* Clears the action dock: its frame is 412/1916 of its width on a phone
-     and at most 1000 x 334/1916 = 174px tall on a desktop. */
-  padding: 8px 8px calc(var(--bottom-nav-clearance, 86px) + min(190px, 24vw));
+  padding: 6px 6px calc(var(--bottom-nav-clearance, 86px) + 12px);
 }
 .page.simple .hero {
   display: block;
   padding: 0;
 }
-.page.simple .heroContent,
 .page.simple[data-cashier-tools='closed'] .heroMetrics,
 .page.simple[data-cashier-tools='closed'] .strip,
 .page.simple[data-cashier-tools='closed'] .filterRow,
@@ -1622,12 +1569,6 @@ arrow says the direction in force. */
 .page.simple .glass .rowBalance {
   font-size: 16px;
   margin: 0;
-}
-.page.simple .glass .checkbox {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  font-size: 11px;
 }
 .page.simple .glass .batchPicker {
   flex: 0 0 20px;
@@ -1775,8 +1716,7 @@ arrow says the direction in force. */
   text-align: right;
 }
 
-.console .playerCardBalance strong,
-.console .walletRowValue {
+.console .playerCardBalance strong {
   color: #92dfff;
   font:
     800 6.4cqw/1.1 'Roboto Condensed',
@@ -1850,12 +1790,16 @@ arrow says the direction in force. */
   align-items: center;
 }
 
-/* The field fills the painted plate: the plate is its frame. */
+/* The field fills the painted plate: the plate is its frame. On a phone the
+   plate is about 33px tall, so the transparent field keeps a 44px touch
+   target centred on it (the plate is a centring flex row), the same floor
+   .entryRow select.walletSelect carries. Its text stays centred on the plate,
+   so nothing painted moves. */
 .console input.entryInput,
 .console select.entrySelect {
   width: 100%;
   height: 100%;
-  min-height: 0;
+  min-height: 44px;
   padding: 0 2cqw;
   border: 0 !important;
   border-radius: 0 !important;
@@ -1865,7 +1809,7 @@ arrow says the direction in force. */
   box-shadow: none !important;
   color: var(--ink-white) !important;
   font:
-    800 6cqw/1.1 'Roboto Condensed',
+    800 max(16px, 6cqw) / 1.1 'Roboto Condensed',
     Inter,
     system-ui,
     sans-serif !important;
@@ -1875,7 +1819,7 @@ arrow says the direction in force. */
 
 .console select.entrySelect {
   appearance: none;
-  font-size: 3.6cqw !important;
+  font-size: max(16px, 3.6cqw) !important;
   text-overflow: ellipsis;
 }
 
@@ -1888,6 +1832,60 @@ arrow says the direction in force. */
 .console select.entrySelect:focus-visible {
   color: var(--ink-silver) !important;
   text-shadow: none;
+}
+
+/* Use the Members well inside the selected SmarterDesign skin. The painted
+   skin retains its measured field plate and the wallet and recipient art. */
+.console:global(.sc--sd) .entryRow {
+  display: grid;
+  gap: 4px;
+  aspect-ratio: auto;
+  background-image: none;
+  clip-path: none;
+}
+
+.console:global(.sc--sd) .entryRowSlot {
+  position: static;
+  justify-content: start;
+  width: auto;
+  height: auto;
+  color: #9fbacc;
+  font-size: 13px;
+  text-shadow: none;
+}
+
+.console:global(.sc--sd) .entryRowPlate {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+}
+
+.console:global(.sc--sd) .entryRow :is(input.entryInput, select.entrySelect, select.walletSelect) {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 0 8px;
+  appearance: auto;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
+  font:
+    600 16px/1.2 Inter,
+    system-ui,
+    sans-serif !important;
+  text-shadow: none;
+}
+
+.console:global(.sc--sd)
+  .entryRow
+  :is(input.entryInput, select.entrySelect, select.walletSelect):focus {
+  border-color: #9ae5ff !important;
+  outline: 2px solid #9ae5ff !important;
+  outline-offset: 1px;
 }
 
 .modalTotal {
@@ -1965,6 +1963,7 @@ arrow says the direction in force. */
 
 .console .actionBar,
 .page.simple .actionBar {
+  --dock-frame-w: min(100%, 1000px);
   display: grid;
   /* One column: the base .footer grid lays out three, which put the
      selection line and the actions side by side. */
@@ -1976,7 +1975,7 @@ arrow says the direction in force. */
   width: 100%;
   max-width: 1000px;
   margin: 0 auto;
-  padding: 10px 3.4%;
+  padding: 10px calc(var(--dock-frame-w) * 0.034);
   border: 0;
   background: url('/images/cashier-actions/cashier-action-dock-v1.png') center / 100% 100% no-repeat;
   box-shadow: none;
@@ -2017,46 +2016,6 @@ arrow says the direction in force. */
   letter-spacing: inherit;
   text-shadow: inherit;
   text-transform: inherit;
-}
-
-.actionButtons {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  min-height: 0;
-}
-
-.console .actionBar .footerBtn,
-.page.simple .actionBar .footerBtn {
-  /* 44px is the thumb target the production Cashier certificate enforces at
-     375 and 393 px (production-cashier.spec.ts). The painted dock grows the
-     few pixels this needs; its art is drawn at 100% x 100%. */
-  min-height: 44px;
-  height: 100%;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-silver);
-  font:
-    800 clamp(13px, 3.4cqw, 22px) / 1 'Roboto Condensed',
-    Inter,
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.1em;
-  text-shadow: var(--ink-silver-bevel);
-  text-transform: uppercase;
-}
-
-.console .actionBar .footerBtn:first-child,
-.page.simple .actionBar .footerBtn:first-child {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
-}
-
-.console .actionBar .footerBtn:last-child,
-.page.simple .actionBar .footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
 }
 
 /* Editable figures stay crisp; chrome glow belongs on the painted artwork. */
@@ -2178,6 +2137,7 @@ arrow says the direction in force. */
   transform: rotate(180deg);
 }
 .cashoutButton {
+  --cashout-plate-width: min(300px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2187,14 +2147,14 @@ arrow says the direction in force. */
   max-width: 100%;
   aspect-ratio: 1916 / 334;
   margin: 10px auto 0;
-  padding: 0 8%;
+  padding: 0 calc(var(--cashout-plate-width) * 0.08);
   border: 0;
   background: url('/images/cashier-actions/cashier-action-dock-v1.png') center / 100% 100% no-repeat;
   white-space: nowrap;
   cursor: pointer;
 }
 /* The same ink as the roster's "522 Available" line (Dan 2026-10-16). */
-.cashoutLabel,
+.cashoutButton .cashoutLabel,
 .cashoutBalance {
   color: var(--ink-muted);
   font-size: 13px;
@@ -2210,47 +2170,6 @@ arrow says the direction in force. */
 .cashoutButton:focus-visible {
   outline: 2px solid var(--ink-blue);
   outline-offset: 2px;
-}
-
-/* CASH OUT REQUESTS (Dan 2026-10-23): management's queue sits directly below
-   Request Cash Out, on the slimmer action bar from the same cashier art set so
-   the two read as one family without repeating one plate. The pending count is
-   lit blue only while something is waiting. */
-.cashoutQueueButton {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 300px;
-  max-width: 100%;
-  aspect-ratio: 1916 / 256;
-  margin: 8px auto 0;
-  padding: 0 8%;
-  border: 0;
-  background: url('/images/cashier-actions/cashier-action-bar-v1.png') center / 100% 100% no-repeat;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.cashoutQueueButton:active {
-  filter: brightness(1.2);
-}
-.cashoutQueueButton:focus-visible {
-  outline: 2px solid var(--ink-blue);
-  outline-offset: 2px;
-}
-.cashoutQueueCount {
-  color: var(--ink-muted);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  line-height: 1.1;
-  text-shadow: var(--ink-muted-shadow);
-  text-transform: uppercase;
-}
-.cashoutQueueLive .cashoutQueueCount {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
 }
 
 /* The roster row of a player who is waiting on a cash out. */
@@ -2291,21 +2210,6 @@ arrow says the direction in force. */
   grid-template-columns: 28px 76px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
-}
-.rosterPortrait {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  grid-column: 2;
-  grid-row: 1 / 3;
-  min-width: 0;
-}
-.page .glass .rosterPortrait .simpleId {
-  display: block;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .page .glass .recipientPicker {
   grid-column: 1;
@@ -2427,10 +2331,58 @@ arrow says the direction in force. */
   min-width: 0;
 }
 
-/* Transaction History (Dan 2026-10-24): the lit word that replaced the
-   "Available · Selected" count in the Players heading, and the way back to
-   Players from the history in the Simple view. Same lit-word control as every
-   other button on the glass, at the heading meta's size. */
+/* Transaction History and Transfer Between My Wallets (Dan 2026-12-11:
+   "MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST CLICKABLE TEXT"). One row
+   of raised keys under the Players heading, painted with the same steel plate
+   and tile as the Requests key (.toolsTrigger), so no new paint lands on the
+   Cashier glass. Two keys share the row; one key alone takes it all. */
+.workspaceKeys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.page .workspaceKey {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 10px;
+  color: #ecf6ff;
+  background: var(--arena-tile);
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    inset 0 -2px 0 rgb(0 0 0 / 0.45),
+    0 3px 8px rgb(0 0 0 / 0.55);
+  font:
+    700 13px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: normal;
+  cursor: pointer;
+}
+.page .workspaceKey:active:not(:disabled) {
+  border-image-source: var(--arena-active);
+  background: #084397;
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.6);
+}
+.page .workspaceKey:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.page .workspaceKey:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* The lit-word links left on the glass: the way back to Players from the
+   history, and View In Transaction History on a batch receipt. */
 .historyLink {
   flex: 0 0 auto;
   min-height: 44px;
@@ -2697,12 +2649,6 @@ arrow says the direction in force. */
   margin-left: auto;
 }
 @media (max-width: 360px) {
-  .console .actionBar .footerBtn,
-  .page.simple .actionBar .footerBtn {
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-  }
   .page.simple .searchRow input::placeholder {
     font-size: 14px;
   }
@@ -2818,8 +2764,7 @@ arrow says the direction in force. */
   color: #aec4d8;
 }
 /* Existing security notices stay ahead of the ledger; the cashier selector and support actions follow it. */
-.page:global(.arena-trade) .glass > [role='alert'],
-.page:global(.arena-trade) .glass > [aria-label='Interrupted Wallet Transfers'] {
+.page:global(.arena-trade) .glass > [role='alert'] {
   order: -2;
 }
 .page:global(.arena-trade) .hero {
@@ -2827,32 +2772,1155 @@ arrow says the direction in force. */
   background: var(--arena-panel);
 }
 
-.page .toolsTrigger {
-  order: -3;
-  width: 100%;
-  min-height: 44px;
-  padding: 7px 12px;
-  color: #ecf6ff;
-  background: var(--arena-tile);
-  border: 5px solid transparent;
-  border-image: var(--arena-stat) 11 / 6px stretch;
-  font:
-    700 14px/1.2 'Arial Narrow',
-    Arial,
-    sans-serif;
-  cursor: pointer;
-}
-.page .toolsTrigger[aria-expanded='true'] {
-  border-image-source: var(--arena-active);
-  background: #084397;
-}
-.page .toolsTrigger:focus-visible {
-  outline: 2px solid #9ae5ff;
-  outline-offset: 2px;
-}
-
 .page .walletTools {
   order: -2;
   width: 100%;
   min-width: 0;
+}
+
+.actionsDialog {
+  width: min(100%, 856px);
+}
+
+.page .actionBar .actionsLauncher {
+  width: 100%;
+}
+
+.selectedActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 44px;
+  gap: clamp(3px, 1vw, 8px);
+}
+
+.page .actionBar .selectedActions .actionsLauncher {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border-width: 7px;
+  font-size: clamp(10px, 2.7vw, 15px);
+  line-height: 1.05;
+  white-space: normal;
+}
+
+.console .actionsBack {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+/* The Tickets key lights up when tickets are waiting. */
+.ticketKey {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.ticketKeyLabel {
+  position: relative;
+  z-index: 1;
+}
+.ticketKeyCount {
+  position: relative;
+  z-index: 1;
+  font:
+    700 10px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+  font-variant-numeric: tabular-nums;
+}
+/* ── Ticket Vault (Dan 2026-12-10, #SmarterDesign) ───────────────────────
+   Readouts on the workspace's chrome meters, the owner's limit and the
+   take-back reason in the search-well field, one lit primary per group, and
+   every ticket on the chrome ledger-row rim. The roster grid that .glass
+   .row carries (avatar, portrait, wallet) is not a ticket's shape, and it is
+   what squeezed a ticket into "From Member / 35 REDEEM"; tickets lay out as
+   name, value, action. */
+.ticketMeters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 4px;
+  margin: 8px 0 4px;
+}
+.ticketMeters dt {
+  font:
+    700 10px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.ticketMeters dd {
+  margin: 2px 0 0;
+  font:
+    800 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #f1f5fc;
+  font-variant-numeric: tabular-nums;
+}
+.ticketMeters dd.ticketMeterSub {
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.ticketMeters [data-tone='live'] dd:not(.ticketMeterSub) {
+  color: #74dfff;
+}
+.ticketLimit,
+.takeBack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+.ticketLimitField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.console .ticketLimitField input,
+.console .ticketSearch input {
+  /* The console's input reset (.console input:not([type='checkbox'])) is
+     !important; the search well has to answer it in kind. */
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  background: #040d17 !important;
+  border: 1px solid #476079 !important;
+  border-radius: 0;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+}
+.console .ticketLimitField input:focus-visible,
+.console .ticketSearch input:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.ticketLimit :global(.arena-switch),
+.takeBack :global(.arena-switch) {
+  margin: 2px 0 0;
+}
+:global(.arena-workspace) :global(.arena-switch) > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ticketGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+.ticketGroupTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding: 0 3px 4px;
+  border-bottom: 1px solid #253e57;
+  color: #f1f5fc;
+  font:
+    800 15px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.ticketGroupTitle small {
+  font:
+    11px/1.35 Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+summary.ticketGroupTitle {
+  min-height: 44px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+summary.ticketGroupTitle::-webkit-details-marker {
+  display: none;
+}
+.ticketSearch {
+  display: block;
+}
+.ticketItem {
+  display: flex;
+  flex-direction: column;
+}
+.page .glass .ticketItem > .row,
+.page.simple .glass .ticketItem > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  background: var(--arena-tile);
+  border-radius: 0;
+  box-shadow: none;
+}
+.page .glass .ticketItem > .row .rowSub,
+.page.simple[data-cashier-tools='closed'] .glass .ticketItem > .row .rowSub {
+  display: block;
+  color: #9fbacc;
+  font:
+    12px/1.3 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.page .glass .ticketItem > .row .rowBalance {
+  color: #f1f5fc;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.page .glass .ticketItem > .row > .rowInfo,
+.page .glass .ticketItem > .row > .rowBalance,
+.page .glass .ticketItem > .row > .reqBtn {
+  grid-row: 1;
+}
+.page .glass .ticketItem > .row > .rowInfo {
+  grid-column: 1;
+}
+.page .glass .ticketItem > .row > .rowBalance {
+  grid-column: 2;
+}
+.page .glass .ticketItem > .row > .reqBtn {
+  grid-column: 3;
+}
+.page .glass .ticketItem > .row .reqBtn {
+  min-height: 44px;
+  min-width: 72px;
+}
+.takeBack {
+  padding: 6px 4px 8px;
+}
+
+/* The chooser donates its case, hero, gradient and inset edge. The transaction
+   rows flow with the contents instead of printing into a fixed painted plate. */
+.formDialog {
+  width: min(100%, 720px);
+  scrollbar-width: thin;
+}
+
+.actionForm .glass {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.actionForm :is(.playerCard, .walletRow, .modalTargetRow, .claimRow) {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 2vw, 14px);
+  padding: 8px clamp(8px, 2vw, 14px);
+  min-height: 61px;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--cashier-action-row-radius);
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
+}
+
+.actionForm :is(.playerCardAvatar, .walletRowSlot) {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: clamp(37px, 9vw, 57px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid #8bb4d9;
+  border-radius: var(--cashier-action-circle);
+  background: #071425;
+}
+
+.actionForm .walletRowSlot img {
+  width: 55%;
+}
+
+.actionForm :is(.playerCardPlate, .entryRow) {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.actionForm :is(.playerCardIdentity, .playerCardBalance, .walletRowPlate) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.actionForm .playerCardName {
+  color: #f3f7ff;
+  font-size: clamp(17px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
+
+.actionForm
+  :is(.playerCardId, .playerCardBalance > span:first-child, .walletRowLabel, .entryRowSlot) {
+  color: #c5d8ec;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.actionForm :is(.playerCardBalance, .walletRowPlate):has(.entityChevron) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.actionForm .entityChevron {
+  width: 12px;
+  color: #b5e1ff;
+}
+
+.actionForm .frameBalance {
+  min-width: 0;
+  text-align: right;
+}
+
+.actionForm .frameBalance strong {
+  color: #9ae5ff;
+  font-size: clamp(16px, 3.3vw, 23px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.actionForm .sendSources {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #d4e9fc;
+  font:
+    600 14px/1.3 Inter,
+    system-ui,
+    sans-serif;
+}
+.actionForm .sendSources p {
+  margin: 0;
+}
+.actionForm .sourceChoice {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 9px;
+  text-align: left;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--cashier-action-row-radius);
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
+  color: #e8f3ff;
+  font: inherit;
+  cursor: pointer;
+}
+.actionForm .sourceChoice[aria-pressed='true'] {
+  background: #084e93;
+  border-color: #9ae5ff;
+  color: white;
+}
+.actionForm .sourceChoice:focus-visible {
+  outline: 2px solid #a6d9ff;
+  outline-offset: 1px;
+}
+.actionForm .sourceChoice:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.actionForm :is(.playerCard, .walletRow) > select.walletSelect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.actionForm :is(.playerCard, .walletRow) > select.walletSelect:disabled {
+  cursor: default;
+}
+
+.actionForm :is(.playerCard, .walletRow):focus-within,
+.actionForm :is(input, select):focus-visible {
+  outline: 2px solid #a6d9ff;
+  outline-offset: 1px;
+}
+
+.actionForm
+  :is(
+    .entryInput,
+    .entrySelect,
+    .glass > input,
+    .entryRow .walletSelect,
+    .claimReturnChoice select,
+    input[type='search']
+  ) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid #7192b3;
+  border-radius: var(--cashier-action-row-radius);
+  background: #081625;
+  box-shadow: inset 0 2px 6px #020912;
+  color: #f3f7ff;
+  color-scheme: dark;
+  font:
+    600 16px/1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.actionForm .entryInput::placeholder {
+  color: #b3c7dc;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn) {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--cashier-action-row-radius);
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
+  color: #e8f3ff;
+  font:
+    700 14px/1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn):disabled {
+  opacity: 0.6;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn):enabled:active {
+  filter: brightness(0.86);
+}
+
+.actionForm .modalTotal {
+  padding: 8px 4px;
+  border-color: #52779b;
+  color: #f3f7ff;
+  font-size: 17px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.actionForm .repeatNotice {
+  color: #ffdf99;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.actionForm .repeatNotice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.actionForm .repeatNotice input {
+  width: 22px;
+  height: 22px;
+}
+
+.actionForm :is(.modalHint, .modalTargetName small) {
+  color: #c5d8ec;
+  font-size: 14px;
+}
+
+.actionForm :is(.modalTargetRow, .claimRow) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.actionForm .modalTargetAvatar {
+  width: 38px;
+  height: 38px;
+}
+
+.actionForm .claimReturnChoice,
+.actionForm .claimRow > button {
+  grid-column: 1 / -1;
+}
+
+.actionForm :is(.receiptAmount, .receiptFacts) :global(.sc-label) {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+}
+
+.actionForm .receiptAmount {
+  padding: 8px 4px;
+}
+
+.actionForm .receiptAmount strong {
+  font-size: clamp(24px, 7vw, 35px);
+  text-shadow: none;
+}
+
+.actionForm .receiptFacts {
+  gap: 4px;
+}
+
+.actionForm .receiptFacts > div {
+  gap: 12px;
+  padding: 6px 9px;
+  border: 4px solid transparent;
+  border-image: url('../components/lobby/console-art/chrome-row.webp') 13 / 6px stretch;
+  background: #081625;
+  box-shadow: none;
+}
+
+.actionForm .receiptFacts dd {
+  font-size: 15px;
+  text-shadow: none;
+}
+
+.actionForm .modalActions {
+  background: transparent;
+}
+
+/* Wallet dialogs use the Cashier ledger rim and let selected recipients and
+   funding accounts grow at their natural height. */
+.walletDialog :is(.playerCard, .walletRow) {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 4px solid transparent;
+  border-image: var(--cashier-wallet-row) 13 / 6px stretch;
+  background: var(--cashier-wallet-well);
+}
+
+.walletDialog :is(.playerCardAvatar, .walletRowSlot) {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+}
+
+.walletDialog .walletRowSlot img {
+  width: 24px;
+  height: 24px;
+}
+
+.walletDialog :is(.playerCardPlate, .playerCardIdentity, .playerCardBalance, .walletRowPlate) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.walletDialog :is(.playerCardIdentity, .playerCardBalance) {
+  flex-basis: 100%;
+}
+
+.walletDialog :is(.playerCardId, .walletRowLabel, .playerCardBalance > span:first-child) {
+  color: var(--sd-silver);
+  font-size: 14px;
+}
+
+.walletDialog :is(.playerCardName, .frameBalance) {
+  color: var(--sd-white);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.walletDialog .frameBalance {
+  margin-inline-start: auto;
+}
+
+.walletDialog .entityChevron {
+  width: 12px;
+  flex-shrink: 0;
+  color: var(--sd-ice);
+}
+
+.walletDialog :is(.playerCard, .walletRow) > .walletSelect {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.walletDialog :is(.playerCard, .walletRow) > .walletSelect:disabled {
+  cursor: default;
+}
+
+.walletDialog :is(.playerCard, .walletRow):focus-within {
+  outline: 2px solid var(--sd-ice);
+  outline-offset: -2px;
+}
+
+.walletDialog .entryRow > input {
+  min-height: 44px;
+}
+
+.walletDialog .modalTotal {
+  font-size: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+@media (max-width: 390px) {
+  .actionForm .playerCardIdentity {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+/* Player Transfers. Keep the entire authorized wallet directory available
+   under the active ledger, with a shortcut to bring it to the top. */
+.page.simple:has(.dock) {
+  padding-bottom: calc(var(--bottom-nav-clearance, 86px) + 165px);
+}
+.page.simple .transferMast {
+  position: relative;
+  --transfer-font: 'Roboto Condensed', 'Arial Narrow', sans-serif;
+}
+.page.simple .transferMast :global(.arena-workspace-mast) {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 105px;
+  padding: 26px 18px 40px;
+  background: #02060b;
+  margin: 0;
+}
+.transferMast :global(.arena-workspace-mast)::before,
+.transferMast :global(.arena-workspace-mast)::after,
+.transferMast :global(.arena-mast-medallion) {
+  display: none;
+}
+.transferMast :global(.arena-mast-panorama) {
+  inset: 0 18px 0 auto;
+  width: min(72%, 520px);
+  mask-image: none;
+}
+.transferMast :global(.arena-mast-lettering) > span {
+  display: none;
+}
+.page.simple .transferMast .header {
+  position: absolute;
+  top: 0;
+  left: 18px;
+  max-width: calc(100% - 85px);
+  padding: 0;
+  margin: 0;
+}
+.page.simple .transferMast .entityBtn {
+  min-height: 44px;
+  gap: 6px;
+  padding: 0 0 10px;
+  border: none;
+  background: none;
+}
+.page.simple .transferMast .entityLogo {
+  width: 24px;
+  height: 24px;
+}
+.page.simple .transferMast .entityText {
+  flex-direction: row;
+  align-items: center;
+}
+.page.simple .transferMast :is(.entityName, .entityCaret) {
+  color: #74dfff;
+  font: 800 14px/1.2 var(--transfer-font);
+  letter-spacing: 0.08em;
+  text-transform: none;
+  text-shadow: none;
+}
+.page.simple .transferMast h1 {
+  font: italic 900 38px/1 var(--transfer-font);
+  margin: 3px 0 0;
+  letter-spacing: -0.03em;
+}
+.transferMast .balanceLink {
+  position: absolute;
+  bottom: 0;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: #eff6ff;
+  font: 700 14px/1.1 var(--transfer-font);
+  cursor: pointer;
+}
+.balanceLink strong {
+  font:
+    800 clamp(16px, 5vw, 21px)/1 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.balanceLink svg,
+.navGroup svg,
+.transfers svg {
+  color: #74dfff;
+  flex-shrink: 0;
+}
+.page.simple .glass {
+  --transfer-font: 'Roboto Condensed', 'Arial Narrow', sans-serif;
+}
+.navGroup {
+  display: contents;
+}
+.page.simple .glass > :global(.cashier-my-wallets) {
+  order: 0;
+}
+.page.simple .glass[data-wallets-first='true'] > :global(.cashier-my-wallets) {
+  order: -5;
+}
+.page.simple .glass .picker {
+  order: -7;
+  padding: 10px 14px;
+  background: var(--arena-panel);
+}
+.page.simple .navGroup .walletKeys {
+  order: -6;
+}
+.page.simple .navGroup .transferKeys {
+  order: -4;
+}
+.page.simple .navGroup :global(.arena-switch) {
+  margin: 3px 0;
+  gap: 4px;
+  display: flex;
+}
+.page.simple .navGroup :global(.arena-switch) > button,
+.page.simple .transfers :is(.filtersKey, .groupToggle, .roleFilter select),
+.page.simple .dock .actionBar .actionsLauncher,
+.page.simple .glass > .recoveryAlert button {
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px;
+  color: #e1ebf5;
+  border: 4px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  box-shadow: none;
+  font: 800 clamp(12px, 3.3vw, 15px)/1.12 var(--transfer-font);
+  text-transform: none;
+  letter-spacing: 0;
+  text-shadow: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.page.simple .navGroup :global(.arena-switch) > button,
+.page.simple .dock .actionBar .selectedActions .actionsLauncher {
+  border: 0;
+  padding: 5px;
+}
+.page.simple .transfers :is(.filtersKey, .groupToggle, .roleFilter select) {
+  background: var(--arena-tile);
+}
+.page.simple .navGroup .transferKeys > button {
+  font-size: clamp(13px, 3.8vw, 16px);
+}
+.page.simple .navGroup .transferKeys > button[aria-label='History'] {
+  flex-grow: 1.55;
+}
+.page.simple .navGroup .walletKeys > button {
+  min-height: 49px;
+}
+.page.simple .navGroup .walletKeys > button:first-child {
+  flex-grow: 1.4;
+}
+.page.simple .navGroup .walletKeys > button:nth-child(2) {
+  flex-grow: 1.15;
+  flex-direction: column;
+  gap: 1px;
+}
+.page.simple .navGroup .walletKeys > button.ticketKey {
+  flex-direction: row;
+}
+
+.page.simple .navGroup .walletKeys > button:has(strong) {
+  font-size: clamp(11px, 3.2vw, 15px);
+}
+.page.simple .walletKeys button strong {
+  color: #ffe57a;
+  overflow-wrap: anywhere;
+}
+.page.simple .walletKeys .ticketKey :is(.ticketKeyLabel, .ticketKeyCount) {
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+}
+.page.simple .navGroup :global(.arena-switch) > [aria-expanded='true'],
+.page.simple .transfers :is(.filtersKey[aria-expanded='true'], .groupToggle:has(input:checked)),
+.page.simple .dock .actionBar :not(.selectedActions) > .actionsLauncher:first-child:not(:disabled),
+.page.simple .glass > .recoveryAlert button {
+  border-image-source: var(--arena-active);
+  color: white;
+  background: #084397;
+}
+.page.simple .glass > .recoveryAlert {
+  order: -7;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(88px, 30%);
+  align-items: center;
+  gap: 7px;
+  padding: 10px 13px;
+  margin: 4px 0;
+  background: var(--arena-panel);
+  font: 700 13px/1.2 var(--transfer-font);
+}
+.page.simple .glass > .recoveryAlert :is(svg, strong) {
+  color: #ffe57a;
+  font: 800 16px/1.1 var(--transfer-font);
+  text-transform: none;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+.page.simple .glass > .recoveryAlert span {
+  font: 600 12px/1.2 var(--transfer-font);
+  color: #dfe9f4;
+}
+.page.simple .glass > .recoveryAlert button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.page.simple .glass .transfers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.transfers .workspaceKeys {
+  order: 1;
+}
+.page.simple .transfers .sectionHeading {
+  justify-content: space-between;
+  min-height: 32px;
+}
+.page.simple .transfers .sectionTitle {
+  font: 800 20px/1.1 var(--transfer-font);
+  text-transform: none;
+}
+.transfers .sectionHeading small {
+  font: 700 12px/1.2 var(--transfer-font);
+  color: #aec4d8;
+}
+.page.simple .transfers .searchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  position: relative;
+  margin: 0;
+  padding: 0;
+}
+.transfers .searchRow > svg {
+  position: absolute;
+  top: 14px;
+  left: 10px;
+}
+.page.simple .transfers .searchRow .searchLabel {
+  display: none;
+}
+.page.simple .transfers .searchRow input[type='search'] {
+  min-width: 0;
+  padding: 0 5px 0 34px;
+  min-height: 44px;
+  height: 44px;
+  background: #040d17 !important;
+  border: 1px solid #476079 !important;
+  color: #eff6ff;
+  font: 500 16px/1.2 var(--transfer-font);
+}
+.page.simple .transfers .searchRow input::placeholder {
+  color: #aec4d8;
+  font: 500 clamp(12px, 3.5vw, 15px)/1.2 var(--transfer-font);
+}
+.page.simple .transfers .filtersKey {
+  min-width: clamp(70px, 21vw, 100px);
+}
+.page.simple .transfers .resultsBar[hidden] {
+  display: none;
+}
+.page.simple .transfers .resultsBar {
+  flex: none;
+}
+.page.simple .glass .transfers .filterRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  align-items: stretch;
+}
+.page.simple .transfers .groupToggle {
+  flex-direction: column;
+  gap: 1px;
+  text-align: center;
+}
+.page.simple .transfers .groupToggle input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: inherit;
+}
+.transfers .groupToggle:focus-within {
+  outline: 2px solid #9ae5ff;
+}
+.page.simple .transfers .roleFilter {
+  min-width: 0;
+  display: flex;
+}
+.page.simple .transfers .roleFilter select {
+  width: 100%;
+  text-align: center;
+  color-scheme: dark;
+}
+.transfers .searchClear,
+.transfers .sortBtn {
+  order: 1;
+  grid-column: 1/-1;
+}
+.page.simple .transfers .list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.page.simple .glass .transferRow {
+  display: grid;
+  grid-template-columns: 44px 36px minmax(0, 1fr) minmax(0, 25%) 44px;
+  gap: 0;
+  min-height: 59px;
+  align-items: center;
+  padding: 3px 0;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  background: var(--arena-tile);
+  box-shadow: none;
+}
+.page.simple .glass .transferRow.rowSelected {
+  background: #0b346b;
+  border-image-source: var(--arena-active);
+}
+.page.simple .glass .transferRow :is(.recipientPicker, .rowInfo, .rosterWallet) {
+  grid-row: 1;
+}
+.page.simple .glass .transferRow .avatar {
+  width: 35px;
+  height: 35px;
+  object-fit: cover;
+}
+.page.simple .glass .transferRow .rowInfo {
+  display: grid;
+  grid-column: 2/4;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 1px 6px;
+  padding: 0 5px 0 0;
+  min-width: 0;
+  align-items: center;
+}
+.page.simple .glass .transferRow .rowInfo > span {
+  grid-column: 2;
+}
+.page.simple .glass .transferRow .rowInfo > img {
+  grid-column: 1;
+  grid-row: 1/3;
+}
+.page.simple .glass .transferRow .rowName {
+  font: 800 clamp(14px, 4vw, 16px)/1.12 var(--transfer-font);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.page.simple .glass .transferRow .rosterWallet {
+  grid-column: 4;
+  align-items: flex-end;
+  gap: 5px;
+  text-align: right;
+}
+.page.simple .glass .transferRow .rosterBalanceLine {
+  display: grid;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.page.simple .glass .transferRow .rosterBalanceLine .rowSub,
+.page.simple .glass .transferRow .rowInfo .rowSub {
+  display: block;
+  font: 700 12px/1.2 var(--transfer-font);
+  color: #aec4d8;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.page.simple .glass .transferRow .rowBalance {
+  font:
+    800 clamp(13px, 3.9vw, 17px)/1.2 Inter,
+    sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #eff6ff;
+  text-align: right;
+  letter-spacing: -0.04em;
+}
+.page.simple .dock {
+  left: max(6px, calc((100vw - 1000px) / 2));
+  right: max(6px, calc((100vw - 1000px) / 2));
+  background: #060f1a;
+}
+.page.simple .dock .actionBar {
+  background: none;
+  padding: 0 0 4px;
+  grid-template-rows: minmax(44px, auto) minmax(52px, auto);
+}
+.page.simple .dock .actionBar:has([id='cashier-selection-lock']) {
+  grid-template-rows: minmax(44px, auto) auto minmax(52px, auto);
+}
+.page.simple .dock .actionBar .selBar {
+  justify-content: flex-start;
+  text-align: left;
+  color: #e1ebf5;
+  font: 700 14px/1.1 var(--transfer-font);
+  letter-spacing: 0;
+  text-transform: none;
+  padding-inline: 6px;
+}
+.page.simple .dock .actionBar .selClear {
+  min-height: 44px;
+  min-width: 44px;
+  right: 60px;
+  color: #74dfff;
+}
+.page.simple .dock .actionBar .selectedActions {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(48px, 0.68fr);
+}
+.page.simple .dock .actionBar .actionsLauncher {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  height: auto;
+  font-size: clamp(12px, 3.5vw, 16px);
+}
+.page.simple .dock .actionsLauncher svg {
+  color: #74dfff;
+}
+
+.page.simple .glass .transferRow .rosterWallet[data-wide='true'] {
+  grid-row: 2;
+  grid-column: 2 / -2;
+}
+.page.simple .glass .transferRow:has([data-wide='true']) .rowInfo {
+  grid-column: 2 / -2;
+}
+.page.simple .glass .transferRow [data-wide='true'] .rosterBalanceLine {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.page.simple .glass .transferRow .batchPicker {
+  accent-color: #087afa;
+  color-scheme: dark;
+}
+.page.simple .glass .transferRow.rowSelected .rowName {
+  color: white;
+}
+.page.simple .glass .transferRow .avatar {
+  clip-path: circle();
+  background: #193750;
+}
+.page.simple .dock .actionBar .selBar:has(.selClear) > span {
+  max-width: calc(100% - 115px);
+}
+.page.simple .walletKeys :global(.active) svg {
+  color: white;
+}
+.page.simple .glass .transferRow .rowInfo .rowSub {
+  text-align: left;
+}
+.page.simple .glass .transferRow .rowCashoutRequested {
+  font: 700 12px/1.2 var(--transfer-font);
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.page.simple .transfers .assignmentTotal {
+  grid-column: 1 / -1;
+  font: 700 13px/1.25 var(--transfer-font);
+  color: #aec4d8;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.page.simple .transfers .workspaceKey,
+.page.simple .glass .sectionTitle {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.page.simple .transfers .workspaceKey {
+  font: 800 14px/1.15 var(--transfer-font);
+}
+.page.simple:has(.dock) .glass :is(button, input, select, a) {
+  scroll-margin-bottom: calc(var(--bottom-nav-stack-base, 86px) + 150px);
+}
+.ticketExpiryBadge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #dff4ff;
+  background: rgba(14, 116, 144, 0.35);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  vertical-align: middle;
+}
+.ticketExpiryUrgent {
+  color: #ffe4e6;
+  background: rgba(159, 18, 57, 0.42);
+  border-color: rgba(251, 113, 133, 0.72);
 }

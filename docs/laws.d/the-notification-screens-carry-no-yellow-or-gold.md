@@ -1,0 +1,3 @@
+# tests/the-notification-screens-carry-no-yellow-or-gold.law.test.ts
+
+No colour on the notification screens (the bell page, in-app alerts, join notices, the push prompts) sits in the yellow-to-gold band, and none uses the gold tokens. Tournament, achievement and announcement rows were lit in brass (#b8902f), which reads as gold; they are now violet. The warning alert is orange, and the join notice's pending line is light blue. Dan, 2026-12-17: "we don't use yellow anywhere on smarter.poker". The test converts every colour literal to hue, saturation and lightness, so a new gold picked by hand fails even if it is not one of the old values.

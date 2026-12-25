@@ -10,6 +10,7 @@
 
 import { capture } from '../lib/analytics';
 import { supabase } from '../lib/supabase';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { awaitQueuedCashouts, hasQueuedCashout } from './queuedCashoutWatcher';
 import { cashBuyInRefusalText } from '../lib/cashBuyIn';
 import { PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
@@ -18,10 +19,149 @@ import { masterBus } from '../core/MasterBus';
 export interface LobbySeat {
   seat_number: number;
   user_id: string | null;
+  occupancy_id?: string | null;
   alias: string | null;
   stack: number | string | null;
   is_sitting_out: boolean | null;
   joined_game_at: string | null;
+  hr_blind_off?: boolean | null;
+  hr_hands_remaining?: number | null;
+  leave_pending?: boolean | null;
+}
+
+export type LobbySeatStatusTone = 'leaving' | 'blind-off' | 'sitting-out';
+
+export interface LobbySeatStatusBadge {
+  label: string;
+  tone: LobbySeatStatusTone;
+}
+
+/**
+ * Pure seat-status badge for occupied lobby chairs. Priority matches the
+ * engine's exit lifecycle: pending cashout/leave outranks active hit-and-run
+ * blind-off, which outranks an ordinary sit-out.
+ */
+export function lobbySeatStatusBadge(
+  seat: LobbySeat | null | undefined
+): LobbySeatStatusBadge | null {
+  if (!seat?.user_id) return null;
+  if (seat.leave_pending === true) {
+    return { label: 'Leaving', tone: 'leaving' };
+  }
+  if (seat.hr_blind_off === true) {
+    const raw = Number(seat.hr_hands_remaining ?? 0);
+    const hands = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    return {
+      label: hands > 0 ? `Blinding Off (${hands} Left)` : 'Blinding Off',
+      tone: 'blind-off',
+    };
+  }
+  if (seat.is_sitting_out === true) {
+    return { label: 'Sitting Out', tone: 'sitting-out' };
+  }
+  return null;
+}
+
+/** Exact server authorizeTableAdmin club/union/platform roles (server/src/handlers/admin.ts). */
+export const LOBBY_KICK_CLUB_ROLES = ['owner', 'co_owner', 'admin', 'super_agent'] as const;
+export const LOBBY_KICK_ACTIVE_MEMBER_STATUSES = ['active', 'approved'] as const;
+export const LOBBY_KICK_PLATFORM_STAFF_ROLES = ['admin', 'superadmin', 'god'] as const;
+
+/**
+ * Fail-closed client gate matching server authorizeTableAdmin so non-admins
+ * never see Kick controls inside MustMoveLobbyModal. The server still
+ * enforces authority on every POST /admin/kick call.
+ */
+export async function resolveLobbyKickAuthority(input: {
+  userId: string;
+  clubId?: string | null;
+  unionId?: string | null;
+  asset?: 'chips' | 'diamonds';
+}): Promise<boolean> {
+  const { userId, clubId, unionId: providedUnionId, asset = 'chips' } = input;
+  if (!userId || userId === 'guest') return false;
+  if (typeof supabase.from !== 'function') return false;
+  try {
+    if (asset === 'diamonds') {
+      const { data: profile, error } =
+        (await readCachedOrInFlightOwnProfile<{ role?: string | null }>(userId, 'role')) ??
+        (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
+      if (error || !profile) return false;
+      return (LOBBY_KICK_PLATFORM_STAFF_ROLES as readonly string[]).includes(
+        String(profile.role ?? '').toLowerCase()
+      );
+    }
+
+    if (!clubId && !providedUnionId) return false;
+
+    let unionId: string | null;
+    if (providedUnionId !== undefined) {
+      // Honor explicit table/cluster union scope exactly: null means club-only
+      // (matching server authorizeTableAdmin), never promote via clubs.union_id.
+      unionId = providedUnionId;
+    } else {
+      const clubRes = await supabase
+        .from('clubs')
+        .select('union_id, is_union')
+        .eq('id', clubId!)
+        .maybeSingle();
+      if (clubRes.error) return false;
+      unionId = clubRes.data?.union_id ?? (clubRes.data?.is_union === true ? clubId! : null);
+    }
+    if (unionId) {
+      const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: uaErr }] =
+        await Promise.all([
+          supabase.from('unions').select('owner_id').eq('id', unionId).maybeSingle(),
+          supabase
+            .from('union_admins')
+            .select('user_id')
+            .eq('union_id', unionId)
+            .eq('user_id', userId)
+            .maybeSingle(),
+        ]);
+      if (!unionErr && unionRow?.owner_id === userId) return true;
+      if (!uaErr && Boolean(unionAdmin)) return true;
+
+      const { data: userAdminClubs, error: rolesErr } = await supabase
+        .from('club_members')
+        .select('club_id, role')
+        .eq('user_id', userId)
+        .in('status', [...LOBBY_KICK_ACTIVE_MEMBER_STATUSES])
+        .in('role', [...LOBBY_KICK_CLUB_ROLES]);
+      if (rolesErr || !userAdminClubs || userAdminClubs.length === 0) return false;
+      const adminClubIds = userAdminClubs
+        .filter((r: { club_id?: string | null; role?: string | null }) =>
+          (LOBBY_KICK_CLUB_ROLES as readonly string[]).includes(String(r.role ?? '').toLowerCase())
+        )
+        .map((r: { club_id?: string | null }) => r.club_id)
+        .filter((id): id is string => Boolean(id));
+      if (adminClubIds.length === 0) return false;
+
+      const { data: matchingUnionClub, error: ucErr } = await supabase
+        .from('union_clubs')
+        .select('club_id')
+        .eq('union_id', unionId)
+        .in('club_id', adminClubIds)
+        .limit(1)
+        .maybeSingle();
+      return !ucErr && Boolean(matchingUnionClub);
+    }
+
+    if (!clubId) return false;
+    const { data: membership, error: memberErr } = await supabase
+      .from('club_members')
+      .select('role')
+      .eq('club_id', clubId)
+      .eq('user_id', userId)
+      .in('status', [...LOBBY_KICK_ACTIVE_MEMBER_STATUSES])
+      .maybeSingle();
+    if (memberErr || !membership) return false;
+    return (LOBBY_KICK_CLUB_ROLES as readonly string[]).includes(
+      String(membership.role ?? '').toLowerCase()
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface LobbyTable {
@@ -130,6 +270,8 @@ export interface LobbyMe {
 export interface CashGameLobby {
   game: {
     id: string;
+    club_id?: string | null;
+    union_id?: string | null;
     name: string;
     template_name: string | null;
     variant: string;
@@ -170,6 +312,7 @@ export interface CashGameLobby {
     players?: LobbyWaitEntry[];
   };
   seat_changes_requested: number;
+  lightning?: { cluster_mode?: string | null } | null;
   me: LobbyMe | null;
   as_of: string;
 }
@@ -330,10 +473,217 @@ export function mustMoveListRows(
     }));
 }
 
-export async function fetchCashGameLobby(gameId: string): Promise<CashGameLobby> {
+export interface JoinOrderRow extends MustMoveListRow {
+  /** When they joined the game (cash_game_roster), or null if not recorded. */
+  joinedAt: string | null;
+}
+
+/**
+ * EVERY PLAYER IN THE GAME, FIRST TO JOIN FIRST (Dan 2026-12-24: "there should
+ * be list of who joined first last etc, so if they game breaks down to a
+ * regular game, the order is tracked and accurate").
+ *
+ * joined_game_at is cash_game_roster.joined_at, the one record the controller
+ * itself moves players by, and it is not touched by a switch into or out of
+ * Lightning. So this list and the Must Move List that follows it are the same
+ * order; the Must Move List only leaves out the main game. Chair joined_at is
+ * never used: it changes when a player moves tables. A player with no recorded
+ * time is listed last rather than given an invented place.
+ */
+export function joinOrderRows(
+  tables: ReadonlyArray<LobbyTable> | null | undefined,
+  viewerId: string | null | undefined,
+  frontTableId?: string | null
+): JoinOrderRow[] {
+  const time = (value: string | null): number => {
+    const at = value ? Date.parse(value) : NaN;
+    return Number.isFinite(at) ? at : Infinity;
+  };
+  const byUser = new Map<string, Omit<JoinOrderRow, 'position'>>();
+  for (const t of tables ?? []) {
+    for (const s of t.seats ?? []) {
+      if (!s?.user_id || byUser.has(s.user_id)) continue;
+      byUser.set(s.user_id, {
+        key: s.user_id,
+        name: (s.alias ?? '').trim() || 'Player',
+        tableLabel: lobbyTableLabel(t, frontTableId),
+        me: Boolean(viewerId && s.user_id === viewerId),
+        joinedAt: time(s.joined_game_at) === Infinity ? null : s.joined_game_at,
+      });
+    }
+  }
+  return [...byUser.values()]
+    .sort((a, b) => {
+      const x = time(a.joinedAt);
+      const y = time(b.joinedAt);
+      if (x !== y) return x < y ? -1 : 1;
+      // Same millisecond: Postgres keeps microseconds, and its ISO text sorts by them.
+      return (a.joinedAt ?? '').localeCompare(b.joinedAt ?? '') || a.key.localeCompare(b.key);
+    })
+    .map((row, index) => ({ ...row, position: index + 1 }));
+}
+
+export interface FetchCashGameLobbyOptions {
+  /** Coalesce onto an active passive single-flight read for the same (viewerId, gameId). */
+  passive?: boolean;
+  viewerId?: string | null;
+  isOwnerActive?: () => boolean;
+}
+
+interface PassiveLobbyInFlightEntry {
+  generation: number;
+  startedAt: number;
+  promise: Promise<CashGameLobby>;
+  isOwnerActive: () => boolean;
+}
+
+const PASSIVE_LOBBY_IN_FLIGHT_MAX_AGE_MS = 10_000;
+let passiveLobbyGeneration = 0;
+const passiveLobbyInFlight = new Map<string, PassiveLobbyInFlightEntry>();
+const knownLobbyGameIds = new Set<string>();
+const tableIdToLobbyGameId = new Map<string, string>();
+let passiveLobbyBusWired = false;
+let ambientPassiveLobbyViewerId: string | null | undefined = undefined;
+
+/**
+ * Run a 1-argument `fetchCashGameLobby(gameId)` call inside an ambient passive
+ * coalescing scope so existing callers/mocks asserting the single-argument call
+ * signature still coalesce onto active passive `(viewerId, gameId)` flights.
+ */
+export function withPassiveCashGameLobbyScope<T>(
+  viewerId: string | null | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = ambientPassiveLobbyViewerId;
+  ambientPassiveLobbyViewerId = viewerId ?? null;
+  try {
+    return fn();
+  } finally {
+    ambientPassiveLobbyViewerId = prev;
+  }
+}
+
+function hasActiveLobbyBusListener(eventName: string): boolean {
+  const busAny = masterBus as unknown as {
+    subscribers?: Map<string, Set<unknown>>;
+    listeners?: Map<string, Set<unknown>>;
+  };
+  const internal = busAny?.subscribers ?? busAny?.listeners;
+  if (!(internal instanceof Map)) return passiveLobbyBusWired;
+  return (internal.get(eventName)?.size ?? 0) > 0;
+}
+
+function ensureCashGameLobbyBusInvalidators(): void {
+  if (
+    passiveLobbyBusWired &&
+    hasActiveLobbyBusListener('AUTH_STATE_CHANGED') &&
+    hasActiveLobbyBusListener('WAITLIST_CHANGED')
+  ) {
+    return;
+  }
+  if (typeof masterBus?.subscribe !== 'function') return;
+  passiveLobbyBusWired = true;
+  const invalidateAll = () => invalidateCashGameLobbyInFlight();
+  masterBus.subscribe('AUTH_STATE_CHANGED', invalidateAll);
+  masterBus.subscribe('WAITLIST_CHANGED', invalidateAll);
+  masterBus.subscribe('TABLE_SEATED', invalidateAll);
+  masterBus.subscribe('TABLE_LEFT', invalidateAll);
+  masterBus.subscribe('SESSION_ENDED', invalidateAll);
+}
+
+/**
+ * Synchronously unlink passive in-flight `fn_cash_game_lobby` reads for one game
+ * (or every game when omitted) so post-mutation/explicit reads never coalesce
+ * onto a pre-mutation flight.
+ */
+export function invalidateCashGameLobbyInFlight(gameId?: string): void {
+  passiveLobbyGeneration += 1;
+  if (!gameId) {
+    passiveLobbyInFlight.clear();
+    return;
+  }
+  const resolvedGameId = tableIdToLobbyGameId.get(gameId) ?? gameId;
+  const suffix = `\0${resolvedGameId}`;
+  let deleted = 0;
+  for (const key of passiveLobbyInFlight.keys()) {
+    if (key.endsWith(suffix)) {
+      passiveLobbyInFlight.delete(key);
+      deleted += 1;
+    }
+  }
+  // When called with a tableId before any lobby snapshot mapped tableId -> gameId,
+  // fail closed by detaching active passive flights rather than risking a stale join.
+  if (deleted === 0 && !knownLobbyGameIds.has(resolvedGameId)) {
+    passiveLobbyInFlight.clear();
+  }
+}
+
+async function rawFetchCashGameLobby(gameId: string): Promise<CashGameLobby> {
+  if (gameId) {
+    knownLobbyGameIds.add(gameId);
+    if (knownLobbyGameIds.size > 256) {
+      const oldest = knownLobbyGameIds.values().next().value;
+      if (oldest !== undefined) knownLobbyGameIds.delete(oldest);
+    }
+  }
   const { data, error } = await supabase.rpc('fn_cash_game_lobby', { p_game_id: gameId });
   if (error) throw error;
-  return data as CashGameLobby;
+  const lobby = data as CashGameLobby;
+  const canonicalGameId = lobby?.game?.id || gameId;
+  if (canonicalGameId && Array.isArray(lobby?.tables)) {
+    for (const tbl of lobby.tables) {
+      if (tbl?.id) {
+        tableIdToLobbyGameId.set(tbl.id, canonicalGameId);
+        if (tableIdToLobbyGameId.size > 512) {
+          const oldestTbl = tableIdToLobbyGameId.keys().next().value;
+          if (oldestTbl !== undefined) tableIdToLobbyGameId.delete(oldestTbl);
+        }
+      }
+    }
+  }
+  return lobby;
+}
+
+export async function fetchCashGameLobby(
+  gameId: string,
+  options?: FetchCashGameLobbyOptions
+): Promise<CashGameLobby> {
+  const ambientViewer = ambientPassiveLobbyViewerId;
+  const isPassive =
+    options?.passive === true || (options?.passive === undefined && ambientViewer !== undefined);
+  const resolvedViewerId =
+    options?.viewerId !== undefined ? options.viewerId : (ambientViewer ?? null);
+  ensureCashGameLobbyBusInvalidators();
+  if (!isPassive) {
+    return rawFetchCashGameLobby(gameId);
+  }
+  const now = Date.now();
+  const key = `${resolvedViewerId ?? ''}\0${gameId}`;
+  const existing = passiveLobbyInFlight.get(key);
+  if (
+    existing &&
+    existing.isOwnerActive() &&
+    now >= existing.startedAt &&
+    now - existing.startedAt < PASSIVE_LOBBY_IN_FLIGHT_MAX_AGE_MS
+  ) {
+    return existing.promise;
+  }
+  let flightPending = true;
+  const ownerCheck = options?.isOwnerActive;
+  const generation = passiveLobbyGeneration;
+  const entry: PassiveLobbyInFlightEntry = {
+    generation,
+    startedAt: now,
+    isOwnerActive: () => flightPending && (ownerCheck ? ownerCheck() : true),
+    promise: rawFetchCashGameLobby(gameId).finally(() => {
+      flightPending = false;
+      if (passiveLobbyInFlight.get(key) === entry) {
+        passiveLobbyInFlight.delete(key);
+      }
+    }),
+  };
+  passiveLobbyInFlight.set(key, entry);
+  return entry.promise;
 }
 
 /**
@@ -386,10 +736,12 @@ export async function requestSeatChange(
   gameId: string,
   toTableId: string | null
 ): Promise<SeatChangeResult> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_seat_change_request', {
     p_game_id: gameId,
     p_to_table_id: toTableId,
   });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (data?.ok !== true) throw new Error(String(data?.reason ?? 'Seat change was not confirmed'));
   const hasRequest = typeof data.request_id === 'string' && data.request_id.trim().length > 0;
@@ -405,7 +757,9 @@ export async function requestSeatChange(
 export async function cancelSeatChange(
   gameId: string
 ): Promise<{ ok: boolean; cancelled: number }> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_seat_change_cancel', { p_game_id: gameId });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (data?.ok !== true)
     throw new Error(String(data?.reason ?? 'Seat change cancellation was not confirmed'));
@@ -418,7 +772,9 @@ export async function cancelSeatChange(
 export async function leaveCashGameWaitlist(
   gameId: string
 ): Promise<{ ok: true; cancelled: number; released_offers: number }> {
+  invalidateCashGameLobbyInFlight(gameId);
   const { data, error } = await supabase.rpc('fn_cash_game_leave_waitlist', { p_game_id: gameId });
+  invalidateCashGameLobbyInFlight(gameId);
   if (error) throw error;
   if (
     data?.ok !== true ||
@@ -481,14 +837,22 @@ function captureAdmission(event: string, properties: Record<string, unknown>): v
 
 export async function joinCashGame(gameId: string): Promise<CashGameJoinResult> {
   const started = Date.now();
+  invalidateCashGameLobbyInFlight(gameId);
   captureAdmission('cash_game_admission_started', { game_id: gameId });
   try {
     // A leave finishing its last hand returns its seat and chips first.
     if (hasQueuedCashout()) await awaitQueuedCashouts();
     const { data, error } = await supabase.rpc('fn_cash_game_join', { p_game_id: gameId });
+    invalidateCashGameLobbyInFlight(gameId);
     if (error) throw error;
     if (data?.ok !== true) {
-      throw new Error(String(data?.reason ?? data?.action ?? 'Game admission was not confirmed'));
+      const refusalErr = new Error(
+        String(data?.reason ?? data?.error ?? data?.action ?? 'Game admission was not confirmed')
+      ) as Error & { cooldownSeconds?: number };
+      if (typeof data?.cooldown_seconds === 'number' && Number.isFinite(data.cooldown_seconds)) {
+        refusalErr.cooldownSeconds = data.cooldown_seconds;
+      }
+      throw refusalErr;
     }
     if (
       !['seat', 'seated', 'waitlisted'].includes(data.action) ||
@@ -566,6 +930,21 @@ export function joinGameRefusalText(err: unknown): string {
   }
   if (code === 'diamond_debt_requires_settlement')
     return 'Settle Your Outstanding Diamonds Before Joining This Game.';
+  if (code === 'waitlist_cooldown' || code === 'WAITLIST_COOLDOWN') {
+    const secsFromProp =
+      (err as { cooldownSeconds?: unknown })?.cooldownSeconds ??
+      (err as { cooldown_seconds?: unknown })?.cooldown_seconds;
+    const secsFromMsg = Number(msg.split(':')[1]);
+    const secs =
+      typeof secsFromProp === 'number' && Number.isFinite(secsFromProp) && secsFromProp > 0
+        ? Math.ceil(secsFromProp)
+        : Number.isFinite(secsFromMsg) && secsFromMsg > 0
+          ? Math.ceil(secsFromMsg)
+          : null;
+    return secs !== null
+      ? `Please Wait ${secs}s Before Re-Joining The Waitlist.`
+      : 'Please Wait Before Re-Joining The Waitlist.';
+  }
   if (code === 'SESSION_REVOKED') return 'Your Session Has Ended. Sign In Again To Join This Game.';
   return 'The Game Could Not Seat You Right Now.';
 }

@@ -1,5 +1,6 @@
 import { ActionControllerSettings } from './ActionControllerSettings';
 import { useVipIntroEligibility } from '../../hooks/useVipIntroEligibility';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import {
   pendingAppearancePatch,
@@ -24,6 +25,7 @@ import { resumePendingAppearance } from '../../lib/applyTableAppearance';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  DEFAULT_TABLE_SKIN_ID,
   TABLE_SKINS,
   TABLE_BACKGROUNDS,
   TABLE_BACKGROUND_IDS,
@@ -100,8 +102,8 @@ export interface ThemeSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   userId: string;
-  /** Whether the user is a VIP member (binary: free or VIP) */
-  isVip: boolean;
+  /** Left out, the modal asks the server whether premium designs are included. */
+  isVip?: boolean;
   /** Set only by the global Stripe-return owner; hidden modal copies stay idle. */
   checkoutReturnResult?: TableStudioCheckoutResult | null;
 }
@@ -115,6 +117,8 @@ type ThemeTab = 'themes' | 'table' | 'button' | 'background' | 'cards' | 'decks'
 type ThemeAssetCategory = Exclude<keyof TableStudioLoadout, 'name' | 'saved_at'>;
 type BackgroundGroup = 'places-rooms' | 'skins';
 type AssetFilter = 'all' | 'free' | 'vip' | 'favorites' | 'recent';
+
+let entitlementRealtimeChannelSeq = 0;
 
 /**
  * Table Studio opens several independent, security-sensitive reads at once.
@@ -410,7 +414,7 @@ const TAB_TO_CATEGORY: Record<ThemeTab, ThemeAssetCategory> = {
 
 const DEFAULT_SELECTION: ThemeSelection = {
   theme_id: 'default-dark',
-  table_id: 'classic_green',
+  table_id: DEFAULT_TABLE_SKIN_ID,
   button_id: 'classic-white',
   background_id: 'midnight',
   cards_id: 'classic_red',
@@ -614,8 +618,8 @@ function renderAssetPreview(tab: ThemeTab, asset: ThemeAsset) {
   const tableSrc = bundle?.table_id
     ? TABLE_SKIN_THUMBNAILS[bundle.table_id] ||
       TABLE_SKINS[bundle.table_id] ||
-      TABLE_SKIN_THUMBNAILS.classic_green ||
-      TABLE_SKINS.classic_green
+      TABLE_SKIN_THUMBNAILS[DEFAULT_TABLE_SKIN_ID] ||
+      TABLE_SKINS[DEFAULT_TABLE_SKIN_ID]
     : undefined;
   if (!bgSrc && !tableSrc) return fallback;
   return (
@@ -666,8 +670,8 @@ function renderLoadoutPreview(loadout: ThemeSelection) {
   const table =
     TABLE_SKIN_THUMBNAILS[tableId] ||
     TABLE_SKINS[tableId] ||
-    TABLE_SKIN_THUMBNAILS.classic_green ||
-    TABLE_SKINS.classic_green;
+    TABLE_SKIN_THUMBNAILS[DEFAULT_TABLE_SKIN_ID] ||
+    TABLE_SKINS[DEFAULT_TABLE_SKIN_ID];
   const buttonFinish =
     BUTTON_ASSETS.find((asset) => asset.id === loadout.button_id)?.thumbnail ||
     BUTTON_ASSETS[0].thumbnail;
@@ -709,9 +713,12 @@ export function ThemeSettingsModal({
   isOpen,
   onClose,
   userId,
-  isVip,
+  isVip: isVipOverride,
   checkoutReturnResult = null,
 }: ThemeSettingsModalProps) {
+  const vip = useVIPStatus(isOpen && isVipOverride === undefined);
+  const isVip = isVipOverride ?? vip.isVIP;
+  const vipUnknown = isVipOverride === undefined && !vip.known;
   const modalRef = useRef<HTMLDivElement>(null);
   const vipPromptRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
@@ -739,11 +746,14 @@ export function ThemeSettingsModal({
     'all',
     'global'
   );
-  const [assetSearch, setAssetSearch] = usePlayerPreference(
-    'tableStudio.assetSearch',
-    '',
-    'global'
-  );
+  const [assetSearch, setAssetSearch] = useState('');
+  const prevStudioTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevStudioTabRef.current !== activeTab) {
+      prevStudioTabRef.current = activeTab;
+      setAssetSearch('');
+    }
+  }, [activeTab]);
   const collections = useTableStudioCollections(isOpen, userId);
   const appearanceRealtime = useUserThemeRealtime(userId, isOpen);
   /** Card backs bought with diamonds in the store. See canAccessAsset. */
@@ -758,7 +768,7 @@ export function ThemeSettingsModal({
   const pendingAssetPurchase =
     pendingAssetPurchaseState?.userId === userId ? pendingAssetPurchaseState : null;
   // The first-month price inside the unlock prompt; no answer, no price.
-  const vipIntro = useVipIntroEligibility(!isVip && pendingAssetPurchase !== null);
+  const vipIntro = useVipIntroEligibility(!isVip && !vipUnknown && pendingAssetPurchase !== null);
   const [purchaseBusyUserId, setPurchaseBusyUserId] = useState<string | null>(null);
   const purchaseBusy = purchaseBusyUserId === userId;
   const [diamondStoreUserId, setDiamondStoreUserId] = useState<string | null>(null);
@@ -770,9 +780,17 @@ export function ThemeSettingsModal({
     'idle'
   );
   const [themeLoadRevision, setThemeLoadRevision] = useState(0);
-  const [ownershipState, setOwnershipState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
+  const [ownershipReadState, setOwnershipState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     'idle'
   );
+  /* Whether VIP includes these designs is part of what the player owns. While
+     nobody can say, a premium design is being checked: not lent, not sold. */
+  const ownershipState =
+    vipUnknown && ownershipReadState === 'ready'
+      ? vip.isLoading
+        ? 'loading'
+        : 'error'
+      : ownershipReadState;
   const [ownershipRevision, setOwnershipRevision] = useState(0);
   const [entitlementRealtimeState, setEntitlementRealtimeState] = useState<
     'local' | 'connecting' | 'live' | 'error'
@@ -948,6 +966,7 @@ export function ThemeSettingsModal({
 
   useEffect(() => {
     if (isOpen) return;
+    setAssetSearch('');
     setDiamondStoreUserId(null);
     setPendingAssetPurchase(null);
     setPendingLoadoutClear(null);
@@ -1168,8 +1187,9 @@ export function ThemeSettingsModal({
         setOwnershipRevision((revision) => revision + 1);
       }, 250);
     };
+    const instanceSuffix = `${++entitlementRealtimeChannelSeq}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel(`table-studio-entitlements:${userId}`)
+      .channel(`table-studio-entitlements:${userId}:${instanceSuffix}`)
       .on(
         'postgres_changes',
         {
@@ -1323,12 +1343,14 @@ export function ThemeSettingsModal({
     setCheckoutReturn(null);
 
     if (checkoutReturn === 'canceled') {
-      toast.info('Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.');
+      toast.info('Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.', {
+        vital: true,
+      });
       return;
     }
 
     setCheckoutBalanceSyncUserId(userId);
-    toast.success(`Payment Received. Restoring ${asset.name}.`);
+    toast.success(`Payment Received. Restoring ${asset.name}.`, { vital: true });
     const refresh = () => void loadDiamonds(userId, { force: true });
     refresh();
     checkoutPollTimersRef.current = [1_500, 5_000, 12_000].map((delay, index) =>
@@ -1694,8 +1716,8 @@ export function ThemeSettingsModal({
   const handleAssetSelect = useCallback(
     (tab: ThemeTab, assetId: string, vipOnly: boolean) => {
       if (themeLoadState !== 'ready') return;
-      if (vipOnly && !isVip && ownershipState !== 'ready') return;
       if (!canAccessAsset(tab, assetId, isVip, vipOnly, ownedCardBacks, ownedThemeAssets)) {
+        if (ownershipState !== 'ready') return;
         const feature = storefrontFeature(tab, assetId);
         const price = assetPrices[feature];
         if (pricingState !== 'ready' || !Number.isFinite(price) || price <= 0) {
@@ -1786,7 +1808,7 @@ export function ThemeSettingsModal({
             : 'server_refused',
         });
         if (reason.toLowerCase().includes('insufficient')) {
-          toast.info('Add Diamonds To Finish Unlocking This Design.');
+          toast.info('Add Diamonds To Finish Unlocking This Design.', { vital: true });
           void loadDiamonds(requestedUserId, { force: true });
           rememberTableStudioCheckoutIntent({
             userId: requestedUserId,
@@ -1855,7 +1877,8 @@ export function ThemeSettingsModal({
             : 'Design Restored'
           : applied
             ? `${pending.name} Purchased And Applied`
-            : `${pending.name} Purchased`
+            : `${pending.name} Purchased`,
+        { vital: true }
       );
     } catch (error) {
       if (!isCurrentPurchase()) return;
@@ -2371,6 +2394,8 @@ export function ThemeSettingsModal({
                     </span>
                     <input
                       type="search"
+                      autoComplete="off"
+                      spellCheck={false}
                       className="theme-modal__search"
                       value={assetSearch}
                       onChange={(event) => setAssetSearch(event.target.value)}
@@ -2454,7 +2479,10 @@ export function ThemeSettingsModal({
                     <button
                       type="button"
                       className="tsc-word sc-ink--white"
-                      onClick={() => setOwnershipRevision((value) => value + 1)}
+                      onClick={() => {
+                        setOwnershipRevision((value) => value + 1);
+                        if (vipUnknown) vip.refresh();
+                      }}
                     >
                       Try Again
                     </button>
@@ -2528,9 +2556,9 @@ export function ThemeSettingsModal({
                       (activeTab === 'cards' &&
                         isCardBackUnlocked(asset.id, { owned: ownedCardBacks }));
                     const ownershipPending =
-                      asset.vipOnly && !isVip && ownershipState === 'loading';
+                      asset.vipOnly && !isVip && !isExplicitlyOwned && ownershipState === 'loading';
                     const ownershipUnavailable =
-                      asset.vipOnly && !isVip && ownershipState === 'error';
+                      asset.vipOnly && !isVip && !isExplicitlyOwned && ownershipState === 'error';
                     const isLocked = !canAccessAsset(
                       activeTab,
                       asset.id,

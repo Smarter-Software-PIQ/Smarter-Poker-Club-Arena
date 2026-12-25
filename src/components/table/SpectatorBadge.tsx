@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import './SpectatorBadge.css';
 import type { PlayerPresence } from '../../services/TableWebSocket';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
 
 interface SpectatorBadgeProps {
   observers: PlayerPresence[];
@@ -74,15 +75,15 @@ export const SpectatorBadge: React.FC<SpectatorBadgeProps> = ({ observers, class
               borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
               fontSize: '12px',
               color: '#888',
-              textTransform: 'uppercase',
+              textTransform: 'none',
               letterSpacing: '0.5px',
             }}
           >
             Spectators
           </div>
-          {observers.map((obs) => (
+          {observers.map((obs, index) => (
             <div
-              key={obs.userId}
+              key={obs.userId ?? 'spectator-' + index}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -92,36 +93,25 @@ export const SpectatorBadge: React.FC<SpectatorBadgeProps> = ({ observers, class
                 color: '#fff',
               }}
             >
-              {obs.avatar ? (
-                <img
-                  loading="lazy"
-                  decoding="async"
-                  src={obs.avatar}
-                  alt={obs.username}
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    objectFit: 'cover',
-                  }}
-                />
-              ) : (
-                <div
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    backgroundColor: '#4a4a4a',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '12px',
-                  }}
-                >
-                  {obs.username.charAt(0).toUpperCase()}
-                </div>
-              )}
-              <span>{obs.username}</span>
+              <img
+                loading="lazy"
+                decoding="async"
+                src={getAvatarWithFallback(
+                  obs.avatar,
+                  obs.userId ?? `spectator-${index}`,
+                  obs.username ?? 'Spectator',
+                  24
+                )}
+                alt={obs.username ?? 'Spectator'}
+                onError={handleAvatarImageError}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                }}
+              />
+              <span>{obs.username ?? 'Spectator'}</span>
             </div>
           ))}
         </div>

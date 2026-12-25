@@ -102,10 +102,13 @@ export function namingProblems(file) {
  * the base defines: give it a version above that one. Returns one line per
  * offending function.
  */
-const FN_DEF = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
+const FN_DEF =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
 const FN_REWRITE = /pg_get_functiondef\(\s*'(?:([a-z_][a-z0-9_]*)\.)?([a-z_][a-z0-9_]*)\s*\(/gi;
-const VIEW_DEF = /CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\b/gi;
-const TRIGGER_DEF = /CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?([a-z_][a-z0-9_]*)"?\b[^;]{0,200}?\bON\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\b/gi;
+const VIEW_DEF =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\b/gi;
+const TRIGGER_DEF =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?([a-z_][a-z0-9_]*)"?\b[^;]{0,200}?\bON\s+(?:"?([a-z_][a-z0-9_]*)"?\.)?"?([a-z_][a-z0-9_]*)"?\b/gi;
 const CRON_DEF = /\bcron\.schedule\(\s*'([^']+)'/gi;
 
 function stripSqlComments(sql) {
@@ -118,7 +121,8 @@ export function definedFunctions(sql) {
   const out = new Set();
   for (const re of [FN_DEF, FN_REWRITE]) {
     re.lastIndex = 0;
-    for (const m of code.matchAll(re)) out.add(`${(m[1] || 'public').toLowerCase()}.${m[2].toLowerCase()}`);
+    for (const m of code.matchAll(re))
+      out.add(`${(m[1] || 'public').toLowerCase()}.${m[2].toLowerCase()}`);
   }
   return out;
 }
@@ -136,7 +140,9 @@ export function definedObjects(sql) {
   if (/trigger/i.test(code)) {
     TRIGGER_DEF.lastIndex = 0;
     for (const m of code.matchAll(TRIGGER_DEF)) {
-      out.add(`trigger:${(m[2] || 'public').toLowerCase()}.${m[3].toLowerCase()}.${m[1].toLowerCase()}`);
+      out.add(
+        `trigger:${(m[2] || 'public').toLowerCase()}.${m[3].toLowerCase()}.${m[1].toLowerCase()}`
+      );
     }
   }
   if (/cron\.schedule/i.test(code)) {
@@ -246,6 +252,7 @@ function main() {
     const committedOrStaged = git([
       'diff',
       '--name-only',
+      '--no-renames',
       '--diff-filter=A',
       base,
       '--',
@@ -307,6 +314,18 @@ function main() {
     const overwrites = [];
     for (const path of added) {
       if (isInert(path)) continue;
+      /* A VERIFIED RECORDING IS NOT INSTALLED, SO IT CANNOT OVERWRITE (2026-12-14).
+         The overwrite this gate prevents happens when a lower version is
+         INSTALLED after a higher one. A recording is SQL production already
+         ran, in its real order, byte-identical to what ran (its md5 is pinned
+         in recorded-migrations.manifest.json and classified here); the applier
+         answers ALREADY-APPLIED and never runs it, and a rebuild in version
+         order runs it before the newer file too. Refusing it could only ever
+         keep the record out of main: 20261210160620 and 20261210163403 sat
+         unmerged for four days that way, holding "Installed and merged
+         migrations agree" red for every pull request. Same exemption the
+         naming rule above already gives a recording. */
+      if (classifyMigration(path).state === 'recorded') continue;
       const file = path.slice(path.lastIndexOf('/') + 1);
       const sql = readFileSync(path, 'utf8');
       const problems = [
@@ -316,7 +335,9 @@ function main() {
       if (problems.length > 0) overwrites.push({ path, problems });
     }
     if (overwrites.length > 0) {
-      console.error('[migration-version-collisions] newly added migration would overwrite a newer function body:');
+      console.error(
+        '[migration-version-collisions] newly added migration would overwrite a newer function body:'
+      );
       for (const { path, problems } of overwrites) {
         for (const p of problems) console.error(`  ${path}: ${p}`);
       }

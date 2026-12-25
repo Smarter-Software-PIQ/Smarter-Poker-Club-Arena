@@ -81,27 +81,42 @@ export async function verifyHeroCelebrations(
   expect(await audioCount()).toBe(beforeReveal);
   expect(await celebrationCount()).toBe(0);
 
-  for (const [label, winnerIds, expected] of [
-    ['loss', [rivalId], false],
-    ['small chop', [rivalId, heroId], true],
-    ['sole win', [heroId], true],
+  // The fixture table is 1/2. Every hero win gets sound and seat particles;
+  // the confetti shower needs 25 BB or more of PROFIT, the award minus the
+  // hero's own chips in the hand (Dan 2026-12-17). Every pot below belongs to
+  // the same fixture hand, so the order matters: the just-short case runs
+  // before anything else can add to the hero's hand total, and the small wins
+  // run after the shower has played (it plays at most once per hand).
+  for (const [label, winnerIds, pot, invested, expected, canvases] of [
+    ['loss', [rivalId], 2, 1, false, 0],
+    ['50 BB pot with 26 BB of the hero inside', [heroId], 100, 52, true, 1],
+    ['50 BB pot with 25 BB of the hero inside', [heroId], 100, 50, true, 2],
+    ['small chop', [rivalId, heroId], 2, 1, true, 1],
+    ['sole win', [heroId], 2, 1, true, 1],
   ] as const) {
     await expect.poll(celebrationCount, { timeout: 6_000 }).toBe(0);
     const before = await audioCount();
     await emit({
       type: 'pot_win',
-      pot: 2,
+      pot,
       pot_id: label,
       winner_ids: winnerIds,
       winners: winnerIds.map((user_id) => ({
         user_id,
-        amount: 2 / winnerIds.length,
+        amount: pot / winnerIds.length,
+        invested,
         hand_name: 'Straight',
       })),
     });
     if (expected) {
-      // Both the confetti canvas and the hero's seat-particle canvas must mount.
-      await expect.poll(celebrationCount).toBe(2);
+      // The hero's seat-particle canvas always mounts; the confetti canvas
+      // mounts beside it only for a win of 25 BB or more.
+      await expect.poll(celebrationCount).toBe(canvases);
+      if (canvases === 1) {
+        // Give a wrongly fired shower time to appear before calling it absent.
+        await page.waitForTimeout(1_500);
+        expect(await celebrationCount()).toBeLessThanOrEqual(1);
+      }
       await expect.poll(audioCount).toBeGreaterThan(before);
     } else {
       // A positive UI acknowledgement proves the losing payout was consumed.
@@ -111,6 +126,8 @@ export async function verifyHeroCelebrations(
       expect(await audioCount()).toBe(before);
       expect(await celebrationCount()).toBe(0);
     }
-    console.log(`[hero-celebration] served client ${label}: sound/confetti=${expected}`);
+    console.log(
+      `[hero-celebration] served client ${label}: sound=${expected} canvases=${canvases}`
+    );
   }
 }

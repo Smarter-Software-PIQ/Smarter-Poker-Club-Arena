@@ -53,18 +53,52 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
+import { readLocalSession } from '../lib/authUtils';
+import { useHeaderDataStore } from '../stores/useHeaderDataStore';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import PushEnableBanner from '../components/notifications/PushEnableBanner';
-import AccountSurfaceHeader from '../components/account/AccountSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import PageBar from '../components/help/PageBar';
+import {
+  LONG_PRESS_MS,
+  LONG_PRESS_MOVE_PX,
+  listMutedNotificationTargets,
+  isNotificationTypeTurnedOff,
+  resolveNotificationMuteTarget,
+  fetchNotificationSwitches,
+  setNotificationTypeEnabled,
+  snoozeNotificationType,
+  setNotificationPhoneEnabled,
+  nextMorning,
+  type NotificationMuteTarget,
+  type NotificationSwitches,
+} from '../lib/notificationTypeMute';
+import { flattenRepeats } from '../lib/notificationRepeats';
+import {
+  categoriseNotification,
+  formatNotificationDisplayText,
+  isInAppClubArenaRoute,
+  isSameSmarterPokerHost,
+  resolveOperationalResolutionStatus,
+  stripClubArenaBasePrefix,
+  type NotificationGlyph,
+} from '../lib/notificationDisplay';
+import '../components/ops/ArenaOps.css';
 import './NotificationsPage.css';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
 import { isChatMessageNotificationType } from '../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../services/NotificationService';
+import JoinNoticeActions from '../components/notifications/JoinNoticeActions';
+import { readJoinNotice, type JoinNoticeState } from '../components/notifications/joinNotice';
+import { notificationTournamentId, useMttNotificationArt } from '../hooks/useMttNotificationArt';
+import { getAvatarWithFallback } from '../utils/avatarGenerator';
 
 /** The WEB path Club Arena lives under. A notification's destination is
     written by the server as a web URL, so this is the prefix to strip before
@@ -107,11 +141,15 @@ interface FeedNotification {
   /** Destination, resolved server-side by the one canonical resolver. */
   link?: string | null;
   action_url?: string | null;
+  /** Operational incident resolution state when attached by /api/notifications/feed or row.data. */
+  operational_resolution?: { status?: string | null } | null;
+  /** A join notice's club, player and CURRENT membership state (feed-read). */
+  joinNotice?: unknown;
   _cache_ts?: number;
 }
 
 /** Only confirmed display data may replace the account's last good feed. */
-function isFeedRow(value: unknown): value is FeedNotification {
+function isFeedNotification(value: unknown): value is FeedNotification {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== 'string' || !row.id.trim()) return false;
@@ -138,7 +176,7 @@ function isFeedRow(value: unknown): value is FeedNotification {
    section 5.3 — they break the SWC compiler).
    ═══════════════════════════════════════════════════════════════════════ */
 
-type Glyph = 'bell' | 'seat' | 'money' | 'trophy' | 'chat' | 'person' | 'star' | 'megaphone';
+type Glyph = NotificationGlyph;
 
 const GLYPH_PATHS: Record<Glyph, string> = {
   bell: 'M12 2a6 6 0 0 0-6 6c0 4-1.5 5-2 6h16c-.5-1-2-2-2-6a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0',
@@ -161,48 +199,13 @@ interface Category {
  * where a tap goes, so it cannot drift into a second routing table the way
  * the icon map and the routing switch on the old page did.
  */
-function categorise(type: string | null | undefined, message: string | null | undefined): Category {
-  const t = (type || '').toLowerCase();
-  const msg = (message || '').toLowerCase();
-
-  /* #SmarterCasinoRealism palette: seat calls are the one red light on the
-     desk, money is green felt, tournaments and distinctions are brass,
-     conversation and people are broadcast blue, the house is steel. The old
-     map used Instagram pink, Facebook blue and a YouTube-ish yellow. */
-  const SEAT = '#c6303f';
-  const MONEY = '#1f8f55';
-  const BRASS = '#b8902f';
-  const BLUE = '#1e7fd0';
-  const STEEL = '#4c5f6d';
-
-  if (t.startsWith('waitlist') || t === 'seat_ready' || t === 'called_for_seat')
-    return { glyph: 'seat', bg: SEAT };
-  if (t === 'table_invite' || t === 'live' || t === 'live_game') return { glyph: 'seat', bg: SEAT };
-  if (
-    t === 'settlement' ||
-    t === 'weekly_settlement' ||
-    t === 'settlement_hold' ||
-    t === 'payout' ||
-    t === 'refund' ||
-    t === 'bonus' ||
-    t.startsWith('rakeback')
-  )
-    return { glyph: 'money', bg: MONEY };
-  if (t.startsWith('tournament')) return { glyph: 'trophy', bg: BRASS };
-  if (t === 'achievement' || t === 'level_up' || t.startsWith('streak'))
-    return { glyph: 'star', bg: BRASS };
-  if (t === 'message' || t === 'messenger_message' || t === 'comment' || t === 'mention')
-    return { glyph: 'chat', bg: BLUE };
-  if (t.startsWith('friend') || t === 'member_joined' || t === 'new_follow' || t === 'follow')
-    return { glyph: 'person', bg: BLUE };
-  if (t.endsWith('announcement') || t === 'club_updates') return { glyph: 'megaphone', bg: BRASS };
-
-  // Content fallback, for types that have not been enumerated yet.
-  if (msg.includes('seat')) return { glyph: 'seat', bg: SEAT };
-  if (msg.includes('rake') || msg.includes('settlement')) return { glyph: 'money', bg: MONEY };
-  if (msg.includes('tournament')) return { glyph: 'trophy', bg: BRASS };
-
-  return { glyph: 'bell', bg: STEEL };
+function categorise(
+  type: string | null | undefined,
+  message: string | null | undefined,
+  data?: Record<string, unknown> | null
+): Category {
+  const { glyph, bg } = categoriseNotification(type, message, data);
+  return { glyph, bg };
 }
 
 function CategoryIcon({ glyph, size = 13 }: { glyph: Glyph; size?: number }) {
@@ -234,7 +237,8 @@ function readCache(userId: string | null): FeedNotification[] {
     const raw = localStorage.getItem(CACHE_KEY + userId);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedRow)) return [];
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedNotification))
+      return [];
     if (typeof parsed[0]._cache_ts !== 'number') return [];
     const age = Date.now() - parsed[0]._cache_ts;
     if (!Number.isFinite(age) || age < 0 || age >= CACHE_TTL_MS) return [];
@@ -262,10 +266,6 @@ function writeCache(userId: string | null, rows: FeedNotification[]): void {
 }
 
 const isUnread = (n: FeedNotification) => !(n.read || n.is_read);
-
-/** In-app Club Arena destinations written without the /hub/club-arena web prefix. */
-const isInAppClubArenaRoute = (path: string): boolean =>
-  /^\/(table|lightning|tournaments?)\//.test(path);
 
 /** The destination the server resolved, or null when there genuinely is none. */
 const destinationOf = (n: FeedNotification): string | null => {
@@ -320,6 +320,9 @@ export default function NotificationsPage() {
 
 function NotificationFeed({ userId }: { userId: string | null }) {
   const navigate = useNavigate();
+  const headerNotificationCount = useHeaderDataStore((s) =>
+    userId && s._userId === userId ? s.notificationCount : 0
+  );
 
   // Painted on frame one. See the header note: synchronous by design.
   const [notifications, setNotifications] = useState<FeedNotification[]>(() => readCache(userId));
@@ -328,6 +331,286 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+  const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
+  const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [snoozedUntil, setSnoozedUntil] = useState<Map<string, string>>(() => new Map());
+  const [phoneOffKeys, setPhoneOffKeys] = useState<Set<string>>(() => new Set());
+  const applySwitches = useCallback((sw: NotificationSwitches) => {
+    setMutedTypeKeys(sw.off);
+    setSnoozedUntil(sw.snoozedUntil);
+    setPhoneOffKeys(sw.phoneOff);
+  }, []);
+  const [loadingMutePrefs, setLoadingMutePrefs] = useState(false);
+  const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
+  const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const [showMutedManager, setShowMutedManager] = useState(false);
+  const [showClearAll, setShowClearAll] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const suppressNextTapRef = useRef<{ id: string; until: number } | null>(null);
+  const muteBusyRef = useRef(false);
+  const mutePrefsSeqRef = useRef(0);
+  const mutedHydratedRef = useRef(false);
+  const mutedLoadingRef = useRef(false);
+  const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
+  const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
+  const clearAllTrapRef = useFocusTrap<HTMLDivElement>(showClearAll);
+
+  useEffect(() => {
+    if (!userId || typeof masterBus.subscribe !== 'function') return;
+    return masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+      const payload = event?.payload;
+      if (payload?.userId !== userId || !payload?.key) return;
+      setMutedTypeKeys((prev) => {
+        const next = new Set(prev);
+        if (payload.enabled) next.delete(payload.key);
+        else next.add(payload.key);
+        return next;
+      });
+    });
+  }, [userId]);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (longPressScrollCleanupRef.current) {
+      longPressScrollCleanupRef.current();
+      longPressScrollCleanupRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearLongPress(), [clearLongPress]);
+
+  // Auto-dismiss Undo bar after 8s so it does not linger across a session
+  useEffect(() => {
+    if (!undoMute) return;
+    const timer = setTimeout(() => setUndoMute(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoMute]);
+
+  useEffect(() => {
+    if (!actionSheetNotif && !showMutedManager && !showClearAll) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !muteBusyRef.current) {
+        e.preventDefault();
+        setActionSheetNotif(null);
+        setShowMutedManager(false);
+        setShowClearAll(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [actionSheetNotif, showMutedManager, showClearAll]);
+
+  const openActionSheet = useCallback(
+    (row: FeedNotification) => {
+      clearLongPress();
+      const owner = ownerRef.current;
+      if (!owner?.active) return;
+      setActionError(null);
+      setActionSheetNotif(row);
+      if (!userId) {
+        setLoadingMutePrefs(false);
+        return;
+      }
+      const seq = ++mutePrefsSeqRef.current;
+      setLoadingMutePrefs(true);
+      void (async () => {
+        try {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) {
+            console.warn('[Notifications] session read failed:', sessionError.message);
+            return;
+          }
+          if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current)
+            return;
+          const session = data?.session;
+          if (!session?.access_token || session.user?.id !== userId) return;
+          const switches = await fetchNotificationSwitches(
+            session.access_token,
+            fetch,
+            owner.controller.signal
+          );
+          if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current)
+            return;
+          applySwitches(switches);
+        } catch (err) {
+          if (!owner.active || ownerRef.current !== owner) return;
+          console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
+        } finally {
+          if (owner.active && ownerRef.current === owner && seq === mutePrefsSeqRef.current) {
+            setLoadingMutePrefs(false);
+          }
+        }
+      })();
+    },
+    [clearLongPress, userId, applySwitches]
+  );
+
+  const startLongPress = useCallback(
+    (row: FeedNotification, e: React.TouchEvent) => {
+      clearLongPress();
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl?.closest('.ca-notif__options, .ca-notif__delete')) return;
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      if (!touch) return;
+      touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
+      const onScroll = () => clearLongPress();
+      window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+      longPressScrollCleanupRef.current = () => {
+        window.removeEventListener('scroll', onScroll, true);
+      };
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        if (longPressScrollCleanupRef.current) {
+          longPressScrollCleanupRef.current();
+          longPressScrollCleanupRef.current = null;
+        }
+        suppressNextTapRef.current = { id: row.id, until: Date.now() + 800 };
+        try {
+          navigator.vibrate?.(15);
+        } catch {
+          /* unsupported */
+        }
+        openActionSheet(row);
+      }, LONG_PRESS_MS);
+    },
+    [clearLongPress, openActionSheet]
+  );
+
+  const moveLongPress = useCallback(
+    (e: React.TouchEvent) => {
+      if (!longPressTimerRef.current) return;
+      if (e.touches.length !== 1) {
+        clearLongPress();
+        return;
+      }
+      const touch = e.touches[0];
+      if (!touch) return;
+      const dx = Math.abs(touch.clientX - touchOriginRef.current.x);
+      const dy = Math.abs(touch.clientY - touchOriginRef.current.y);
+      if (dx > LONG_PRESS_MOVE_PX || dy > LONG_PRESS_MOVE_PX) {
+        clearLongPress();
+      }
+    },
+    [clearLongPress]
+  );
+
+  const handleToggleTypeMute = useCallback(
+    async (target: NotificationMuteTarget, nextEnabled: boolean) => {
+      const owner = ownerRef.current;
+      if (!userId || !owner?.active || !target?.key || muteBusyRef.current) return;
+      muteBusyRef.current = true;
+      mutePrefsSeqRef.current += 1;
+      setMutingTypeKey(target.key);
+      setActionError(null);
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!owner.active || ownerRef.current !== owner) return;
+        const session = data?.session;
+        if (!session?.access_token || session.user?.id !== userId) {
+          throw new Error('Could Not Verify Your Sign In.');
+        }
+        await setNotificationTypeEnabled(
+          target.key,
+          nextEnabled,
+          session.access_token,
+          fetch,
+          owner.controller.signal
+        );
+        if (!owner.active || ownerRef.current !== owner) return;
+        mutePrefsSeqRef.current += 1;
+        setMutedTypeKeys((prev) => {
+          const next = new Set(prev);
+          if (nextEnabled) next.delete(target.key);
+          else next.add(target.key);
+          return next;
+        });
+        masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+          userId,
+          key: target.key,
+          enabled: nextEnabled,
+        });
+        setActionSheetNotif(null);
+        setUndoMute((prev) => (nextEnabled ? (prev?.key === target.key ? null : prev) : target));
+      } catch (err) {
+        if (!owner.active || ownerRef.current !== owner) return;
+        console.warn('[Notifications] type mute failed:', (err as Error)?.message || err);
+        setActionError('Could Not Update Notification Preference. Please Try Again.');
+      } finally {
+        muteBusyRef.current = false;
+        if (owner.active && ownerRef.current === owner) {
+          setMutingTypeKey(null);
+        }
+      }
+    },
+    [userId]
+  );
+
+  /** Snooze a type (null ends the snooze) or turn only its phone push off/on. */
+  const handleSwitchAction = useCallback(
+    async (
+      target: NotificationMuteTarget,
+      action: { kind: 'snooze'; until: Date | null } | { kind: 'phone'; enabled: boolean }
+    ) => {
+      const owner = ownerRef.current;
+      if (!userId || !owner?.active || !target?.key || muteBusyRef.current) return;
+      muteBusyRef.current = true;
+      mutePrefsSeqRef.current += 1;
+      setMutingTypeKey(target.key);
+      setActionError(null);
+      try {
+        if (action.kind === 'snooze') await snoozeNotificationType(target.key, action.until);
+        else await setNotificationPhoneEnabled(target.key, action.enabled);
+        if (!owner.active || ownerRef.current !== owner) return;
+        mutePrefsSeqRef.current += 1;
+        if (action.kind === 'snooze') {
+          const until = action.until ? action.until.toISOString() : null;
+          setSnoozedUntil((prev) => {
+            const next = new Map(prev);
+            if (until) next.set(target.key, until);
+            else next.delete(target.key);
+            return next;
+          });
+          setMutedTypeKeys((prev) => {
+            const next = new Set(prev);
+            if (until) next.add(target.key);
+            else next.delete(target.key);
+            return next;
+          });
+        } else {
+          setPhoneOffKeys((prev) => {
+            const next = new Set(prev);
+            if (action.enabled) next.delete(target.key);
+            else next.add(target.key);
+            return next;
+          });
+        }
+        masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+          userId,
+          key: target.key,
+          enabled: action.kind === 'snooze' ? action.until === null : true,
+        });
+        setActionSheetNotif(null);
+      } catch (err) {
+        if (!owner.active || ownerRef.current !== owner) return;
+        console.warn('[Notifications] switch action failed:', (err as Error)?.message || err);
+        setActionError('Could Not Update Notification Preference. Please Try Again.');
+      } finally {
+        muteBusyRef.current = false;
+        if (owner.active && ownerRef.current === owner) {
+          setMutingTypeKey(null);
+        }
+      }
+    },
+    [userId]
+  );
   const [filter, setFilter] = usePlayerPreference<'all' | 'unread'>(
     'NotificationsPage:filter',
     'all'
@@ -345,6 +628,20 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [userId]
   );
 
+  /** A join decision's answer is the membership's state now; show it at once. */
+  const setJoinState = useCallback(
+    (id: string, state: JoinNoticeState) => {
+      const notice = readJoinNotice(rowsRef.current.find((row) => row.id === id)?.joinNotice);
+      if (!notice) return;
+      applyRows(
+        rowsRef.current.map((row) =>
+          row.id === id ? { ...row, joinNotice: { ...notice, state } } : row
+        )
+      );
+    },
+    [applyRows]
+  );
+
   useEffect(() => {
     const owner: FeedOwner = {
       active: true,
@@ -359,17 +656,108 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     return () => {
       owner.active = false;
       owner.controller.abort();
+      clearLongPress();
+      suppressNextTapRef.current = null;
+      muteBusyRef.current = false;
+      mutePrefsSeqRef.current += 1;
     };
-  }, [userId]);
+  }, [userId, clearLongPress]);
+
+  // THE TURNED OFF LIST NEVER WAITS ON THE FEED (2026-12-22). The saved
+  // switches used to load only after a successful feed read, so a fresh page
+  // whose feed was slow or refused showed no "Turned Off" button at all, and a
+  // player could not see or turn back on a type they had shut off. The
+  // switches now load on their own when the page opens (one retry); the
+  // feed's hydration below remains as a further retry.
+  useEffect(() => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active) return;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const load = async (attempt: number) => {
+      if (mutedHydratedRef.current || !owner.active || ownerRef.current !== owner) return;
+      const seq = ++mutePrefsSeqRef.current;
+      mutedLoadingRef.current = true;
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) return;
+        const session = data?.session;
+        if (!session?.access_token || session.user?.id !== userId) throw new Error('No Session');
+        const switches = await fetchNotificationSwitches(
+          session.access_token,
+          fetch,
+          owner.controller.signal
+        );
+        if (!owner.active || ownerRef.current !== owner || seq !== mutePrefsSeqRef.current) return;
+        mutedHydratedRef.current = true;
+        applySwitches(switches);
+      } catch {
+        if (attempt === 0 && owner.active && ownerRef.current === owner) {
+          retry = setTimeout(() => void load(1), 2000);
+        }
+      } finally {
+        mutedLoadingRef.current = false;
+      }
+    };
+    void load(0);
+    return () => {
+      if (retry) clearTimeout(retry);
+    };
+  }, [userId, applySwitches]);
 
   useEffect(() => {
     document.title = 'Notifications | Smarter Poker';
   }, []);
 
-  const unreadCount = useMemo(() => notifications.filter(isUnread).length, [notifications]);
+  // Sync cross-tab and bell mutations immediately into this list and its local cache.
+  useEffect(() => {
+    if (!userId || typeof masterBus.subscribe !== 'function') return;
+    const unsubDismissed = masterBus.subscribe('NOTIFICATION_DISMISSED', (event) => {
+      const payload = event?.payload;
+      if (!payload?.notificationId) return;
+      if (payload.userId && payload.userId !== userId) return;
+      const next = rowsRef.current.filter((n) => n.id !== payload.notificationId);
+      if (next.length !== rowsRef.current.length) {
+        applyRows(next, true);
+      }
+    });
+    const unsubRead = masterBus.subscribe('NOTIFICATION_READ', (event) => {
+      const payload = event?.payload;
+      if (!payload) return;
+      if (payload.userId && payload.userId !== userId) return;
+      const current = rowsRef.current;
+      const next = payload.allRead
+        ? current.map((n) => (isUnread(n) ? { ...n, read: true, is_read: true } : n))
+        : current.map((n) =>
+            n.id === payload.notifId && isUnread(n) ? { ...n, read: true, is_read: true } : n
+          );
+      if (next.some((n, i) => n !== current[i])) {
+        applyRows(next, true);
+      }
+    });
+    return () => {
+      unsubDismissed();
+      unsubRead();
+    };
+  }, [userId, applyRows]);
+
+  const deliveredNotifications = useMemo(
+    () => notifications.filter((n) => !isNotificationTypeTurnedOff(n, mutedTypeKeys)),
+    [notifications, mutedTypeKeys]
+  );
+  const unreadCount = useMemo(
+    () => deliveredNotifications.filter(isUnread).length,
+    [deliveredNotifications]
+  );
   const visibleNotifications = useMemo(
-    () => (filter === 'unread' ? notifications.filter(isUnread) : notifications),
-    [filter, notifications]
+    () => (filter === 'unread' ? deliveredNotifications.filter(isUnread) : deliveredNotifications),
+    [filter, deliveredNotifications]
+  );
+
+  const tournamentArt = useMttNotificationArt(userId, visibleNotifications);
+  const [expandedRepeats, setExpandedRepeats] = useState<Set<string>>(() => new Set());
+  const listItems = useMemo(
+    () => flattenRepeats(visibleNotifications, expandedRepeats, isUnread),
+    [visibleNotifications, expandedRepeats]
   );
 
   /* ── Refresh from the one feed endpoint ──────────────────────────── */
@@ -406,7 +794,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             if (
               !json?.success ||
               !Array.isArray(json.notifications) ||
-              !json.notifications.every(isFeedRow) ||
+              !json.notifications.every(isFeedNotification) ||
               new Set(json.notifications.map((row: FeedNotification) => row.id)).size !==
                 json.notifications.length
             ) {
@@ -420,6 +808,23 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             owner.hasSnapshot = true;
             setError(null);
             setLoading(false);
+            if (!mutedHydratedRef.current && !mutedLoadingRef.current) {
+              const prefSeq = ++mutePrefsSeqRef.current;
+              void fetchNotificationSwitches(session.access_token, fetch, owner.controller.signal)
+                .then((switches) => {
+                  if (
+                    owner.active &&
+                    ownerRef.current === owner &&
+                    prefSeq === mutePrefsSeqRef.current
+                  ) {
+                    mutedHydratedRef.current = true;
+                    applySwitches(switches);
+                  }
+                })
+                .catch(() => {
+                  /* default-on fallback; subsequent refresh or action sheet retries */
+                });
+            }
           } catch (err) {
             if (!isCurrent() || owner.pending || owner.mutations.size > 0) continue;
             console.warn('[Notifications] refresh failed:', (err as Error)?.message || err);
@@ -437,7 +842,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     };
     owner.inFlight = run();
     return owner.inFlight;
-  }, [userId, applyRows]);
+  }, [userId, applyRows, applySwitches]);
 
   useEffect(() => {
     void refresh();
@@ -454,6 +859,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   // through its destination resolver and must not overwrite resolved rows.
   const handleChange = useCallback(
     (payload: { new?: Record<string, unknown>; old?: Record<string, unknown> }) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const changed = payload?.new?.id ? payload.new : payload?.old;
       if (!changed?.id || (changed.user_id && changed.user_id !== userId)) return;
       void refresh();
@@ -470,7 +876,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     onSubscriptionStatus: (status) => {
       if (status === 'SUBSCRIBED') {
         setConnectionStatus('Live Feed');
-        void refresh();
+        // Skip duplicate fetch when initial mount refresh is still in flight or tab is hidden;
+        // still refetch on recovered subscriptions after initial snapshot is settled.
+        if (
+          !ownerRef.current?.inFlight &&
+          (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+        ) {
+          void refresh();
+        }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         setConnectionStatus('Reconnecting');
       }
@@ -490,28 +903,47 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           .map((n) => [n.id, n])
       );
       const key = id === null ? 'read-all' : `read:${id}`;
-      if (before.size === 0 || owner.mutations.has(key)) return;
+      // For mark-all (id === null), allow clearing unread rows even when the
+      // top 50 loaded rows are already read while older rows remain unread.
+      if ((id !== null && before.size === 0) || owner.mutations.has(key)) return;
+      if (id === null && before.size === 0 && headerNotificationCount === 0) return;
       owner.mutations.add(key);
       setActionError(null);
       owner.pending = true;
-      applyRows(
-        rowsRef.current.map((n) => (before.has(n.id) ? { ...n, read: true, is_read: true } : n)),
-        false
+      const optimisticRows = rowsRef.current.map((n) =>
+        before.has(n.id) ? { ...n, read: true, is_read: true } : n
       );
+      applyRows(optimisticRows, false);
+      // Resolve bearer token synchronously from the local SSO cache first so a
+      // tap-to-navigate click that unmounts this page on the same tick still
+      // dispatches the keepalive POST before navigation Tears down the view.
+      const localSession = readLocalSession();
+      const syncToken =
+        localSession && localSession.userId === userId ? localSession.accessToken : null;
+      const isPokerSingle = id !== null && id.startsWith('poker-');
       try {
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!owner.active || ownerRef.current !== owner) return;
-        const session = data?.session;
-        if (!session?.access_token || session.user.id !== userId) {
-          throw new Error('The Read Could Not Verify Your Sign In.');
+        let accessToken = syncToken;
+        if (!accessToken) {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          const session = data?.session;
+          if (!session?.access_token || session.user.id !== userId) {
+            throw new Error('The Read Could Not Verify Your Sign In.');
+          }
+          accessToken = session.access_token;
         }
+        // Only abort if the signed-in account changed; unmounting on tap-to-navigate
+        // must NOT cancel a confirmed user read action.
+        const currentAccount = readLocalSession({ allowExpired: true })?.userId;
+        if (currentAccount && currentAccount !== userId) return;
+
         const send = async (url: string, method: string, body: Record<string, unknown>) => {
           const res = await fetch(url, {
             method,
+            keepalive: true,
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.access_token}`,
+              Authorization: `Bearer ${accessToken}`,
             },
             body: JSON.stringify(body),
           });
@@ -520,26 +952,48 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           }
         };
         const writes: Promise<void>[] = [];
-        if ([...before.keys()].some((key) => !key.startsWith('poker-'))) {
+        if (id === null) {
+          writes.push(send('/api/notifications/mark-read', 'POST', {}));
+          writes.push(send('/api/poker/notifications', 'PUT', { mark_all: true }));
+        } else if (isPokerSingle) {
           writes.push(
-            send('/api/notifications/mark-read', 'POST', id === null ? {} : { notificationId: id })
+            send('/api/poker/notifications', 'PUT', {
+              notification_id: id.slice('poker-'.length),
+            })
           );
-        }
-        if ([...before.keys()].some((key) => key.startsWith('poker-'))) {
-          writes.push(
-            send(
-              '/api/poker/notifications',
-              'PUT',
-              id === null ? { mark_all: true } : { notification_id: id.slice('poker-'.length) }
-            )
-          );
+        } else {
+          writes.push(send('/api/notifications/mark-read', 'POST', { notificationId: id }));
         }
         // Both owners must settle before refreshing after a partial refusal.
         const results = await Promise.allSettled(writes);
         const failed = results.find((result) => result.status === 'rejected');
         if (failed?.status === 'rejected') throw failed.reason;
-        if (owner.active && ownerRef.current === owner) {
-          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: id === null });
+        // Re-verify active account ownership after network settlement so a
+        // logout or account switch while in flight cannot resurrect cached PII
+        // or broadcast a stale read event to the next account.
+        const postLocal = readLocalSession({ allowExpired: true });
+        if (postLocal && postLocal.userId !== userId) return;
+        if (syncToken && (!postLocal || postLocal.userId !== userId)) return;
+        if (!syncToken && !owner.active && !postLocal) {
+          const { data: postSessionData } = await supabase.auth.getSession().catch(() => ({
+            data: { session: null },
+          }));
+          if (postSessionData?.session?.user?.id !== userId) return;
+        }
+        // Persist confirmed read state into the account cache immediately so a
+        // fast navigation away never paints stale unread dots on return.
+        writeCache(userId, optimisticRows);
+        if (id === null) {
+          masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
+        } else if (isPokerSingle) {
+          masterBus.emit('NOTIFICATION_READ', {
+            notifId: id,
+            allRead: false,
+            source: 'poker',
+            userId,
+          });
+        } else {
+          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false, userId });
         }
       } catch (err) {
         if (owner.active && ownerRef.current === owner) {
@@ -559,7 +1013,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         if (owner.active && ownerRef.current === owner) void refresh();
       }
     },
-    [userId, applyRows, refresh]
+    [userId, applyRows, refresh, headerNotificationCount]
   );
 
   const markAllAsRead = useCallback(() => {
@@ -595,18 +1049,53 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             },
             body: JSON.stringify({ id }),
           });
-          if (!res.ok || !(await res.json())?.success) {
+          const payload = (await res.json().catch(() => null)) as {
+            success?: boolean;
+            deleted?: number;
+          } | null;
+          if (
+            !res.ok ||
+            !payload?.success ||
+            (typeof payload.deleted === 'number' && payload.deleted === 0)
+          ) {
+            throw new Error('Notification Dismissal Refused');
+          }
+        }
+        if (synthetic) {
+          // Persist read status on shared page_notifications when dismissing
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (!owner.active || ownerRef.current !== owner) return;
+          const session = data?.session;
+          if (!session?.access_token || session.user.id !== userId) {
+            throw new Error('The Dismissal Could Not Verify Your Sign In.');
+          }
+          const res = await fetch('/api/poker/notifications', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify({ notification_id: id.slice('poker-'.length) }),
+          });
+          const payload = (await res.json().catch(() => null)) as { success?: boolean } | null;
+          if (!res.ok || !payload?.success) {
             throw new Error('Notification Dismissal Refused');
           }
         }
         if (!owner.active || ownerRef.current !== owner) return;
         if (synthetic) owner.dismissedSynthetic.add(id);
-        // Remove only after confirmation. A refused response cannot race a fade timer.
-        applyRows(
-          rowsRef.current.filter((n) => n.id !== id),
-          false
-        );
-        if (wasUnread) masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+        // Remove only after confirmation and immediately persist to account cache.
+        const nextRows = rowsRef.current.filter((n) => n.id !== id);
+        applyRows(nextRows, true);
+        if (wasUnread) {
+          masterBus.emit('NOTIFICATION_READ', {
+            notifId: id,
+            allRead: false,
+            userId,
+            ...(synthetic ? { source: 'poker' as const } : {}),
+          });
+        }
         /* The row is gone from the database now, and no realtime DELETE will
            say so: `notifications` carries RESTRICTIVE SELECT policies that call
            fn_messenger_notification_visible_to(id, ...), which does EXISTS over
@@ -616,7 +1105,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
            This client knows what it just dismissed, so it says so directly.
            MasterBus mirrors every emit onto its BroadcastChannel, which carries
            it to the bell in this tab AND to every other tab of this browser. */
-        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId: id });
+        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId: id, userId });
       } catch (err) {
         if (owner.active && ownerRef.current === owner) {
           console.warn('[Notifications] delete failed:', (err as Error)?.message || err);
@@ -637,6 +1126,89 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     [userId, applyRows, refresh]
   );
 
+  /**
+   * Clear every notification in the list, including older ones that are not
+   * loaded. One request, however many there are (Dan 2026-12-24: no limit on
+   * how many notifications a player can delete). Nothing newer than the top
+   * row is touched, so a signal that lands meanwhile is never lost unseen.
+   */
+  const clearAll = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!userId || !owner?.active || owner.mutations.has('clear-all')) return;
+    const cleared = rowsRef.current;
+    const through = cleared.reduce<string | null>((newest, row) => {
+      const at = row.created_at;
+      if (!at || !Number.isFinite(Date.parse(at))) return newest;
+      if (!newest) return at;
+      const gap = Date.parse(at) - Date.parse(newest);
+      return gap > 0 || (gap === 0 && at > newest) ? at : newest;
+    }, null);
+    if (!through) return;
+    owner.mutations.add('clear-all');
+    owner.pending = true;
+    setClearing(true);
+    setActionError(null);
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const session = data?.session;
+      if (!session?.access_token || session.user.id !== userId) {
+        throw new Error('Clear All Could Not Verify Your Sign In.');
+      }
+      const send = async (url: string, method: string, body: Record<string, unknown>) => {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify(body),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          done?: boolean;
+        } | null;
+        if (!res.ok || !payload?.success) throw new Error('Clear All Refused');
+        return payload;
+      };
+      // A very long list is answered in parts. Each part removed rows or the
+      // server would have refused, so this always ends.
+      while (
+        (await send('/api/notifications/delete', 'POST', { all: true, through })).done !== true
+      ) {
+        if (!owner.active || ownerRef.current !== owner) return;
+      }
+      // Page updates are shared rows: they are marked read, then hidden here.
+      if (cleared.some((row) => row.id.startsWith('poker-'))) {
+        await send('/api/poker/notifications', 'PUT', { mark_all: true });
+      }
+      if (!owner.active || ownerRef.current !== owner) return;
+      const gone = new Set(cleared.map((row) => row.id));
+      gone.forEach((id) => {
+        if (id.startsWith('poker-')) owner.dismissedSynthetic.add(id);
+      });
+      applyRows(rowsRef.current.filter((row) => !gone.has(row.id)));
+      setShowClearAll(false);
+      // Realtime cannot announce a delete (see handleDelete), so tell the bell
+      // and the other tabs directly.
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
+      gone.forEach((notificationId) =>
+        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId, userId })
+      );
+    } catch (err) {
+      if (owner.active && ownerRef.current === owner) {
+        console.warn('[Notifications] clear all failed:', (err as Error)?.message || err);
+        setActionError('Not Everything Could Be Cleared. Please Try Again.');
+      }
+    } finally {
+      owner.mutations.delete('clear-all');
+      if (owner.active && ownerRef.current === owner) {
+        setClearing(false);
+        void refresh();
+      }
+    }
+  }, [userId, applyRows, refresh]);
+
   /* ── Tap ─────────────────────────────────────────────────────────────
    * No routing rules live here. `link` came from the server-side resolver;
    * all this decides is whether the destination is inside this SPA (a route
@@ -656,14 +1228,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         return;
       }
 
-      let path = raw;
+      let path = raw.trim();
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const url = new URL(path);
-          if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
-            path = url.pathname + url.search;
+          if (isSameSmarterPokerHost(url.hostname)) {
+            path = url.pathname + url.search + url.hash;
           } else {
-            openInBrowser(raw);
+            openInBrowser(path);
             return;
           }
         } catch {
@@ -671,10 +1243,15 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           return;
         }
       }
+      if (!path.startsWith('/') || path.startsWith('//')) {
+        console.warn('[Notifications] Refused unsafe destination:', raw);
+        return;
+      }
 
-      if (path.startsWith(CA_BASE)) {
-        // Strip the basename — react-router re-applies it.
-        navigate(path.slice(CA_BASE.length) || '/');
+      const strippedArenaPath = stripClubArenaBasePrefix(path);
+      if (strippedArenaPath !== null) {
+        // Strip the basename on an exact segment boundary — react-router re-applies it.
+        navigate(strippedArenaPath);
         return;
       }
       if (isInAppClubArenaRoute(path)) {
@@ -691,10 +1268,19 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const showSkeleton = loading && notifications.length === 0;
 
   return (
-    <div className="ca-notif">
-      <AccountSurfaceHeader
+    <div className="ca-notif arena-workspace">
+      {/* #SmarterDesign (Dan 2026-11-27): the arena mast carries the title and
+          the chrome "?", whose panel holds the page description; the page bar
+          under it keeps only the live status. */}
+      <ArenaWorkspaceHeader
+        area="reports"
         title="Notifications"
-        description="Seat Calls, Tournament Starts, Settlements, Messages And Club Announcements. Tap A Signal To Go Straight To It."
+        summary="Seat Calls, Tournament Starts, Settlements, Messages And Club Announcements. Tap A Signal To Go Straight To It."
+      />
+      <PageBar
+        titleAs={false}
+        showHelp={false}
+        title="Notifications"
         status={
           error
             ? 'Refresh Needed'
@@ -706,10 +1292,14 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         }
       />
 
-      <div className="ca-notif__bar">
-        <div className="ca-notif__filters" role="group" aria-label="Filter Notifications">
+      <div className="ca-notif__bar arena-case arena-ops-case">
+        <div
+          className="ca-notif__filters arena-switch arena-ops-keys"
+          role="group"
+          aria-label="Filter Notifications"
+        >
           <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All <span>{notifications.length}</span>
+            All <span>{deliveredNotifications.length}</span>
           </button>
           <button
             type="button"
@@ -719,13 +1309,44 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             Unread <span>{unreadCount}</span>
           </button>
         </div>
-        <div className="ca-notif__actions">
+        <div className="ca-notif__actions arena-switch arena-ops-keys">
+          {(() => {
+            const visibleMutedCount =
+              listMutedNotificationTargets(mutedTypeKeys).length +
+              listMutedNotificationTargets(phoneOffKeys).filter((t) => !mutedTypeKeys.has(t.key))
+                .length;
+            if (visibleMutedCount === 0) return null;
+            return (
+              <button
+                type="button"
+                data-testid="ca-notif-muted-manager-trigger"
+                onClick={() => {
+                  setActionError(null);
+                  setShowMutedManager(true);
+                }}
+              >
+                {`Turned Off (${visibleMutedCount})`}
+              </button>
+            );
+          })()}
           <button type="button" onClick={() => navigate('/settings?tab=notifications')}>
             Alert Controls
           </button>
-          {unreadCount > 0 && (
+          {(unreadCount > 0 || headerNotificationCount > 0) && (
             <button type="button" className="ca-notif__markall" onClick={markAllAsRead}>
               Mark All Read
+            </button>
+          )}
+          {deliveredNotifications.length > 0 && (
+            <button
+              type="button"
+              data-testid="ca-notif-clear-all"
+              onClick={() => {
+                setActionError(null);
+                setShowClearAll(true);
+              }}
+            >
+              Clear All
             </button>
           )}
         </div>
@@ -738,8 +1359,37 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         subscribed or the player has explicitly turned push off. */}
       <PushEnableBanner />
 
+      {undoMute && (
+        <div
+          className="ca-notif__undoBar arena-case arena-ops-case"
+          role="status"
+          aria-live="polite"
+          data-testid="ca-notif-mute-undo-bar"
+        >
+          <span>{`Turned Off ${undoMute.label} Notifications`}</span>
+          <div className="ca-notif__undoActions">
+            <button
+              type="button"
+              className="ca-notif__undoBtn"
+              disabled={mutingTypeKey === undoMute.key}
+              onClick={() => void handleToggleTypeMute(undoMute, true)}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="ca-notif__undoClose"
+              aria-label="Dismiss Notice"
+              onClick={() => setUndoMute(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
       {actionError && (
-        <div className="ca-notif__actionError" role="alert">
+        <div className="ca-notif__actionError arena-case arena-ops-case" role="alert">
           <p>{actionError}</p>
           <button type="button" onClick={() => setActionError(null)}>
             Close Message
@@ -748,7 +1398,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       )}
 
       {error && (
-        <div className="ca-notif__empty" role="alert">
+        <div className="ca-notif__empty arena-case arena-ops-case" role="alert">
           <p>{error}</p>
           <button
             type="button"
@@ -760,10 +1410,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           </button>
         </div>
       )}
-      <div className="ca-notif__list">
+      <div className="ca-notif__list arena-case arena-ops-case">
         {showSkeleton ? (
           [0, 1, 2, 3, 4].map((i) => (
-            <div className="ca-notif__skelRow" key={i} aria-hidden="true">
+            <div className="ca-notif__skelRow arena-ledger-row" key={i} aria-hidden="true">
               <div className="ca-notif__skelAvatar" />
               <div className="ca-notif__skelLines">
                 <div className="ca-notif__skelLine ca-notif__skelLine--long" />
@@ -788,12 +1438,44 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             </button>
           </div>
         ) : (
-          visibleNotifications.map((n, index) => {
+          listItems.map((item, index) => {
+            if (item.kind === 'more') {
+              return (
+                <div
+                  key={`more:${item.headId}`}
+                  className="ca-notif__more arena-switch arena-ops-keys"
+                >
+                  <button
+                    type="button"
+                    data-testid="ca-notif-show-earlier"
+                    onClick={() => setExpandedRepeats((prev) => new Set(prev).add(item.headId))}
+                  >
+                    {`Show ${item.count} Earlier Like This${item.unread > 0 ? ` (${item.unread} Unread)` : ''}`}
+                  </button>
+                </div>
+              );
+            }
+            const n = item.row;
+            const thumbnail = tournamentArt?.get(notificationTournamentId(n));
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
-            const { glyph, bg } = categorise(n.type, n.message);
+            const joinNotice = readJoinNotice(n.joinNotice);
+            const { glyph, bg } = categorise(n.type, n.message, n.data);
+            const displayTitle = formatNotificationDisplayText(
+              n.title,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const displayMessage = formatNotificationDisplayText(
+              n.message,
+              n.type,
+              n.data,
+              n.operational_resolution
+            );
+            const resolutionStatus = resolveOperationalResolutionStatus(n);
             const rowClass = [
-              'ca-notif__row',
+              'ca-notif__row arena-ledger-row',
               unread ? 'ca-notif__row--unread' : '',
               deletingIds.has(n.id) ? 'ca-notif__row--deleting' : '',
             ]
@@ -801,13 +1483,23 @@ function NotificationFeed({ userId }: { userId: string | null }) {
               .join(' ');
 
             const bucket = dayBucket(n.created_at);
-            const previous = index > 0 ? visibleNotifications[index - 1] : null;
+            let previous: FeedNotification | null = null;
+            for (let k = index - 1; k >= 0; k -= 1) {
+              const it = listItems[k];
+              if (it.kind === 'row') {
+                previous = it.row;
+                break;
+              }
+            }
             const showHeading = !previous || dayBucket(previous.created_at) !== bucket;
 
             return (
               <Fragment key={n.id}>
                 {showHeading && (
-                  <h2 className="ca-notif__day" aria-label={`${bucket} Notifications`}>
+                  <h2
+                    className="ca-notif__day arena-section-title"
+                    aria-label={`${bucket} Notifications`}
+                  >
                     {bucket}
                   </h2>
                 )}
@@ -815,15 +1507,41 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   className={rowClass}
                   data-notif-id={n.id}
                   aria-busy={deletingIds.has(n.id) || undefined}
+                  onTouchStart={(e) => startLongPress(n, e)}
+                  onTouchMove={moveLongPress}
+                  onTouchEnd={clearLongPress}
+                  onTouchCancel={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    openActionSheet(n);
+                  }}
                 >
                   <button
                     type="button"
                     className={`ca-notif__tap${clickable ? ' ca-notif__tap--clickable' : ''}`}
-                    onClick={clickable ? () => handleTap(n) : undefined}
+                    onClick={
+                      clickable
+                        ? () => {
+                            const suppressed = suppressNextTapRef.current;
+                            if (
+                              suppressed &&
+                              suppressed.id === n.id &&
+                              Date.now() <= suppressed.until
+                            ) {
+                              suppressNextTapRef.current = null;
+                              return;
+                            }
+                            suppressNextTapRef.current = null;
+                            handleTap(n);
+                          }
+                        : undefined
+                    }
                     disabled={!clickable}
                     aria-label={
                       clickable
-                        ? `${n.actor_name || n.title || 'Notification'} ${n.message || ''}. ${timeAgo(n.created_at)}`
+                        ? `${n.actor_name || displayTitle || 'Notification'} ${displayMessage || ''}. ${timeAgo(n.created_at)}`
                         : undefined
                     }
                   >
@@ -832,14 +1550,21 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                         <>
                           <img
                             className="ca-notif__avatar"
-                            src={n.actor_avatar_url}
+                            src={getAvatarWithFallback(
+                              n.actor_avatar_url,
+                              n.id,
+                              n.actor_name || 'Player',
+                              54
+                            )}
                             alt=""
                             loading="lazy"
                             width={54}
                             height={54}
                             onError={(e) => {
                               const img = e.currentTarget;
-                              if (img.src !== DEFAULT_AVATAR) img.src = DEFAULT_AVATAR;
+                              if (img.getAttribute('src') !== DEFAULT_AVATAR) {
+                                img.src = DEFAULT_AVATAR;
+                              }
                             }}
                           />
                           <span className="ca-notif__badge" style={{ background: bg }}>
@@ -857,25 +1582,70 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                           aria-hidden="true"
                         >
                           <CategoryIcon glyph={glyph} size={22} />
+                          {thumbnail && (
+                            <img
+                              key={thumbnail}
+                              className="ca-notif__avatar"
+                              src={thumbnail}
+                              style={{ position: 'absolute', inset: 0 }}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              alt=""
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                            />
+                          )}
                         </span>
                       )}
                     </div>
 
                     <div className="ca-notif__body">
                       <div className="ca-notif__text">
-                        <span className="ca-notif__actor">{n.actor_name || n.title}</span>{' '}
-                        {n.message}
+                        <span className="ca-notif__actor">{n.actor_name || displayTitle}</span>{' '}
+                        {displayMessage}
                       </div>
-                      <div className="ca-notif__time">{timeAgo(n.created_at)}</div>
+                      <div className="ca-notif__timeRow">
+                        <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
+                        {resolutionStatus && (
+                          <span
+                            className={`ca-notif__statusPill ca-notif__statusPill--${resolutionStatus}`}
+                            data-testid={`ca-notif-resolution-${resolutionStatus}`}
+                          >
+                            {resolutionStatus === 'resolved' ? 'Resolved' : 'Active'}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {unread && <span className="ca-notif__dot" aria-label="Unread" />}
                   </button>
                   <button
                     type="button"
+                    className="ca-notif__options"
+                    title="Notification Options"
+                    aria-label="Notification Options"
+                    onClick={() => {
+                      openActionSheet(n);
+                    }}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <circle cx="5" cy="12" r="2" />
+                      <circle cx="12" cy="12" r="2" />
+                      <circle cx="19" cy="12" r="2" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
                     className="ca-notif__delete"
                     title="Dismiss"
-                    aria-label={`Dismiss ${n.title || n.message || 'Notification'}`}
+                    aria-label={`Dismiss ${displayTitle || displayMessage || 'Notification'}`}
                     disabled={deletingIds.has(n.id)}
                     onClick={() => handleDelete(n.id)}
                   >
@@ -892,13 +1662,333 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       <path d="M18 6L6 18M6 6l12 12" />
                     </svg>
                   </button>
+                  {joinNotice && (
+                    <JoinNoticeActions
+                      notice={joinNotice}
+                      playerName={n.actor_name}
+                      onState={(state) => setJoinState(n.id, state)}
+                    />
+                  )}
                 </article>
               </Fragment>
             );
           })
         )}
       </div>
+
+      {actionSheetNotif &&
+        (() => {
+          const muteTarget = resolveNotificationMuteTarget(actionSheetNotif);
+          const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
+          const busy = Boolean(muteTarget && mutingTypeKey === muteTarget.key);
+          const deletingThis = deletingIds.has(actionSheetNotif.id);
+          return renderAboveTheFooter(
+            <div
+              ref={actionSheetTrapRef}
+              className="ca-notif__sheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Notification Options"
+              aria-busy={busy || undefined}
+              data-testid="ca-notif-action-sheet"
+              onClick={() => {
+                if (!muteBusyRef.current) setActionSheetNotif(null);
+              }}
+            >
+              <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+                <div className="ca-notif__sheetTitle">
+                  {actionSheetNotif.actor_name ||
+                    formatNotificationDisplayText(
+                      actionSheetNotif.title,
+                      actionSheetNotif.type,
+                      actionSheetNotif.data,
+                      actionSheetNotif.operational_resolution
+                    ) ||
+                    'Notification'}
+                </div>
+
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
+
+                {muteTarget && (
+                  <button
+                    type="button"
+                    className="ca-notif__sheetItem"
+                    disabled={busy || loadingMutePrefs}
+                    onClick={() => void handleToggleTypeMute(muteTarget, isMuted)}
+                  >
+                    <span className="ca-notif__sheetItemLabel">
+                      {isMuted
+                        ? `Turn On ${muteTarget.label} Notifications`
+                        : `Don't Receive ${muteTarget.label} Notifications`}
+                    </span>
+                    <span className="ca-notif__sheetItemSub">
+                      {isMuted
+                        ? 'Resume Receiving These Notifications.'
+                        : 'Stop Receiving These Notifications. You Can Re-Enable Anytime In Settings.'}
+                    </span>
+                  </button>
+                )}
+
+                {muteTarget && !isMuted && (
+                  <>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-snooze-hour"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'snooze',
+                          until: new Date(Date.now() + 60 * 60 * 1000),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">Snooze For 1 Hour</span>
+                      <span className="ca-notif__sheetItemSub">
+                        {`No ${muteTarget.label} Notifications For An Hour, Then Back On By Itself.`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-snooze-morning"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'snooze',
+                          until: nextMorning(),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">
+                        Snooze Until Tomorrow Morning
+                      </span>
+                      <span className="ca-notif__sheetItemSub">Back On At 8:00 AM.</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ca-notif__sheetItem"
+                      data-testid="ca-notif-phone-toggle"
+                      disabled={busy || loadingMutePrefs}
+                      onClick={() =>
+                        void handleSwitchAction(muteTarget, {
+                          kind: 'phone',
+                          enabled: phoneOffKeys.has(muteTarget.key),
+                        })
+                      }
+                    >
+                      <span className="ca-notif__sheetItemLabel">
+                        {phoneOffKeys.has(muteTarget.key)
+                          ? 'Send These To My Phone Again'
+                          : 'Keep In The Bell, Not On My Phone'}
+                      </span>
+                      <span className="ca-notif__sheetItemSub">
+                        {phoneOffKeys.has(muteTarget.key)
+                          ? 'Phone Alerts Resume For This Type.'
+                          : 'Still Listed Here, With No Phone Alert.'}
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                {isUnread(actionSheetNotif) && (
+                  <button
+                    type="button"
+                    className="ca-notif__sheetItem"
+                    disabled={busy || deletingThis}
+                    onClick={() => {
+                      const targetId = actionSheetNotif.id;
+                      setActionSheetNotif(null);
+                      void markAsRead(targetId);
+                    }}
+                  >
+                    <span className="ca-notif__sheetItemLabel">Mark As Read</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="ca-notif__sheetItem"
+                  disabled={busy || deletingThis}
+                  onClick={() => {
+                    const targetId = actionSheetNotif.id;
+                    setActionSheetNotif(null);
+                    void handleDelete(targetId);
+                  }}
+                >
+                  <span className="ca-notif__sheetItemLabel">Remove This Notification</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ca-notif__sheetCancel"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!muteBusyRef.current) setActionSheetNotif(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      {showClearAll &&
+        renderAboveTheFooter(
+          <div
+            ref={clearAllTrapRef}
+            className="ca-notif__sheetBackdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Clear All Notifications"
+            aria-busy={clearing || undefined}
+            data-testid="ca-notif-clear-all-sheet"
+            onClick={() => setShowClearAll(false)}
+          >
+            <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+              <div className="ca-notif__sheetTitle">Clear All Notifications?</div>
+              {actionError && (
+                <div className="ca-notif__sheetError" role="alert">
+                  {actionError}
+                </div>
+              )}
+              <p className="ca-notif__clearText">
+                This Removes Every Notification, Read And Unread, Including Older Ones Not Shown
+                Yet. It Cannot Be Undone.
+              </p>
+              <div className="ca-notif__clearKeys arena-switch arena-ops-keys">
+                <button type="button" onClick={() => setShowClearAll(false)}>
+                  {clearing ? 'Close' : 'Keep Them'}
+                </button>
+                <button
+                  type="button"
+                  className="ca-notif__clearConfirm"
+                  disabled={clearing}
+                  onClick={() => void clearAll()}
+                >
+                  {clearing ? 'Clearing...' : 'Clear All'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      {showMutedManager &&
+        (() => {
+          const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+          const phoneTargets = listMutedNotificationTargets(phoneOffKeys).filter(
+            (t) => !mutedTypeKeys.has(t.key)
+          );
+          const managerBusy = mutingTypeKey !== null;
+          return renderAboveTheFooter(
+            <div
+              ref={mutedManagerTrapRef}
+              className="ca-notif__sheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Turned Off Notifications"
+              aria-busy={managerBusy || undefined}
+              data-testid="ca-notif-muted-manager-sheet"
+              onClick={() => {
+                if (!muteBusyRef.current) setShowMutedManager(false);
+              }}
+            >
+              <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+                <div className="ca-notif__sheetTitle">Turned Off Notifications</div>
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
+                {mutedTargets.length === 0 ? (
+                  <div className="ca-notif__sheetEmpty">No Notification Types Are Turned Off.</div>
+                ) : (
+                  mutedTargets.map((target) => {
+                    const until = snoozedUntil.get(target.key);
+                    return (
+                      <div key={target.key} className="ca-notif__mutedRow">
+                        <span className="ca-notif__mutedRowText">
+                          <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                          {until && (
+                            <span
+                              className="ca-notif__sheetItemSub"
+                              data-testid="ca-notif-snoozed-until"
+                            >
+                              {`Snoozed Until ${formatSnoozeEnd(until)}`}
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="ca-notif__mutedTurnOn"
+                          disabled={managerBusy}
+                          onClick={() => void handleToggleTypeMute(target, true)}
+                        >
+                          Turn On
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+                {phoneTargets.length > 0 && (
+                  <>
+                    <div className="ca-notif__sheetTitle ca-notif__sheetSubTitle">
+                      Bell Only, Not On Your Phone
+                    </div>
+                    {phoneTargets.map((target) => (
+                      <div key={`phone:${target.key}`} className="ca-notif__mutedRow">
+                        <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                        <button
+                          type="button"
+                          className="ca-notif__mutedTurnOn"
+                          disabled={managerBusy}
+                          onClick={() =>
+                            void handleSwitchAction(target, { kind: 'phone', enabled: true })
+                          }
+                        >
+                          Phone On
+                        </button>
+                      </div>
+                    ))}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="ca-notif__sheetCancel"
+                  disabled={managerBusy}
+                  onClick={() => {
+                    if (!muteBusyRef.current) setShowMutedManager(false);
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          );
+        })()}
     </div>
+  );
+}
+
+/**
+ * THE SHEETS PAINT ABOVE THE FOOTER (2026-12-22). Post-deploy run 51149069106:
+ * on the live page the Poker Arena bottom nav took the click meant for the
+ * Turned Off sheet's "Turn On" button. AppLayout's `.casinoStage` is
+ * `isolation: isolate` and lifts every page only to `z-index: 1`, so a fixed
+ * sheet rendered inside the page could never rise above the nav's 1000,
+ * whatever its own z-index said. Both sheets now render into <body> (the same
+ * cure as the first-run welcome modal), inside a layer that carries the page's
+ * classes so their styles still apply. Pinned by
+ * tests/unit/notificationSheetsClearTheFooter.test.ts.
+ */
+function renderAboveTheFooter(sheet: React.ReactElement) {
+  if (typeof document === 'undefined') return sheet;
+  return createPortal(
+    <div className="ca-notif ca-notif--layer arena-workspace">{sheet}</div>,
+    document.body
   );
 }
 
@@ -907,6 +1997,17 @@ function NotificationFeed({ userId }: { userId: string | null }) {
  * rather than lib/date's formatRelativeShort ("5m ago"), so the two surfaces
  * do not disagree about the same row. Deliberate, not an oversight.
  */
+/** "8:00 AM", or "Dec 19, 8:00 AM" when the snooze ends on another day. */
+function formatSnoozeEnd(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const sameDay = new Date().toDateString() === d.toDateString();
+  return sameDay
+    ? time
+    : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 function timeAgo(date: string | null | undefined): string {
   if (!date) return '';
   const s = Math.floor((Date.now() - new Date(date).getTime()) / 1000);

@@ -58,6 +58,13 @@ import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import type { HandRecord, HandHistoryLoadState } from './HandHistoryPanel';
 import HandDetailView from '../handdetail/HandDetailView';
 import LogThisHandControl from '../handdetail/LogThisHandControl';
+import {
+  checkSavedHandsBatch,
+  getCachedSavedHand,
+  isCanonicalUuid,
+  subscribeSavedHandsUpdates,
+  type SavedHandsBatchMap,
+} from '../../services/SavedHandsService';
 import RecordedPotAwards from '../handdetail/RecordedPotAwards';
 import CardImage, { CardBack } from './CardImage';
 import {
@@ -100,6 +107,8 @@ import {
 import { SpadeConsole } from '../console/SpadeConsole';
 import { useHandReviewDetails } from '../../hooks/useHandReviewDetails';
 import { useVipIntroEligibility } from '../../hooks/useVipIntroEligibility';
+import { NotedPlayerMark } from '../common/PlayerNoteMarker';
+import { HandNotePlayers } from '../handdetail/HandNotePlayers';
 
 export interface HandDetailModalProps {
   isOpen: boolean;
@@ -109,6 +118,11 @@ export interface HandDetailModalProps {
   heroId: string;
   /** The viewer's display name, the fallback when `heroId` is empty. */
   currentUserName?: string | null;
+  /**
+   * These hands were dealt at an anonymous table. The viewer's note post-its
+   * are withheld, because a marker beside a seat would say who the seat is.
+   */
+  anonymousTable?: boolean;
   /** Where the list is in its fetch, so an empty modal can say why. */
   loadState?: HandHistoryLoadState;
   /**
@@ -161,6 +175,10 @@ export interface HandDetailModalProps {
   } | null;
   /** Pool/table display name shown in the modal header (e.g. Lightning cluster title). */
   tableNameFallback?: string | null;
+  /** Optional pre-hydrated saved-hands lookup map keyed by canonical Club Arena hand UUID. */
+  savedHandsByHandId?: SavedHandsBatchMap;
+  /** Active card back design so mucked cards match the player's table deck. */
+  cardBack?: string;
 }
 
 /** How many face-down cards a muck shows - the variant's own holding size. */
@@ -248,7 +266,7 @@ function RabbitHuntReplayBlock({
   onRabbitHunt,
   onRabbitHuntReceipt,
   userId,
-  isVIP = false,
+  isVIP,
   tableId,
 }: {
   hand: HandRecord;
@@ -360,7 +378,9 @@ function RabbitHuntReplayBlock({
                 : replayStatus.status === 'expired'
                   ? 'Expired After 24 Hours'
                   : null;
-  const vipNoteInsteadOfButton = !isVIP && !withinFeltWindow && !settled && !statusNote;
+  // Undefined: nobody could say yet. The note is a sale, so it waits; the engine
+  // refuses the reveal, uncharged, if the answer turns out to be no.
+  const vipNoteInsteadOfButton = isVIP === false && !withinFeltWindow && !settled && !statusNote;
   // The first-month price beside the VIP note; no server answer, no price.
   const vipIntro = useVipIntroEligibility(vipNoteInsteadOfButton && !hidden);
   const showsButton = !settled && !statusNote && !vipNoteInsteadOfButton;
@@ -472,13 +492,17 @@ function SummaryRow({
   muckCount,
   collected,
   arenaAsset,
+  anonymousTable = false,
+  cardBack,
 }: {
   arenaAsset?: ReplayModel['arenaAsset'];
+  anonymousTable?: boolean;
   row: ReplayShowdownRow;
   isYou: boolean;
   muckCount: number;
   /** GROSS chips the pot paid this player for the whole hand, when known. */
   collected?: number;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   return (
@@ -489,6 +513,7 @@ function SummaryRow({
     >
       <div className="hdm-sd__who">
         <span className="hdm-sd__name">
+          {!isYou && <NotedPlayerMark playerId={row.userId} anonymous={anonymousTable} />}
           {row.name}
           {row.low && <span className="hdm-tag hdm-tag--low">Low</span>}
           {row.holePrivate && <span className="hdm-tag hdm-tag--private">Yours, Not Shown</span>}
@@ -510,7 +535,9 @@ function SummaryRow({
                 }`}
               />
             ))
-          : Array.from({ length: muckCount }).map((_, i) => <CardBack key={i} size="sm" />)}
+          : Array.from({ length: muckCount }).map((_, i) => (
+              <CardBack key={i} size="sm" style={cardBack} />
+            ))}
         <span className="hdm-sd__handname">{row.hole ? row.handName : 'Mucked'}</span>
       </div>
       <div className="hdm-sd__right">
@@ -551,6 +578,7 @@ export function HandDetailModal({
   hands,
   heroId,
   currentUserName,
+  anonymousTable = false,
   loadState = 'ready',
   initialHandId = null,
   viewerSeated = true,
@@ -567,6 +595,8 @@ export function HandDetailModal({
   olderHandsLoading = false,
   pendingLightningDeal = null,
   tableNameFallback = null,
+  savedHandsByHandId,
+  cardBack,
 }: HandDetailModalProps) {
   /* THE SUBJECT IS A HAND, NOT A POSITION. `hands` is newest-first and can be
      replaced while the modal is open (a hand finishing behind it). Holding an
@@ -632,6 +662,125 @@ export function HandDetailModal({
     return 0;
   }, [hands, subjectId]);
   const { hand, privateState, refresh } = useHandReviewDetails(hands[index], heroId, isOpen);
+
+  const heroParticipated = Boolean(
+    hand &&
+    heroId &&
+    heroId !== 'guest' &&
+    ((Array.isArray(hand.players) && hand.players.some((p) => p?.id === heroId)) ||
+      (Array.isArray(hand.replay?.players) &&
+        hand.replay.players.some((p) => p?.userId === heroId)))
+  );
+
+  const propSavedHandId = useMemo(() => {
+    if (!hand?.id || !savedHandsByHandId) return null;
+    const direct = savedHandsByHandId[hand.id];
+    if (direct?.id) return direct.id;
+    const targetLower = hand.id.toLowerCase();
+    const lowerDirect = savedHandsByHandId[targetLower];
+    if (lowerDirect?.id) return lowerDirect.id;
+    for (const [key, entry] of Object.entries(savedHandsByHandId)) {
+      if (key.toLowerCase() === targetLower && entry?.id) {
+        return entry.id;
+      }
+    }
+    return null;
+  }, [hand?.id, savedHandsByHandId]);
+
+  const [hydratedSavedIds, setHydratedSavedIds] = useState<Record<string, string>>({});
+  const hydratedSavedIdsRef = useRef<Record<string, string>>(hydratedSavedIds);
+  hydratedSavedIdsRef.current = hydratedSavedIds;
+  const checkedModalHandIdsRef = useRef<Set<string>>(new Set());
+  const modalHydrationUserRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!heroId || heroId === 'guest') {
+      modalHydrationUserRef.current = null;
+      checkedModalHandIdsRef.current.clear();
+      hydratedSavedIdsRef.current = {};
+      setHydratedSavedIds({});
+      return;
+    }
+    if (modalHydrationUserRef.current !== heroId) {
+      modalHydrationUserRef.current = heroId;
+      checkedModalHandIdsRef.current.clear();
+      hydratedSavedIdsRef.current = {};
+      setHydratedSavedIds({});
+    }
+    return subscribeSavedHandsUpdates((event) => {
+      if (event.type === 'deleted') {
+        if (event.userId && event.userId !== heroId) return;
+        const targetLower = event.handId ? event.handId.toLowerCase() : null;
+        const targetSavedId = event.savedHandId ?? null;
+        setHydratedSavedIds((prev) => {
+          let changed = false;
+          const next: Record<string, string> = { ...prev };
+          for (const [key, savedId] of Object.entries(prev)) {
+            if (
+              (targetLower !== null && key === targetLower) ||
+              (targetSavedId !== null && savedId === targetSavedId)
+            ) {
+              delete next[key];
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          hydratedSavedIdsRef.current = next;
+          return next;
+        });
+        return;
+      }
+      if (event.userId !== heroId) return;
+      const lower = event.handId.toLowerCase();
+      setHydratedSavedIds((prev) => {
+        if (prev[lower] === event.entry.savedHandId) return prev;
+        const next = { ...prev, [lower]: event.entry.savedHandId };
+        hydratedSavedIdsRef.current = next;
+        return next;
+      });
+    });
+  }, [heroId]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      checkedModalHandIdsRef.current.clear();
+      return;
+    }
+    if (!heroParticipated || !hand?.id || !isCanonicalUuid(hand.id)) return;
+    const lowerId = hand.id.toLowerCase();
+    if (
+      propSavedHandId ||
+      hydratedSavedIdsRef.current[lowerId] ||
+      getCachedSavedHand(heroId, hand.id) ||
+      checkedModalHandIdsRef.current.has(lowerId)
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    let alive = true;
+    void checkSavedHandsBatch([hand.id], {
+      signal: controller.signal,
+      userId: heroId,
+    }).then((map) => {
+      if (!alive) return;
+      checkedModalHandIdsRef.current.add(lowerId);
+      const matched =
+        map[hand.id] ??
+        map[lowerId] ??
+        Object.entries(map).find(([k]) => k.toLowerCase() === lowerId)?.[1];
+      if (!matched?.id) return;
+      setHydratedSavedIds((prev) => {
+        if (prev[lowerId] === matched.id) return prev;
+        const next = { ...prev, [lowerId]: matched.id };
+        hydratedSavedIdsRef.current = next;
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [isOpen, heroParticipated, hand?.id, heroId, propSavedHandId]);
   /* The sender's Share & Invite code, fetched while the hand is open so the
      Link tap can hand the phone's share sheet a finished link at once. */
   const senderInvite = useSenderInviteCode(hand?.tableId, heroId, isOpen);
@@ -1089,6 +1238,8 @@ export function HandDetailModal({
                 currentUserName={currentUserName}
                 badge={variant}
                 viewerFacts={hand.heroFacts}
+                anonymousTable={anonymousTable}
+                cardBack={cardBack}
               />
             ) : (
               <>
@@ -1119,12 +1270,24 @@ export function HandDetailModal({
                         key={row.key}
                         row={row}
                         isYou={isYou(row.userId, row.name)}
+                        /* The table said so live, or the record says so
+                           itself (a hand reviewed away from its table). */
+                        anonymousTable={anonymousTable || model.anonymousTable === true}
                         muckCount={muckCount}
                         collected={collectedBy.get(row.userId)}
+                        cardBack={cardBack}
                       />
                     ))}
                   </section>
                 )}
+
+                {/* Note This Player (2026-12-03). The Detail tab's rundown
+                    carries the same section, so each tab has it once. */}
+                <HandNotePlayers
+                  model={model}
+                  variant="summary"
+                  anonymousTable={anonymousTable || model.anonymousTable === true}
+                />
               </>
             )}
           </div>
@@ -1252,7 +1415,7 @@ export function HandDetailModal({
             <button
               type="button"
               aria-label="Share Hand"
-              disabled={!onShare}
+              disabled={!onShare || hand.replay.logLocked === true}
               onClick={() => onShare?.(hand)}
             >
               Share
@@ -1261,7 +1424,7 @@ export function HandDetailModal({
               type="button"
               aria-label="Video Replay"
               title="Video Replay"
-              disabled={!onReplay}
+              disabled={!onReplay || hand.replay.logLocked === true}
               onClick={() => onReplay?.(hand)}
             >
               Replay
@@ -1278,7 +1441,18 @@ export function HandDetailModal({
               </button>
             )}
           </div>
-          <LogThisHandControl handId={hand.id} accountId={heroId} />
+          {heroParticipated && (
+            <LogThisHandControl
+              handId={hand.id}
+              accountId={heroId}
+              initialSavedHandId={
+                propSavedHandId ??
+                hydratedSavedIds[hand.id.toLowerCase()] ??
+                getCachedSavedHand(heroId, hand.id)?.savedHandId ??
+                null
+              }
+            />
+          )}
           {/* The sender's own view of a hand they sent: how many people opened
               it, and the way to take it back. A stopped link opens nothing;
               the next Link or Share makes a new one. */}

@@ -164,10 +164,29 @@ describe('the Club Arena shows no dollar sign', () => {
     expect(r.status).toBe(0);
   }, 120_000);
 
-  it('exempts exactly one file, the tracker export, and says why', () => {
+  it('exempts exactly two files, the tracker export and vipUsd, and says why', () => {
+    /* Dan, 2026-12-17: "THEY SHOULD BOTH SAY $1", then VIP priced that way
+       everywhere. A VIP membership is a real card charge in US dollars, not a
+       chip amount. vipUsd is the one writer; tests/arena-dollar-signs.law
+       pins who may call it. */
     const src = readFileSync(GATE, 'utf8');
-    expect(src).toContain("const SKIP_FILES = new Set(['src/utils/pokerStarsExport.ts']);");
+    const list = src.slice(
+      src.indexOf('const SKIP_FILES = new Set(['),
+      src.indexOf(']);', src.indexOf('const SKIP_FILES'))
+    );
+    expect(list.match(/'[^']+'/g)).toEqual([
+      "'src/utils/pokerStarsExport.ts'",
+      "'src/lib/arenaDisplay/vipUsd.ts'",
+    ]);
     expect(src).toMatch(/Hold'em Manager and PokerTracker/);
+    expect(src).toMatch(/THEY SHOULD BOTH SAY \$1/);
+    // The exempt file spells "$" exactly once, in front of a whole-dollar amount.
+    const vip = readFileSync(join(ROOT, 'src/lib/arenaDisplay/vipUsd.ts'), 'utf8');
+    const code = vip
+      .slice(vip.indexOf('export const VIP_USD_MARK'))
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code.match(/\$(?!\{)/g)).toEqual(['$']);
+    expect(code).toContain("return `${VIP_USD_MARK}$${whole.toLocaleString('en-US')}`;");
   });
 
   it('rides check-ui-text, so it runs wherever that gate runs: pre-push, CI and all-gates', () => {

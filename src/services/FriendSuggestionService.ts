@@ -19,6 +19,7 @@ import {
   type NameableProfile,
 } from '../utils/playerDisplayName';
 import { reportError } from '../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -163,8 +164,11 @@ class FriendSuggestionServiceClass {
       const { data, error } = await supabase
         .from('friendships')
         .select('user_id, friend_id')
-        .or(`user_id.eq.${userId},friend_id.eq.${userId}`)
-        .eq('status', 'accepted');
+        .or(
+          `user_id.eq.${sanitizePostgrestFilterValue(userId)},friend_id.eq.${sanitizePostgrestFilterValue(userId)}`
+        )
+        .eq('status', 'accepted')
+        .limit(1000);
       if (error) console.warn('[FriendSuggestions] getExistingFriendIds error:', error.message);
       (data || []).forEach((row: FriendshipRow) => {
         if (row.user_id && row.friend_id) {
@@ -220,10 +224,11 @@ class FriendSuggestionServiceClass {
       const profileMap: Record<string, ProfileRow> = {};
       if (userIds.length > 0) {
         try {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url`)
             .in('id', [...new Set(userIds)]);
+          if (profilesError) throw profilesError;
           if (profiles) {
             for (const p of profiles) profileMap[p.id] = p as ProfileRow;
           }

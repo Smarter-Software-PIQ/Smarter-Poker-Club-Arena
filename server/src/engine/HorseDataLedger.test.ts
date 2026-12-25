@@ -113,16 +113,23 @@ const BRAIN_FILES = [
   // PLO-LEAD-6 (2026-11-24, default off): the out-of-position 3-bet range rule reads its two options and the cap and
   // fires its own receipts in its route.
   'engine/HorseOopReraiseRangeHoldsWiring.ts',
+  // lead-8 lane tenhand (2026-11-27): the one read site of vpipFloorLimpOnlyTenHandWindow and its game list.
+  'engine/HorseVpipFloorTenHandWindowGames.ts',
 ];
 const BRAIN_SOURCE = BRAIN_FILES.map(read).join('\n');
 // Layer receipts (2026-11-05): layers that run outside the brain modules emit
 // their own receipt where they act. These files are read for telemetry keys
 // only; they read no HorseDecideOpts control and no game-state field.
 const RECEIPT_ONLY_FILES = [
+  // omahaRecordReadsItsOwnCell (2026-12-03): the one ratio and the measured range count an own-cell record read where
+  // it is made (they read the reference the record carries, never an option)
+  'engine/HorseOmahaFacingBetPeoplePrior.ts',
+  'engine/HorseOmahaMeasuredBettorRange.ts',
   'engine/ServerTableEngineBase.ts',
   'engine/horseDecision/ownPublicHistory.ts',
   'services/HorseExactOpponentMemory.ts',
   'services/HorseExploitHydrator.ts',
+  'services/HorseEveryHandBoot.ts',
   // OPPONENT HUD (2026-11-20, default off): the accessor counts its reads; the store counts its loads and deadline.
   'engine/opponentHud/OpponentHud.ts',
   'services/OpponentHudStore.ts',
@@ -153,6 +160,8 @@ const RECEIPT_ONLY_FILES = [
   // Omaha flop facing-bet EV (2026-11-17, default off): the rule fires its verdict and change
   // receipts where it answers (HorseLogic only hands it the flop decision).
   'engine/HorseOmahaFlopFacingBetEvRule.ts',
+  // PLO-OWNER lead-12 FACERAISE 2026-12-01 (default off): the raised-own-bet record price fires its call / fold receipts
+  'engine/HorseOmahaRaisedOwnBetRecord.ts',
   // Omaha priced preflop re-raise defence (2026-11-17, default off): the rule fires its verdict and
   // change receipts where it answers (HorseLogic only hands it the preflop decision).
   'engine/HorseOmahaPreflopReraiseDefenceRule.ts',
@@ -168,6 +177,14 @@ const RECEIPT_ONLY_FILES = [
   // change receipts where they answer (HorseLogic only hands them the decision).
   'engine/HorseOmahaFlopCallTree.ts',
   'engine/HorseOmahaMultiwayValueBet.ts',
+  // PLO-OWNER lead-12 RR-FLOP 2026-12-01 (default off): the re-raised flop fold price fires its call and fold
+  // receipts where it answers (HorseLogic only hands it the fold).
+  'engine/HorseOmahaReraisedFlopFoldPriced.ts',
+  // PLO-OWNER lead-14 BOMBPOT 2026-12-03 (default off): the bomb-pot facing-bet price fires its receipts where it answers.
+  'engine/HorseOmahaBombPotFacingBetPriced.ts',
+  // PLO-OWNER lead-13 FLOP3B 2026-12-03 (default off): the re-raised flop realised price fires its call and fold
+  // receipts where it answers (HorseLogic only hands it the fold).
+  'engine/HorseOmahaReraisedFlopRealisedPrice.ts',
 ];
 const RECEIPT_SOURCE = BRAIN_SOURCE + '\n' + RECEIPT_ONLY_FILES.map(read).join('\n');
 

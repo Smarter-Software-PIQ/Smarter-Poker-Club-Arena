@@ -1,0 +1,61 @@
+.review {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: #c5e4ff;
+  padding: 6px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.review summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  color: white;
+  font-weight: 700;
+}
+.review fieldset {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: none;
+}
+.review label,
+.review input,
+.review select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.review input,
+.review select,
+.review button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  color: white;
+  background: #0b2340;
+  border: 1px solid #517596;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.review button {
+  cursor: pointer;
+  background: #153f89;
+}
+.review button:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.review :focus-visible {
+  outline: 2px solid #a5e1ff;
+  outline-offset: 2px;
+}

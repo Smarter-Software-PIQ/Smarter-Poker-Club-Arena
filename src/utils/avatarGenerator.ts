@@ -95,7 +95,7 @@ export function generateAvatarSvg(seed: string, name: string, size = 128): strin
 }
 
 /**
- * Generate a default player avatar (gray with "?" icon)
+ * Generate a default player avatar (gray with "?" icon) for broken-image/offline fallbacks
  */
 export function generateDefaultAvatar(size = 128): string {
   return generateAvatarSvg('default-player', '?', size);
@@ -103,6 +103,121 @@ export function generateDefaultAvatar(size = 128): string {
 
 /** The World Hub serves the avatar library art (Club Arena is hosted under its origin) */
 const HUB_ORIGIN = 'https://smarter.poker';
+
+// The final three random bits of a player's UUID select one free portrait.
+// Mirror the database assignment when a seat arrives before the profile.
+// Anonymous surfaces with no player ID use the neutral library portrait.
+const portraits = [
+  'ninja',
+  'fox',
+  'knight',
+  'cowboy',
+  'lion',
+  'pirate',
+  'wizard',
+  'samurai',
+] as const;
+export function assignedPokerAvatar(id: string): string {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return DEFAULT_POKER_AVATAR_URL;
+  return (
+    '/avatars/table/free_' + portraits[parseInt(id.slice(-1), 16) % portraits.length] + '@2x.webp'
+  );
+}
+
+export function missingPokerAvatar(value?: string | null): boolean {
+  const url = value?.trim();
+  return (
+    !url ||
+    isLegacyLetterAvatarSvg(url) ||
+    /^(?:[a-z0-9?]{1,3}|null|undefined)$/i.test(url) ||
+    /^(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:dicebear\.(?:com|net)|ui-avatars\.com)(?:[/:]|$)/i.test(
+      url
+    )
+  );
+}
+
+// Keep the entry lightweight. The table bundles the full offline portrait.
+export const OFFLINE_POKER_AVATAR =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#112746"/><path fill="#e2efff" d="M32 9C28 18 12 24 12 35A11 11 0 0 0 30 43L25 54H39L34 43A11 11 0 0 0 52 35C52 24 36 18 32 9Z"/></svg>'
+  );
+
+export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
+
+/** Versioned absolute URL of the default Ninja poker avatar. */
+export function getDefaultPokerAvatarUrl(): string {
+  return versionedTableAvatarArt(`${HUB_ORIGIN}${DEFAULT_POKER_AVATAR_URL}`);
+}
+
+/**
+ * Canonical `onError` handler for player avatar `<img>` elements.
+ *
+ * Swaps any broken avatar image to the Shadow Ninja default
+ * (`getDefaultPokerAvatarUrl()`) once, guarding against infinite error loops
+ * if the fallback asset itself cannot load (e.g., offline device). Never
+ * replaces a player avatar with a letter-monogram SVG.
+ */
+export function handleAvatarImageError(event: {
+  currentTarget?: EventTarget | null;
+  target?: EventTarget | null;
+}): void {
+  const image =
+    event.currentTarget instanceof HTMLImageElement
+      ? event.currentTarget
+      : event.target instanceof HTMLImageElement
+        ? event.target
+        : null;
+  if (!image) return;
+  const current = image.getAttribute('src');
+  if (current === OFFLINE_POKER_AVATAR) return;
+  image.removeAttribute('srcset');
+  image.dataset.avatarFallbackApplied = '1';
+  image.src =
+    image.src === getDefaultPokerAvatarUrl() ? OFFLINE_POKER_AVATAR : getDefaultPokerAvatarUrl();
+}
+
+/**
+ * Legacy generated letter/monogram avatars were stored as inline
+ * `data:image/svg+xml` URIs before the Shadow Ninja default rolled out.
+ * Distinguishes letter/monogram placeholders (`generateAvatarSvg` /
+ * `generateDefaultAvatar`) from intentional non-alphanumeric poker-symbol
+ * Quick Avatars (`composeQuickAvatar`, e.g. spade/heart/club/diamond) and
+ * bare `<svg/>` test fixtures.
+ */
+export function isLegacyLetterAvatarSvg(url: string | null | undefined): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!/^data:image\/svg\+xml\b/i.test(trimmed)) return false;
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return true;
+  const header = trimmed.slice(0, commaIdx);
+  let body = trimmed.slice(commaIdx + 1);
+  if (/;base64$/i.test(header)) {
+    try {
+      body = typeof atob === 'function' ? atob(body) : body;
+    } catch {
+      return true;
+    }
+  } else {
+    try {
+      body = decodeURIComponent(body);
+    } catch {
+      // Keep raw body when not percent-encoded
+    }
+  }
+  if (/<linearGradient\b/i.test(body) && /letter-spacing=["']1["']/i.test(body)) {
+    return true;
+  }
+  const textMatch = /<text\b[^>]*>([\s\S]*?)<\/text>/i.exec(body);
+  if (textMatch) {
+    const glyph = textMatch[1].replace(/<[^>]*>/g, '').trim();
+    if (!glyph || /^[A-Za-z0-9?]{1,3}$/.test(glyph)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Get an avatar URL with SVG fallback.
@@ -159,20 +274,19 @@ export function getAvatarWithFallback(
   /** CSS pixel size the avatar is drawn at; enables storage-side resizing. */
   displayPx?: number
 ): string {
-  if (avatarUrl && avatarUrl.trim()) {
+  const trimmed = avatarUrl?.trim();
+  if (trimmed && !missingPokerAvatar(trimmed)) {
     // Preferences retain their stable catalog identity. Image requests use the
     // matching artwork revision and its 2x variant, so a cached old image cannot
     // be combined with newly measured bust gain and crown bounds.
-    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(avatarUrl);
+    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(trimmed);
     if (lib) return versionedTableAvatarArt(`${HUB_ORIGIN}/avatars/table/${lib[1]}_${lib[2]}.webp`);
     // Any other Hub-relative avatar path (e.g. already table-optimized)
-    if (avatarUrl.startsWith('/avatars/'))
-      return versionedTableAvatarArt(`${HUB_ORIGIN}${avatarUrl}`);
-    const versioned = versionedTableAvatarArt(avatarUrl);
-    if (versioned !== avatarUrl) return versioned;
+    if (trimmed.startsWith('/avatars/')) return versionedTableAvatarArt(`${HUB_ORIGIN}${trimmed}`);
+    const versioned = versionedTableAvatarArt(trimmed);
+    if (versioned !== trimmed) return versioned;
     // Full URL (Supabase storage custom avatars, etc.)
-    return displayPx ? sizedStorageUrl(avatarUrl, displayPx) : avatarUrl;
+    return displayPx ? sizedStorageUrl(trimmed, displayPx) : trimmed;
   }
-  // Generate deterministic SVG fallback
-  return generateAvatarSvg(seed, name);
+  return versionedTableAvatarArt(HUB_ORIGIN + assignedPokerAvatar(seed));
 }

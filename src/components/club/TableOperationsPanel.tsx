@@ -12,15 +12,17 @@
  * Mobile-first, dark theme consistent with Club Arena design
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
 import { tableService } from '../../services/TableService';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
-import { sizedStorageUrl } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { useToast } from '../common/Toast';
 import { playerDisplayName } from '../../utils/playerDisplayName';
+import { PlayerNoteMarker, useNoteMarkerOpener } from '../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../hooks/useNoteMarkerLookup';
 
 interface TableInfo {
   id: string;
@@ -329,18 +331,12 @@ const getStatusBadgeStyle = (status: string): React.CSSProperties => ({
 export default function TableOperationsPanel({ clubId }: Props) {
   const isMounted = useIsMounted();
   const toast = useToast();
-  const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  // CA-24 BUG FIX (part 1): staggerTimersRef had no unmount-guard useEffect.
-  // Also, the expandedTable player stagger below was entirely untracked (bare
-  // forEach + setTimeout). Both patterns cause setState on unmounted component
-  // when the panel is closed while animations are in flight.
-  useEffect(() => {
-    return () => {
-      staggerTimersRef.current.forEach(clearTimeout);
-      staggerTimersRef.current = [];
-    };
-  }, []);
+  const noteColorFor = useNoteMarkerLookup();
+  const openNoteFor = useNoteMarkerOpener();
+  const clubIdRef = useRef(clubId);
+  clubIdRef.current = clubId;
+  const busyTableIdsRef = useRef<Set<string>>(new Set());
+  const confirmTitleId = useId();
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [expandedTable, setExpandedTable] = useState<string | null>(null);
   const [seatedPlayers, setSeatedPlayers] = useState<Record<string, SeatedPlayer[]>>({});
@@ -348,7 +344,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
   const [seatLoadFailed, setSeatLoadFailed] = useState<Record<string, boolean>>({});
   const [tableStats, setTableStats] = useState<Record<string, TableStats>>({});
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [busyTableIds, setBusyTableIds] = useState<Set<string>>(() => new Set());
   const [confirmAction, setConfirmAction] = useState<{
     type: 'kick' | 'pause' | 'close';
     tableId: string;
@@ -357,6 +353,22 @@ export default function TableOperationsPanel({ clubId }: Props) {
   } | null>(null);
   const [visibleTables, setVisibleTables] = useState<boolean[]>([]);
   const [visiblePlayers, setVisiblePlayers] = useState<Record<string, boolean[]>>({});
+  const confirmDialogRef = useFocusTrap<HTMLDivElement>(Boolean(confirmAction));
+
+  useEffect(() => {
+    if (!confirmAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+        !busyTableIds.has(confirmAction.tableId)
+      ) {
+        setConfirmAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmAction, busyTableIds]);
 
   // These high-write tables are deliberately absent from the WAL publication.
   // Read only while this operator view is visible; never repair server state.
@@ -406,41 +418,47 @@ export default function TableOperationsPanel({ clubId }: Props) {
   });
 
   useEffect(() => {
-    staggerTimersRef.current.forEach(clearTimeout);
-    staggerTimersRef.current = [];
     setVisibleTables([]);
-    staggerTimersRef.current.push(
-      ...tables.map((_, i) => setTimeout(() => setVisibleTables((prev) => [...prev, true]), i * 60))
+    const timers = tables.map((_, i) =>
+      setTimeout(() => setVisibleTables((prev) => [...prev, true]), i * 60)
     );
+    return () => {
+      timers.forEach(clearTimeout);
+    };
   }, [tables]);
 
   useEffect(() => {
-    if (expandedTable && seatedPlayers[expandedTable]) {
-      // CA-24 BUG FIX (part 2): these bare setTimeout calls were not tracked.
-      // Clear existing stagger timers first, then push new ones into the ref.
-      staggerTimersRef.current.forEach(clearTimeout);
-      staggerTimersRef.current = [];
-      setVisiblePlayers((prev) => ({
-        ...prev,
-        [expandedTable]: [],
-      }));
-      staggerTimersRef.current.push(
-        ...seatedPlayers[expandedTable].map((_, i) =>
-          setTimeout(() => {
-            setVisiblePlayers((prev) => ({
-              ...prev,
-              [expandedTable]: [...(prev[expandedTable] || []), true],
-            }));
-          }, i * 50)
-        )
-      );
-    }
+    if (!expandedTable || !seatedPlayers[expandedTable]) return;
+    setVisiblePlayers((prev) => ({
+      ...prev,
+      [expandedTable]: [],
+    }));
+    const timers = seatedPlayers[expandedTable].map((_, i) =>
+      setTimeout(() => {
+        setVisiblePlayers((prev) => ({
+          ...prev,
+          [expandedTable]: [...(prev[expandedTable] || []), true],
+        }));
+      }, i * 50)
+    );
+    return () => {
+      timers.forEach(clearTimeout);
+    };
   }, [expandedTable, seatedPlayers]);
 
   // ─── Load stats for a table ────────────────────────────────────────────────
   const loadTableStats = async (tableId: string) => {
-    const stats = await tableService.getTableStats(tableId);
-    setTableStats((prev) => ({ ...prev, [tableId]: stats }));
+    const requestClubId = clubId;
+    try {
+      const stats = await tableService.getTableStats(tableId);
+      if (!isMounted.current || clubIdRef.current !== requestClubId) return;
+      setTableStats((prev) => ({ ...prev, [tableId]: stats }));
+    } catch (err) {
+      reportError(err, 'TableOperationsPanel.loadTableStats', { clubId: requestClubId, tableId });
+      if (isMounted.current && clubIdRef.current === requestClubId) {
+        toast.error(err instanceof Error ? err.message : 'Could Not Load Table Stats');
+      }
+    }
   };
 
   // ─── Expand/collapse table ─────────────────────────────────────────────────
@@ -449,67 +467,116 @@ export default function TableOperationsPanel({ clubId }: Props) {
       setExpandedTable(null);
     } else {
       setExpandedTable(tableId);
-      loadTableStats(tableId);
+      void loadTableStats(tableId);
     }
   };
 
   // ─── Actions ───────────────────────────────────────────────────────────────
+  const acquireTableLock = (tableId: string): boolean => {
+    if (busyTableIdsRef.current.has(tableId)) return false;
+    busyTableIdsRef.current.add(tableId);
+    setBusyTableIds((prev) => {
+      const next = new Set(prev);
+      next.add(tableId);
+      return next;
+    });
+    return true;
+  };
+
+  const releaseTableLock = (tableId: string): void => {
+    busyTableIdsRef.current.delete(tableId);
+    if (isMounted.current) {
+      setBusyTableIds((prev) => {
+        if (!prev.has(tableId)) return prev;
+        const next = new Set(prev);
+        next.delete(tableId);
+        return next;
+      });
+    }
+  };
+
   const handlePauseResume = async (tableId: string, currentStatus: string) => {
-    setActionLoading(tableId);
+    if (!acquireTableLock(tableId)) return;
     try {
       const succeeded =
         currentStatus === 'paused'
           ? await tableService.resumeTable(tableId)
           : await tableService.pauseTable(tableId);
-      if (!succeeded) {
+      if (!succeeded && isMounted.current) {
         toast.error(`Could Not ${currentStatus === 'paused' ? 'Resume' : 'Pause'} The Table`);
       }
       await loadTables();
+    } catch (err) {
+      reportError(err, 'TableOperationsPanel.Failed_to_toggle_table_pause', {
+        tableId,
+        currentStatus,
+      });
+      if (isMounted.current) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `Could Not ${currentStatus === 'paused' ? 'Resume' : 'Pause'} The Table`
+        );
+      }
     } finally {
-      setActionLoading(null);
+      releaseTableLock(tableId);
     }
   };
 
   const handleKickPlayer = async () => {
-    if (!confirmAction || confirmAction.type !== 'kick' || !confirmAction.userId) return;
-    setActionLoading(confirmAction.tableId);
+    if (!confirmAction || confirmAction.type !== 'kick' || !confirmAction.userId) {
+      return;
+    }
+    const targetTableId = confirmAction.tableId;
+    if (!acquireTableLock(targetTableId)) return;
     try {
       // AUDIT M17: this used to discard kickPlayer's boolean return entirely, so
       // a refund that failed produced no error anywhere — the admin saw the
       // dialog close and assumed it worked. kickPlayer now throws, and the
       // failure is shown rather than only reported to error reporting.
       const removal = await tableService.kickPlayer(
-        confirmAction.tableId,
+        targetTableId,
         confirmAction.userId,
         'Removed by admin'
       );
-      if (removal.deferred)
-        toast.info('Removal accepted. Cashout is pending until the hand finishes.');
-      else toast.success('Player removed.');
+      if (isMounted.current) {
+        if (removal.deferred)
+          toast.info('Removal accepted. Cashout is pending until the hand finishes.');
+        else toast.success('Player removed.');
+      }
       refreshSeats();
       await loadTables();
     } catch (err) {
       reportError(err, 'TableOperationsPanel.Failed_to_kick_player');
-      toast.error(err instanceof Error ? err.message : 'Could not kick the player');
+      if (isMounted.current) {
+        toast.error(err instanceof Error ? err.message : 'Could not kick the player');
+      }
     } finally {
-      if (isMounted.current) setConfirmAction(null);
-      setActionLoading(null);
+      releaseTableLock(targetTableId);
+      if (isMounted.current) {
+        setConfirmAction(null);
+      }
     }
   };
 
   const handleCloseTable = async () => {
     if (!confirmAction || confirmAction.type !== 'close') return;
-    setActionLoading(confirmAction.tableId);
+    const targetTableId = confirmAction.tableId;
+    if (!acquireTableLock(targetTableId)) return;
     try {
-      await tableService.closeTable(confirmAction.tableId);
-      toast.success('Table Closed');
+      await tableService.closeTable(targetTableId);
+      if (isMounted.current) toast.success('Table Closed');
       await loadTables();
     } catch (err) {
       reportError(err, 'TableOperationsPanel.Failed_to_close_table');
-      toast.error(err instanceof Error ? err.message : 'Could not close the table');
+      if (isMounted.current) {
+        toast.error(err instanceof Error ? err.message : 'Could not close the table');
+      }
     } finally {
-      if (isMounted.current) setConfirmAction(null);
-      setActionLoading(null);
+      releaseTableLock(targetTableId);
+      if (isMounted.current) {
+        setConfirmAction(null);
+      }
     }
   };
 
@@ -559,7 +626,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
         const isExpanded = expandedTable === table.id;
         const players = seatedPlayers[table.id] || [];
         const stats = tableStats[table.id];
-        const isLoading = actionLoading === table.id;
+        const isLoading = busyTableIds.has(table.id);
 
         return (
           <div
@@ -666,24 +733,32 @@ export default function TableOperationsPanel({ clubId }: Props) {
                       >
                         <div style={styles.playerInfo}>
                           <div style={styles.playerAvatar}>
-                            {profile?.avatar_url ? (
-                              <img
-                                loading="lazy"
-                                decoding="async"
-                                src={sizedStorageUrl(profile.avatar_url, 44)}
-                                alt=""
-                                style={{ width: '100%', height: '100%', borderRadius: '50%' }}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                                }}
-                              />
-                            ) : (
-                              name.charAt(0).toUpperCase()
-                            )}
+                            <img
+                              loading="lazy"
+                              decoding="async"
+                              src={getAvatarWithFallback(
+                                profile?.avatar_url,
+                                player.user_id,
+                                name,
+                                44
+                              )}
+                              alt=""
+                              style={{ width: '100%', height: '100%', borderRadius: '50%' }}
+                              onError={handleAvatarImageError}
+                            />
                           </div>
                           <div>
                             <div style={styles.playerName}>
-                              Seat {player.seat_number}: {name}
+                              Seat {player.seat_number}:{' '}
+                              {noteColorFor(player.user_id) !== null && (
+                                <PlayerNoteMarker
+                                  color={noteColorFor(player.user_id)}
+                                  size={12}
+                                  playerName={name}
+                                  onOpen={openNoteFor(player.user_id, name)}
+                                />
+                              )}
+                              {name}
                             </div>
                             <div style={styles.playerStack}>Stack: {formatChips(player.stack)}</div>
                           </div>
@@ -714,37 +789,92 @@ export default function TableOperationsPanel({ clubId }: Props) {
 
       {/* Confirmation Dialog */}
       {confirmAction && (
-        <div style={styles.confirmOverlay} onClick={() => setConfirmAction(null)}>
-          <div style={styles.confirmDialog} onClick={(e) => e.stopPropagation()}>
+        <div
+          style={styles.confirmOverlay}
+          onClick={() => {
+            if (
+              !busyTableIdsRef.current.has(confirmAction.tableId) &&
+              !busyTableIds.has(confirmAction.tableId)
+            ) {
+              setConfirmAction(null);
+            }
+          }}
+        >
+          <div
+            ref={confirmDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={confirmTitleId}
+            style={styles.confirmDialog}
+            onClick={(e) => e.stopPropagation()}
+          >
             {confirmAction.type === 'kick' ? (
               <>
-                <div style={styles.confirmTitle}>Kick Player</div>
+                <div id={confirmTitleId} style={styles.confirmTitle}>
+                  Kick Player
+                </div>
                 <div style={styles.confirmText}>
                   Remove <strong>{confirmAction.playerName}</strong> From The Table? Their Chips
                   Will Be Returned To Their Wallet.
                 </div>
                 <div style={styles.confirmActions}>
-                  <button style={styles.cancelBtn} onClick={() => setConfirmAction(null)}>
+                  <button
+                    type="button"
+                    style={styles.cancelBtn}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
+                    onClick={() => {
+                      if (
+                        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+                        !busyTableIds.has(confirmAction.tableId)
+                      ) {
+                        setConfirmAction(null);
+                      }
+                    }}
+                  >
                     Cancel
                   </button>
-                  <button style={styles.dangerBtn} onClick={handleKickPlayer}>
-                    Kick Player
+                  <button
+                    type="button"
+                    style={styles.dangerBtn}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
+                    onClick={handleKickPlayer}
+                  >
+                    {busyTableIds.has(confirmAction.tableId) ? 'Removing...' : 'Kick Player'}
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <div style={styles.confirmTitle}>Close Table</div>
+                <div id={confirmTitleId} style={styles.confirmTitle}>
+                  Close Table
+                </div>
                 <div style={styles.confirmText}>
                   This Will Close The Table. It Can Only Close After Every Player Has Left; Active
                   Players Will Never Be Removed Or Cashed Out By This Action.
                 </div>
                 <div style={styles.confirmActions}>
-                  <button style={styles.cancelBtn} onClick={() => setConfirmAction(null)}>
+                  <button
+                    type="button"
+                    style={styles.cancelBtn}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
+                    onClick={() => {
+                      if (
+                        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+                        !busyTableIds.has(confirmAction.tableId)
+                      ) {
+                        setConfirmAction(null);
+                      }
+                    }}
+                  >
                     Cancel
                   </button>
-                  <button style={styles.dangerBtn} onClick={handleCloseTable}>
-                    Close Table
+                  <button
+                    type="button"
+                    style={styles.dangerBtn}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
+                    onClick={handleCloseTable}
+                  >
+                    {busyTableIds.has(confirmAction.tableId) ? 'Closing...' : 'Close Table'}
                   </button>
                 </div>
               </>

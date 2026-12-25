@@ -1,0 +1,3 @@
+# tests/a-receipt-names-the-decision-it-changed.law.test.ts
+
+public.ca_horse_hand_receipt_decisions (one row per hand, accepted Horse decision and option receipt, for hands a person was dealt into) is created by one cheap transaction that locks no hot table (a new empty table only: no foreign key, trigger, function, index or install window, no ALTER of the receipts table), can store no card, amount or person (closed CHECKs on the receipt text, street, seat, ordinal and OFF action), is service-role insert-and-read only with RLS and no policy, and has one writer (services/HorseHandReceiptDecisions.ts) and one reader (the option guard v2, which only reads).

@@ -22,7 +22,7 @@ function receipt(payload: any) {
 }
 describe('horse funding acknowledges a bound receipt, not a transport guess', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     mocks.rpc.mockReset();
     mocks.report.mockReset();
   });
@@ -48,6 +48,14 @@ describe('horse funding acknowledges a bound receipt, not a transport guess', ()
     await autoRebuyHorse(table, user, 5, club, 92);
     expect(mocks.rpc.mock.calls[0][1].p_op_id).toBe(mocks.rpc.mock.calls[1][1].p_op_id);
     expect(mocks.rpc.mock.calls[0][1].p_op_id).not.toBe(mocks.rpc.mock.calls[2][1].p_op_id);
+  });
+  it('answers pending, never declined, when a rebuy is already pending (2026-11-30)', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: { success: false, pending: true, error: 'rebuy_already_pending' },
+      error: null,
+    });
+    expect(await autoRebuyHorse(table, user, 5, club, 91)).toEqual({ status: 'pending' });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
   it.each(['insufficient club treasury', 'no active seat for user at table'])(
     'recognizes an explicit refusal: %s',

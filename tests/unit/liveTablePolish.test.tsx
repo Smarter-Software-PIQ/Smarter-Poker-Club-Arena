@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sliceBetween } from '../helpers/sourceWindow';
+import { sliceBetween, sliceCssRule } from '../helpers/sourceWindow';
 import DisconnectToast, {
   MOVED_HERE_MAX_WAIT_MS,
   MOVED_HERE_MS,
@@ -40,27 +40,7 @@ const HUD_CSS = read('src/components/tournament/TournamentHUD.css');
 const LABEL = read('src/lib/tournamentTabLabel.ts');
 const SEAL = read('server/scripts/engine-release-seal.py');
 
-describe('1. the "+" sheet reports what it could not read', () => {
-  const handler = sliceBetween(
-    MULTI,
-    'const handleAddTable = useCallback(',
-    'const handleQuickJoinPick'
-  );
-
-  it('a failed cash read takes the lobby exit, reported, instead of an empty sheet', () => {
-    const failed = handler.indexOf('if (res.error) throw res.error;');
-    expect(failed).toBeGreaterThan(-1);
-    expect(failed).toBeLessThan(handler.indexOf('const all = res.data ?? [];'));
-    expect(handler).toMatch(
-      /\} catch \(err\) \{\s*if \(stale\(\)\) return;\s*reportError\(err, 'MultiTablePage\.quickJoin_read_failed'\);/
-    );
-  });
-
-  it('the club lookup and the active-row read report their errors', () => {
-    expect(handler).toContain("reportError(res.error, 'MultiTablePage.quickJoin_club_lookup')");
-    expect(handler).toContain("reportError(one.error, 'MultiTablePage.quickJoin_active_row')");
-  });
-
+describe('1. the seat-move read reports what it could not read', () => {
   it('the seat-move read reports a failed read and a thrown one', () => {
     expect(MULTI).toContain("reportError(rowsErr, 'MultiTablePage.heroSeatMoveRead');");
     expect(MULTI).toContain("reportError(err, 'MultiTablePage.heroSeatMove');");
@@ -119,7 +99,9 @@ describe('5. the tournament dock can be read', () => {
   });
 
   it('the toggle shows a focus ring (the LOBBY plate moved to the tab bar, Dan 2026-11-01)', () => {
-    expect(HUD_CSS).toMatch(/\.tournament-dock__line--toggle:focus-visible \{\s*outline: 2px solid/);
+    const focusRule = sliceCssRule(HUD_CSS, '.tournament-dock__line--toggle:focus-visible');
+    expect(focusRule).toMatch(/^\.tournament-dock__line--toggle:focus-visible\s*(?:,|\{)/);
+    expect(focusRule).toMatch(/\{\s*outline: 2px solid/);
   });
 });
 

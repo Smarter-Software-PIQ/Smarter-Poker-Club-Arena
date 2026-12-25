@@ -31,6 +31,8 @@ void __CACHE_BUST_V7__;
 // ═══════════════════════════════════════════════════════════════════════════════
 (window as any).__CLUB_ARENA_BOOTING__ = true;
 
+// Two decimals everywhere (Dan 2026-11-27): must load before any figure is printed.
+import './utils/twoDecimalDisplay';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -52,8 +54,13 @@ import { initMasterBus } from './core/MasterBus';
 import { initIdentityDNA } from './core/IdentityDNA';
 import { initWebVitals } from './core/WebVitals';
 import SystemOffline from './core/SystemOffline';
-import { ErrorBoundary } from './components/common';
-import { captureClientError, reportError, reportWarning } from './utils/errorReporter';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import {
+  captureClientError,
+  isBenignResizeObserverMessage,
+  reportError,
+  reportWarning,
+} from './utils/errorReporter';
 import { hasLocalSession } from './lib/authUtils';
 // One source of truth for where this bundle lives (web sub-path or native
 // root). A basename that does not match the URL is a white screen, not a 404.
@@ -70,6 +77,17 @@ import {
 // non-disruptive during an atomic publish.
 installVitePreloadErrorRecovery();
 releaseChunkRecoveryBudgetWhenStable();
+
+// Capture Chromium's deferred PWA install prompt from boot without importing
+// desktopTableFit.ts statically into the entry chunk (initial-load budget is 320kB gz).
+const pwaBootHost = window as Window & { __spDeferredInstallPrompt?: Event | null };
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  pwaBootHost.__spDeferredInstallPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  pwaBootHost.__spDeferredInstallPrompt = null;
+});
 
 function reportDeferredImportFailure(error: unknown, context: string): void {
   if (isChunkLoadError(error)) {
@@ -129,6 +147,10 @@ window.addEventListener('unhandledrejection', (event) => {
 // failed <img>/<script> load (which does not bubble) is not reported as a
 // script error.
 window.addEventListener('error', (event) => {
+  const msg = event.message || String((event.error as { message?: unknown })?.message ?? '');
+  if (isBenignResizeObserverMessage(msg)) {
+    return;
+  }
   captureClientError(event.error ?? event.message, 'window.onerror', {
     code: event.error ? undefined : 'UNCAUGHT_ERROR',
     file: event.filename,
@@ -144,6 +166,11 @@ initWebVitals();
 
 // PHASE 1: AntiGravity env-var check (synchronous — no network calls)
 const bootStatus = initAntiGravity();
+
+// The staff second-factor prompt, loaded only when a guarded door answers
+// P0428 (lib/secondFactor/stepUpFetch.ts reads this slot).
+(globalThis as Record<string, unknown>).__caAskSecondFactor = () =>
+  import('./lib/secondFactor/stepUpHost').then((m) => m.askForSecondFactor());
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

@@ -1,3 +1,4 @@
+import { clearSeatWagers } from '../table/wagerClearance';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -17,27 +18,35 @@ import {
 import type { ReplayModel, ReplayVerb } from '../../utils/handReplay';
 import type { ReplayFrame } from '../../utils/replayFrames';
 import type { FrameMotion } from '../../utils/replayMotion';
+import { madeLabelFor, runWinnerLabel } from '../../utils/replayLabels';
 import { rotateSeatsForHero, seatLayoutFor, seatPixelMap } from '../../lib/tableSeatGeometry';
 import { resolveBackgroundLayers, resolveSkin } from '../../lib/tableTheme';
 import { publicReplayAvatar } from '../../lib/publicReplayAvatar';
+import { isAnonymousSeatName } from '../../lib/anonymousHand';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
+import { useDeckStyle, type DeckStyle } from '../../hooks/useDeckStyle';
+import { fitRecordedTableLayout } from '../../lib/sharedTableGeometry';
 import SeatSlot, { type LastAction, type PositionBadge } from '../table/SeatSlot';
 import PotDisplay from '../table/PotDisplay';
 import TableFelt from '../table/TableFelt';
 import DealerButton from '../table/DealerButton';
 import { FaceDeckContext } from '../table/faceDeckContext';
+import { normalizeCardBack } from '../table/CardImage';
 import CommunityCards from '../table/CommunityCards';
 import {
   betChipOffsetPx,
+  boardCardWidthPx,
   chipCollectOffsetPx,
-  fitSeatToViewport,
+  fitTableSeats,
   seatPodPx,
+  tabledCardWidthPx,
   POT_ANCHOR_PCT,
   PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
 } from '../table/tableGeometry';
 import logo from '../../assets/smarter-poker-letter-logo.png';
 import '../../styles/table-design-tokens.css';
 import '../../pages/TablePage.css';
+import '../table/TableVisualHotfix.css';
 import './HandReplay.css';
 import './SharedTableStage.css';
 
@@ -54,6 +63,21 @@ function seatAction(verb?: ReplayVerb): LastAction {
     default:
       return null;
   }
+}
+
+export function resolveReplayDeckStyle(
+  viewerDeckStyle: DeckStyle,
+  appearance?: Pick<SharedTableAppearance, 'colorBlind' | 'fourColor'> | null
+): DeckStyle {
+  return viewerDeckStyle === 'colorblind'
+    ? 'colorblind'
+    : appearance?.colorBlind
+      ? 'colorblind'
+      : appearance?.fourColor === false
+        ? '2color'
+        : appearance
+          ? '4color'
+          : viewerDeckStyle;
 }
 
 export default function SharedTableStage({
@@ -86,8 +110,16 @@ export default function SharedTableStage({
   useEffect(() => {
     if (appearance) return;
     const controller = new AbortController();
+    /* A seat name is not a username. An anonymous table's seats are `Player
+       <seat>`, on the model and on every link shared from it, and looking
+       that up as a public profile would put a stranger's art on the seat. */
+    if (model.anonymousTable) return;
     const names = [
-      ...new Set(model.players.filter((p) => !p.avatarUrl).map((p) => p.username)),
+      ...new Set(
+        model.players
+          .filter((p) => !p.avatarUrl && !isAnonymousSeatName(p.username))
+          .map((p) => p.username)
+      ),
     ].slice(0, 10);
     if (!names.length) return;
     void Promise.all(
@@ -118,7 +150,10 @@ export default function SharedTableStage({
     geometry && layout
       ? { w: geometry.width, h: geometry.height, left: layout.x, viewport: layout.viewport }
       : measured;
-  const fit = layout ? Math.min(measured.viewport / layout.w, measured.stageHeight / layout.h) : 1;
+  const fittedSurface =
+    geometry && layout
+      ? fitRecordedTableLayout(measured.viewport, measured.stageHeight, geometry)
+      : null;
   useLayoutEffect(() => {
     const element = scaler.current;
     if (!element) return;
@@ -126,13 +161,22 @@ export default function SharedTableStage({
       const rect = element.getBoundingClientRect();
       const stage = element.parentElement?.getBoundingClientRect();
       if (stage?.width && rect.width && rect.height) {
-        setSize({
+        const next = {
           w: rect.width,
           h: rect.height,
           left: rect.left - stage.left,
           viewport: stage.width,
           stageHeight: stage.height,
-        });
+        };
+        setSize((prev) =>
+          Math.abs(prev.w - next.w) < 0.5 &&
+          Math.abs(prev.h - next.h) < 0.5 &&
+          Math.abs(prev.left - next.left) < 0.5 &&
+          Math.abs(prev.viewport - next.viewport) < 0.5 &&
+          Math.abs(prev.stageHeight - next.stageHeight) < 0.5
+            ? prev
+            : next
+        );
       }
     };
     measure();
@@ -145,6 +189,10 @@ export default function SharedTableStage({
       window.removeEventListener('resize', measure);
     };
   }, []);
+  // A recorded chair position does not include the rendered wager width.
+  useLayoutEffect(() => {
+    if (scaler.current) clearSeatWagers(scaler.current);
+  });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;
   const readAnimationSpeed = useCallback(
@@ -158,24 +206,42 @@ export default function SharedTableStage({
   );
   const heroSeat = model.players.find((p) => p.userId === heroId)?.seat ?? 0;
   const seats = rotateSeatsForHero(ring, heroSeat);
-  const deckStyle = appearance?.fourColor === false ? '2color' : '4color';
+  const heroVisualIndex = heroSeat > 0 ? seats[heroSeat - 1]?.visualIndex : undefined;
+  const isTournament = Boolean(model.tournamentId);
+  const viewerDeckStyle = useDeckStyle();
+  const deckStyle = resolveReplayDeckStyle(viewerDeckStyle, appearance);
   const button = seats[(model.buttonSeat ?? 0) - 1];
+  const portraitViewport = size.h > size.w;
   const pods = ring.map((pos) =>
     seatPodPx(size.viewport, pos.y >= 100 && pos.x === 50, size.w, {
       seats: ring.length,
       canvasHeightPx: size.h,
+      tournament: isTournament,
+      portraitViewport,
     })
   );
   const markerSize = {
+    desktopRail: size.viewport > PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
     ...size,
-    railBets: size.viewport <= 480 && size.h > size.w,
+    railBets: size.viewport <= 480 && portraitViewport,
     portraitTags:
       size.viewport <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX && window.innerHeight > size.viewport,
     portraitTaper: heroSeat ? undefined : 0,
+    portraitViewport,
   };
-  const fallbackPositions = ring.map((pos, i) =>
-    fitSeatToViewport(pos, markerSize, size.viewport, pods[i], size.left, ring.length)
-  );
+  const fallbackPositions = fitTableSeats({
+    ring,
+    isHero: (pos) => pos.y >= 100 && pos.x === 50,
+    canvas: size,
+    stageWidthPx: size.viewport,
+    canvasLeftPx: size.left,
+    portraitViewport,
+    desktopRail: markerSize.desktopRail,
+    landscape: false,
+    tournament: isTournament,
+    outboardSideLanes: false,
+    portraitTaper: markerSize.portraitTaper,
+  });
   const hasGeometry = geometry?.seats.length === ring.length;
   const fitted = [...fallbackPositions];
   if (hasGeometry) {
@@ -187,6 +253,7 @@ export default function SharedTableStage({
   const awardSlot = motion.potTo.length === 1 ? seats[motion.potTo[0] - 1] : null;
   const destination = awardSlot && fitted[awardSlot.visualIndex];
   const boards = [frame.board, ...frame.extraBoards];
+  const visibleBoards = boards.filter((board) => board.length > 0).length;
   const streetRows = model.streets.find((street) => street.key === frame.streetKey)?.rows ?? [];
   const rowIndex = frame.row ? streetRows.indexOf(frame.row) : -1;
   const actions = new Map<number, LastAction>();
@@ -194,16 +261,39 @@ export default function SharedTableStage({
     const action = seatAction(row.verb);
     if (action) actions.set(row.seat, action);
   }
+  const discardedSeatsByFrame = new Set<number>();
+  for (const street of model.streets) {
+    if (street.key === frame.streetKey) {
+      for (const row of street.rows.slice(0, rowIndex + 1)) {
+        if (row.verb === 'discard') discardedSeatsByFrame.add(row.seat);
+      }
+      break;
+    }
+    for (const row of street.rows) {
+      if (row.verb === 'discard') discardedSeatsByFrame.add(row.seat);
+    }
+  }
   const actingSeat = streetRows.slice(rowIndex + 1).find((row) => seatAction(row.verb))?.seat;
+  const isRecordedPortrait = size.viewport <= 480 && size.h > size.w;
+  const boardCardW = boardCardWidthPx(size.w, size.viewport, isRecordedPortrait);
+  const tabledCardW = tabledCardWidthPx(
+    size.w,
+    size.viewport,
+    isRecordedPortrait,
+    ring.length,
+    size.h > size.w
+  );
   return (
     <TableAnimationClock.Provider value={readAnimationSpeed}>
       <FaceDeckContext.Provider value={appearance?.faceDeck}>
         <section
-          className="table-page shared-table-stage"
+          className={`table-page shared-table-stage${isTournament ? ' table-page--tournament' : ''}`}
           aria-label={frame.caption}
           data-button-theme={appearance?.buttonSkin ?? 'classic-white'}
+          data-cards-theme={normalizeCardBack(appearance?.cardBack)}
           data-seats={ring.length}
-          data-boards={boards.length > 1 ? boards.length : undefined}
+          data-replay-rail={!hasGeometry && markerSize.desktopRail ? 'desktop' : undefined}
+          data-boards={visibleBoards > 1 ? visibleBoards : undefined}
           data-hero={!!heroSeat}
           style={
             {
@@ -219,24 +309,39 @@ export default function SharedTableStage({
               {
                 '--table-w': size.w + 'px',
                 '--table-h': size.h + 'px',
-                ...(hasGeometry && layout
+                ...(boardCardW > 0 ? { '--sp-board-card-w': boardCardW + 'px' } : {}),
+                ...(tabledCardW > 0 ? { '--sp-tabled-card-w': tabledCardW + 'px' } : {}),
+                ...(hasGeometry && fittedSurface
                   ? {
                       position: 'absolute',
-                      left: (measured.viewport - layout.w * fit) / 2 + layout.x * fit,
-                      top: (measured.stageHeight - layout.h * fit) / 2 + layout.y * fit,
-                      width: geometry.width,
-                      height: geometry.height,
+                      left: fittedSurface.left,
+                      top: fittedSurface.top,
+                      width: fittedSurface.width,
+                      height: fittedSurface.height,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      minWidth: 0,
+                      minHeight: 0,
+                      margin: 0,
+                      aspectRatio: 'auto',
                       transformOrigin: '0 0',
-                      transform: `scale(${(fit * layout.feltW) / geometry.width}, ${(fit * layout.feltH) / geometry.height})`,
+                      transform: `scale(${fittedSurface.scaleX}, ${fittedSurface.scaleY})`,
                     }
                   : hasGeometry
                     ? {
                         aspectRatio: geometry.width + '/' + geometry.height,
                         height: 'auto',
                         width: 'min(80cqw, calc(77cqh * ' + geometry.width / geometry.height + '))',
+                        maxWidth: 'none',
+                        maxHeight: 'none',
+                        margin: 0,
                       }
                     : {}),
-              } as CSSProperties & Record<'--table-w' | '--table-h', string>
+              } as CSSProperties &
+                Record<
+                  '--table-w' | '--table-h' | '--sp-board-card-w' | '--sp-tabled-card-w',
+                  string
+                >
             }
           >
             <TableFelt src={resolveSkin(appearance?.skin ?? '')}>
@@ -245,8 +350,24 @@ export default function SharedTableStage({
               </div>
               <div className="community-area shared-table-stage__boards">
                 {boards.map((board, index) => (
-                  <div key={index}>
-                    {boards.length > 1 && <span>Run {index + 1}</span>}
+                  <div
+                    key={index}
+                    className={
+                      boards.length > 1 ? 'community-area__run' : 'shared-table-stage__board'
+                    }
+                  >
+                    {boards.length > 1 && board.length > 0 && (
+                      <div className="community-area__run-header">
+                        <span className="community-area__run-badge">Run {index + 1}</span>
+                        {frame.isShowdown &&
+                          (() => {
+                            const runWinner = runWinnerLabel(model, index);
+                            return runWinner ? (
+                              <span className="community-area__run-winner">{runWinner}</span>
+                            ) : null;
+                          })()}
+                      </div>
+                    )}
                     <CommunityCards
                       cards={board}
                       stage={
@@ -300,12 +421,22 @@ export default function SharedTableStage({
               />
             )}
             {appearance?.deal && (
-              <RecordedDeal deal={appearance.deal} playing={playing} offset={offset} rate={rate} />
+              <RecordedDeal
+                deal={appearance.deal}
+                playing={playing}
+                offset={offset}
+                rate={rate}
+                cardBack={appearance.cardBack}
+              />
             )}
             {button && (
               <DealerButton
                 dealerVisualIndex={button.visualIndex}
                 seatPositions={fitted}
+                scalerSize={markerSize}
+                stageWidth={size.viewport}
+                heroVisualIndex={heroVisualIndex}
+                tournament={isTournament}
                 isVisible
                 playSounds={false}
               />
@@ -335,6 +466,11 @@ export default function SharedTableStage({
               const action = actions.get(p.seat) ?? null;
               const stack = frame.stacks[p.seat];
               const winner = frame.isShowdown && p.won > 0;
+              const showMade =
+                !!knownCards?.length &&
+                ((frame.isShowdown && (own || revealed)) ||
+                  (revealed && frame.streetKey !== 'preflop' && frame.key !== 'deal'));
+              const madeLabel = showMade ? madeLabelFor(model, frame, p.userId, knownCards) : null;
               const bet = betChipOffsetPx(spot, markerSize, pods[index]);
               const collect = chipCollectOffsetPx(spot, markerSize, pods[index]);
               const pos = {
@@ -354,7 +490,7 @@ export default function SharedTableStage({
                   key={p.seat}
                   data-seat-wrapper={p.seat}
                   style={pos}
-                  className={`seat-wrapper${own ? ' seat-wrapper--hero' : ''}${spot.y < 20 ? ' seat-wrapper--top seat-wrapper--cap' : ''}${revealed ? ' seat-wrapper--showing' : ''}`}
+                  className={`seat-wrapper${own ? ' seat-wrapper--hero' : ''}${spot.y < 20 ? (isTournament ? ' seat-wrapper--cap' : ' seat-wrapper--top seat-wrapper--cap') : ''}${revealed ? ' seat-wrapper--showing' : ''}`}
                 >
                   <SeatSlot
                     seatNumber={p.seat}
@@ -383,7 +519,9 @@ export default function SharedTableStage({
                     lastBetAmount={recorded?.bet ?? frame.committed[p.seat]}
                     showStackInBB={appearance?.showStackInBB}
                     handInPlay={!frame.isShowdown}
-                    holeCardCount={holeCount}
+                    holeCardCount={
+                      discardedSeatsByFrame.has(p.seat) ? Math.max(2, holeCount - 1) : holeCount
+                    }
                     isDealing={frame.key === 'deal'}
                     isMucking={motion.fold === p.seat}
                     isCollectingChips={motion.sweep.includes(p.seat)}
@@ -401,6 +539,13 @@ export default function SharedTableStage({
                   />
                   {own && !revealed && !!cards?.length && (
                     <span className="hr-seat__private">{privateOwnerTag}</span>
+                  )}
+                  {madeLabel && (
+                    <span
+                      className={`shared-table-stage__made${winner ? ' shared-table-stage__made--winner' : ''}`}
+                    >
+                      {madeLabel}
+                    </span>
                   )}
                 </div>
               );

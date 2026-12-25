@@ -94,7 +94,7 @@ function cashTable() {
     players.map((p) => [p.user_id, { seat_id: p.seat_id, seat_joined_at: p.seat_joined_at }])
   );
   engine.currentHandWinners = [{ userId: 'b', amount: 20 }];
-  engine.currentHandStartedAt = Date.now() - 1000;
+  engine.currentHandStartedAt = Date.UTC(2026, 11, 11, 18, 0, 0) - 1000;
   engine.lifecycleCanMutate = () => true;
   engine.hasCurrentEngineLeaseAuthority = () => true;
   engine.getEngineLeaseAuthority = () => ({

@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/three-database-alert-causes-fixed. Migration 20261223140943_horse_boot_actions_without_unread_fields creates the read-only computed column fn_horse_boot_actions(hand_history) (service_role only); PROMISED, NOT INSTALLED until merged and applied through apply-merged-migration. HorseExploitHydrator reads the plain actions column until it is installed.",
+  "functions": ["fn_horse_boot_actions"]
+}

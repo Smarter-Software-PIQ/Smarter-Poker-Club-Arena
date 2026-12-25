@@ -34,7 +34,7 @@ it('opens the same details outside clipping ancestors and closes with Escape or 
   fireEvent.click(help);
   fireEvent(details, new Event('toggle'));
   await waitFor(() => expect(panel.hidden).toBe(false));
-  expect(panel.textContent).toContain('76.00 To Go');
+  expect(panel.textContent).toContain('76.00 Chips In Fees Left To Unlock');
   const parentEscape = vi.fn();
   document.addEventListener('keydown', parentEscape);
   fireEvent.keyDown(document, { key: 'Escape' });
@@ -72,5 +72,5 @@ it('removes the open help when the final restricted chips complete or bust', asy
     />
   );
   expect(screen.queryByLabelText('Promo Play Through Details')).toBeNull();
-  expect(screen.queryByText(/Promo Principal Unlocks/)).toBeNull();
+  expect(screen.queryByText(/Pay Rake And Tournament Fees To Unlock/)).toBeNull();
 });

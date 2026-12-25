@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 import { observeDealPresentationTiming } from '../../utils/dealPresentationTiming';
 /**
  * =================================================================================
@@ -64,6 +65,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, memo 
 import { soundService } from '../../services/SoundService';
 import { reportError } from '../../utils/errorReporter';
 import { getAnimationSpeed } from '../../utils/animationSpeed';
+import { cardBackCompactImageUrl } from './CardImage';
 import './DealAnimation.css';
 
 // =================================================================================
@@ -113,6 +115,10 @@ export interface DealAnimationProps {
    * not play deal sounds (#175); TablePage passes its ambientSoundsAllowed.
    */
   playSounds?: boolean;
+  /** False when this table pane is off-screen in a multi-table switcher. */
+  isVisible?: boolean;
+  /** Active card back design id so flying cards match the table's compact back art. */
+  cardBack?: string;
 }
 
 interface FlyingCard {
@@ -296,6 +302,8 @@ function DealAnimationComponent({
   seatPositions,
   onComplete,
   playSounds = true,
+  isVisible = true,
+  cardBack,
 }: DealAnimationProps) {
   const handNumberRef = useRef(handNumber);
   handNumberRef.current = handNumber;
@@ -328,6 +336,7 @@ function DealAnimationComponent({
     originPct,
     seatPositions,
     playSounds,
+    isVisible,
   });
   propsRef.current = {
     activeSeats,
@@ -336,6 +345,7 @@ function DealAnimationComponent({
     originPct,
     seatPositions,
     playSounds,
+    isVisible,
   };
 
   const clearTimers = useCallback(() => {
@@ -431,19 +441,23 @@ function DealAnimationComponent({
     });
     run.launched = true;
     clearTimers(); // drop the wait-poll timers; the deal owns the queue now
-    setFrame({ id: run.id, handNumber: run.handNumber, cards, flightMs: flight });
+    const visuallyHidden =
+      !p.isVisible || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+    if (!visuallyHidden) {
+      setFrame({ id: run.id, handNumber: run.handNumber, cards, flightMs: flight });
 
-    if (p.playSounds) {
-      // SOUND AUDIT 2026-08-27: was one setTimeout per card calling
-      // playDeal() — under main-thread load two timers bunched inside the
-      // 50ms sound-priority window and cards went silent. The whole
-      // sequence is now scheduled once on the AudioContext clock, which
-      // cannot bunch. (+30ms so each slide lands just after its visual
-      // launch.)
-      try {
-        soundService.playDealSequence(cards.map((card) => card.delay + 30));
-      } catch {
-        // A dead AudioContext must never stop the cards flying.
+      if (p.playSounds) {
+        // SOUND AUDIT 2026-08-27: was one setTimeout per card calling
+        // playDeal() — under main-thread load two timers bunched inside the
+        // 50ms sound-priority window and cards went silent. The whole
+        // sequence is now scheduled once on the AudioContext clock, which
+        // cannot bunch. (+30ms so each slide lands just after its visual
+        // launch.)
+        try {
+          soundService.playDealSequence(cards.map((card) => card.delay + 30));
+        } catch {
+          // A dead AudioContext must never stop the cards flying.
+        }
       }
     }
 
@@ -510,7 +524,7 @@ function DealAnimationComponent({
       });
   }, [frame, onPaint]);
 
-  return frame ? <DealFlight frame={frame} /> : null;
+  return frame ? <DealFlight frame={frame} cardBack={cardBack} /> : null;
 }
 
 export function DealFlight({
@@ -518,23 +532,33 @@ export function DealFlight({
   rate = 1,
   startOffset = 0,
   paused = false,
+  cardBack,
 }: {
   frame: DealFrame;
   rate?: number;
   startOffset?: number;
   paused?: boolean;
+  cardBack?: string;
 }) {
   if (!frame || frame.cards.length === 0) return null;
+
+  const flightStyle: React.CSSProperties = {
+    '--da-flight-duration': `${frame.flightMs / rate}ms`,
+    ...(cardBack ? { '--da-card-image': `url('${cardBackCompactImageUrl(cardBack)}')` } : {}),
+  } as React.CSSProperties;
 
   return (
     <div
       key={frame.id}
-      className="deal-animation"
+      className={`deal-animation${cardBack ? ' deal-animation--textured' : ''}`}
       aria-hidden="true"
       /* JS is the single source of truth for flight duration -- see
          flightDurationMs(). Inline var out-specifies the CSS breakpoints. */
-      style={{ '--da-flight-duration': `${frame.flightMs / rate}ms` } as React.CSSProperties}
+      style={flightStyle}
     >
+      {!paused && rate === 1 && startOffset === 0 && (
+        <TableEffect kind="pitch" frame={frame} url={cardBackCompactImageUrl(cardBack)} />
+      )}
       {frame.cards.map((card) => (
         <div
           key={card.id}
@@ -545,6 +569,8 @@ export function DealFlight({
               '--origin-y': `${card.originY}%`,
               '--target-x': `${card.targetX}%`,
               '--target-y': `${card.targetY}%`,
+              '--delta-x': `${card.originX - card.targetX}cqw`,
+              '--delta-y': `${card.originY - card.targetY}cqh`,
               '--delay': `${(card.delay - startOffset) / rate}ms`,
               animationPlayState: paused ? 'paused' : undefined,
             } as React.CSSProperties

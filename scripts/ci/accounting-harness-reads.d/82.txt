@@ -1,0 +1,13 @@
+scripts/ci/fixtures/backed-payout-scan/spin-reserve-scalar-before.sql
+scripts/ci/test-weekly-completion-receipts-postgres.py
+scripts/dev/fixtures/lightning-canonical-retirement-assert.sql
+scripts/dev/fixtures/lightning-canonical-transition-assert.sql
+supabase/migrations/20260904230754_engine_presence_survives_the_restart.sql
+supabase/migrations/20260909074353_bind_cash_seat_moves_to_original_occupancies.sql
+supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql
+supabase/migrations/20260914124421_clubs_receive_one_weekly_accounting_statement.sql
+supabase/migrations/20261018195533_bomb_catchup_retains_its_qualified_generic_bitmap_plan.sql
+supabase/migrations/20261028233353_durable_private_hand_continuation.sql
+supabase/migrations/20261029043300_player_management_period_fees.sql
+tests/fixtures/union-pnl-inventory/bootstrap.sql
+tests/fixtures/union-provider-preimages-20260917/alerts-and-ledger.sql

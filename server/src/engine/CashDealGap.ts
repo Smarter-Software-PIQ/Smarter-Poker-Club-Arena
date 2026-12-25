@@ -14,7 +14,7 @@
  *   start = the end of the completion hold (the winning hand shown, the pot
  *           pushed with its total, the cards mucked - Dan 2026-08-21), the
  *           same instant armNextHandRest stamps;
- *   stop  = immediately before the hand controller starts the new hand, after
+ *   stop  = when the fresh controller dispatches HAND_START, after
  *           every await dealHand makes (hand number, seat boundary, the cash
  *           participant manifest, time-bank reads);
  *   scope = cash tables only. A gap in which the table idled (not enough
@@ -24,6 +24,9 @@
  * Every sample over the limit stays countable as `over`, never folded into an
  * average, and the slowest are kept with their table so each can be named.
  */
+
+import { ENGINE_BETWEEN_HANDS_BUDGET_MS } from '../config/handCompletionSpec.js';
+import { observeNextHandCadenceBreach } from '../observability/engineInstruments.js';
 
 export const CASH_NEXT_HAND_LIMIT_MS = 2000;
 const WINDOW_MS = 60 * 60_000;
@@ -70,27 +73,57 @@ function stats(gaps: number[]): CashDealGapStats {
 
 export class CashDealGapRecorder {
   private samples: CashDealGapSample[] = [];
+  private mutationGen = 0;
+  private cachedSnapshot: {
+    gen: number;
+    nowMs: number;
+    secondBucket: number;
+    value: CashDealGapSnapshot;
+  } | null = null;
 
   record(sample: CashDealGapSample): void {
     if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
     this.samples.push(sample);
     if (this.samples.length > MAX_SAMPLES)
       this.samples.splice(0, this.samples.length - MAX_SAMPLES);
+    this.mutationGen++;
+  }
+
+  private static cloneSnapshot(src: CashDealGapSnapshot): CashDealGapSnapshot {
+    const byTable: Record<string, CashDealGapStats> = {};
+    for (const [k, v] of Object.entries(src.byTable)) byTable[k] = { ...v };
+    return {
+      ...src,
+      byTable,
+      slowest: src.slowest.map((s) => ({ ...s })),
+    };
   }
 
   snapshot(now: number = Date.now()): CashDealGapSnapshot {
+    const secondBucket = Math.floor(now / 1000);
+    if (
+      this.cachedSnapshot !== null &&
+      this.cachedSnapshot.gen === this.mutationGen &&
+      now >= this.cachedSnapshot.nowMs &&
+      secondBucket === this.cachedSnapshot.secondBucket
+    ) {
+      return CashDealGapRecorder.cloneSnapshot(this.cachedSnapshot.value);
+    }
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
     const perTable = new Map<string, number[]>();
-    for (const s of this.samples) {
-      const arr = perTable.get(s.tableId) ?? [];
-      arr.push(s.gapMs);
-      perTable.set(s.tableId, arr);
+    const allGaps = new Array<number>(this.samples.length);
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i]!;
+      allGaps[i] = s.gapMs;
+      const arr = perTable.get(s.tableId);
+      if (arr) arr.push(s.gapMs);
+      else perTable.set(s.tableId, [s.gapMs]);
     }
     const byTable: Record<string, CashDealGapStats> = {};
     for (const [tableId, gaps] of perTable) byTable[tableId] = stats(gaps);
-    return {
-      ...stats(this.samples.map((s) => s.gapMs)),
+    const computed: CashDealGapSnapshot = {
+      ...stats(allGaps),
       limitMs: CASH_NEXT_HAND_LIMIT_MS,
       windowMs: WINDOW_MS,
       byTable,
@@ -100,6 +133,13 @@ export class CashDealGapRecorder {
         .slice(0, 10)
         .map((s) => ({ ...s })),
     };
+    this.cachedSnapshot = {
+      gen: this.mutationGen,
+      nowMs: now,
+      secondBucket,
+      value: computed,
+    };
+    return CashDealGapRecorder.cloneSnapshot(computed);
   }
 }
 
@@ -119,10 +159,36 @@ export const cashDealGap = new CashDealGapRecorder();
  * CLOCKS. The recorder's own gap is a Date.now() difference and stays so. The
  * breach line's gapMs and stages come from one CashNextHandSpan, stamped with
  * performance.now() at the same two instants (the completion stamp in
- * armNextHandRest, the controller start in dealHand), so a wall-clock step
+ * armNextHandRest, the dispatched HAND_START), so a wall-clock step
  * cannot shorten, lengthen or reorder them. Only `at` is wall-clock.
  */
 export const CASH_NEXT_HAND_BREACH_TAG = '[CashNextHandStart.breach]';
+
+/**
+ * TOURNAMENT TABLES TOO (2026-12-17). After the 2026-12-13 4XL -> 2XL move the
+ * slow hands players reported were on tournament tables as much as cash ones,
+ * and only cash had a breach line: every tournament delay had to be rebuilt by
+ * hand from scattered logs. A tournament table rests the same
+ * HAND_COMPLETION.NEXT_HAND_REST_MS between hands as a cash table, so it is
+ * held to the same limit and gets the same span: stages, prepare spans and the
+ * completed hand's settlement spans, under its own tag and its own line budget
+ * (a tournament burst can never starve the cash evidence, or the reverse).
+ *
+ * A tournament gap that held for a reason the structure owns - a balancing
+ * park while seats move (`balance_park`), a synchronized break
+ * (`tournament_break`), hand-for-hand, a final-table deal, the maintenance
+ * break, the five second rebuy pause - says so in `excluded`, and
+ * `legitimatePause` is true. Everything else over the limit is a real delay.
+ */
+export const TOURNAMENT_NEXT_HAND_LIMIT_MS = CASH_NEXT_HAND_LIMIT_MS;
+export const TOURNAMENT_NEXT_HAND_BREACH_TAG = '[TournamentNextHandStart.breach]';
+
+export type NextHandMode = 'cash' | 'tournament';
+
+/** The log tag a breach line of this mode is written under. */
+export function nextHandBreachTag(mode: NextHandMode | undefined): string {
+  return mode === 'tournament' ? TOURNAMENT_NEXT_HAND_BREACH_TAG : CASH_NEXT_HAND_BREACH_TAG;
+}
 
 const monoNow = (): number => performance.now();
 
@@ -146,7 +212,10 @@ export class CashNextHandSpan {
     readonly tableId: string,
     readonly handNumber: number | null,
     phase: string,
-    startMono: number = monoNow()
+    startMono: number = monoNow(),
+    /** Which table kind the wait belongs to; decides the tag and line budget. */
+    readonly mode: NextHandMode = 'cash',
+    readonly cadence?: CashNextHandBreach['cadence']
   ) {
     this.startMono = startMono;
     this.bounds = [{ name: phase, at: startMono }];
@@ -159,6 +228,17 @@ export class CashNextHandSpan {
     const last = this.bounds[this.bounds.length - 1];
     if (last.name === phase) return;
     this.bounds.push({ name: phase, at: Math.max(now, last.at) });
+  }
+
+  /**
+   * Explicitly mark this span as excluded for a structural tournament hold
+   * (such as a post-rest Hand-for-Hand gate inside `runOriginalController`)
+   * even after `restEnded` was stamped.
+   */
+  exclude(reason: string): void {
+    if (reason && this.excluded === null) {
+      this.excluded = reason;
+    }
   }
 
   /**
@@ -201,10 +281,43 @@ export class CashNextHandSpan {
     }
     return { gapMs: Math.round(end - this.startMono), stages };
   }
+
+  /**
+   * Dominant non-excluded sub-stage recorded so far (e.g. `deal_retain_start`,
+   * `deal_allocate`, `load_next_hand_inputs`, `allocate_hand_number`) without
+   * mutating the span. Used by `awaitNextHandRest()` to stamp exact sub-stage
+   * attribution onto `hand_history.cadence.top_phase` instead of coarse `dealing`.
+   */
+  dominantStage(
+    exclude: ReadonlySet<string> = new Set([
+      'next_hand_rest',
+      'rebuy_pause',
+      'post_hand_hold',
+      'parked_for_pause',
+    ]),
+    now: number = monoNow()
+  ): { stage: string; ms: number } | null {
+    const { stages } = this.close(now);
+    let bestStage: string | null = null;
+    let bestMs = 0;
+    for (const [stage, duration] of Object.entries(stages)) {
+      if (exclude.has(stage)) continue;
+      if (duration > bestMs) {
+        bestMs = duration;
+        bestStage = stage;
+      }
+    }
+    return bestStage !== null && bestMs > 0 ? { stage: bestStage, ms: bestMs } : null;
+  }
 }
 
 export interface CashNextHandBreach {
+  readonly cadence?: { readonly restMs: number; readonly holdOvershootMs: number };
   readonly tableId: string;
+  /** `tournament` writes under TOURNAMENT_NEXT_HAND_BREACH_TAG; default cash. */
+  readonly mode?: NextHandMode;
+  /** Tournament tables only: the tournament, for correlation with its lobby. */
+  readonly tournamentId?: string | null;
   /** The completed hand the gap starts from. */
   readonly handNumber: number | null;
   /** The hand the controller is about to start; null when no deal happened. */
@@ -247,6 +360,8 @@ const ms = (n: unknown): number | null =>
 const int = (n: unknown): number | null =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
 const reason = (r: unknown): string | null => (typeof r === 'string' && REASON.test(r) ? r : null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = (u: unknown): string | null => (typeof u === 'string' && UUID.test(u) ? u : null);
 
 function durations(src: Readonly<Record<string, number>> | undefined): Record<string, number> {
   const out: Record<string, number> = {};
@@ -257,18 +372,45 @@ function durations(src: Readonly<Record<string, number>> | undefined): Record<st
   return out;
 }
 
-/** The breach line, or null when the gap is at or under the limit. Fixed fields only. */
+// The two-second clock starts AFTER the hold. The separate cadence budget
+// starts at its intended end, before the engine can absorb late display work
+// into the rest. Count only the part the shorter actual rest did not absorb.
+const CADENCE_TAG = '[NextHandStart.cadence]';
+export function overNextHandCadence(
+  gapMs: number,
+  cadence: CashNextHandBreach['cadence']
+): boolean {
+  return (
+    !!cadence && gapMs + cadence.holdOvershootMs - cadence.restMs > ENGINE_BETWEEN_HANDS_BUDGET_MS
+  );
+}
+
+/** At most one line. Preserve the original two-second breach when both apply. */
 export function cashNextHandBreachLine(b: CashNextHandBreach): string | null {
   const gapMs = ms(b.gapMs);
-  if (gapMs === null || !(b.gapMs > CASH_NEXT_HAND_LIMIT_MS)) return null;
+  if (gapMs === null) return null;
+  const cadenceOnly = gapMs <= CASH_NEXT_HAND_LIMIT_MS;
+  if (
+    cadenceOnly &&
+    (b.outcome !== 'dealt' || b.excluded || !overNextHandCadence(gapMs, b.cadence))
+  )
+    return null;
   const s = b.settlement;
   const prepSpans = b.prepareSpansMs ? durations(b.prepareSpansMs) : null;
   const outcome = b.outcome === 'aborted' ? 'aborted' : 'dealt';
   const why = reason(b.reason);
   const excluded = reason(b.excluded);
+  const tournament = b.mode === 'tournament';
   const record = {
     v: 2,
     tableId: String(b.tableId),
+    ...(tournament
+      ? {
+          mode: 'tournament',
+          tournamentId: uuid(b.tournamentId),
+          legitimatePause: excluded !== null,
+        }
+      : {}),
     outcome,
     counted: b.counted === true,
     ...(why ? { reason: why } : {}),
@@ -276,7 +418,15 @@ export function cashNextHandBreachLine(b: CashNextHandBreach): string | null {
     handNumber: int(b.handNumber),
     nextHandNumber: int(b.nextHandNumber),
     gapMs,
-    limitMs: CASH_NEXT_HAND_LIMIT_MS,
+    limitMs: cadenceOnly ? ENGINE_BETWEEN_HANDS_BUDGET_MS : CASH_NEXT_HAND_LIMIT_MS,
+    ...(b.cadence
+      ? {
+          mode: b.mode ?? 'cash',
+          excessMs: Math.max(0, gapMs + b.cadence.holdOvershootMs - b.cadence.restMs),
+          holdOvershootMs: b.cadence.holdOvershootMs,
+          restMs: b.cadence.restMs,
+        }
+      : {}),
     at: ms(b.at),
     stages: durations(b.stages),
     ...(prepSpans && Object.keys(prepSpans).length > 0 ? { prepareSpansMs: prepSpans } : {}),
@@ -291,7 +441,7 @@ export function cashNextHandBreachLine(b: CashNextHandBreach): string | null {
         }
       : {}),
   };
-  return `${CASH_NEXT_HAND_BREACH_TAG} ${JSON.stringify(record)}`;
+  return `${cadenceOnly ? CADENCE_TAG : nextHandBreachTag(b.mode)} ${JSON.stringify(record)}`;
 }
 
 /**
@@ -305,7 +455,8 @@ export class CashBreachLineBudget {
   private dropped = 0;
   constructor(
     readonly max = 600,
-    readonly windowMs = 60_000
+    readonly windowMs = 60_000,
+    readonly tag: string = CASH_NEXT_HAND_BREACH_TAG
   ) {}
 
   /** Returns the lines to write for one breach (zero, one, or summary + line). */
@@ -318,7 +469,7 @@ export class CashBreachLineBudget {
     const out: string[] = [];
     if (this.dropped > 0) {
       out.push(
-        `${CASH_NEXT_HAND_BREACH_TAG} ${JSON.stringify({
+        `${this.tag} ${JSON.stringify({
           v: 2,
           summary: true,
           dropped: this.dropped,
@@ -334,17 +485,44 @@ export class CashBreachLineBudget {
   }
 }
 
+// Smaller misses cannot consume either mode's two-second evidence budget.
+const cadenceBudgets = {
+  cash: new CashBreachLineBudget(60, 60_000, CADENCE_TAG),
+  tournament: new CashBreachLineBudget(60, 60_000, CADENCE_TAG),
+};
 const processBudget = new CashBreachLineBudget();
+const tournamentProcessBudget = new CashBreachLineBudget(
+  600,
+  60_000,
+  TOURNAMENT_NEXT_HAND_BREACH_TAG
+);
 
-/** Writes the breach line when the gap is over the limit; one line per breach, capped. */
+/**
+ * Writes the breach line when the gap is over the limit; one line per breach,
+ * capped. Cash and tournament lines each have their own process budget.
+ */
 export function reportCashNextHandBreach(
   b: CashNextHandBreach,
   log: (line: string) => void = console.warn,
-  budget: CashBreachLineBudget = processBudget
+  budget?: CashBreachLineBudget
 ): void {
   try {
     const line = cashNextHandBreachLine(b);
-    if (line !== null) for (const l of budget.admit(line)) log(l);
+    if (line === null) return;
+    if (b.outcome !== 'aborted' && !b.excluded) {
+      observeNextHandCadenceBreach({
+        mode: b.mode ?? 'cash',
+        stages: b.stages,
+      });
+    }
+    const limit =
+      budget ??
+      (line.startsWith(CADENCE_TAG)
+        ? cadenceBudgets[b.mode ?? 'cash']
+        : b.mode === 'tournament'
+          ? tournamentProcessBudget
+          : processBudget);
+    for (const l of limit.admit(line)) log(l);
   } catch {
     /* Observation only: a failed log line must never hold a deal. */
   }

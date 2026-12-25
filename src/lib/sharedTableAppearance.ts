@@ -10,6 +10,7 @@ import type { ShareableAction, ShareableHand } from '../components/table/ShareHa
 import { cosmeticClassName } from '../cosmetics/avatarCosmetics';
 import { readBoardTiming, type SharedBoardTiming } from './sharedBoardTiming';
 import { getLocalStorage, setLocalStorage } from './storage';
+import { isAllowedCustomAvatarUrl, type StorageUrlEnv } from './storageUrl';
 import { normalizeFaceDeckId, type FaceDeckId } from './faceDeck';
 
 /** Only asset catalogue identifiers travel in a public replay. */
@@ -20,6 +21,7 @@ export interface SharedTableAppearance {
   faceDeck: FaceDeckId;
   showAvatars: boolean;
   fourColor: boolean;
+  colorBlind?: boolean;
   maxPlayers: number;
   positions?: (string | null)[];
   chips?: SharedChip[];
@@ -65,6 +67,7 @@ export function readSharedTableAppearance(value: unknown): SharedTableAppearance
     faceDeck: normalizeFaceDeckId(v.faceDeck),
     showAvatars: v.showAvatars !== false,
     fourColor: v.fourColor,
+    colorBlind: typeof v.colorBlind === 'boolean' ? v.colorBlind : undefined,
     maxPlayers: v.maxPlayers,
     animationSpeed:
       typeof v.animationSpeed === 'number' &&
@@ -99,16 +102,14 @@ export function readSharedTableAppearance(value: unknown): SharedTableAppearance
  * on every replay. Anything else is refused: a link must not point a
  * recipient's browser at an arbitrary host.
  */
-const CUSTOM_AVATAR =
-  /^https:\/\/kuklfnapbkmacvwxktbh\.supabase\.co\/storage\/v1\/object\/public\/custom-avatars\/[A-Za-z0-9_\-/]{1,200}\.(png|webp|jpe?g)$/;
 const INLINE_SVG_MAX = 1200;
 
-export function sharedAvatar(value: unknown): string | undefined {
+export function sharedAvatar(value: unknown, env?: StorageUrlEnv): string | undefined {
   if (typeof value !== 'string') return;
   const path = value.replace(/^https:\/\/smarter\.poker(?=\/avatars\/)/, '');
   if (/^\/avatars\/(free|vip|table)\/[a-z0-9_-]{1,160}(?:@2x)?\.(png|webp)$/i.test(path))
     return path;
-  if (CUSTOM_AVATAR.test(value) && !value.includes('..')) return value;
+  if (isAllowedCustomAvatarUrl(value, env) && !value.includes('..')) return value;
   if (
     value.length <= INLINE_SVG_MAX &&
     value.startsWith('data:image/svg+xml,') &&
@@ -168,6 +169,39 @@ function observationKey(hand: string | number) {
   return 'ca:shared-table:1:' + (Number(hand) % 256);
 }
 
+// Defer localStorage JSON serialization off the HAND_STARTED / HAND_COMPLETE animation
+// frame while keeping synchronous read-after-write consistency via pendingObservations.
+const PENDING_OBSERVATIONS_CAP = 64;
+const pendingObservations = new Map<string, ObservedTable>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let pagehideHooked = false;
+
+export function flushObservedTableWrites(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pendingObservations.size === 0) return;
+  const entries = Array.from(pendingObservations.entries());
+  pendingObservations.clear();
+  for (const [key, value] of entries) {
+    setLocalStorage(key, value);
+  }
+}
+
+function scheduleObservedTableFlush(): void {
+  if (
+    !pagehideHooked &&
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    pagehideHooked = true;
+    window.addEventListener('pagehide', flushObservedTableWrites);
+  }
+  if (flushTimer !== null) return;
+  flushTimer = setTimeout(flushObservedTableWrites, 0);
+}
+
 export function rememberObservedTable(
   table: string,
   viewer: string,
@@ -202,7 +236,13 @@ export function rememberObservedTable(
         : []
     ),
   };
-  setLocalStorage(observationKey(hand), observation);
+  const key = observationKey(hand);
+  if (pendingObservations.size >= PENDING_OBSERVATIONS_CAP && !pendingObservations.has(key)) {
+    const oldest = pendingObservations.keys().next().value;
+    if (oldest !== undefined) pendingObservations.delete(oldest);
+  }
+  pendingObservations.set(key, observation);
+  scheduleObservedTableFlush();
 }
 
 export function observedTable(
@@ -211,7 +251,8 @@ export function observedTable(
   hand?: number | string | null
 ) {
   if (!table || !viewer || !hand) return;
-  const saved = getLocalStorage<ObservedTable | null>(observationKey(hand), null);
+  const key = observationKey(hand);
+  const saved = pendingObservations.get(key) ?? getLocalStorage<ObservedTable | null>(key, null);
   if (
     saved?.table !== table ||
     saved.viewer !== viewer ||

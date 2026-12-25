@@ -24,6 +24,31 @@ import {
   type PairAccum,
 } from './CollusionDetector.js';
 import type { IntegrityFlag, NormalizedHand } from './types.js';
+import {
+  PUBLIC_COUNT_REASON_PREFIX,
+  publicCountCoverageLine,
+  type PublicCountPass,
+} from './PublicCountReview.js';
+import { enginePublicCountReview } from './PublicCountSources.js';
+import {
+  enginePublicCountEventSink,
+  type PublicCountEventSinkPort,
+  type PublicCountFlagContext,
+} from './PublicCountEventSink.js';
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+
+/**
+ * 2026-12-03, lane INTEGRITY-WIRE: the public-count review (PublicCountReview.ts) as the feed sees it. `active()` is
+ * the Smarter HUD switch; false, the feed calls nothing else. `review()` never throws and returns null when inactive.
+ */
+export interface PublicCountReviewPort {
+  active(): boolean;
+  review(
+    pairs: Iterable<{ a: string; b: string }>,
+    stopped?: () => boolean
+  ): Promise<PublicCountPass | null>;
+}
 
 /** True only when the operator explicitly opts in. Default OFF. */
 export const INTEGRITY_FEED_ENABLED = process.env.INTEGRITY_FEED === 'on';
@@ -39,6 +64,16 @@ export interface IntegrityFeedOptions {
   /** Max hands scanned per event-loop turn during periodic async analysis. */
   analyzeChunkSize?: number;
   logger?: Pick<Console, 'warn'>;
+  /**
+   * The public-count review run inside analyzeAsync (operators only, observe only). Absent or null: none (the
+   * synchronous analyze() never runs it). The process singleton below passes the engine's.
+   */
+  publicCounts?: (() => PublicCountReviewPort | null) | null;
+  /**
+   * Optional bounded, deduplicated publisher (`PublicCountEventSink.ts`) run inside `analyzeAsync` only when
+   * `INTEGRITY_FEED=on`, `playerHud.rollout > 0` and `playerHud.integrityPublish === 1` (default 0 OFF).
+   */
+  publicCountSink?: (() => PublicCountEventSinkPort | null) | null;
 }
 
 function yieldEventLoopTurn(): Promise<void> {
@@ -62,6 +97,8 @@ export class IntegrityFeed {
   private readonly analyzeEvery: number;
   private readonly analyzeChunkSize: number;
   private readonly logger: Pick<Console, 'warn'>;
+  private readonly publicCounts: (() => PublicCountReviewPort | null) | null;
+  private readonly publicCountSink: (() => PublicCountEventSinkPort | null) | null;
   private head = 0;
   private count = 0;
   private sinceAnalyze = 0;
@@ -79,6 +116,8 @@ export class IntegrityFeed {
       Math.floor(opts.analyzeChunkSize ?? DEFAULT_ANALYZE_CHUNK_SIZE)
     );
     this.logger = opts.logger ?? console;
+    this.publicCounts = opts.publicCounts ?? null;
+    this.publicCountSink = opts.publicCountSink ?? null;
     this.ring = new Array<NormalizedHand | undefined>(this.maxHands);
   }
 
@@ -108,8 +147,31 @@ export class IntegrityFeed {
         `(observe-only, no enforcement): ` +
         flags
           .map((f) => `${f.type}:${f.severity}(${f.score.toFixed(2)})[${f.userIds.join(',')}]`)
-          .join(' ')
+          .join(' ') +
+        // the public-count reasons are printed in full: a code alone tells an operator nothing
+        flags
+          .flatMap((f) => f.reasons)
+          .filter((r) => r.code.startsWith(PUBLIC_COUNT_REASON_PREFIX))
+          .map((r) => ` | ${r.code}: ${r.detail}`)
+          .join('')
     );
+  }
+
+  /**
+   * The public-count review for this pass: null (and nothing read) when there is none or the HUD switch is off.
+   * Never throws: a failure is a pass with no public-count findings.
+   */
+  private async publicCountPass(pairs: Map<string, PairAccum>): Promise<PublicCountPass | null> {
+    try {
+      const port = this.publicCounts ? this.publicCounts() : null;
+      if (!port || port.active() !== true) return null;
+      const pass = await port.review(pairs.values(), () => this.disposed);
+      if (pass && pass.coverage.pairsLookedAt + pass.coverage.accountsLookedAt > 0)
+        this.logger.warn(`[IntegrityFeed] ${publicCountCoverageLine(pass.coverage)}`);
+      return pass;
+    } catch {
+      return null;
+    }
   }
 
   private scheduleAsyncAnalyze(): void {
@@ -118,11 +180,13 @@ export class IntegrityFeed {
       this.analysisQueued = true;
       return;
     }
-    this.scheduledHandle = setImmediate(() => {
-      this.scheduledHandle = null;
-      if (this.disposed) return;
-      void this.drainScheduledAnalyze();
-    });
+    this.scheduledHandle = setImmediate(
+      bindToProcessRoot(() => {
+        this.scheduledHandle = null;
+        if (this.disposed) return;
+        void runInBackgroundDbLane('integrity_feed', () => this.drainScheduledAnalyze());
+      })
+    );
   }
 
   private async drainScheduledAnalyze(): Promise<void> {
@@ -191,12 +255,80 @@ export class IntegrityFeed {
         }
       }
       if (this.disposed) return [];
-      const flags: IntegrityFlag[] = [...scoreBotAccum(botAccum), ...scoreCollusionPairs(pairs)];
+      const pass = await this.publicCountPass(pairs);
+      if (this.disposed) return [];
+      const flags: IntegrityFlag[] = [
+        ...scoreBotAccum(botAccum),
+        ...(pass?.accountFlags ?? []),
+        ...scoreCollusionPairs(
+          pairs,
+          pass && pass.pairs.size > 0 ? { pairReviews: pass.pairs } : {}
+        ),
+      ];
       this.logFlags(flags, snapshot.length);
+      if (this.publicCountSink && flags.length > 0 && !this.disposed) {
+        try {
+          const sink = this.publicCountSink();
+          if (sink && sink.active() === true) {
+            await sink.publish(flags, (flag) => this.latestContextForUsers(snapshot, flag.userIds));
+          }
+        } catch {
+          // observe-only: never surface into the runtime
+        }
+      }
       return flags;
     } catch {
       return [];
     }
+  }
+
+  private latestContextForUsers(
+    snapshot: readonly NormalizedHand[],
+    userIds: readonly string[]
+  ): PublicCountFlagContext {
+    const uniqueUsers = [...new Set(userIds.filter(Boolean))];
+    if (uniqueUsers.length === 0) return {};
+
+    const contextOf = (hand: NormalizedHand): PublicCountFlagContext => ({
+      clubId: hand.clubId ?? null,
+      tableId: hand.tableId && hand.tableId !== 'unknown-table' ? hand.tableId : null,
+    });
+
+    if (uniqueUsers.length >= 2) {
+      const wanted = new Set(uniqueUsers);
+      let sharedFallback: PublicCountFlagContext | null = null;
+      for (let i = snapshot.length - 1; i >= 0; i -= 1) {
+        const hand = snapshot[i];
+        if (!hand) continue;
+        let first: string | null = null;
+        let sharedCount = 0;
+        for (const p of hand.players) {
+          if (!wanted.has(p.userId)) continue;
+          if (first === null) {
+            first = p.userId;
+            sharedCount = 1;
+          } else if (p.userId !== first) {
+            sharedCount = 2;
+            break;
+          }
+        }
+        if (sharedCount < 2) continue;
+        if (hand.clubId) return contextOf(hand);
+        sharedFallback ??= contextOf(hand);
+      }
+      return sharedFallback ?? {};
+    }
+
+    const target = uniqueUsers[0]!;
+    let soloFallback: PublicCountFlagContext | null = null;
+    for (let i = snapshot.length - 1; i >= 0; i -= 1) {
+      const hand = snapshot[i];
+      if (!hand) continue;
+      if (!hand.players.some((p) => p.userId === target)) continue;
+      if (hand.clubId) return contextOf(hand);
+      soloFallback ??= contextOf(hand);
+    }
+    return soloFallback ?? {};
   }
 
   /** Cancel any queued observe-only background scan. */
@@ -221,4 +353,7 @@ export class IntegrityFeed {
 }
 
 /** Process-wide singleton shared by every table engine. */
-export const integrityFeed = new IntegrityFeed();
+export const integrityFeed = new IntegrityFeed({
+  publicCounts: enginePublicCountReview,
+  publicCountSink: enginePublicCountEventSink,
+});

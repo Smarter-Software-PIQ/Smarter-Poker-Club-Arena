@@ -8,6 +8,7 @@
 import React, { useState, useEffect } from 'react';
 import styles from './AchievementBadge.module.css';
 import { mediaUrl } from '../../utils/mediaBase';
+import { titleCase } from '../../utils/titleCase';
 
 /** The platform's diamond mark (the same art the wallet and menu use). */
 const DIAMOND_ICON = mediaUrl('images/diamond-icon.webp');
@@ -29,7 +30,7 @@ const RARITY_COLORS = {
   common: '#9ca3af',
   rare: '#3b82f6',
   epic: '#a855f7',
-  legendary: '#fbbf24',
+  legendary: '#a0e6ff',
 };
 
 export default function AchievementBadge({
@@ -96,7 +97,9 @@ export default function AchievementBadge({
       <div className={styles.content}>
         <div className={styles.nameRow}>
           <span className={styles.name}>{name}</span>
-          <span className={styles.rarityBadge}>{rarity}</span>
+          <span className={styles.rarityBadge}>
+            {titleCase(String(rarity ?? '').replace(/_/g, ' '))}
+          </span>
         </div>
         <p className={styles.description}>{description}</p>
         {diamondReward > 0 && (

@@ -1,19 +1,20 @@
 /**
  * MY PLAYERS CARD - the agent strip, shared by Details, Ranking, Rewards and
- * Tables. Same surface as Ranking's old `.rk-legend`: cyan rail, 11px line,
- * 10px accent sub-line, the house panel gradient. Tokens only, from
- * styles/tournament-lobby-3d.css. No yellow, orange, brown or pink; hairline
- * borders, never a thick frame.
+ * Tables. Names, details and portraits use the same size tokens as Ranking.
+ * The old legend's 11px/10px text and extra-small portraits were left behind
+ * when Ranking grew. A player identity now has its own two-line column; the
+ * watch control moves below it when this card, not the viewport, is narrow.
  */
 
 .mp-card {
+  container: my-players / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   flex: 0 0 auto;
-  padding: 7px 11px;
+  padding: 12px;
   border-radius: var(--tl-radius);
-  font-size: 11px;
+  font-size: var(--tl-player-detail-size);
   font-weight: 700;
   color: var(--tl-text);
   background: linear-gradient(180deg, rgba(0, 180, 230, 0.18) 0%, rgba(19, 27, 40, 0.9) 100%);
@@ -24,49 +25,71 @@
 }
 
 .mp-card__top {
-  display: flex;
+  display: grid;
+  grid-template-columns: 3px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .mp-card__swatch {
-  flex: 0 0 3px;
+  grid-column: 1;
+  grid-row: 1;
   width: 3px;
-  height: 28px;
+  height: 100%;
+  min-height: 34px;
   border-radius: 3px;
   background: var(--tl-accent-strong);
   box-shadow: 0 0 10px rgba(0, 180, 230, 0.8);
 }
 
 .mp-card__text {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
   min-width: 0;
-  flex: 1 1 auto;
 }
 
 .mp-card__line {
-  line-height: 1.25;
+  font:
+    700 16px/1.3 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 .mp-card__sub {
-  font-size: 10px;
-  font-weight: 600;
+  font:
+    500 var(--tl-player-detail-size)/1.35 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-accent);
   font-variant-numeric: tabular-nums;
 }
 
+.mp-card__actions {
+  grid-column: 2;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mp-card .mp-card__actions > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .mp-card__toggle {
-  flex: 0 0 auto;
   appearance: none;
   font: inherit;
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 10px;
   border-radius: var(--tl-radius-pill);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.5px;
   text-transform: uppercase;
@@ -86,22 +109,22 @@
 .mp-card__list {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 11px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 180px;
+  gap: 0;
+  max-height: 380px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .mp-card__row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 4px 0;
+  gap: 6px;
+  min-height: 72px;
+  padding: 13px 4px;
   border-top: 1px solid var(--tl-hairline-soft);
   min-width: 0;
 }
@@ -111,23 +134,30 @@
 }
 
 .mp-card__name {
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 700;
+  font:
+    700 var(--tl-player-name-size)/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text);
 }
 
 .mp-card__status {
-  flex: 0 0 auto;
-  max-width: 62%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--tl-text-dim);
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    500 var(--tl-player-detail-size)/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
   font-variant-numeric: tabular-nums;
 }
 
@@ -144,37 +174,44 @@
   }
 }
 
-/* 375px first: a long line, a toggle and Ranking's filter do not share one
-   row, so the controls drop to their own line rather than squeezing the text. */
-@media (max-width: 480px) {
-  .mp-card__top {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .mp-card__top > .rk-filter {
-    width: 100%;
-  }
+.mp-card__player {
+  display: grid;
+  grid-template-columns: var(--tl-player-avatar-size) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+  min-width: 0;
 }
 
-/* Keep the existing player line readable, with the painted watch control beside
-   it on desktop and on its own line when the phone has no room. */
-.mp-card__player {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  flex: 1 1 220px;
+.mp-card__player > .player-avatar {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  width: var(--tl-player-avatar-size);
+  height: var(--tl-player-avatar-size);
+}
+
+.mp-card__player .player-avatar-image {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #476079;
+  background: #040d17;
 }
 
 .mp-card__watch {
   display: block;
-  flex: 0 0 190px;
-  margin-left: auto;
+  width: min(200px, calc(100% - var(--tl-player-avatar-size) - 10px));
+  margin-left: calc(var(--tl-player-avatar-size) + 10px);
 }
-.mp-card__player {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+
+/* An embedded lobby may be narrow on a wide screen, so use the card's width. */
+@container my-players (min-width: 430px) {
+  .mp-card__row:has(.mp-card__watch) {
+    grid-template-columns: minmax(0, 1fr) 190px;
+  }
+
+  .mp-card__watch {
+    width: 190px;
+    margin-left: auto;
+  }
 }

@@ -48,7 +48,7 @@ import { ClubsService } from '../services/ClubsService';
 import { ClubJoinService } from '../services/ClubJoinService';
 import { unionService } from '../services/UnionService';
 import type { Union } from '../services/UnionService';
-import { NoClubsEmpty } from '../components/common/EmptyState';
+import { ArenaEmptyState } from '../components/common/EmptyStateArena';
 import PageSkeleton from '../components/common/PageSkeleton';
 import CreateClubModal from '../components/modals/CreateClubModal';
 import JoinClubModal from '../components/modals/JoinClubModal';
@@ -57,8 +57,8 @@ import IntroVideo from '../components/IntroVideo';
 import haptic from '../services/HapticService';
 import ClubDiscovery from '../components/clubs/ClubDiscovery';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
-import { SpadeConsole } from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import { getClubLevel } from '../utils/clubLevels';
 import { compactChips } from '../utils/format';
 import styles from './ClubsPage.module.css';
@@ -108,6 +108,18 @@ const rowAnimationStyle = (shown: boolean) => ({
 
 /** Singular and plural, because "1 Clubs" in the pill slot reads unfinished. */
 const countPill = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function NoClubsArenaEmpty({ onCreate }: { onCreate: () => void }) {
+  return (
+    <ArenaEmptyState
+      icon="CLUB"
+      eyebrow="Club Network"
+      title="No Clubs Yet"
+      description="Create Your First Club Or Join An Existing One To Start Playing."
+      action={{ label: 'Create Club', onClick: onCreate }}
+    />
+  );
+}
 
 // Local aliases for centralized storage keys
 
@@ -191,6 +203,10 @@ export default function ClubsPage() {
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  /* Set when the last membership read failed; cleared by the next success.
+     Never a reason to discard rows that are already on screen. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [unionsLoadError, setUnionsLoadError] = useState<string | null>(null);
   const [kingsMembers, setKingsMembers] = useState<number | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -234,14 +250,17 @@ export default function ClubsPage() {
       const {
         data: { user: authUser },
       } = await getAuthUser();
-      const [memberships, unions] = await Promise.all([
+      const [memberships, unionsOutcome] = await Promise.all([
         ClubsService.getUserMemberships(authUser),
         authUser
-          ? unionService.getMyUnions(authUser.id).catch((err) => {
-              console.warn('[ClubsPage] Failed to load unions:', err);
-              return [] as Union[];
-            })
-          : Promise.resolve([] as Union[]),
+          ? unionService
+              .getMyUnions(authUser.id)
+              .then((data) => ({ ok: true as const, data }))
+              .catch((err) => {
+                reportError(err, 'ClubsPage.Failed_to_load_unions');
+                return { ok: false as const, error: err };
+              })
+          : Promise.resolve({ ok: true as const, data: [] as Union[] }),
       ]);
       if (getIsMounted && !getIsMounted()) return;
       setCurrentUserId(authUser?.id || null);
@@ -256,7 +275,6 @@ export default function ClubsPage() {
         const isUnionHouseClub = !!club.union_id && club.id === club.union_id;
         return !isUnionHouseClub || club.owner_id === authUser?.id;
       });
-      const visibleUnions = unions.filter((u) => u.ownerId === authUser?.id);
 
       if (displayedClubs.some(({ club }) => Number(club.club_id) === SHARK_CLUB_ID)) {
         const totals = await readKingsClubDisplayTotals();
@@ -264,35 +282,37 @@ export default function ClubsPage() {
         if (totals?.member_total != null) setKingsMembers(totals.member_total);
       }
       setMyClubs(displayedClubs);
-      setMyUnions(visibleUnions);
-      // SWR cache write
+      setLoadError(null);
+      // SWR cache write for clubs
       try {
         localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_CACHE, JSON.stringify(displayedClubs));
       } catch {
         /* quota */
       }
-      try {
-        localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_UNIONS_CACHE, JSON.stringify(visibleUnions));
-      } catch {
-        /* quota */
+
+      if (unionsOutcome.ok) {
+        const visibleUnions = unionsOutcome.data.filter((u) => u.ownerId === authUser?.id);
+        setMyUnions(visibleUnions);
+        setUnionsLoadError(null);
+        try {
+          localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_UNIONS_CACHE, JSON.stringify(visibleUnions));
+        } catch {
+          /* quota */
+        }
+      } else {
+        /* A failed union refresh must not wipe rendered union cards or poison
+           CLUBS_PAGE_UNIONS_CACHE with []. Preserve current state and surface
+           a visible retry notice instead. */
+        setUnionsLoadError('Could Not Refresh Your Unions');
       }
     } catch (err) {
       reportError(err, 'ClubsPage.Failed_to_load_memberships');
       toast.error('Failed to load your clubs');
       if (getIsMounted && !getIsMounted()) return;
-      setMyClubs([]);
-      setMyUnions([]);
-      // Clear SWR cache on error so stale data isn't shown on next visit
-      try {
-        localStorage.removeItem(STORAGE_KEYS.CLUBS_PAGE_CACHE);
-      } catch {
-        /* ignore */
-      }
-      try {
-        localStorage.removeItem(STORAGE_KEYS.CLUBS_PAGE_UNIONS_CACHE);
-      } catch {
-        /* ignore */
-      }
+      /* A failed read is not proof of zero clubs. Keep whatever is already on
+         screen (and the last good SWR cache) and say the refresh failed, with
+         a Retry, instead of wiping the list into a false "No Clubs Yet". */
+      setLoadError('Could Not Load Your Clubs');
     } finally {
       loadingRef.current = false;
       initialLoadDone.current = true;
@@ -338,14 +358,25 @@ export default function ClubsPage() {
     };
   }, []);
 
+  const hasLoadedRows = myClubs.length > 0 || myUnions.length > 0;
+  const retryLoad = () => {
+    haptic.selection();
+    // With nothing on screen, show the skeleton while the retry runs.
+    if (!hasLoadedRows) initialLoadDone.current = false;
+    void loadMyClubs();
+  };
+
   /* The painted pill slot carries the state of the page: how many clubs the
      player is in, or that they are in none. It stays blank while the first
-     load is still running rather than printing a zero that is not yet true. */
+     load is still running rather than printing a zero that is not yet true,
+     and never prints 'Empty' when the read failed. */
   const clubsPill = isLoading
     ? undefined
-    : myClubs.length === 0
-      ? 'Empty'
-      : countPill(myClubs.length, 'Club', 'Clubs');
+    : loadError && myClubs.length === 0
+      ? 'Error'
+      : myClubs.length === 0
+        ? 'Empty'
+        : countPill(myClubs.length, 'Club', 'Clubs');
 
   return (
     <>
@@ -359,12 +390,11 @@ export default function ClubsPage() {
       )}
 
       <StandardContentLayout className="clubs-page">
-        <div className={styles.page}>
-          {/* Dan, 2026-10-17: the eyebrow and the intro line moved behind the
-              painted "?"; the head keeps its title, its count and its doors. */}
-          <PageBar
+        <div className={`${styles.page} arena-workspace`}>
+          <ArenaWorkspaceHeader
+            area="operations"
             title="Clubs"
-            titleAs={false}
+            context={clubsPill}
             summary="Join Private Poker Communities Or Create Your Own."
             steps={[
               {
@@ -382,35 +412,14 @@ export default function ClubsPage() {
               },
             ]}
           />
-          {/* ── The header console: the two doors on the painted plates ─── */}
-          <SpadeConsole
-            className={styles.console}
-            aria-busy={isLoading || undefined}
-            title="Clubs"
-            pill={clubsPill}
-            pillInk={myClubs.length === 0 ? 'muted' : 'blue'}
-            foot="plates"
-            plates={{
-              secondary: {
-                label: 'Join With Code',
-                onClick: () => {
-                  haptic.selection();
-                  setShowJoinModal(true);
-                },
-              },
-              primary: {
-                label: 'Create Club',
-                ink: 'white',
-                onClick: () => {
-                  haptic.selection();
-                  setShowCreateModal(true);
-                },
-              },
-            }}
-          >
-            {/* The two views are lit words cut into the glass, not drawn tabs:
-                the art paints no tab, so nothing here draws one either. */}
-            <div className={styles.viewRail} role="tablist" aria-label="Club Views">
+
+          {/* ── Workspace navigation and primary club actions ─── */}
+          <section className="arena-case arena-ops-case" aria-busy={isLoading || undefined}>
+            <div
+              className={`${styles.viewRail} arena-switch arena-ops-keys`}
+              role="tablist"
+              aria-label="Club Views"
+            >
               <button
                 type="button"
                 role="tab"
@@ -420,9 +429,6 @@ export default function ClubsPage() {
                    document. The panel names its tab instead, which always
                    resolves. */
                 aria-selected={activeTab === 'discover'}
-                className={`${styles.viewWord} ${
-                  activeTab === 'discover' ? 'sc-ink--silver' : 'sc-ink--muted'
-                }`}
                 onClick={() => {
                   haptic.selection();
                   setActiveTab('discover');
@@ -435,9 +441,6 @@ export default function ClubsPage() {
                 role="tab"
                 id="clubs-tab-my-clubs"
                 aria-selected={activeTab === 'my-clubs'}
-                className={`${styles.viewWord} ${
-                  activeTab === 'my-clubs' ? 'sc-ink--silver' : 'sc-ink--muted'
-                }`}
                 onClick={() => {
                   haptic.selection();
                   setActiveTab('my-clubs');
@@ -446,9 +449,34 @@ export default function ClubsPage() {
                 My Clubs
               </button>
             </div>
-          </SpadeConsole>
 
-          {/* ── Discover: ClubDiscovery keeps its own art, outside the frame ── */}
+            <div className={styles.actionBar}>
+              <div className="arena-switch arena-ops-keys">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.selection();
+                    setShowJoinModal(true);
+                  }}
+                >
+                  Join With Code
+                </button>
+              </div>
+              <div className="arena-switch arena-ops-keys arena-ops-primary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.selection();
+                    setShowCreateModal(true);
+                  }}
+                >
+                  Create Club
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* ── Discover ── */}
           {activeTab === 'discover' && (
             <div
               id="clubs-panel-discover"
@@ -480,7 +508,7 @@ export default function ClubsPage() {
             </div>
           )}
 
-          {/* ── My Clubs: rows on the glass ──────────────────────────────── */}
+          {/* ── My Clubs ─────────────────────────────────────────────────── */}
           {activeTab === 'my-clubs' && (
             <div
               id="clubs-panel-my-clubs"
@@ -488,24 +516,30 @@ export default function ClubsPage() {
               aria-labelledby="clubs-tab-my-clubs"
               className={styles.panel}
             >
+              {!isLoading && loadError && hasLoadedRows && (
+                <section className="arena-case arena-ops-case" role="alert">
+                  <p className={styles.emptyCopy}>{loadError} - Showing Your Last Loaded Clubs.</p>
+                  <div className="arena-switch arena-ops-keys">
+                    <button type="button" onClick={retryLoad}>
+                      Retry
+                    </button>
+                  </div>
+                </section>
+              )}
               {isLoading ? (
-                <SpadeConsole
-                  className={styles.console}
-                  eyebrow="Clubs"
-                  title="My Clubs"
-                  foot="foot"
-                >
+                <section className="arena-case arena-ops-case">
+                  <div className="arena-section-title">
+                    <h2>My Clubs</h2>
+                  </div>
                   <div className="loading-state">
                     <PageSkeleton variant="list" />
                   </div>
-                </SpadeConsole>
+                </section>
               ) : myClubs.length > 0 ? (
-                <SpadeConsole
-                  className={styles.console}
-                  eyebrow="Clubs"
-                  title="My Clubs"
-                  foot="foot"
-                >
+                <section className="arena-case arena-ops-case">
+                  <div className="arena-section-title">
+                    <h2>My Clubs</h2>
+                  </div>
                   <ol className={styles.list}>
                     {myClubs.map((membership, index) => {
                       const levelInfo = getClubLevel({
@@ -525,96 +559,101 @@ export default function ClubsPage() {
                           style={rowAnimationStyle(visibleClubCards.has(index))}
                         >
                           <div className={styles.rowHead}>
-                            <h3 className={`${styles.rowName} sc-ink--silver`}>
-                              {membership.club.name}
-                            </h3>
+                            <h3 className={styles.rowName}>{membership.club.name}</h3>
                             {membership.role === 'owner' && (
-                              <span className={`${styles.rowFlag} sc-label sc-ink--gold`}>
-                                Owner
-                              </span>
+                              <span className={`${styles.rowFlag} ${styles.flagGold}`}>Owner</span>
                             )}
                           </div>
 
                           <dl className={styles.facts}>
                             <div className={styles.fact}>
-                              <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>
-                                Members
-                              </dt>
-                              <dd className={`${styles.factValue} sc-ink--silver`}>
+                              <dt className={styles.factLabel}>Members</dt>
+                              <dd className={styles.factValue}>
                                 {Number(membership.club.club_id) === SHARK_CLUB_ID
                                   ? (kingsMembers?.toLocaleString() ?? '…')
                                   : compactChips(membership.club.member_count || 0)}
                               </dd>
                             </div>
                             <div className={styles.fact}>
-                              {/* Seven roles, seven names. This used to be a
-                                  crown / cog / lozenge / grid glyph stuck on
-                                  top of the label; roleLabel already
-                                  distinguishes all seven in words. */}
-                              <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>Role</dt>
-                              <dd className={`${styles.factValue} sc-ink--silver`}>
-                                {roleLabel(membership.role)}
-                              </dd>
+                              {/* Seven roles, seven names. */}
+                              <dt className={styles.factLabel}>Role</dt>
+                              <dd className={styles.factValue}>{roleLabel(membership.role)}</dd>
                             </div>
                             <div className={styles.fact}>
-                              <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>Level</dt>
-                              <dd className={`${styles.factValue} sc-ink--silver`}>
+                              <dt className={styles.factLabel}>Level</dt>
+                              <dd className={styles.factValue}>
                                 {`Lv.${levelInfo.level} ${levelInfo.tierLabel}`}
                               </dd>
                             </div>
                             <div className={styles.fact}>
-                              <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>
-                                Club ID
-                              </dt>
-                              <dd className={`${styles.factValue} sc-ink--silver`}>
-                                {membership.club.club_id}
-                              </dd>
+                              <dt className={styles.factLabel}>Club ID</dt>
+                              <dd className={styles.factValue}>{membership.club.club_id}</dd>
                             </div>
                           </dl>
 
-                          {/* One action, so it is a lit word on the glass: the
-                              foot paints BOTH plates, and a single plate would
-                              leave the other painted and empty. */}
-                          <button
-                            type="button"
-                            className={`${styles.rowWord} sc-ink--blue`}
-                            aria-label={`Enter ${membership.club.name}`}
-                            onClick={() => {
-                              haptic.success();
-                              navigate(`/clubs/${membership.club.slug || membership.club.id}`);
-                            }}
+                          <div
+                            className={`${styles.rowAction} arena-switch arena-ops-keys arena-ops-primary`}
                           >
-                            Enter Club
-                          </button>
+                            <button
+                              type="button"
+                              aria-label={`Enter ${membership.club.name}`}
+                              onClick={() => {
+                                haptic.success();
+                                navigate(`/clubs/${membership.club.slug || membership.club.id}`);
+                              }}
+                            >
+                              Enter Club
+                            </button>
+                          </div>
                         </li>
                       );
                     })}
                   </ol>
-                </SpadeConsole>
-              ) : myUnions.length === 0 ? (
-                <NoClubsEmpty onCreate={() => setShowCreateModal(true)} />
-              ) : (
-                <SpadeConsole
-                  className={styles.console}
-                  eyebrow="Clubs"
-                  title="My Clubs"
-                  foot="foot"
-                >
-                  <p className="sc-copy sc-copy--center">
-                    Your Clubs Are Nested Under Your Unions Below.
+                </section>
+              ) : loadError && myUnions.length === 0 ? (
+                <section className="arena-case arena-ops-case" role="alert">
+                  <div className="arena-section-title">
+                    <h2>My Clubs</h2>
+                  </div>
+                  <p className={styles.emptyCopy}>
+                    {loadError}. Check Your Connection And Try Again.
                   </p>
-                </SpadeConsole>
+                  <div className="arena-switch arena-ops-keys arena-ops-primary">
+                    <button type="button" onClick={retryLoad}>
+                      Try Again
+                    </button>
+                  </div>
+                </section>
+              ) : myUnions.length === 0 ? (
+                <NoClubsArenaEmpty onCreate={() => setShowCreateModal(true)} />
+              ) : (
+                <section className="arena-case arena-ops-case">
+                  <div className="arena-section-title">
+                    <h2>My Clubs</h2>
+                  </div>
+                  <p className={styles.emptyCopy}>Your Clubs Are Nested Under Your Unions Below.</p>
+                </section>
               )}
 
+              {!isLoading && unionsLoadError && (
+                <section className="arena-case arena-ops-case" role="alert">
+                  <p className={styles.emptyCopy}>
+                    {unionsLoadError} - Showing Your Last Loaded Unions.
+                  </p>
+                  <div className="arena-switch arena-ops-keys">
+                    <button type="button" onClick={retryLoad}>
+                      Retry
+                    </button>
+                  </div>
+                </section>
+              )}
               {/* ── Unions ─────────────────────────────────────────────── */}
               {myUnions.length > 0 && (
-                <SpadeConsole
-                  className={styles.console}
-                  eyebrow="Clubs"
-                  title="Unions"
-                  pill={countPill(myUnions.length, 'Union', 'Unions')}
-                  foot="foot"
-                >
+                <section className="arena-case arena-ops-case">
+                  <div className="arena-section-title">
+                    <h2>Unions</h2>
+                    <small>{countPill(myUnions.length, 'Union', 'Unions')}</small>
+                  </div>
                   <ol className={styles.list}>
                     {myUnions.map((union, index) => (
                       <li
@@ -623,11 +662,11 @@ export default function ClubsPage() {
                         style={rowAnimationStyle(visibleClubCards.has(myClubs.length + index))}
                       >
                         <div className={styles.rowHead}>
-                          <h3 className={`${styles.rowName} sc-ink--silver`}>{union.name}</h3>
-                          <span className={`${styles.rowFlag} sc-label sc-ink--blue`}>Union</span>
+                          <h3 className={styles.rowName}>{union.name}</h3>
+                          <span className={`${styles.rowFlag} ${styles.flagBlue}`}>Union</span>
                           <span
-                            className={`${styles.rowFlag} sc-label ${
-                              union.ownerId === currentUserId ? 'sc-ink--gold' : 'sc-ink--muted'
+                            className={`${styles.rowFlag} ${
+                              union.ownerId === currentUserId ? styles.flagGold : styles.flagMuted
                             }`}
                           >
                             {union.ownerId === currentUserId ? 'Owner' : 'Member'}
@@ -636,22 +675,20 @@ export default function ClubsPage() {
 
                         <dl className={styles.facts}>
                           <div className={styles.fact}>
-                            <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>Clubs</dt>
-                            <dd className={`${styles.factValue} sc-ink--silver`}>
+                            <dt className={styles.factLabel}>Clubs</dt>
+                            <dd className={styles.factValue}>
                               {compactChips(union.clubCount || 0)}
                             </dd>
                           </div>
                           <div className={styles.fact}>
-                            <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>Members</dt>
-                            <dd className={`${styles.factValue} sc-ink--silver`}>
+                            <dt className={styles.factLabel}>Members</dt>
+                            <dd className={styles.factValue}>
                               {compactChips(union.memberCount || 0)}
                             </dd>
                           </div>
                           <div className={styles.fact}>
-                            <dt className={`${styles.factLabel} sc-label sc-ink--blue`}>
-                              Total Rake
-                            </dt>
-                            <dd className={`${styles.factValue} sc-ink--silver`}>
+                            <dt className={styles.factLabel}>Total Rake</dt>
+                            <dd className={styles.factValue}>
                               {/* The dash, not a zero: a union with no rake
                                   figure yet has no figure, and printing 0
                                   would be inventing one. */}
@@ -660,21 +697,22 @@ export default function ClubsPage() {
                           </div>
                         </dl>
 
-                        <button
-                          type="button"
-                          className={`${styles.rowWord} sc-ink--blue`}
-                          aria-label={`Manage ${union.name}`}
-                          onClick={() => {
-                            haptic.success();
-                            navigate(`/unions/${union.slug || union.id}`);
-                          }}
-                        >
-                          Manage Union
-                        </button>
+                        <div className={`${styles.rowAction} arena-switch arena-ops-keys`}>
+                          <button
+                            type="button"
+                            aria-label={`Manage ${union.name}`}
+                            onClick={() => {
+                              haptic.success();
+                              navigate(`/unions/${union.slug || union.id}`);
+                            }}
+                          >
+                            Manage Union
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ol>
-                </SpadeConsole>
+                </section>
               )}
             </div>
           )}

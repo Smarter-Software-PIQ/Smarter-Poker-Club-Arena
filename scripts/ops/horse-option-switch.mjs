@@ -31,21 +31,24 @@ import {
   defaultOpenRecordsPr,
 } from './horse-option-switch-records.mjs';
 import {
-  DEFAULT_MIN_PICKUP_WORKERS,
+  resolvePickupMinWorkers,
   EVIDENCE_REQUIRED_STATES,
   LEGAL_STATES,
   SHADOW_STATES,
   SWITCH_STATE_FILE,
   applySwitchStateChange,
+  summarizeConfigHold,
   assertSafeOptionName,
   assertSafeState,
   buildEvidenceLookupSql,
+  buildPerOptionStageCountersSql,
   buildPickupTelemetrySql,
   buildReadbackSql,
   buildRegistryRefusalSql,
   buildWhitelistStatesSql,
   buildStatusQueries,
   buildSwitchNote,
+  buildRecordAuthoritySql,
   buildSwitchSetSql,
   buildSwitchStateSnapshotSql,
   checkMaintenanceAndCutoverHold,
@@ -55,11 +58,46 @@ import {
   formatSwitchChangeLogLine,
   formatSwitchStateSnapshot,
   parseAuthorityDocEvidence,
+  parseAuthorityDocEvidenceGames,
+  liveGamesOf,
+  ACTIVE_RUNTIME_SETTINGS_SQL,
   parseCliArgs,
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
+  perOptionStageCountersServing,
   snapshotFromRows,
+  buildStyleConfigReceiptsSql,
+  summarizeStyleConfigReceipts,
 } from './horse-option-switch-lib.mjs';
+import { declaredReleaseDefault } from './horse-option-declarations.mjs';
+import {
+  defaultRunSnapshotReaders,
+  evaluateSnapshotReaders,
+  readersRequired,
+} from './horse-option-switch-readers.mjs';
+import { boundedReadTimeoutMs } from './read-only-query-lib.mjs';
+import {
+  buildEvidenceRowsSql,
+  buildReadyReport,
+  formatReadyReport,
+} from './horse-option-ready-lib.mjs';
+import {
+  SOURCE_FIXES_FILE,
+  gradePredatesFixReason,
+  parseSourceFixes,
+} from './horse-source-fix-lib.mjs';
+import {
+  MEASURED_TABLES_FILE,
+  allMeasuredTables,
+  declaredMeasuredTables,
+  parseMeasuredTables,
+  staleTablesOfOption,
+} from './horse-measured-tables-lib.mjs';
+import {
+  PREEMPTION_FILE,
+  parsePreemptionRecord,
+  switchNeighbours,
+} from './horse-option-preemption-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -77,9 +115,26 @@ export const USAGE = `Usage:
       open ONE PR that brings that file and every disagreeing authority-doc State line in step with
       the live rows (read-only query; worktree of origin/main under $CA_RECORDS_ROOT; on the Mac it defaults to the
       folder that holds this checkout when that is on an external volume, and refuses otherwise)
-  set opens that records PR itself after every verified write (--no-records-pr to skip); a lane that
-  writes through its own wrapper runs the records subcommand after its read-back
+  set opens that records PR itself after every verified write (records always run on an executed write)
+  set on / on_shadow first has the database read the authority file (fn_ca_horse_option_switch_record_authority,
+  20261201101524): the database refuses an on write whose cited file it has not found "Evidence MET" in
+  preflight / set to shadow, on_shadow or on (check 11c): a measured table the option prices on that was fitted before
+  the newest recorded change to the play it measures (or whose fit window is unknown) is a warning and refuses the
+  switch until --ack-stale-table <table>[,<table>] names it (read its drift first: scripts/ops/horse-measured-table-drift.mjs)
+  preflight / set (check 11d, docs/horse-option-preemption.json): switching an option off or rolling it back names every
+  ON option it pre-empts (it wakes at once) and refuses when a woken option prices on a table 11c flags, until
+  --ack-wake <option>[,<option>] names it; switching one on names the ON options it will fully pre-empt
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
+  preflight / set to shadow, on_shadow or on (check 13, scripts/ops/horse-option-switch-readers.mjs): every server test
+  that reads docs/horse-option-switch-state.json runs against the snapshot as the write will leave it (the tree of
+  origin/main in a scratch folder; no database, no network, about a minute) and a failing test refuses the switch by
+  name; tests that could not be run refuse too. off and --rollback never wait for a test
+
+  node scripts/ops/horse-option-switch.mjs ready <option> [on|on_shadow] [--json]
+      read-only: the five things a switch to on needs (the authority file states "Evidence MET", carries a Replay RUN
+      row and a Graded-Code line; its sha256 is recorded with an independent ACCEPT; the serving engine registers the
+      option), each MET, MISSING or UNKNOWN, with the file to edit or the exact command for what is missing. Exit 0
+      when all five are met, 2 otherwise. The same list is printed under every refused preflight or set to on / on_shadow
 
 Legal states: ${LEGAL_STATES.join(', ')}
 `;
@@ -110,7 +165,7 @@ export function resolveSupabaseWorkdir(explicitWorkdir = '', repoRoot = REPO_ROO
 
 export function defaultQueryDb(
   sql,
-  { supabaseBin = 'supabase', cwd = REPO_ROOT, workdir = '' } = {}
+  { supabaseBin = 'supabase', cwd = REPO_ROOT, workdir = '', timeoutMs = 60_000 } = {}
 ) {
   const effectiveWorkdir = resolveSupabaseWorkdir(workdir, cwd);
   const args = ['db', 'query', '--linked', '-o', 'json', '--agent=no'];
@@ -123,7 +178,8 @@ export function defaultQueryDb(
     encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'pipe'],
     maxBuffer: 16 * 1024 * 1024,
-    timeout: 60_000,
+    // 60 s for the switch's own reads and writes; a read-only caller may ask for longer, never past the bound.
+    timeout: boundedReadTimeoutMs(timeoutMs),
   });
   return parseSupabaseQueryJson(stdout);
 }
@@ -197,7 +253,28 @@ function loadInboxText(inboxFile, readFile) {
   }
 }
 
-function resolveReleaseDefaultOn(option, readFile) {
+/**
+ * The options whose release default is ON among the DECLARED options (server/src/engine/horseOptions/declared/,
+ * 2026-12-10): a declared option is not in the literal this script parses, so it is read from its own file.
+ */
+export function defaultReadDeclaredReleaseDefaultOn() {
+  return declaredReleaseDefault('on', REPO_ROOT);
+}
+
+function declaredOnOf(readDeclaredOn) {
+  try {
+    return readDeclaredOn();
+  } catch {
+    return new Set();
+  }
+}
+
+function resolveReleaseDefaultOn(
+  option,
+  readFile,
+  readDeclaredOn = defaultReadDeclaredReleaseDefaultOn
+) {
+  if (declaredOnOf(readDeclaredOn).has(option)) return true;
   try {
     const resolved = resolve(REPO_ROOT, HORSE_OPTION_SWITCH_SOURCE_PATH);
     if (readFile === defaultReadFile && !existsSync(resolved)) return false;
@@ -232,6 +309,81 @@ function resolveAuthorityEvidence(flags, readFileBuffer) {
   }
 }
 
+/** check 11b: { reason } (null = the option's grade is not older than any recorded fix to its code) or { unreadable }. */
+export function resolveSourceFix(option, readFile) {
+  let fixes;
+  try {
+    fixes = parseSourceFixes(readFile(SOURCE_FIXES_FILE));
+  } catch (e) {
+    return {
+      reason: null,
+      unreadable: `${SOURCE_FIXES_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): grades were not checked against recorded source fixes`,
+    };
+  }
+  let doc = '';
+  try {
+    doc = readFile(`docs/horse-option-authority.d/${option}.md`);
+  } catch {
+    doc = '';
+  }
+  return { reason: gradePredatesFixReason(option, doc, fixes) };
+}
+
+/** The newest switch change of every option (check 11c reads it against each table's playChangedBy). */
+export const NEWEST_SWITCH_CHANGE_SQL =
+  'SELECT option, max(changed_at) AS changed_at FROM public.ca_horse_style_switch_audit GROUP BY option;';
+
+/**
+ * check 11c: { rows: [{ table, reason }], ack } for the tables the option prices on that were fitted before the newest
+ * recorded change to the play they measure (or whose window is unknown), or { unreadable } when the records or the
+ * switch audit could not be read. `listDeclared` returns [{ file, json }] of the option declarations.
+ */
+export function resolveStaleTables(option, { readFile, queryDb, listDeclared, ack = [] }) {
+  let tables;
+  let fixes = [];
+  try {
+    tables = allMeasuredTables(
+      parseMeasuredTables(readFile(MEASURED_TABLES_FILE)),
+      declaredMeasuredTables(listDeclared())
+    );
+  } catch (e) {
+    return {
+      rows: [],
+      ack,
+      unreadable: `the measured-table records could not be read (${String(e?.message ?? e).slice(0, 160)}): no table was checked against the play it measures`,
+    };
+  }
+  try {
+    fixes = parseSourceFixes(readFile(SOURCE_FIXES_FILE));
+  } catch {
+    fixes = [];
+  }
+  let auditNewest;
+  try {
+    auditNewest = queryDb(NEWEST_SWITCH_CHANGE_SQL);
+    if (!Array.isArray(auditNewest)) throw new Error('no rows');
+  } catch (e) {
+    const rows = staleTablesOfOption(option, { tables, auditNewest: [], sourceFixes: fixes });
+    return {
+      rows,
+      ack,
+      unreadable: `the switch audit could not be read (${String(e?.message ?? e).slice(0, 120)}): only recorded source fixes and unknown windows were checked`,
+    };
+  }
+  return { rows: staleTablesOfOption(option, { tables, auditNewest, sourceFixes: fixes }), ack };
+}
+
+function defaultListDeclared() {
+  const dir = 'server/src/engine/horseOptions/declared';
+  return readdirSync(resolve(REPO_ROOT, dir))
+    .filter((x) => x.endsWith('.json'))
+    .sort()
+    .map((x) => ({
+      file: `${dir}/${x}`,
+      json: JSON.parse(readFileSync(resolve(REPO_ROOT, dir, x), 'utf8')),
+    }));
+}
+
 function resolveEvidenceSha(flags, readFileBuffer) {
   if (flags.evidenceSha) return flags.evidenceSha.trim().toLowerCase();
   if (!flags.authority) return '';
@@ -254,6 +406,11 @@ async function handleStatus(flags, deps) {
   const servingRegistries = deps.queryDb(queries.servingRegistries);
   const dbMaintenance = loadDbMaintenance(deps.queryDb);
   const recentConfigAlarms = deps.queryDb(queries.recentConfigAlarms);
+  // the style holder counts its own receipts (style_switch_config_*), including its hold receipts
+  const styleConfig = summarizeStyleConfigReceipts(
+    deps.queryDb(buildStyleConfigReceiptsSql()),
+    nowUtc
+  );
   const engineHealth = await deps.fetchHealth(flags.healthUrl);
   const ownerWindowsConfig = loadOwnerWindows(flags.windowsFile, deps.readFile);
   const inboxText = loadInboxText(flags.inboxFile, deps.readFile);
@@ -268,6 +425,8 @@ async function handleStatus(flags, deps) {
   });
 
   const activeShadow = switchRows.filter((r) => SHADOW_STATES.includes(r.state));
+  // 2026-12-13: a worker that cannot read the table holds its last good configuration; say so in words.
+  const configHold = summarizeConfigHold(recentConfigAlarms, nowUtc);
   const summary = {
     timestampUtc: nowUtc.toISOString(),
     servingReleases: servingRegistries.map((r) => ({
@@ -290,9 +449,11 @@ async function handleStatus(flags, deps) {
       held: !maintenanceHold.ok,
       holds: maintenanceHold.holds ?? [],
     },
+    styleConfig,
     switchRowCount: switchRows.length,
     activeShadow,
     recentConfigAlarms,
+    configHold,
     recentAudit: recentAudit.slice(0, 10),
     switchRows,
   };
@@ -319,6 +480,7 @@ async function handleStatus(flags, deps) {
     `   maintenance/cutover hold: ${
       summary.maintenanceHold.held ? `HELD (${summary.maintenanceHold.holds.join('; ')})` : 'clear'
     }`,
+    `   style holder configuration: ${styleConfig.line}`,
     `   switch rows: ${summary.switchRowCount} total; active shadow/on_shadow: ${
       activeShadow.length > 0
         ? activeShadow.map((r) => `${r.option}=${r.state}`).join(', ')
@@ -329,6 +491,7 @@ async function handleStatus(flags, deps) {
         ? recentConfigAlarms.map((a) => `${a.feature}=${a.fires}`).join(', ')
         : 'none (0)'
     }`,
+    `   configuration hold: ${configHold.line}`,
     '   last 5 audit rows:',
     ...recentAudit
       .slice(0, 5)
@@ -377,6 +540,13 @@ async function runPreflightCore(option, targetState, flags, deps) {
   const whitelistStates = readWhitelistStates(deps.queryDb, safeOpt);
   const dbMaintenance = loadDbMaintenance(deps.queryDb);
   const recentConfigAlarms = deps.queryDb(queries.recentConfigAlarms);
+  // ROWS IN SHADOW AT ONCE (2026-11-27): a second or third row only once every serving release counts per option
+  const perOptionStageCounters = SHADOW_STATES.includes(safeState)
+    ? perOptionStageCountersServing(
+        servingRegistries,
+        deps.queryDb(buildPerOptionStageCountersSql())
+      )
+    : false;
   const engineHealth = await deps.fetchHealth(flags.healthUrl);
   const ownerWindowsConfig = loadOwnerWindows(flags.windowsFile, deps.readFile);
   const inboxText = loadInboxText(flags.inboxFile, deps.readFile);
@@ -387,10 +557,36 @@ async function runPreflightCore(option, targetState, flags, deps) {
     const evRows = deps.queryDb(buildEvidenceLookupSql(safeOpt, resolvedEvidenceSha));
     evidenceRecorded = evRows.length > 0;
   }
-  const releaseDefaultOn = resolveReleaseDefaultOn(safeOpt, deps.readFile);
-  const authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
+  const releaseDefaultOn = resolveReleaseDefaultOn(
+    safeOpt,
+    deps.readFile,
+    deps.readDeclaredReleaseDefaultOn
+  );
+  let authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
     ? resolveAuthorityEvidence(flags, deps.readFileBuffer)
     : null;
+  // PER-GAME evidence (2026-12-01): "Evidence MET for PLO5; Evidence NOT MET for PLO4" admits the write only when the
+  // published game scope keeps the option inside the MET games (the database applies the same rule).
+  if (authorityEvidence !== null && authorityEvidence !== 'unreadable') {
+    let perGame = null;
+    try {
+      perGame = parseAuthorityDocEvidenceGames(
+        deps.readFileBuffer(flags.authority).toString('utf8')
+      );
+    } catch {
+      perGame = null;
+    }
+    if (perGame && perGame.evidence === 'met' && perGame.games) {
+      const settings = deps.queryDb(ACTIVE_RUNTIME_SETTINGS_SQL)[0]?.settings ?? {};
+      const live = liveGamesOf(
+        safeOpt,
+        typeof settings === 'string' ? JSON.parse(settings) : settings
+      );
+      authorityEvidence = live.games.every((g) => perGame.games.includes(g))
+        ? 'met'
+        : `scope_wider:${live.key}:PLO${perGame.games.join(' and PLO')}:PLO${live.games.join(' and PLO')}`;
+    }
+  }
 
   const result = evaluatePreflight({
     option: safeOpt,
@@ -417,7 +613,55 @@ async function runPreflightCore(option, targetState, flags, deps) {
     recentConfigAlarms,
     authorityEvidence,
     whitelistStates,
+    perOptionStageCounters,
+    sourceFix: safeState === 'off' ? null : resolveSourceFix(safeOpt, deps.readFile),
+    staleTables:
+      safeState === 'off' || flags.rollback
+        ? null
+        : resolveStaleTables(safeOpt, {
+            readFile: deps.readFile,
+            queryDb: deps.queryDb,
+            listDeclared: deps.listDeclared ?? defaultListDeclared,
+            ack: flags.ackStaleTable ?? [],
+          }),
+    preemption: resolvePreemption(safeOpt, safeState, {
+      isRollback: flags.rollback,
+      currentRows: switchRows,
+      readFile: deps.readFile,
+      queryDb: deps.queryDb,
+      listDeclared: deps.listDeclared ?? defaultListDeclared,
+      ack: flags.ackWake ?? [],
+    }),
   });
+
+  // check 13 (2026-12-24): the tests that read the committed snapshot run against the TARGET state before any write.
+  // A knockout option went live at audit #297 and its records PR then failed 18 law tests; nothing had run them first.
+  if (
+    readersRequired(safeState, flags.rollback) &&
+    result.failures.every((f) => f.code !== 'INVALID_OPTION_NAME')
+  ) {
+    const outcome = deps.runSnapshotReaders
+      ? await deps.runSnapshotReaders({
+          option: safeOpt,
+          targetState: safeState,
+          nowIso: nowUtc.toISOString(),
+        })
+      : { ran: false, reason: 'this caller gave the tool no way to run them' };
+    result.snapshotReaders = {
+      ran: outcome?.ran === true,
+      commit: outcome?.commit ?? null,
+      files: outcome?.files?.length ?? 0,
+      tests: outcome?.total ?? 0,
+      failed: outcome?.failed ?? [],
+      remeasuredAlone: outcome?.remeasuredAlone ?? [],
+      durationMs: outcome?.durationMs ?? null,
+    };
+    const refusal = evaluateSnapshotReaders(outcome, { option: safeOpt, targetState: safeState });
+    if (refusal) {
+      result.failures.push(refusal);
+      result.ok = false;
+    }
+  }
 
   return {
     option: safeOpt,
@@ -426,6 +670,121 @@ async function runPreflightCore(option, targetState, flags, deps) {
     resolvedEvidenceSha,
     result,
   };
+}
+
+/**
+ * check 11d: what switching `option` does to the options it acts before (docs/horse-option-preemption.json), with each
+ * woken option's stale tables (the 11c reading of that option), or { unreadable } when the record cannot be read.
+ */
+export function resolvePreemption(
+  option,
+  targetState,
+  { isRollback = false, currentRows = [], readFile, queryDb, listDeclared, ack = [] }
+) {
+  let record;
+  try {
+    record = parsePreemptionRecord(readFile(PREEMPTION_FILE));
+  } catch (e) {
+    return {
+      unreadable: `${PREEMPTION_FILE} could not be read (${String(e?.message ?? e).slice(0, 160)}): which ON options this switch wakes or pre-empts was not checked`,
+      ack,
+    };
+  }
+  const state = (o) => currentRows.find((r) => r.option === o)?.state ?? 'off';
+  const onNow = currentRows
+    .filter((r) => r.state === 'on' || r.state === 'on_shadow')
+    .map((r) => r.option);
+  const n = switchNeighbours(record, {
+    option,
+    targetState,
+    isRollback,
+    currentState: state(option),
+    onNow,
+  });
+  const wakes = n.wakes.map((w) => {
+    const st = resolveStaleTables(w.option, { readFile, queryDb, listDeclared });
+    return {
+      ...w,
+      staleRows: st.rows ?? [],
+      ...(st.unreadable ? { staleUnreadable: st.unreadable } : {}),
+    };
+  });
+  return { ...n, wakes, ack };
+}
+
+/**
+ * One preflight warning as a line. Warnings are strings (window, maintenance) or { code, reason } objects (checks 11b,
+ * 11c, 11d, 12); the objects printed as "[object Object]" until dead24 (2026-12-21), so 11b/11c warnings were never
+ * readable on the console.
+ */
+export function formatPreflightWarning(w) {
+  if (w && typeof w === 'object')
+    return `WARN [${w.code ?? 'WARNING'}]: ${w.reason ?? JSON.stringify(w)}`;
+  return `WARN: ${w}`;
+}
+
+/**
+ * The ready report of one option, from this checkout's files and two read-only queries. A query that cannot be read
+ * makes its item UNKNOWN (never met); nothing here writes.
+ */
+export function readyReportOf(option, targetState, deps) {
+  const safeOpt = assertSafeOptionName(option);
+  const file = `docs/horse-option-authority.d/${safeOpt}.md`;
+  let docBytes = null;
+  try {
+    docBytes = deps.readFileBuffer(file);
+  } catch {
+    docBytes = null;
+  }
+  const tryRows = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      return { unreadable: String(e?.message ?? e).slice(0, 200) };
+    }
+  };
+  const evidenceRows = tryRows(() => deps.queryDb(buildEvidenceRowsSql(safeOpt)));
+  const servingRegistries = tryRows(() => deps.queryDb(buildStatusQueries().servingRegistries));
+  const refusal = tryRows(() => deps.queryDb(buildRegistryRefusalSql(safeOpt, targetState)));
+  const switchRows = tryRows(() => deps.queryDb(buildStatusQueries().switchRows));
+  return buildReadyReport({
+    option: safeOpt,
+    docBytes,
+    read: deps.readFile,
+    evidenceRows,
+    servingRegistries,
+    registryRefusal: Array.isArray(refusal) ? (refusal[0]?.refusal ?? null) : null,
+    targetState,
+    currentState: Array.isArray(switchRows)
+      ? (switchRows.find((r) => r.option === safeOpt)?.state ?? 'no row')
+      : null,
+  });
+}
+
+/** The ready list under a refused preflight or set to on / on_shadow; never changes the verdict, never throws. */
+function readyLinesAfterRefusal(option, targetState, result, deps) {
+  if (result.ok || !EVIDENCE_REQUIRED_STATES.includes(targetState) || result.isStyleOption)
+    return [];
+  try {
+    const report = readyReportOf(option, targetState, deps);
+    return [
+      `   WHAT ${option} NEEDS FOR ${targetState} (ready ${option}): ${report.items.filter((i) => i.met === true).length} of 5 met`,
+      ...formatReadyReport(report, { heading: false }),
+    ];
+  } catch (e) {
+    return [`   (the ready list could not be built: ${String(e?.message ?? e).slice(0, 160)})`];
+  }
+}
+
+async function handleReady(positionals, flags, deps) {
+  if (positionals.length < 1) throw new Error('ready requires <option>');
+  const [option, state = 'on'] = positionals;
+  if (!EVIDENCE_REQUIRED_STATES.includes(state))
+    throw new Error(`ready reads what on or on_shadow needs; "${state}" needs no evidence`);
+  const report = readyReportOf(option, state, deps);
+  if (flags.json) deps.stdout(JSON.stringify({ command: 'ready', ...report }, null, 2));
+  else deps.stdout(formatReadyReport(report).join('\n'));
+  return { exitCode: report.ready ? 0 : 2, data: { command: 'ready', ...report } };
 }
 
 async function handlePreflight(positionals, flags, deps) {
@@ -455,9 +814,20 @@ async function handlePreflight(positionals, flags, deps) {
     const lines = [
       `== PREFLIGHT ${option} -> ${targetState} (${nowUtc.toISOString()})`,
       `   current state: ${result.currentState ?? 'default (no row)'}`,
-      ...result.warnings.map((w) => `   WARN: ${w}`),
+      ...result.warnings.map((w) => `   ${formatPreflightWarning(w)}`),
+      ...(result.snapshotReaders?.ran
+        ? [
+            `   snapshot readers: ${result.snapshotReaders.tests} tests in ${result.snapshotReaders.files} files against ${option} = ${targetState}, ${result.snapshotReaders.failed.length} file(s) failing (tree ${String(result.snapshotReaders.commit).slice(0, 11)}, ${Math.round((result.snapshotReaders.durationMs ?? 0) / 1000)} s)`,
+          ]
+        : []),
+      ...(result.snapshotReaders?.remeasuredAlone?.length
+        ? [
+            `   snapshot readers: ${result.snapshotReaders.remeasuredAlone.length} timing law file(s) failed beside the others and passed measured alone (a loaded machine): ${result.snapshotReaders.remeasuredAlone.join(', ')}`,
+          ]
+        : []),
       ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
       `   VERDICT: ${result.ok ? 'PASS' : 'REFUSED'}`,
+      ...readyLinesAfterRefusal(option, targetState, result, deps),
     ];
     deps.stdout(lines.join('\n'));
   }
@@ -475,6 +845,13 @@ async function handleSet(positionals, flags, deps) {
   }
   if (!flags.reason) {
     throw new Error('set requires --reason "<why>"');
+  }
+  // 2026-12-01 (PLO-OWNER lead-12): 34 switch writes went unrecorded in docs/horse-option-switch-state.json because
+  // wrappers skipped the records step. An executed write always runs it.
+  if (flags.noRecordsPr && !flags.dryRun) {
+    throw new Error(
+      'set no longer takes --no-records-pr: an executed write always runs the records step (2026-12-01)'
+    );
   }
 
   const { nowUtc, resolvedEvidenceSha, result } = await runPreflightCore(
@@ -500,6 +877,7 @@ async function handleSet(positionals, flags, deps) {
         [
           `== SET REFUSED (${option} -> ${targetState})`,
           ...result.failures.map((f) => `   REFUSE [${f.code}]: ${f.reason}`),
+          ...readyLinesAfterRefusal(option, targetState, result, deps),
         ].join('\n')
       );
     }
@@ -523,6 +901,25 @@ async function handleSet(positionals, flags, deps) {
     note,
   });
 
+  // 20261201101524: an on / on_shadow write of a non-style option needs the database to have read the cited
+  // authority file and found "Evidence MET" in it. A rollback restores an authority an earlier on row cited,
+  // which the database admits without a new check.
+  let authoritySql = null;
+  if (
+    ['on', 'on_shadow'].includes(targetState) &&
+    !result.isStyleOption &&
+    !flags.rollback &&
+    flags.authority
+  ) {
+    const bytes = deps.readFileBuffer(flags.authority);
+    authoritySql = buildRecordAuthoritySql({
+      option,
+      path: flags.authority,
+      bytes,
+      changedBy: flags.changedBy,
+    });
+  }
+
   if (flags.dryRun) {
     const payload = {
       command: 'set',
@@ -533,6 +930,7 @@ async function handleSet(positionals, flags, deps) {
       targetState,
       changedBy: flags.changedBy,
       note,
+      authoritySql,
       sql,
     };
     if (flags.json) {
@@ -542,6 +940,11 @@ async function handleSet(positionals, flags, deps) {
         [
           `== SET DRY-RUN (${option}: ${payload.fromState} -> ${targetState})`,
           `   note: ${note}`,
+          ...(authoritySql
+            ? [
+                `   authority check first: fn_ca_horse_option_switch_record_authority (${flags.authority})`,
+              ]
+            : []),
           `   sql:  ${sql}`,
           '   No write was executed (--dry-run).',
         ].join('\n')
@@ -557,6 +960,8 @@ async function handleSet(positionals, flags, deps) {
   const preBaseline = Number(preTelemetry.find((r) => r.feature === seenFeature)?.fires ?? 0);
   const preAlarmBaseline = extractAlarmBaseline(preTelemetry);
 
+  // The database reads the authority file first (refuses a file that does not state "Evidence MET").
+  if (authoritySql) deps.queryDb(authoritySql);
   // Execute the switch write via supabase db query --linked (service-role SECURITY DEFINER RPC).
   deps.queryDb(sql);
 
@@ -609,7 +1014,7 @@ async function handleSet(positionals, flags, deps) {
   // Records PR (2026-11-24): the live rows, not anyone's memory, decide the records change. Runs only
   // here, after the write was read back; dry runs and refused writes returned above.
   let records = null;
-  if (deps.openRecordsPr && !flags.noRecordsPr) {
+  if (deps.openRecordsPr) {
     try {
       records = await runRecords(
         deps,
@@ -676,13 +1081,21 @@ async function handleVerifyPickup(positionals, flags, deps) {
   const [option, expectedState] = positionals;
   const sql = buildPickupTelemetrySql(option, expectedState);
   const telemetryRows = deps.queryDb(sql);
+  // the bar is the engine's own decision-worker count unless --min-workers is given (never a fixed 8)
+  const bar = resolvePickupMinWorkers({
+    flag: flags.minWorkers ?? null,
+    health:
+      flags.minWorkers === null || flags.minWorkers === undefined
+        ? await deps.fetchHealth(flags.healthUrl)
+        : null,
+  });
 
   const verdict = evaluatePickup({
     option,
     expectedState,
     telemetryRows,
     baseline: flags.baseline,
-    minWorkers: flags.minWorkers ?? DEFAULT_MIN_PICKUP_WORKERS,
+    minWorkers: bar.minWorkers,
     alarmBaseline: flags.alarmBaseline ?? {},
   });
 
@@ -690,6 +1103,7 @@ async function handleVerifyPickup(positionals, flags, deps) {
     command: 'verify-pickup',
     option,
     expectedState,
+    minWorkersSource: bar.source,
     ...verdict,
   };
 
@@ -699,11 +1113,18 @@ async function handleVerifyPickup(positionals, flags, deps) {
     deps.stdout(
       [
         `== VERIFY PICKUP ${option} == ${expectedState}`,
-        `   feature: ${verdict.targetFeature} fires=${verdict.currentFires} baseline=${verdict.baseline} delta=${verdict.delta} (need >= ${verdict.minWorkers})`,
+        `   feature: ${verdict.targetFeature} fires=${verdict.currentFires} baseline=${verdict.baseline} delta=${verdict.delta} (need >= ${verdict.minWorkers}: ${bar.source})`,
         `   config alarms: ${
           verdict.alarms.length > 0
             ? verdict.alarms.map((a) => `${a.feature}(+${a.delta})`).join(', ')
             : '0 (clean)'
+        }`,
+        `   configuration hold since the baseline: ${
+          verdict.configHold === 'expired'
+            ? 'EXPIRED (workers ran at release defaults)'
+            : verdict.configHold === 'held_last_good'
+              ? 'HELD LAST GOOD (workers kept the configuration from before this write)'
+              : 'none'
         }`,
         ...verdict.failures.map((f) => `   FAIL [${f.code}]: ${f.reason}`),
         `   VERDICT: ${verdict.ok ? 'PASS' : 'FAIL'}`,
@@ -739,10 +1160,14 @@ async function handleSnapshot(flags, deps) {
 }
 
 function readReleaseDefaultOn(deps) {
+  const declared = declaredOnOf(deps.readDeclaredReleaseDefaultOn);
   try {
-    return parseReleaseDefaultOnOptions(deps.readFile(HORSE_OPTION_SWITCH_SOURCE_PATH));
+    return new Set([
+      ...parseReleaseDefaultOnOptions(deps.readFile(HORSE_OPTION_SWITCH_SOURCE_PATH)),
+      ...declared,
+    ]);
   } catch {
-    return new Set();
+    return new Set(declared);
   }
 }
 
@@ -836,12 +1261,17 @@ export async function runCli(argv, injectedDeps = {}) {
     fetchHealth: defaultFetchHealth,
     readFile: defaultReadFile,
     readFileBuffer: defaultReadFileBuffer,
+    // the declared options' release-default-ON names (their own files; 2026-12-10)
+    readDeclaredReleaseDefaultOn: defaultReadDeclaredReleaseDefaultOn,
     appendLogLine: defaultAppendLogLine,
     // Only a direct CLI run writes the committed snapshot; tests and library callers inject their own.
     writeStateFile: null,
     // Likewise only a direct CLI run opens the records PR (git worktree, push, gh pr create).
     openRecordsPr: null,
     readAuthorityDocs: defaultReadAuthorityDocs,
+    // Only a direct CLI run lays out a tree and runs the snapshot readers (check 13); a caller that injects none is
+    // refused on shadow, on_shadow and on, never passed.
+    runSnapshotReaders: null,
     now: () => new Date(),
     stdout: (msg) => console.log(msg),
     stderr: (msg) => console.error(msg),
@@ -854,13 +1284,14 @@ export async function runCli(argv, injectedDeps = {}) {
   }
   if (command === 'status') return handleStatus(flags, deps);
   if (command === 'preflight') return handlePreflight(positionals, flags, deps);
+  if (command === 'ready') return handleReady(positionals, flags, deps);
   if (command === 'set') return handleSet(positionals, flags, deps);
   if (command === 'verify-pickup') return handleVerifyPickup(positionals, flags, deps);
   if (command === 'snapshot') return handleSnapshot(flags, deps);
   if (command === 'records') return handleRecords(flags, deps);
 
   throw new Error(
-    `Unknown subcommand "${command}". Expected: status, preflight, set, verify-pickup, snapshot, records`
+    `Unknown subcommand "${command}". Expected: status, preflight, ready, set, verify-pickup, snapshot, records`
   );
 }
 
@@ -871,6 +1302,7 @@ if (isDirectRun) {
   runCli(process.argv.slice(2), {
     writeStateFile: defaultWriteStateFile,
     openRecordsPr: defaultOpenRecordsPr,
+    runSnapshotReaders: defaultRunSnapshotReaders,
   })
     .then(({ exitCode }) => {
       process.exit(exitCode);

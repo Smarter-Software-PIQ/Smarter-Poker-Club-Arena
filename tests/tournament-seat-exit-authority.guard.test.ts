@@ -651,13 +651,16 @@ describe('tournament seat exits have one hard authority', () => {
   it('makes the manager call one retry-safe RPC instead of split writes', () => {
     const wrapper = sliceMethod(manager, 'protected executePlayerMoves(');
     const owned = sliceMethod(manager, 'private async executePlayerMovesOwned(');
+    // Since 2026-12-22 the request announces the arrival, then sends it once.
     const boundary = sliceMethod(manager, 'private requestTournamentSeatMoveAtBoundary(');
+    const send = sliceMethod(manager, 'private sendTournamentSeatMoveAtBoundary(');
 
     expect(wrapper).toContain('runWithTournamentSeatMoveAuthority');
-    expect(wrapper).toContain('this.executePlayerMovesOwned(moves)');
+    expect(wrapper).toContain('this.executePlayerMovesOwned(moves, doorBoard)');
     expect(owned).toContain('this.requestTournamentSeatMoveAtBoundary(input, boundary)');
-    expect(boundary).toContain('moveTournamentPlayerAtomically');
-    for (const method of [wrapper, owned, boundary]) {
+    expect(boundary.match(/this\.sendTournamentSeatMoveAtBoundary\(/g)).toHaveLength(1);
+    expect(send).toContain('moveTournamentPlayerAtomically');
+    for (const method of [wrapper, owned, boundary, send]) {
       expect(method).not.toMatch(/\.from\(['"](?:table_seats|tournament_players|tables)['"]\)/);
     }
     expect(moveRpc).toContain("rpc('fn_move_tournament_player'");

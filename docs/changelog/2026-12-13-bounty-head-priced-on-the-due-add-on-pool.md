@@ -1,0 +1,5 @@
+# The bounty head is priced on the pool the seated field is due (holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool, default OFF)
+
+2026-12-13, lane lead-20 worker bounty3 (lane folder plo-lead16-01BNteGa/bounty3).
+
+The successor of `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, not merged; its committed-pool function is brought in unchanged). The tournament context gains two counted figures, `dueAddOnPricingPoolCents` and `dueAddOnChips`: the committed pool plus the add-ons the seated entries are due at the measured rate of the event class, and their chips (a derived pricing figure, never paid). The new option prices a covered player's head on them, a Midway free-buy rebuy taking no fee, and reads a re-jam in that pot from the measured re-jam range. Off: identical. Registered by migration 20261214040406 (no switch row). Not graded yet: bars hashed 2026-12-13, grade on hands from 2026-12-14. Authority: docs/horse-option-authority.d/holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool.md.

@@ -18,6 +18,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import DiamondCrashPage from '../../src/pages/DiamondCrashPage';
 import { useLiveBonusGuard } from '../../src/hooks/useLiveBonusGuard';
+import { selfHealDoor } from '../../src/hooks/useSelfHeal';
+/** The page's one automatic refresh, watched instead of taken. */
+const reloads = vi.fn();
+beforeEach(() => {
+  reloads.mockClear();
+  selfHealDoor.reload = reloads;
+});
 import { BONUS_NOT_TAKEN, BONUS_SAVED } from '../../src/services/DiamondBonusService';
 
 const backend = vi.hoisted(() => ({
@@ -263,7 +270,7 @@ describe('an error the database answered is an answer', () => {
 });
 
 describe('an answer this browser cannot verify', () => {
-  it('stops after three, keeps the saved wager, lets the player go and reads the game again', async () => {
+  it('stops sending after three, keeps the saved wager, refreshes itself once, lets the player go and keeps reading', async () => {
     const wager = saveWager();
     startAnswer = () => ({ data: { ok: true, game: 'crash' }, error: null });
     render(<DiamondCrashPage />);
@@ -278,11 +285,13 @@ describe('an answer this browser cannot verify', () => {
     await elapse(120_000);
     expect(starts()).toHaveLength(3);
     expect(JSON.parse(sessionStorage.getItem(SAVED_KEY)!)).toEqual(wager);
+    // The page refreshes itself, once, to mend it (owner ruling 2026-12-22).
+    expect(reloads).toHaveBeenCalledTimes(1);
     expect(guardHolds()).toBe(false);
     expect(backend.getState.mock.calls.length).toBeGreaterThan(reads);
-    expect(backend.toast.info).toHaveBeenCalledWith(BONUS_SAVED);
-    expect(readout()).toHaveTextContent(BONUS_SAVED);
-    expect(screen.getByRole('button', { name: 'Round Saved' })).toBeDisabled();
+    expect(backend.toast.info).not.toHaveBeenCalledWith(BONUS_SAVED);
+    expect(readout()).toHaveTextContent('Resuming Your Game');
+    expect(screen.getByRole('button', { name: 'Resuming' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Settling' })).toBeNull();
     noCheckControl();
   });
@@ -295,8 +304,9 @@ describe('nothing is replayed behind the load-error screen (review finding 4)', 
     render(<DiamondCrashPage />);
     await elapse(0);
     expect(screen.getByText('Reconnecting To Crash')).toBeInTheDocument();
-    // The guard is off here, so nothing may be in flight behind this screen.
-    expect(guardHolds()).toBe(false);
+    // A saved wager is money in flight, so the page holds while it reconnects
+    // (owner ruling 2026-12-22); nothing is replayed behind this screen.
+    expect(guardHolds()).toBe(true);
     expect(starts()).toHaveLength(0);
     await elapse(999);
     expect(starts()).toHaveLength(0);
@@ -320,7 +330,8 @@ describe('nothing is replayed behind the load-error screen (review finding 4)', 
     for (const wait of [0, 1000, 2000, 4000, 8000, 8000]) await elapse(wait);
     expect(backend.getState.mock.calls.length).toBeGreaterThan(4);
     expect(starts()).toHaveLength(0);
-    expect(guardHolds()).toBe(false);
+    // Five failed loads in a row: the page refreshes itself, once.
+    expect(reloads).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(SAVED_KEY)).not.toBeNull();
   });
 });

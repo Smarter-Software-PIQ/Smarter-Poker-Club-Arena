@@ -12,11 +12,11 @@
     "tests/cash-link-union-index-keeps-original-proof.law.test.ts": "35ec76b09d23ac523ed70c33f1f5dfb649c4b3be447c9db1f1cb9715a27f1f67",
     "docs/laws.d/cash-link-union-index-keeps-original-proof.md": "e1034936d88a46c9d0e59a786f238183b933d25d1d8fb59d905f4d99d2e41dbb",
     "docs/changelog/2026-10-28-cash-link-union-proof-index.md": "d85de7845b24f6dbecaa56a934001822336a5e2dc52cbd690f7fc1c2d008c6cf",
-    ".github/workflows/unpaid-lightning-funding-contracts.yml": "5a2a703ad7d198e1154ee7e5adcab6ea2b774981957c0027344b4c0a8f6f1e7d",
+    ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
-    "scripts/ci/contract-index-recovery.test.mjs": "d349c59e55f35a9f1f39b269664994f33df64fca4170ec209a5ae7d5b3c25fe6",
-    "scripts/ci/apply-recorded-migration.mjs": "942fdb90bc5e1002a136b8c1f2f4fb940732306d6921dc5b571f8bf3e66e93b5",
-    ".github/workflows/apply-merged-migration.yml": "0415f45797830cf4f58f4b96e6ce690422e43cc7107a826e1c3328c6106808be",
+    "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
+    "scripts/ci/apply-recorded-migration.mjs": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
+    ".github/workflows/apply-merged-migration.yml": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -73,7 +73,7 @@
     "paths": {
       ".github/workflows/unpaid-lightning-funding-contracts.yml": {
         "before": "89f809d53556d53b8a7e25c9dd92a4ae4e5fb8731cef11e0e89b463cefbe9d62",
-        "after": "5a2a703ad7d198e1154ee7e5adcab6ea2b774981957c0027344b4c0a8f6f1e7d"
+        "after": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9"
       }
     },
     "review": "Reviewed exact diff: the only change in each pinned workflow is the inline 'Install PostgreSQL 17 from the signed PGDG source only' block (signed Ubuntu + PGDG sources in a private sourceparts directory, the checkout key .github/pgdg/apt.postgresql.org.asc at the Signed-By path, create_main_cluster=false, then apt-get install) replaced by the one shared installer .github/actions/install-postgres-17 (action step or its install.sh) that runs the same commands with the same packages, plus apt Acquire::Retries, APT::Update::Error-Mode=any and a bounded whole-command retry. ci-accounting-inputs.json changed only by its projection of that accounting_postgres step; chained bindings changed only by their own restamp. Triggers, jobs, other steps, commands and qualification inputs are otherwise byte-identical. No financial, native or production qualification is restamped or claimed.",
@@ -228,5 +228,130 @@
       }
     },
     "review": "Reviewed exact diff. Additions only: one import of releaseFreezeAdmission from scripts/ci/release-freeze-admission.mjs and, directly after the unchanged :50-:03 break-window refusal, a block that runs only when RELEASE_FREEZE_ENFORCED is 'true' (set only by apply-merged-migration.yml). Inside the nightly release schema freeze (23:45-04:15 America/Chicago) it refuses via the existing refused() before any connection, unless --dry-run, the maintenance-window route, or --release-freeze-override with at least 20 characters naming an outage. Nothing removed or reordered; with the flag unset (every throwaway-database proof and native fixture) the old path is taken byte for byte. Law: tests/a-hand-install-respects-the-release-freeze.law.test.ts. No financial, native-fixture or production qualification is restamped or claimed. Reviewed exact diff. Three additions only: a workflow_dispatch input release_freeze_override (string, default ''); in the 'Apply the migration' step env, RELEASE_FREEZE_OVERRIDE from that input and RELEASE_FREEZE_ENFORCED, which is 'false' only for a repository_dispatch whose actor or triggering actor is a [bot] (the merge dispatcher's proven job-token send) and 'true' otherwise; and one line on each of the existing install-older-merged-first.mjs and apply-recorded-migration.mjs calls forwarding --release-freeze-override only when the input is set. No queue, environment, permission, token or selection change. Law: tests/a-hand-install-respects-the-release-freeze.law.test.ts."
+  },
+  "theApplyRunReportsItsOwnRefusal20261127": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "0415f45797830cf4f58f4b96e6ce690422e43cc7107a826e1c3328c6106808be",
+    "after": "926a8113e16e2a6f0cb05f2f704e3387205db7a7f0d181379d7f847984f937b4",
+    "review": "Reviewed exact diff. Additions only: a header comment paragraph and one new job, report-refusal, appended after the apply job. The apply job (its condition, environment, timeout, every step, the queue, the older-first install, the apply command and its recovery arguments), the triggers, inputs, concurrency group and workflow permissions are byte-identical. The new job needs apply and runs only when the apply job concluded failure on the default branch and the run is not a dry run; it has no environment and no secret, holds contents and actions read plus issues and pull-requests write for itself alone, checks out the default branch without stored credentials and runs scripts/ci/migration-apply-refusal-alert.mjs on its own run id with the job token. It sends no SQL, dispatches nothing and retries nothing, so the installer path this fixture qualifies is unchanged. No financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-11-27: apply run 46054847104 refused 20261127172908 and nothing was posted, because the alert listened for a workflow_run event GitHub does not raise for a run the job token started. tests/the-apply-run-reports-its-own-refusal.law.test.ts."
+  },
+  "aTimedOutInstallIsReported20261127": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "926a8113e16e2a6f0cb05f2f704e3387205db7a7f0d181379d7f847984f937b4",
+    "after": "a97840da371d27597412f8e021d9ca201535813e5ecb9016345b40e195565920",
+    "review": "Reviewed exact diff. Two changes only: four header comment lines, and the report-refusal job's if now admits needs.apply.result == 'cancelled' beside 'failure' in one parenthesized group, so a timed-out apply job (GitHub concludes a job that reaches timeout-minutes as cancelled) reaches scripts/ci/migration-apply-refusal-alert.mjs, which reports it as TIMED OUT / UNKNOWN only when the job's log shows the applier was reached and skips a cancel that sent nothing. The always(), default-branch and dry-run gates, the report job's permissions, steps and absent environment, and the apply job (its condition, environment, timeout, every step, the queue, the older-first install, the apply command and its recovery arguments), the triggers, inputs, concurrency group and workflow permissions are byte-identical. It sends no SQL, dispatches nothing and retries nothing, so the installer path this fixture qualifies is unchanged. No financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-11-27: a timed-out apply, the UNKNOWN outcome, concluded cancelled and was never reported. tests/the-apply-run-reports-its-own-refusal.law.test.ts."
+  },
+  "preDdlTransientLockBackoff20261128": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "942fdb90bc5e1002a136b8c1f2f4fb940732306d6921dc5b571f8bf3e66e93b5",
+    "after": "0b0300df63add91b99c6944959704a7e7c8184e330ce991456f79c5d33c1fe2d",
+    "review": "Reviewed exact 8-line diff. Additions only: one import of waitForPreDdlLocks from scripts/ci/migration-pre-lock-wait.mjs and one call `if (!DRY_RUN) { await waitForPreDdlLocks(client, transactionBody); }` placed strictly before SET transaction_timeout and before the single client.query(transactionSQL) send. Performs a read-only SELECT on pg_locks + pg_stat_activity for conflicting active locks on target tables (bounded to max 3 checks x 5s = 15s total, zero delay when uncontended or when migration has no table-locking DDL). Never retries after BEGIN; concurrent preamble, recovery, settlement, accounting, thaw, window, atomic history, transaction budget and refusal/unknown semantics are byte-identical. Unit and live-PG regression: tests/unit/applyMigrationPreLockWait.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "backupExportWaitedOutInFull20261130": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "a97840da371d27597412f8e021d9ca201535813e5ecb9016345b40e195565920",
+    "after": "24e3173fa0b7e146ab7e0aabacacec5faa9a93f0bfb093ef1084ac13e2cd068f",
+    "review": "Reviewed exact diff. Inside the existing bounded queue loop of the 'Apply the migration' step only: a second deadline, export_deadline = start + 1500 s, applies while the only thing ahead is a Backup export (ahead == 0); a queue of earlier applier runs keeps its 900 s deadline. The export refusal message now says 1500s. Triggers, inputs, concurrency, permissions, timeout (35 min), the apply command and its recovery arguments are unchanged. Reason: run 46351540847's export ran 15 minutes from its due decision and the shared 900 s refused 20261130015136 eight seconds before it ended (incident e2b56247). Law: tests/a-migration-install-waits-out-a-backup-export.law.test.ts. No financial, native or production qualification is restamped or claimed."
+  },
+  "drainNewerAfterHeadOfQueueFix20261202": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "24e3173fa0b7e146ab7e0aabacacec5faa9a93f0bfb093ef1084ac13e2cd068f",
+    "after": "0f560a7464ea0620ea766465557fe853cf09c5225c57afa0dba45b1c25c15b72",
+    "review": "Reviewed exact diff. Additions only in the 'Apply the migration' step after apply-recorded-migration.mjs exits 0: when not a dry run and recovery_args is empty (ordinary installs only), invoke scripts/ci/install-older-merged-first.mjs --drain-newer with the same TLS certificate and optional release-freeze-override arguments, appending to the same apply log and propagating any non-zero exit code. The drain helper never runs inside the 23:45-04:15 America/Chicago nightly freeze without an explicit override; inside a three-hourly deferral window it drains only pre-deferral stranded ordinary migrations (version < deferralStartVersion). Triggers, inputs, concurrency, permissions, environment, timeout, queue loop, older-first pre-step, apply-recorded-migration.mjs command, recovery arguments and report-refusal job are byte-identical. apply-recorded-migration.mjs is unchanged. Reason: incidents 13ba4d28 (CutoverReadinessAtRisk) and c1b92486 (EngineCutoverMissed) on 2026-12-02, where PR #12528 fixed head-of-queue 20261202003500..20261202003520 before freeze without draining stranded 20261202013927 behind them. Law: tests/an-older-merged-migration-installs-first.law.test.ts. No financial, native or production qualification is restamped or claimed."
+  },
+  "autovacuumPreLockAndBounded55P03Recovery20261205": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "0b0300df63add91b99c6944959704a7e7c8184e330ce991456f79c5d33c1fe2d",
+    "after": "bc640a1735f6833dc735edd26e5664f2aec8787fd883263b4aee2f45325a3b51",
+    "review": "Reviewed exact diff. Imports executeWithLockTimeoutRetry alongside waitForPreDdlLocks from scripts/ci/migration-pre-lock-wait.mjs and wraps only ordinary single-transaction migrations (ordinaryTransaction && file !== WHEEL_WALLET_CUTOVER) so that a cleanly rolled-back SQLSTATE 55P03 (lock_timeout, zero committed work) runs ROLLBACK, re-checks break-window / release-freeze / fn_ca_break_window_refuses_migrations admission, sleeps bounded backoff (10s, 20s; max 2 retries), re-runs waitForPreDdlLocks, and retries inside the same invocation. Non-55P03 errors (57014, 55000, 42501, 42601, 25P04, 08*), committed work, aborted/frozen runs, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, and transaction_timeout bounds are unchanged. Reason: run 47147540928 hit 55P03 after a 57s autovacuum ShareUpdateExclusiveLock on chip_ledger outlasted the 15s pre-lock cap. Unit tests: tests/unit/applyMigrationPreLockWait.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "eventDrivenMigrationBackupWakeup20261205": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "0f560a7464ea0620ea766465557fe853cf09c5225c57afa0dba45b1c25c15b72",
+    "after": "fd512c38e087e201b4787c6ca53ed82003b88b6d31d27349670b1174f8b69ec9",
+    "review": "Reviewed exact diff (Wave J PR D). Additions only: (1) expose outputs.applied_count on jobs.apply by counting '[apply] APPLIED' lines in /tmp/apply.log after code=$code is recorded and before exit $code, leaving the queue loop, older-first pre-step, apply-recorded-migration.mjs invocation, --drain-newer post-step, recovery arguments, permissions, environment, timeout and report-refusal job byte-identical; (2) append two non-blocking (continue-on-error: true) post-apply jobs: prepare-backup-wakeup (no environment, no secrets, contents/actions/statuses read, sparse-checkout including scripts/release/gh-retry.sh) which runs only when apply succeeded on main with applied_count != 0 and records a verified backup-after-migration dispatch-intent artifact when main has an uncertified server/control commit ahead of live servingSha and zero active backup-engine.yml runs targeting main; and wakeup-backup-as-estate-app (environment: github-app-main, permissions: actions write, guarded by Prove a job-token dispatch first) which dispatches backup-engine.yml via the Estate App token with job-token fallback and warning. apply-recorded-migration.mjs is untouched. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "Wave J PR D: prevent Backup from sitting idle for 2-3 hours after a merged migration finishes installing cleanly on main. Law: tests/wave-j-release-control-self-healing.law.test.ts."
+  },
+  "prepareBackupWakeupPersistCredentials20261206": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "fd512c38e087e201b4787c6ca53ed82003b88b6d31d27349670b1174f8b69ec9",
+    "after": "eff9936a3e05750f51caaacd0cbbe30ef597d570aedfc3139ffacc773cfcc0fe",
+    "review": "Reviewed exact 1-line diff (Wave L release-custody). In the read-only non-secret post-apply job prepare-backup-wakeup (no environment, no secrets, contents/actions/statuses read), change actions/checkout@v4 persist-credentials from false to true so git fetch --no-tags -q origin main and blob:none lazy reads authenticate on this private repository. The apply job (its queue, older-first pre-step, apply-recorded-migration.mjs invocation, --drain-newer post-step, recovery arguments, permissions, environment, timeout), report-refusal job, wakeup-backup-as-estate-app job, and apply-recorded-migration.mjs are byte-identical. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "Wave L: persist-credentials: false combined with filter: blob:none broke git fetch in prepare-backup-wakeup on private repository Smarter-Software-PIQ/Smarter-Poker-Club-Arena. Law: tests/wave-j-release-control-self-healing.law.test.ts."
+  },
+  "refreshDefaultBranchAndIgnoreGhostQueuedBackupRuns20261207": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "eff9936a3e05750f51caaacd0cbbe30ef597d570aedfc3139ffacc773cfcc0fe",
+    "after": "c89bcf00fd5d669170e7545dca78a23e501470c8bbc4a5b84c119c88b89ac942",
+    "review": "Reviewed exact diff (incident 87465f61). Two bounded additions only: (1) inside jobs.apply strictly after the queue loop clears and strictly before install-older-merged-first.mjs, when running on the default branch, refresh the checkout to current origin/<default_branch> (3 bounded attempts, failing closed with [apply] REFUSED if unreadable) so migrations merged during the queue wait are installed in version order, fixes in place send their latest bytes, and reverted files are refused; (2) inside the read-only non-secret prepare-backup-wakeup job, apply the same fail-closed orphan filter already used in the applier queue loop (ignore backup-engine.yml runs queued > 600s whose jobs.total_count is literally 0; unreadable job counts stay active). Triggers, inputs, concurrency, permissions, environment, timeout, apply-recorded-migration.mjs invocation, recovery arguments, report-refusal job, wakeup-backup-as-estate-app job and apply-recorded-migration.mjs are byte-identical. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "Incident 87465f61 (2026-12-07): run 47899465909 waited in the queue while 20261207164125 and 20261207180824 merged during a GitHub Actions startup_failure/ghost-queue blip and missed both on its stale checkout, while ghost-queued backup-engine.yml runs 47899596928 and 47899635596 permanently suppressed prepare-backup-wakeup. Laws: tests/an-older-merged-migration-installs-first.law.test.ts and tests/wave-j-release-control-self-healing.law.test.ts."
+  },
+  "queueTimeoutAlreadyAppliedCheck20261211": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "c89bcf00fd5d669170e7545dca78a23e501470c8bbc4a5b84c119c88b89ac942",
+    "after": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "review": "Reviewed exact diff (PR C release-control hardening). Addition only inside jobs.apply's 900s queue-timeout refusal branch (ahead != 0): when no recovery, bounded-pages, or serial-journal flags are set, execute a bounded read-only SELECT on supabase_migrations.schema_migrations over DATABASE_URL with the pinned Supabase CA certificate. If the target version is already recorded (drained by an earlier run's --drain-newer), emit [apply] ALREADY-APPLIED (drained by earlier run), code=0, applied_count=0, and exit 0 so report-refusal does not post a false alert on Issue #11599. Unrecorded versions, unreadable DB checks, and all recovery/bounded-pages dispatches fail closed with [apply] REFUSED and code=1. Triggers, inputs, concurrency, permissions, environment, timeout, apply-recorded-migration.mjs invocation, recovery arguments, report-refusal job, prepare-backup-wakeup, wakeup-backup-as-estate-app, and apply-recorded-migration.mjs are byte-identical. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "Run #48911685588 timed out at 900s waiting behind an earlier applier run whose --drain-newer had already installed the target migration, causing a false Migration apply refusal alert on Issue #11599. Law: tests/cutover-release-control-hardening-batch.law.test.ts."
+  },
+  "postCommitLiveProofVerification20261212": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "bc640a1735f6833dc735edd26e5664f2aec8787fd883263b4aee2f45325a3b51",
+    "after": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "review": "Reviewed exact 10-line diff. Additions only: one import of runPostCommitLiveProofs from scripts/ci/migration-live-proof-runner.mjs (which reuses check-migrations-are-live.mjs's inlineDeclaredProofs and proofIsRunnable) and a post-COMMIT call placed strictly after atomic history readback and '[apply] APPLIED'. When a migration declares one or more '-- @live-proof:' expressions, each runs inside its own BEGIN READ ONLY ... ROLLBACK transaction on the same connection, logging '[live-proof] PASS' or failing loudly with exit 1 on false/null/error/unrunnable proofs. Zero-proof migrations, --dry-run, ALREADY-APPLIED, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, lock backoff, and transaction_timeout bounds are byte-identical. Unit & end-to-end tests: tests/unit/applyMigrationLiveProof.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "Audits #346 & #348 P3: check-migrations-are-live.mjs skips @live-proof: expressions when schema_migrations matches by name, so broken @live-proof: assertions went unexecuted on ordinary applies."
+  },
+  "atomicCommitIgnoresTrailingComments20261214": {
+    "paths": {
+      "scripts/ci/apply-recorded-migration.mjs": {
+        "before": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+        "after": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee"
+      },
+      "scripts/ci/contract-index-recovery.test.mjs": {
+        "before": "d349c59e55f35a9f1f39b269664994f33df64fca4170ec209a5ae7d5b3c25fe6",
+        "after": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea"
+      }
+    },
+    "review": "Reviewed exact diff. Only the single atomicSQL COMMIT-binding regex in apply-recorded-migration.mjs changes so it anchors to the final uncommented COMMIT; on its own line and ignores trailing blank lines or `-- ...` comment lines (such as rollback notes ending in `-- COMMIT;`). Previously the regex matched `-- COMMIT;` inside a trailing comment, placing the atomic schema_migrations insert inside the comment so production refused the migration with claim unrecorded (#13398/#13402, 2026-12-14). contract-index-recovery.test.mjs adds one regression test exercising standard, trailing-comment, inline-comment, and comment-only COMMIT cases (25/25 pass). All concurrent preamble, recovery, admission, budget, and live-proof logic is byte-identical. No financial, native-fixture, or production qualification is restamped or claimed."
+  },
+  "aFailedConcurrentBuildLeavesNoStub20261216": {
+    "paths": {
+      "scripts/ci/apply-recorded-migration.mjs": {
+        "before": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
+        "after": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea"
+      }
+    },
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (readIndexState, removeOwnInvalidIndex from ./failed-concurrent-index-cleanup.mjs) and, inside the CREATE INDEX CONCURRENTLY preamble loop only, (1) a catalog read of the index name immediately before the build is sent and (2) in the existing failed-build catch, before the session is closed, one call that removes the INVALID index that same failed build left when it was absent before the build, is on the named table and is not unique, identity or constraint-backed (one DROP INDEX CONCURRENTLY IF EXISTS, 5 s lock and 60 s statement budgets, catalog re-read, no retry). The run still exits REFUSED and the migration transaction is still not sent. The cash HASH recovery and serial journal routes are excluded by the same condition on both lines and keep their own exact recovery. Admission, budgets, the recovery pair, the transaction, the ledger insert and live-proof logic are byte-identical. Cause: 20261216163000 left INVALID oid 464391856 on cash_cluster_events after a 600 s cancelled build, blocking three merged migrations for three hours (incident 08f6538b, 2026-12-16). Proven against PostgreSQL 17 by scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "aFinishedInstallIsNotAhead20261217": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "2483cd7a12471c174facb1e11907a03df3abd79cbc11c5885067f5407aa5b2a6",
+    "after": "5fda9e74aec733e48f9a358ca048b13563a073209aa2b84a1cd99a9eb571969a",
+    "review": "Reviewed exact diff. One change only, inside the existing bounded queue loop of the 'Apply the migration' step: earlier runs are read oldest first, and an earlier run whose own 'Apply ' job is completed is no longer counted as ahead, because only its Backup wakeup or refusal report job is left and neither sends SQL. Once one earlier run is really ahead, later ones only add to the printed count. An unreadable job list, a missing apply job or any status but completed keeps the run ahead, and the ghost-queued rule is unchanged. Installs still run one at a time in dispatch order. Triggers, inputs, concurrency, permissions, environment, timeout, deadlines, the Backup export hold, the checkout refresh, older-first pre-step, apply-recorded-migration.mjs invocation, drain, recovery arguments and every other job are byte-identical. No SQL, installer behavior, financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: run 50170034194 finished its SQL at 16:18:47 CST and stayed queued on its wakeup job for want of a runner; run 50170165158 was refused behind it after 900s with nothing sent, and 33 files stood behind jobs that install nothing. Law: tests/a-finished-install-is-not-ahead.law.test.ts."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstallWorkflow20261217": {
+    "path": ".github/workflows/apply-merged-migration.yml",
+    "before": "5fda9e74aec733e48f9a358ca048b13563a073209aa2b84a1cd99a9eb571969a",
+    "after": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
+    "review": "Reviewed exact diff. One change only, inside the queue step's existing ALREADY-APPLIED check that runs before a queue-timeout refusal: the read now returns version and name (no LIMIT), and a row counts only when it carries this file's version or its version is not the version of another committed file in supabase/migrations (an unreadable directory leaves only own-version rows). Triggers, inputs, concurrency, permissions, environment, timeout, deadlines, the Backup export hold, the queue loop, older-first pre-step, applier invocation, drain, recovery arguments and every other job are byte-identical. No financial, native or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstall20261217": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "after": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (committedVersions, rowsForFile from ./recorded-as-this-file.mjs) and one changed line: the history read keeps its query (version, name, or the 55-character name) but `already` is now the rows that record THIS file, so a row whose version is the version of another committed migration file no longer answers ALREADY-APPLIED for it. Rows under this file's own version, and name rows under a version no committed file carries (the apply-time stamp the name fallback exists for), count exactly as before. Admission, budgets, recovery, the transaction, the ledger insert and live-proof logic are byte-identical. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
+  },
+  "nonEngineMigrationsSkipEngineCutoverWait20261222": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "after": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
+    "review": "Reviewed exact 9-line diff. apply-recorded-migration.mjs imports isNonEngineMigration from ./non-engine-migration.mjs and passes nonEngine: isNonEngineMigration(sql) into both releaseFreezeAdmission() calls so verified non-engine migrations (Home Games, Referrals, Promo Notices, Daily Digest, Hub UI, Wave B-2, O33) install without waiting for 3-hourly engine cutover holds or the 23:45-04:15 nightly release schema freeze. Engine-affecting migrations, :50-:03 break-window refusal, budgets, recovery, transaction, ledger insert and live-proof logic are byte-identical. Law: tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "Owner direction 2026-12-22: only upgrades and fixes that directly affect the poker engine wait for engine cutovers; non-engine items push, merge, install and publish in order as ready."
   }
 }

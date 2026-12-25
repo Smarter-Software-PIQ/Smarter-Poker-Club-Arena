@@ -1,0 +1,3 @@
+# tests/phase2-db-rls-rpc-and-index-hygiene.law.test.ts
+
+`20261219005924` builds 8 concurrent FK, view-subquery (`idx_union_admins_user_id` for `tournament_players_public`), and wake-retention indexes, upgrades all 29 active bare-`auth.uid()` RLS policies to `(SELECT auth.uid())` InitPlan evaluation without touching hot exclusive-lock tables or the sealed Stage-B pre-request hook, optimizes `fn_ca_prune_tournament_manager_wakes` to prune in `(consumed_at, id)` index order across bounded multi-pass batches, and `20261219005925` drops 8 verified redundant/superseded non-constraint indexes (~302.5 MB) safely in the `daily-maintenance` window.

@@ -11,9 +11,9 @@ node scripts/ops/horse-hand-audit-omaha.mjs --since ... --until ... --split-at 2
 node scripts/ops/horse-hand-audit-omaha.mjs --save-json rows.json   # then --from-json rows.json to re-grade offline
 ```
 
-Flags: `--since/--until` (default the last 24 h, at most 8 days), `--games plo4,plo5`, `--people-only` (default) or `--all`,
+Flags: `--since/--until` (default the last 24 h, at most 8 days), `--games plo4,plo5` (default) or any of `plo4,plo5,plo6`, `--people-only` (default) or `--all`,
 `--split-at <ISO>`, `--min-hands <n>` (default 30), `--json`, `--csv <dir>` (decisions.csv, hands.csv, nodes.csv),
-`--from-json <file>`, `--save-json <file>`, `--tables <file>`, `--sql`, `--supabase-workdir <dir>`.
+`--from-json <file>`, `--save-json <file>`, `--tables <file>`, `--tables-plo6 <file>`, `--sql`, `--supabase-workdir <dir>`.
 
 Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is worse after `--split-at` than before
 (at least 5 cases after, more than 5 bb/100 person-hands and 50% above the earlier window); **2** fewer hands than
@@ -31,6 +31,11 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
   `hole_cards` is read anywhere else in the SQL or if a mucked player's cards are used.
 - Consequence: a decision is graded exactly only when that Horse's cards were shown. Every fold, every uncontested bet and
   every mucked hand is graded at range level. No single fold can ever be called a mistake.
+- **Opt-in `--horse-own-cards` (2026-12-01)**: a Horse decision whose cards were not shown (preflop folds included) is
+  graded exactly with that Horse's OWN dealt cards (the private Horse dealt-cards table of migration 20261120014240, read
+  through `scripts/ops/horse-audit-own-cards.mjs`: Horses only, `profiles.is_horse` re-joined, read-only route). The cards
+  are the hero's cards in its own decision only; they never become shown cards, so no other seat is priced or given
+  hindsight with them. Rows carry `cards_from` = `own` or `shown`. Law: `tests/horse-audit-own-cards-are-horses-only.law.test.ts`.
 - Money per hand is recomputed from the action log (bet/raise/all-in are raise-to levels, calls and posts are increments,
   returns subtracted, antes dead, uncalled bets inferred and settled by pot_size). Never from `ca_hand_player_stat`.
 
@@ -85,3 +90,34 @@ the person's preflop line, stake, day (America/Chicago), engine build and switch
 
 Most Horse decisions are never shown; tier A is showdown-biased; preflop ranges are heuristic widths; the tables are refit
 by `scripts/ops/omaha-facing-bet-range-fit.mjs` when it lands and the bundled copy should then follow it.
+
+## PLO6 (six cards), since 2026-12-24
+
+Until 2026-12-24 the audit took four or five hole cards only, so PLO6 hands were read by eye and never priced
+(newaudit-plo, 2026-12-23: 307 hands of new players unpriced). `--games plo6` grades them. The default run is unchanged
+(PLO4/PLO5, the base tables alone); PLO6 is graded only when it is named.
+
+- **Evaluation.** The audit's evaluator already walks every two-card hand of a holding; six cards are 15 of them. Its
+  ORDER of any two six-card hands is the engine's (`HorseEval.scoreOmahaHiPartial`), ties included, on 1,500 seeded flop,
+  turn and river boards, so every sampled equity is an equity of the engine's own six-card evaluation.
+- **Class codes.** Nut class (`omahaNutClassNow`), bigger full houses above (`omahaBoatsAbove`), the combo draw
+  (`omahaComboDrawForRaise`) and the draw of the out-of-position raise rule (`omahaDrawRaiseBar`) agree with the engine on
+  400 seeded six-card holdings each. The engine's draw-raise rule is a PLO4/PLO5 rule that reaches PLO6 only inside the
+  PLO6 scope (`omahaStrategyInPlo6`, off): outside it the engine answers null for six cards. The audit still NAMES the
+  owner-rule breach in a PLO6 hand; read such a row as "the PLO4/PLO5 rule would have stopped this raise", not as a rule
+  the live PLO6 engine broke.
+- **Exact enumeration on the river.** Against one opponent on a river board the sampled equity and the pool strength sit
+  within four standard errors of the exact figure over all C(41,6) = 4,496,388 opponent holdings on 24 seeded rivers; the
+  exact figure is the engine's six-card counter (`HorseOmahaFacingBetEv.countHoldingsWithout` inside
+  `withSixCardCount`), itself checked against a plain walk over every holding.
+- **Tables.** `scripts/ops/horse-hand-audit-omaha-lib/range-tables-plo6.json`: bettor and caller strength by street,
+  line, size and field, fitted by `omaha-facing-bet-range-fit.mjs fit --games plo6` (the same code and the same scale
+  as the PLO4/PLO5 tables; strength = share of SIX-card holdings that beat the hand) on every PLO6 cash hand kept from
+  2026-11-05 to 2026-12-15 06:00Z (16,930 hands read, 13,368 used, shown cards only). It is merged into the base tables
+  only for a run that names plo6, and the merge refuses a cell of another game or another strength scale. The engine
+  never reads this file. Cells are thinner than the PLO4/PLO5 ones (a few hundred shown hands in the main cells, none
+  for bets over 1.1 pot, which read their parent): a PLO6 price is coarser than a PLO4/PLO5 one.
+- **Limits.** The realisation shares, the preflop widths and the mistake labels are the PLO4/PLO5 ones, unfitted for six
+  cards. PLO6 equities run closer together than PLO4's, so a flop or turn verdict that rests on an assumed realisation
+  share is weaker in PLO6. Treat river verdicts and known-card controls as the evidence and everything else as a lead.
+  Tests: `tests/unit/horseHandAuditOmahaSixCards.test.ts`.

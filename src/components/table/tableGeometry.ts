@@ -107,6 +107,14 @@ export interface Pos {
 export interface Size {
   w: number;
   h: number;
+  /** Physical viewport orientation, independent of the felt's available height.
+   * Canonical desktop stages pass false; older callers retain the aspect fallback. */
+  portraitViewport?: boolean;
+  /** Explicit seated tournament presentation; side pods use the phone's
+   * outboard lanes without changing the top or bottom station. */
+  outboardSideLanes?: boolean;
+  /** The upright desktop oval has horizontal room outside the artwork. */
+  desktopRail?: boolean;
   /** Portrait phones place resting bets directly inside the painted rail. */
   railBets?: boolean;
   /** Zero uses the desktop oval while retaining portrait rail bet placement. */
@@ -115,6 +123,14 @@ export interface Size {
    *  side chair's action tag rides above its crown and a top-cap chair's below
    *  its plate (SeatSlot.css), so a bet walks clear of the tag as well. */
   portraitTags?: boolean;
+  /** True when the opt-in 16:10 Widescreen Landscape Oval is active
+   *  (`.table-page--desktop-landscape`), switching felt/board/pot constants
+   *  to match TablePage.css's horizontal stadium (`left: 8%, top: 11%, w: 84%, h: 77%`). */
+  landscape?: boolean;
+  /** When explicitly provided (e.g. Desktop Preferred Seat rotation), indicates
+   *  whether the bottom-center geometric slot actually holds the Hero so only
+   *  bottom-center Hero receives `HERO_CHIP_LIFT_WIDTH_PCT`. */
+  heroAtBottomCenter?: boolean;
 }
 
 /** Owner October 20: the far rail is 80% of the near rail. This one
@@ -146,11 +162,12 @@ export function portraitBoardWidthOfFeltPct(taper = PORTRAIT_TABLE_TAPER): numbe
 export function boardCardWidthPx(
   scalerW: number,
   viewportW: number,
-  portraitTaper: boolean
+  portraitTaper: boolean,
+  landscape = false
 ): number {
   if (!(scalerW > 0)) return 0;
-  const felt = (scalerW * FELT_WINDOW.width) / 100;
-  const rowPct = portraitTaper ? portraitBoardWidthOfFeltPct() : 95;
+  const felt = landscape ? scalerW * 0.84 : (scalerW * FELT_WINDOW.width) / 100;
+  const rowPct = landscape ? 54 : portraitTaper ? portraitBoardWidthOfFeltPct() : 95;
   const gap = viewportW <= 480 ? 2 : viewportW <= 1024 ? 4 : 6;
   return Math.max(0, Math.round((((felt * rowPct) / 100 - 4 * gap) / 5) * 10) / 10);
 }
@@ -188,14 +205,14 @@ export function tabledCardWidthPx(
   viewportW: number,
   portrait: boolean,
   seats: number,
-  portraitViewport = false
+  portraitViewport = false,
+  landscape = false
 ): number {
   const denseLane =
     seats >= 8 &&
     (viewportW <= 480 || (portraitViewport && viewportW <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX));
-  return viewportW <= 340 || denseLane
-    ? Math.min(boardCardWidthPx(scalerW, viewportW, portrait), Math.max(20, scalerW * 0.078))
-    : boardCardWidthPx(scalerW, viewportW, portrait);
+  const boardW = boardCardWidthPx(scalerW, viewportW, portrait, landscape);
+  return viewportW <= 340 || denseLane ? Math.min(boardW, Math.max(20, scalerW * 0.078)) : boardW;
 }
 export function portraitTableTransform(size: Size): string {
   if (!(size.w > 0 && size.h > 0)) return 'none';
@@ -227,6 +244,20 @@ export const FELT_WINDOW = {
   width: 73.2,
   height: 80.3,
 } as const;
+
+/** Opt-in 16:10 Widescreen Landscape Oval felt window (TablePage.css `.table-page--desktop-landscape .table-surface`). */
+export const LANDSCAPE_FELT_WINDOW = {
+  left: 8,
+  top: 11,
+  width: 84,
+  height: 77,
+} as const;
+
+export const LANDSCAPE_POT_ANCHOR_PCT: Pos = { x: 50, y: 28 };
+
+function feltWindowFor(size?: Size) {
+  return size?.landscape ? LANDSCAPE_FELT_WINDOW : FELT_WINDOW;
+}
 
 /**
  * The scaler's own shape, width over height.
@@ -460,16 +491,62 @@ export function seatPodPx(
   viewportWidthPx: number,
   isHero: boolean,
   canvasWidthPx?: number,
-  ring?: { seats?: number; canvasHeightPx?: number }
+  ring?: {
+    seats?: number;
+    canvasHeightPx?: number;
+    tournament?: boolean;
+    portraitViewport?: boolean;
+    landscape?: boolean;
+  }
 ): Size {
+  const tournamentLandscape = ring?.tournament && ring.landscape;
+  const fullAvatar = tournamentLandscape
+    ? Math.min(
+        86,
+        Math.max(
+          52,
+          Math.min((canvasWidthPx ?? 1040) * 0.084, (ring.canvasHeightPx ?? 650) * 0.132)
+        )
+      )
+    : Math.min(124, Math.max(50, (canvasWidthPx ?? 360) * 0.158));
+  // Tournament plates use the unchanged hero reference at every occupied chair.
+  // The six-seat phone still has its existing equal avatar slots; this only
+  // supplies the matching plate width and readable two-line height.
+  const heroRatio =
+    viewportWidthPx > PHONE_TABLE_MAX_DEVICE_WIDTH_PX &&
+    viewportWidthPx <= 640 &&
+    (ring?.tournament && ring.portraitViewport !== undefined
+      ? ring.portraitViewport
+      : (ring?.canvasHeightPx ?? 0) > (canvasWidthPx ?? 0)) &&
+    ring?.seats === 6
+      ? 1
+      : 4 / 3;
+  const mobile = viewportWidthPx <= 640;
+  const minimumHeight = mobile ? Math.min(48, Math.max(40, (canvasWidthPx ?? 360) * 0.105)) : 54;
+  const nameFont = mobile ? Math.min(14, Math.max(12, (canvasWidthPx ?? 360) * 0.033)) : 14;
+  const stackFont = mobile ? Math.min(16, Math.max(14, (canvasWidthPx ?? 360) * 0.04)) : 16;
+  const padding = mobile ? Math.min(7, Math.max(3, (canvasWidthPx ?? 360) * 0.012)) : 8;
+  // These are the reserved line heights, matching SeatSlot.css after font fitting.
+  const fullPlateHeight = Math.max(minimumHeight, (nameFont + stackFont) * 1.3 + padding * 2 + 3);
+  const fullMinWidth = tournamentLandscape
+    ? Math.min(104, Math.max(72, (ring.canvasHeightPx ?? 650) * 0.155))
+    : Math.min(112, Math.max(66, (canvasWidthPx ?? 360) * 0.235));
+  const tournamentWidth = ring?.tournament
+    ? Math.max(fullMinWidth, fullAvatar * heroRatio * (8 / 7))
+    : undefined;
   /* DENSE RINGS ON A PHONE (Dan 2026-10-22) - mirrors the rule of the same
      name at the foot of SeatSlot.css: a 7-9 max villain pod on a portrait
      phone is sized from the smaller of the felt's width and its height.
      Include the production phone's desktop-reference viewport, matching the
      existing portrait card-lane boundary and the CSS media query. */
+  const densePortrait =
+    ring?.portraitViewport !== undefined
+      ? ring.portraitViewport
+      : (ring?.canvasHeightPx ?? 600) > (canvasWidthPx ?? 360);
   if (
     !isHero &&
     viewportWidthPx <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+    densePortrait &&
     canvasWidthPx &&
     Number.isFinite(canvasWidthPx) &&
     (ring?.seats ?? 0) >= 7
@@ -477,10 +554,10 @@ export function seatPodPx(
     const h = ring?.canvasHeightPx && ring.canvasHeightPx > 0 ? ring.canvasHeightPx : 600;
     const avatar = Math.min(52, Math.max(34, Math.min(canvasWidthPx * 0.14, h * 0.085)));
     const minWidth = Math.min(112, Math.max(66, canvasWidthPx * 0.235));
-    // 11px name + 13px stack at 1.3 line height, 2px pads, 1.5px borders.
-    const plateHeight = Math.max(36, (11 + 13) * 1.3 + 4 + 3);
+    // Cash keeps its compact plate. Tournaments use the complete hero plate.
+    const plateHeight = ring?.tournament ? fullPlateHeight : Math.max(36, (11 + 13) * 1.3 + 4 + 3);
     return {
-      w: Math.max(minWidth, avatar * 1.143),
+      w: tournamentWidth ?? Math.max(minWidth, avatar * 1.143),
       h: avatar + plateHeight - Math.max(3, avatar * 0.0714),
     };
   }
@@ -489,30 +566,33 @@ export function seatPodPx(
     SEAT_POD_LADDER[SEAT_POD_LADDER.length - 1];
   const pod = isHero ? rung.hero : rung.villain;
   if (!canvasWidthPx || !Number.isFinite(canvasWidthPx)) return pod;
-  const avatar = Math.min(124, Math.max(50, canvasWidthPx * 0.158));
-  // Six-seat portrait tables use the same hero slot as the other chairs.
-  // Match SeatSlot.css so marker clearance measures the actual player pod.
-  const heroRatio =
-    viewportWidthPx > PHONE_TABLE_MAX_DEVICE_WIDTH_PX &&
-    viewportWidthPx <= 640 &&
-    (ring?.canvasHeightPx ?? 0) > canvasWidthPx &&
-    ring?.seats === 6
-      ? 1
-      : 4 / 3;
-  const proportionalWidth = isHero ? avatar * heroRatio * (8 / 7) : avatar * 1.143;
-  const minWidth = Math.min(112, Math.max(66, canvasWidthPx * 0.235));
-  const mobile = viewportWidthPx <= 640;
-  const minimumHeight = mobile ? Math.min(48, Math.max(40, canvasWidthPx * 0.105)) : 54;
-  const nameFont = mobile ? Math.min(14, Math.max(12, canvasWidthPx * 0.033)) : 14;
-  const stackFont = mobile ? Math.min(16, Math.max(14, canvasWidthPx * 0.04)) : 16;
-  const padding = mobile ? Math.min(7, Math.max(3, canvasWidthPx * 0.012)) : 8;
-  // Two 1.3-line-height lines, both vertical pads and the 1.5px border.
-  const plateHeight = Math.max(minimumHeight, (nameFont + stackFont) * 1.3 + padding * 2 + 3);
-  const slot = isHero ? avatar * heroRatio : avatar;
+  const proportionalWidth = isHero ? fullAvatar * heroRatio * (8 / 7) : fullAvatar * 1.143;
+  const slot = isHero ? fullAvatar * heroRatio : fullAvatar;
   return {
-    w: Math.max(minWidth, proportionalWidth),
-    h: slot + plateHeight - Math.max(3, slot * 0.0714),
+    w: tournamentWidth ?? Math.max(fullMinWidth, proportionalWidth),
+    h: slot + fullPlateHeight - Math.max(3, slot * 0.0714),
   };
+}
+
+/** A user-expanded dashboard takes vertical room. The seated six-seat phone
+ * table keeps its approved portraits by using the available side lanes. */
+export function tournamentPortraitSideLanes(options: {
+  tournament: boolean;
+  seated: boolean;
+  expanded: boolean;
+  seats: number;
+  viewportWidth: number;
+  portraitViewport: boolean;
+}): boolean {
+  return (
+    options.tournament &&
+    options.seated &&
+    options.expanded &&
+    options.seats === 6 &&
+    options.viewportWidth > 480 &&
+    options.viewportWidth <= 640 &&
+    options.portraitViewport
+  );
 }
 
 /** Keep a widened player pod inside the viewport without changing its chair's
@@ -546,6 +626,22 @@ export function fitSeatToViewport(
     canvasCentrePx > viewportWidthPx - edge - pod.w
   )
     return seat;
+  // Keep the entire side column on one rail. The old 8% / 10.5% centres
+  // placed the inboard half of a full-size plate in the betting lane.
+  // Fit in stage coordinates so zoom, folding and avatar choice cannot
+  // spread individual chairs into the gutters or pull them onto the felt.
+  if (canvas.desktopRail && !canvas.landscape && maxPlayers >= 7 && seat.y < 100) {
+    if (seat.y < 20) {
+      // The cap centre must sit high enough for the full-size stack
+      // readout and tower above the pot, including enlarged desktop text.
+      // Allow only the plate padding above the half-pod reservation.
+      const cap = canvas.h > 0 ? FELT_WINDOW.top - ((pod.h / 2 - 2) * 100) / canvas.h : seat.y;
+      return { x: seat.x, y: Math.max(0, Math.min(seat.y, cap)) };
+    }
+    const rail = Math.max(0, FELT_WINDOW.left - (50 * pod.w) / canvas.w);
+    const target = seat.x < 50 ? rail : 100 - rail;
+    return { x: Math.max(minX, Math.min(maxX, target)), y: seat.y };
+  }
   // Side pods belong in the screen's outboard lanes, independently of the
   // narrower art. Top caps retain their own rail positions.
   //
@@ -557,7 +653,8 @@ export function fitSeatToViewport(
   // them over the top of the rail, clear of both side columns.
   // Nine seats on the phone's 600px canvas use three mirrored rail stations.
   // The middle side chair is halfway between the two corner chairs.
-  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && canvas.h > canvas.w) {
+  const portraitViewport = canvas.portraitViewport ?? canvas.h > canvas.w;
+  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && portraitViewport) {
     const y = seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
     // The viewport is a clipping boundary. Side chairs belong to the
     // painted rail, even when the shorter observer canvas leaves wide gutters.
@@ -567,7 +664,14 @@ export function fitSeatToViewport(
     const x = seat.y >= 20 && seat.y < 100 ? (seat.x < 50 ? rail : 100 - rail) : seat.x;
     return { x: Math.max(minX, Math.min(maxX, x)), y };
   }
-  const portraitPhone = viewportWidthPx <= 480 && canvas.h > canvas.w;
+  const portraitPhone = viewportWidthPx <= 480 && portraitViewport;
+  const outboardSideLanes =
+    portraitPhone ||
+    (canvas.outboardSideLanes === true &&
+      maxPlayers === 6 &&
+      viewportWidthPx > 480 &&
+      viewportWidthPx <= 640 &&
+      portraitViewport);
   // Full-width spectator caps keep their desktop ring positions. The very
   // shortest phones retain the separate compact cap lanes.
   const desktopCaps = portraitPhone && canvas.portraitTaper === 0 && viewportWidthPx > 340;
@@ -578,7 +682,7 @@ export function fitSeatToViewport(
   // The 320px nine-seat ring needs separate cap and side lanes.
   const compactNine = portraitPhone && viewportWidthPx <= 340 && maxPlayers === 9;
   const targetX =
-    portraitPhone && seat.y >= 20 && seat.y < 100
+    outboardSideLanes && seat.y >= 20 && seat.y < 100
       ? seat.x < 50
         ? minX
         : maxX
@@ -979,8 +1083,68 @@ export const HERO_CHIP_LIFT_WIDTH_PCT = 6;
  * puts the hero at exactly {50, 100}; the `>=` is for a future ring that seats
  * the hero further out still, which would need the lift more, not less.
  */
+/**
+ * THE ONE WAY A TABLE'S CHAIRS ARE PLACED (2026-12-17).
+ *
+ * The live table, the shared hand replay and every browser fixture place their
+ * chairs through this function, never by calling fitSeatToViewport and
+ * seatPodPx themselves. On 2026-12-16 the desktop full ring drew its side
+ * chairs half on the felt because the live table did not pass `desktopRail`,
+ * while the browser fixture, which assembled the same call by hand, did. The
+ * fixture stayed green and the defect shipped. Every flag below is required,
+ * so a caller cannot leave one out and drift from the others without the
+ * compiler saying so. Pinned by tests/desktop-table-chairs-and-wagers.law.test.ts.
+ */
+export interface TableSeatFit {
+  /** Ring slots in visual order (seatLayoutFor, rotated for the hero). */
+  ring: readonly Pos[];
+  /** Which slot is drawn with the hero's larger pod. */
+  isHero: (pos: Pos) => boolean;
+  canvas: { w: number; h: number };
+  /** Width the seats are fitted against (the desktop stage when it is active). */
+  stageWidthPx: number;
+  canvasLeftPx: number | undefined;
+  portraitViewport: boolean;
+  /** The upright desktop oval keeps its side chairs on the painted rail. */
+  desktopRail: boolean;
+  landscape: boolean;
+  tournament: boolean;
+  outboardSideLanes: boolean;
+  portraitTaper: number | undefined;
+  heroAtBottomCenter?: boolean;
+}
+
+export function fitTableSeats(fit: TableSeatFit): Pos[] {
+  const canvas: Size = {
+    w: fit.canvas.w,
+    h: fit.canvas.h,
+    portraitViewport: fit.portraitViewport,
+    outboardSideLanes: fit.outboardSideLanes,
+    desktopRail: fit.desktopRail,
+    portraitTaper: fit.portraitTaper,
+    landscape: fit.landscape,
+    heroAtBottomCenter: fit.heroAtBottomCenter,
+  };
+  return fit.ring.map((pos) =>
+    fitSeatToViewport(
+      pos,
+      canvas,
+      fit.stageWidthPx,
+      seatPodPx(fit.stageWidthPx, fit.isHero(pos), fit.canvas.w, {
+        seats: fit.ring.length,
+        canvasHeightPx: fit.canvas.h,
+        tournament: fit.tournament,
+        portraitViewport: fit.portraitViewport,
+        landscape: fit.landscape,
+      }),
+      fit.canvasLeftPx,
+      fit.ring.length
+    )
+  );
+}
+
 export function isHeroSeat(seat: Pos): boolean {
-  return seat.y >= 100 && seat.x === 50;
+  return seat.x === 50 && seat.y >= 90;
 }
 
 /**
@@ -1102,14 +1266,15 @@ export function overlapsBoard(
   size: Size = NOMINAL_SCALER,
   markerRadiusWidthPct = buttonRadiusWidthPct(size)
 ): boolean {
-  const BOARD_FELT_FRACTION = 0.95;
-  const BOARD_GAP_PX = 2;
-  const BOARD_TOP_FELT_PCT = 42.5;
-  const centreX = FELT_WINDOW.left + FELT_WINDOW.width / 2;
-  const centreY = FELT_WINDOW.top + (BOARD_TOP_FELT_PCT / 100) * FELT_WINDOW.height;
-  const halfW = (BOARD_FELT_FRACTION * FELT_WINDOW.width) / 2;
+  const win = feltWindowFor(size);
+  const BOARD_FELT_FRACTION = size.landscape ? 0.54 : 0.95;
+  const BOARD_GAP_PX = size.landscape ? 6 : 2;
+  const BOARD_TOP_FELT_PCT = size.landscape ? 47 : 42.5;
+  const centreX = win.left + win.width / 2;
+  const centreY = win.top + (BOARD_TOP_FELT_PCT / 100) * win.height;
+  const halfW = (BOARD_FELT_FRACTION * win.width) / 2;
   const gapPct = (BOARD_GAP_PX / size.w) * 100;
-  const cardW = (BOARD_FELT_FRACTION * FELT_WINDOW.width - 4 * gapPct) / 5;
+  const cardW = (BOARD_FELT_FRACTION * win.width - 4 * gapPct) / 5;
   const halfH = (cardW * (92 / 64) * (size.w / size.h)) / 2;
   const puckHalf = markerRadiusWidthPct;
   return (
@@ -1153,21 +1318,23 @@ export function overlapsTopSeatBox(cand: Pos, seat: Pos, size: Size = NOMINAL_SC
    in 40 halvings. There is no ambiguity to trade away. */
 
 /** Centre of the felt window, in scaler percentages. */
-export function feltCenter(): Pos {
+export function feltCenter(size?: Size): Pos {
+  const win = feltWindowFor(size);
   return {
-    x: FELT_WINDOW.left + FELT_WINDOW.width / 2,
-    y: FELT_WINDOW.top + FELT_WINDOW.height / 2,
+    x: win.left + win.width / 2,
+    y: win.top + win.height / 2,
   };
 }
 
 /** The felt window in pixels, inset on every side by a marker's own radius. */
 function feltBoxPx(size: Size, marginWidthPct: number) {
+  const win = feltWindowFor(size);
   const inset = (marginWidthPct / 100) * size.w;
-  const w = Math.max(1, (FELT_WINDOW.width / 100) * size.w - 2 * inset);
-  const h = Math.max(1, (FELT_WINDOW.height / 100) * size.h - 2 * inset);
+  const w = Math.max(1, (win.width / 100) * size.w - 2 * inset);
+  const h = Math.max(1, (win.height / 100) * size.h - 2 * inset);
   return {
-    left: (FELT_WINDOW.left / 100) * size.w + inset,
-    top: (FELT_WINDOW.top / 100) * size.h + inset,
+    left: (win.left / 100) * size.w + inset,
+    top: (win.top / 100) * size.h + inset,
     w,
     h,
     // What `border-radius: 9999px` resolves to. Insetting the box by `inset`
@@ -1227,7 +1394,7 @@ export function feltEdgeClearanceWidthPct(p: Pos, size: Size = NOMINAL_SCALER): 
  */
 function feltExitScale(p: Pos, size: Size, marginWidthPct: number): number {
   const box = feltBoxPx(size, marginWidthPct);
-  const c = feltCenter();
+  const c = feltCenter(size);
   const cx = (c.x / 100) * size.w;
   const cy = (c.y / 100) * size.h;
   const dx = (p.x / 100) * size.w - cx;
@@ -1628,7 +1795,7 @@ export function chipRestPosition(seat: Pos, size: Size = NOMINAL_SCALER, pod?: S
      player's tag. The hero's tag already sits behind its bet. */
   if (size.portraitTags && pod && !isHeroSeat(seat))
     pod = { w: pod.w, h: pod.h + 2 * PHONE_SEAT_TAG_PX };
-  const c = feltCenter();
+  const c = feltCenter(size);
   const s = sq(seat, size);
   const t = sq(c, size);
   const dx = t.x - s.x;
@@ -1649,7 +1816,11 @@ export function chipRestPosition(seat: Pos, size: Size = NOMINAL_SCALER, pod?: S
      bet OFF the boundary it was pinned to. Re-clamped so a small table or a
      future ring cannot push it past the far edge, though at every size that
      ships this lands well inside. */
-  if (isHeroSeat(seat)) {
+  const shouldLiftHero =
+    size.heroAtBottomCenter !== undefined
+      ? size.heroAtBottomCenter && isHeroSeat(seat)
+      : isHeroSeat(seat);
+  if (shouldLiftHero) {
     const lifted = unsq(
       {
         x: sq(onFelt, size).x + (dx / len) * HERO_CHIP_LIFT_WIDTH_PCT,
@@ -2008,7 +2179,7 @@ export function betChipOffsetPx(seat: Pos, size: Size, pod: Size | undefined = u
  * note on that constant for the month it was the wrong one.
  */
 export function chipCollectOffsetPx(seat: Pos, size: Size, pod: Size | undefined = undefined): Pos {
-  const c = POT_ANCHOR_PCT;
+  const c = size.landscape ? LANDSCAPE_POT_ANCHOR_PCT : POT_ANCHOR_PCT;
   const dxPx = ((c.x - seat.x) * size.w) / 100;
   const dyPx = ((c.y - seat.y) * size.h) / 100;
   const rest = betChipOffsetPx(seat, size, pod);

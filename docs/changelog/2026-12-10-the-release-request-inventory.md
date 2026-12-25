@@ -1,0 +1,5 @@
+# A Read-Only Inventory Of The Engine Release Requests (2026-12-10)
+
+The 07:00 CST cycle of December 10 (receiver 48546418984-1, candidate `c7967faa4c4a`) died at admission in `refuse_foreign_floor_owner` with "foreign runtime ownership is unreadable". That message means `newer_release_in_flight any` found a request record it could not classify: either the first line is not a 40-hex SHA, or the release unit's ActiveState is outside the known set. None of the read-only CI routes listed `/var/lib/club-arena/engine-release-requests`, so the record could not be named.
+
+`inspect-engine-release-requests.yml` (manual dispatch, main only) runs `scripts/ops/inspect-engine-release-requests.py` on engine-01 over pinned SSH. The script lists both request directories, with each entry's kind, owner, mode, size and age. For every `<run>.request` it also reports the first-line class, the unit's systemd states, and the same verdict the transaction would reach. It never writes anything. Pinned by `tests/the-release-request-inventory-only-reads.law.test.ts`. It adds nothing to CONTROL_INPUTS and changes no certificate.

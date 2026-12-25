@@ -1,5 +1,13 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 /** Read-only Lightning cold loads. Never submit an operator decision. */
 import { expect, test } from '@playwright/test';
+
+test.beforeAll(async () => {
+  if (process.env.E2E_REQUIRE_AUTH === '1') {
+    test.setTimeout(TABLE_READINESS_TIMEOUT);
+    await requirePlayableTables();
+  }
+});
 
 const club = process.env.E2E_LIGHTNING_CLUB_ID || '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
 const overviewRpc = '/rest/v1/rpc/fn_lightning_operator_overview';

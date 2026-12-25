@@ -17,6 +17,20 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # it also proves Stale names its cause (controller_not_ticking or
 # health_textfile_frozen) and that series which existed and then disappear
 # page once, as MetricsAbsent.
+# designed-cash-closed-window.test.yml (2026-12-10, owner order) proves the
+# fleet-floor rules stay quiet while fn_cash_hourly_table_range closes
+# horse-only cash (poker_cash_designed_closed_window 1), page on the same stop
+# without that read, and page a floor still dark 30 minutes after the window.
+# seat-operation-latency.test.yml (2026-12-17) proves a slow buy-in, horse
+# funding or cash-out fires with its cause (seat_function or database_wide),
+# stays quiet when healthy and under 3 calls, and that one attempt past 10 s
+# fires SeatOperationNearTimeout.
+# table-count-follows-the-schedule.test.yml (2026-12-23) proves a big event that
+# ends at its daily hour does not page as a lost shard and a real drop still does.
+# release-gate-daily-window.test.yml (2026-12-24) proves the release gate alarm
+# stays quiet between daily openings and fires when a whole day is missed.
+# monitoring-host-isolation.test.yml (2026-12-18) proves the road-down alarm
+# names which side failed: engine-01 without internet, or smarter.poker.
 # hand-memory-domain-missing.test.yml (2026-11-12, HVH2D-EXE-002) proves the
 # missing-domain alarm fires on the every-cash-showdown-hand shape and on a
 # partial share, and stays quiet on a healthy fleet, below its 50-hand floor
@@ -30,7 +44,12 @@ docker run --rm --network none --read-only \
     fleet-relative-throughput.test.yml lightning-abandoned-and-engine-memory.test.yml \
     mtt-started-late.test.yml engine-release-owner.test.yml database-replies-lost.test.yml \
     reliability-controller-health.test.yml hand-memory-domain-missing.test.yml \
-    event-db-bulkhead.test.yml
+    event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml \
+    designed-cash-closed-window.test.yml pager-delivery-failing.test.yml \
+    name-and-certificate-expiry.test.yml \
+    monitoring-host-isolation.test.yml \
+    seat-operation-latency.test.yml table-count-follows-the-schedule.test.yml \
+    release-gate-daily-window.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the
@@ -66,6 +85,10 @@ route --verify.receivers=codex-inbox \
   alertname=EventDbBulkheadSaturated severity=warning component=database
 route --verify.receivers=codex-inbox \
   alertname=EventDbBulkheadOpen severity=warning component=database
+route --verify.receivers=codex-inbox \
+  alertname=EventDbBetweenHandsCallsWaiting severity=warning component=database
+route --verify.receivers=codex-inbox \
+  alertname=EngineCoreOutOfHeadroom severity=warning component=engine
 
 # The Reliability Controller's own critical health alerts must reach email
 # (2026-11-09): that route is the signal that does not pass through the

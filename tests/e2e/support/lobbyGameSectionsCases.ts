@@ -1,174 +1,148 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { lobbyAllStatusesLabel, lobbySectionTabLabels, lobbyStatusTrigger } from './lobbyGameTabs';
 
 export function registerLobbyGameSectionsCases(lobbyGameSectionsFixture: () => Promise<string>) {
-  for (const width of [375, 393, 1280]) {
-    test(`Find Your Game separates two large doors at ${width}px`, async ({ page }, testInfo) => {
+  for (const width of [320, 375, 393, 1280]) {
+    test(`Streamlined Chrome selector deck renders cleanly at ${width}px`, async ({
+      page,
+    }, testInfo) => {
       await page.setViewportSize({ width, height: 850 });
-      // ClubHomePage imports LobbyGameSections before its own stylesheets.
-      // The component's CSS must precede the page, command top and mobile pass,
-      // as it does in the production bundle; loading it last hides overrides.
+      // Load stylesheets in exact production import order from ClubHomePage.tsx.
       const css = [
+        'src/components/lobby/LobbyBrowseControls.css',
         'src/components/lobby/LobbyFilterLabel.css',
         'src/components/lobby/LobbyGameSections.css',
         'src/pages/ClubHomePage.css',
         'src/components/lobby/ClubLobbyCommandTop.css',
         'src/pages/ClubHomeMobilePremium.css',
+        'src/components/lobby/LobbyStreamlinedChrome.css',
       ]
         .map((p) => readFileSync(p, 'utf8'))
         .join('\n');
-      await page.route(
-        '**/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/*.png',
-        async (route) => {
-          const name = new URL(route.request().url()).pathname.split('/').pop();
-          await route.fulfill({
-            contentType: 'image/png',
-            body: readFileSync(
-              `public/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/${name}`
-            ),
-          });
-        }
-      );
-      await page.route('**/assets/club-buttons/club-utility-shell.png', (route) =>
-        route.fulfill({
-          contentType: 'image/png',
-          body: readFileSync('public/assets/club-buttons/club-utility-shell.png'),
-        })
-      );
-      await page.route(
-        '**/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate.png',
-        (route) =>
-          route.fulfill({
-            contentType: 'image/png',
-            body: readFileSync(
-              'public/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate.png'
-            ),
-          })
-      );
-      const leatherPlate =
-        'assets/club-buttons/lobby/chrome-arena-controls-v1/table-leather-v1.webp';
-      await page.route(`**/${leatherPlate}`, (route) =>
-        route.fulfill({ contentType: 'image/webp', body: readFileSync(`public/${leatherPlate}`) })
-      );
       await page.setContent(
-        `<meta name="viewport" content="width=device-width,initial-scale=1"><base href="https://fixture.invalid/"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700;800&display=swap"><style>body{margin:0;background:#000;color:#e4e7ec}.club-home{width:100%;padding:0}.club-lobby-command-top{display:block!important;min-height:0!important;padding:0!important}${css}</style><div id="root"></div>`
+        `<meta name="viewport" content="width=device-width,initial-scale=1"><base href="https://fixture.invalid/"><style>*{box-sizing:border-box}body{margin:0;background:#000;color:#e4e7ec}.club-home{width:100%;max-width:100%;padding:0}${css}</style><div id="root"></div>`
       );
-      // Match the production document: iPhone WebKit otherwise lays out at 980px.
       expect(await page.evaluate(() => window.innerWidth)).toBe(width);
       await page.addScriptTag({ content: await lobbyGameSectionsFixture() });
+
       const cash = page.getByRole('button', { name: 'Cash Games', exact: true });
       const tournaments = page.getByRole('button', { name: 'Tournaments', exact: true });
       await expect(cash).toHaveAttribute('aria-expanded', 'false');
       await expect(tournaments).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByRole('tablist')).toHaveCount(0);
-      await page.evaluate(async () => {
-        const faces = await document.fonts.load('800 20px "Roboto Condensed"');
-        await document.fonts.ready;
-        if (!faces.length || !faces.every((face) => face.status === 'loaded'))
-          throw new Error('The approved font must load before measuring the compact frames');
-      });
-      for (const button of [cash, tournaments]) {
-        const rect = await button.boundingBox();
-        expect(rect!.height).toBeGreaterThanOrEqual(44);
-        expect(rect!.width).toBeGreaterThanOrEqual(140);
-        const paint = await button.evaluate(async (el) => {
-          const { backgroundImage, backgroundPosition, backgroundSize } = getComputedStyle(el);
-          const plate = new Image();
-          plate.src = backgroundImage.slice('url("'.length, -2);
-          await plate.decode();
-          return {
-            source: plate.src,
-            width: plate.naturalWidth,
-            height: plate.naturalHeight,
-            position: backgroundPosition,
-            size: backgroundSize,
-          };
-        });
-        expect(paint.source).toContain(leatherPlate);
-        expect(paint.width / paint.height).toBeCloseTo(1566 / 504, 2);
-        expect(rect!.width / rect!.height).toBeCloseTo(paint.width / paint.height, 2);
-        expect(paint.position).toBe('50% 50%');
-        expect(paint.size).toBe('contain');
-        await expect
-          .poll(
-            () =>
-              button.evaluate((el) => {
-                const box = el.getBoundingClientRect();
-                const text = el.querySelector('.lobby-game-sections__well > span')!;
-                const range = document.createRange();
-                range.selectNodeContents(text);
-                const ink = range.getBoundingClientRect();
-                return (
-                  ink.width > 0 &&
-                  ink.height > 0 &&
-                  ink.left >= box.left + box.width * 0.185 - 1 &&
-                  ink.right <= box.right - box.width * 0.185 + 1 &&
-                  ink.top >= box.top + box.height * 0.22 - 1 &&
-                  ink.bottom <= box.top + box.height * 0.78 + 1 &&
-                  Math.abs((ink.left + ink.right - box.left - box.right) / 2) <= 1 &&
-                  Math.abs((ink.top + ink.bottom - box.top - box.bottom) / 2) <= 1
-                );
-              }),
-            { message: 'Full labels must fit and center inside the quilted face' }
-          )
-          .toBe(true);
-        await testInfo.attach(`family-frame-${width}-${await button.textContent()}.json`, {
-          body: JSON.stringify(paint),
-          contentType: 'application/json',
-        });
-      }
+
+      // Joined Cash Games / Tournaments chrome selector sits on one horizontal row with >=44px targets.
       const cashBox = await cash.boundingBox();
       const tournamentBox = await tournaments.boundingBox();
+      expect(cashBox).not.toBeNull();
+      expect(tournamentBox).not.toBeNull();
+      expect(cashBox!.height).toBeGreaterThanOrEqual(44);
+      expect(tournamentBox!.height).toBeGreaterThanOrEqual(44);
       expect(Math.abs(cashBox!.y - tournamentBox!.y)).toBeLessThan(1);
-      expect(tournamentBox!.x).toBeGreaterThan(cashBox!.x + cashBox!.width);
-      const title = await page.locator('.lobby-controls__title').boundingBox();
-      const heading = await page.locator('.lobby-controls__heading').boundingBox();
-      expect(Math.abs(title!.x + title!.width / 2 - heading!.x - heading!.width / 2)).toBeLessThan(
-        1
-      );
-      await page.screenshot({ path: testInfo.outputPath(`compact-family-frames-${width}px.png`) });
-      if (width === 393) await page.screenshot({ path: testInfo.outputPath('closed.png') });
+      expect(tournamentBox!.x).toBeGreaterThanOrEqual(cashBox!.x + cashBox!.width);
+
+      // Open Cash Games and verify tabs, 3-key row, touch targets, popup hit-testing, and sorting.
       await cash.click();
-      await expect(page.getByRole('tab')).toHaveText(['ALL', 'NLH', 'PLO', 'LIMIT']);
-      const expectFittedKeys = async () => {
-        for (const label of await page
-          .locator('#lobby-game-section-controls .lobby-filter-label__text')
-          .all()) {
-          const geometry = await label.evaluate((el) => {
+      await expect(cash).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByRole('tab')).toHaveText(lobbySectionTabLabels('cash'));
+
+      const assertNoHorizontalOverflow = async () => {
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        );
+        expect(overflow).toBeLessThanOrEqual(1);
+      };
+      await assertNoHorizontalOverflow();
+
+      for (const tab of await page.getByRole('tab').all()) {
+        const box = await tab.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+
+      const statusTrigger = lobbyStatusTrigger(page);
+      const favButton = page.getByRole('button', { name: 'Favorites', exact: true });
+      const filtersButton = page.getByRole('button', { name: 'Filters And Sort', exact: true });
+      const [statusBox, favBox, filtersBox] = await Promise.all([
+        statusTrigger.boundingBox(),
+        favButton.boundingBox(),
+        filtersButton.boundingBox(),
+      ]);
+      for (const box of [statusBox!, favBox!, filtersBox!]) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(Math.abs(statusBox!.y - favBox!.y)).toBeLessThan(1);
+      expect(Math.abs(favBox!.y - filtersBox!.y)).toBeLessThan(1);
+
+      // Status menu opens across the controls/game-card boundary and stays clickable.
+      await statusTrigger.click();
+      const runningOption = page
+        .getByRole('group', { name: 'Game Status Options' })
+        .getByRole('button', { name: 'Running', exact: true });
+      await expect(runningOption).toBeVisible();
+      const optionHit = await runningOption.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && (hit === el || el.contains(hit)));
+      });
+      expect(optionHit).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(statusTrigger).toHaveAttribute('aria-expanded', 'false');
+
+      // Nothing on the Sort row is printed over its neighbour (2026-12-06: the
+      // Cash Games title covered Active Now on a phone).
+      const sortRow = page.locator('.lobby-sortline');
+      const sortTitle = sortRow.locator('.lobby-sortline__title');
+      if (width <= 900) await expect(sortTitle).toBeHidden();
+      else await expect(sortTitle).toBeVisible();
+      const sortRowOverlaps = await sortRow.evaluate((row) => {
+        const ink = [...row.children]
+          .map((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);
-            const ink = range.getBoundingClientRect();
-            const zone = el.parentElement!.getBoundingClientRect();
-            const face = zone.width ? zone : el.closest('button')!.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            const text = range.getBoundingClientRect();
             return {
-              left: ink.left,
-              right: ink.right,
-              top: ink.top,
-              bottom: ink.bottom,
-              faceLeft: face.left,
-              faceRight: face.right,
-              faceTop: face.top,
-              faceBottom: face.bottom,
+              name: el.textContent,
+              width: box.width,
+              left: Math.min(box.left, text.width ? text.left : box.left),
+              right: Math.max(box.right, text.width ? text.right : box.right),
             };
-          });
-          expect(geometry.left).toBeGreaterThanOrEqual(geometry.faceLeft - 1);
-          expect(geometry.right).toBeLessThanOrEqual(geometry.faceRight + 1);
-          expect(geometry.top).toBeGreaterThanOrEqual(geometry.faceTop - 1);
-          expect(geometry.bottom).toBeLessThanOrEqual(geometry.faceBottom + 1);
-        }
-      };
-      await expectFittedKeys();
-      if (width === 393) await page.screenshot({ path: testInfo.outputPath('cash.png') });
+          })
+          .filter((item) => item.width > 0);
+        const edge = row.getBoundingClientRect().right;
+        return ink.filter((item, i) => item.right > (ink[i + 1]?.left ?? edge) + 0.5);
+      });
+      expect(sortRowOverlaps).toEqual([]);
+
+      // Sort dropdown is visible above the game list and updates selection.
+      const sortTrigger = page.getByRole('button', { name: /^Sort:/ });
+      expect((await sortTrigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await sortTrigger.click();
+      await page
+        .getByRole('group', { name: 'Sort Games Options' })
+        .getByRole('button', { name: 'Most Players', exact: true })
+        .click();
+      await expect(sortTrigger).toContainText('Players');
+
+      if (width === 393) {
+        await page.screenshot({ path: testInfo.outputPath('streamlined-cash-393.png') });
+      }
+
+      // Switch to Tournaments and verify tabs and compact chrome row.
       await tournaments.click();
-      await expect(page.getByRole('tab')).toHaveText([
-        "MTT'S",
-        'SPINS',
-        "SIT N GO'S",
-        'SATELLITES',
-      ]);
-      await expectFittedKeys();
+      await expect(tournaments).toHaveAttribute('aria-expanded', 'true');
       await expect(cash).toHaveAttribute('aria-expanded', 'false');
-      if (width === 393) await page.screenshot({ path: testInfo.outputPath('tournaments.png') });
+      await expect(page.getByRole('tab')).toHaveText(lobbySectionTabLabels('tournaments'));
+      await expect(lobbyStatusTrigger(page)).toHaveText(lobbyAllStatusesLabel('tournaments'));
+      await expect(lobbyStatusTrigger(page)).toBeVisible();
+      await assertNoHorizontalOverflow();
+
+      if (width === 393) {
+        await page.screenshot({ path: testInfo.outputPath('streamlined-tournaments-393.png') });
+      }
+
+      // Clicking the active family button keeps it open (never collapses to blank).
       await tournaments.click();
       await expect(page.getByRole('tablist')).toHaveCount(1);
       await expect(tournaments).toHaveAttribute('aria-expanded', 'true');

@@ -21,7 +21,13 @@
      full-bleed states below (loading, loading-overlay, crashed) take the same
      value for the same reason: each one fills the screen on its own. */
   background: #000;
+  color-scheme: dark;
   overflow: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  user-select: none;
   z-index: 1;
 }
 
@@ -50,7 +56,7 @@
    leaves the other painted and empty, which reads as broken rather than
    spare. Those surfaces close with the flat cap and print their one action
    as a lit word - the control Club Rules uses for Copy and Retry. Shared by
-   the empty state, the crashed tile and the quick-join sheet. */
+   the empty state and the crashed tile. */
 .multi-table-page__way-out {
   appearance: none;
   align-self: center;
@@ -63,7 +69,7 @@
     Inter,
     sans-serif;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: none;
   cursor: pointer;
 }
 
@@ -71,7 +77,7 @@
    (`:where([role='dialog'], …) button`), so the lit word arrived with a
    machined rim and a drop shadow around it - a drawn control where the whole
    point is that there is no control drawn. Switched off the same way
-   `.sc-plate` is (SpadeConsole.css), longhand by longhand. Quick Join is the
+   `.sc-plate` is (SpadeConsole.css), longhand by longhand. A dialog is the
    surface that needs it; the empty state and the crashed tile are `role`-less
    and `role="alert"`, so they never matched. */
 [role='dialog'] .multi-table-page__way-out,
@@ -180,13 +186,11 @@
    component renders must resolve from a stylesheet THAT component loads, not
    from whichever chunk happens to share the page (tests/unit/classNamesResolve). */
 
-/* The take-seat bar is sticky at top:0 in the same scroller as the in-tab
-   GlobalHeader (also sticky, z-index 390, first child). Both at 0 means the
-   header covers the bar after one header-height of scroll; the bar sits at
-   the header's measured bottom instead (the header publishes the variable on
-   the tab element). 0px outside a tab, so nothing else moves. */
+/* GlobalHeader is hoisted ABOVE the ticker and action bar (outside this
+   scrollport), so `.multi-table-page__take-seat` sticks flush to the top of
+   `.multi-table-page__lobby-tab` (directly below the action bar). */
 .multi-table-page__lobby-tab .multi-table-page__take-seat {
-  top: var(--ca-in-tab-header-height, 0px);
+  top: 0;
 }
 
 /* Tile view shows a card for a hub tab rather than a scaled-down web page;
@@ -214,7 +218,7 @@
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.16em;
-  text-transform: uppercase;
+  text-transform: none;
   color: #45adff;
 }
 
@@ -235,7 +239,7 @@
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: none;
   color: #9aa5b3;
 }
 
@@ -359,6 +363,14 @@
      always and the bar does not move on a quiet schedule. The pinned modifier
      below overrides this with a `top` instead: it is fixed, not in flow. */
   margin-top: var(--mtt-ticker-h, 0px);
+}
+
+/* When MultiTablePage hoists GlobalHeader to viewport y = 0 above the action
+   bar (active Lobby or World Hub tab), GlobalHeader already owns the notch
+   inset and standalone top band. Zero the strip's own safe-area inset so no
+   second notch band appears between GlobalHeader and the action bar. */
+.multi-table-page__tab-bar-wrapper--below-header {
+  --sp-tabbar-inset: 0px;
 }
 
 .multi-table-page__tab-bar-wrapper > .table-tab-bar {
@@ -500,13 +512,205 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   box-shadow: inset 0 0 0 2px #3b82f6;
 }
 
-/* Scale down content in tile view */
+/* Scale down content in mobile/tablet tile view */
 .multi-table-grid__cell .table-page {
   transform: scale(0.5);
   transform-origin: top left;
   width: 200%;
   height: 200%;
   pointer-events: none;
+}
+
+/* Desktop interactive side-by-side multi-tabling (2026-12-11):
+   1x2 for two tables, 1x3 on >= 1500px monitors, 2x2 for 3–4 tables. Each
+   pane keeps direct pointer interactivity and scales cleanly via TablePage's
+   canonical desktop auto-fit stage rather than a dead 0.5x snapshot. */
+.multi-table-grid--desktop-interactive {
+  gap: 6px;
+  padding: 4px;
+  background: #000;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.multi-table-grid--cols-2-row-1 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.multi-table-grid--cols-3-row-1 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.multi-table-grid--cols-3-row-2 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.multi-table-grid--cols-2-row-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.multi-table-grid__cell--interactive {
+  cursor: default;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #05080f;
+}
+
+.multi-table-grid__cell--interactive.multi-table-grid__cell--active {
+  border-color: rgba(69, 173, 255, 0.72);
+}
+
+.multi-table-grid__cell--interactive.multi-table-grid__cell--turn {
+  border-color: rgba(255, 215, 0, 0.85);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 215, 0, 0.45),
+    0 0 18px rgba(255, 215, 0, 0.22);
+}
+
+.multi-table-grid__cell--interactive .table-page {
+  transform: none;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}
+
+.multi-table-grid__pane-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: rgba(8, 13, 22, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  z-index: 25;
+}
+
+.multi-table-grid__pane-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #e4e7ec;
+  letter-spacing: 0.03em;
+}
+
+.multi-table-grid__pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.multi-table-grid__pane-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.multi-table-grid__pane-btn:focus-visible,
+.multi-table-grid__pane-btn:active {
+  background: rgba(69, 173, 255, 0.22);
+  border-color: rgba(69, 173, 255, 0.55);
+  color: #fff;
+}
+
+.multi-table-grid__pane-btn--muted {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+}
+
+/* Inactive-pane frame pacing (PR 3B): pause decorative ambient pulses on
+   unfocused non-acting desktop grid panes so the active/acting table runs at
+   smooth 60 fps on budget laptops without delaying turn cues or card deals. */
+.multi-table-grid__cell--idle-pane {
+  contain: layout style paint;
+}
+
+.multi-table-grid__cell--idle-pane .seat__avatar-ring,
+.multi-table-grid__cell--idle-pane .pot-display,
+.multi-table-grid__cell--idle-pane .pot-display__total,
+.multi-table-grid__cell--idle-pane .seat-wrapper--spot,
+.multi-table-grid__cell--idle-pane .allin-banner__text,
+.multi-table-grid__cell--idle-pane .card-image__unreadable {
+  animation-play-state: paused;
+}
+
+.reduced-effects .multi-table-grid__pane-bar,
+.reduced-effects .multi-table-page__popout-blocked {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Pop-out popup-blocker fallback banner (PR 3B) */
+.multi-table-page__popout-blocked {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: rgba(11, 18, 32, 0.96);
+  border-bottom: 1px solid rgba(69, 173, 255, 0.32);
+  color: #e4e7ec;
+  font-size: 0.78rem;
+  font-weight: 600;
+  z-index: 26;
+}
+
+.multi-table-page__popout-blocked-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-table-page__popout-blocked-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.multi-table-page__popout-blocked-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.multi-table-page__popout-blocked-btn--primary {
+  border-color: rgba(69, 173, 255, 0.65);
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+}
+
+.multi-table-page__popout-blocked-btn:focus-visible,
+.mtp-lobby-btn:focus-visible,
+.multi-table-page__way-out:focus-visible,
+.multi-table-grid__action:focus-visible,
+.multi-table-grid__raise:focus-visible,
+.multi-table-grid__slider:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }
 
 /* Loading state in tile view */
@@ -525,7 +729,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   font-size: 0.875rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -619,8 +823,8 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    MY-TURN GLOW (Initiative 11)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* Pulsing glow border on tile-view cell when it's user's turn */
-.multi-table-grid__cell[style*='box-shadow: 0 0 20px'] {
+/* Pulsing glow border on legacy non-interactive tile-view cell when active */
+.multi-table-grid__cell:not(.multi-table-grid__cell--interactive)[style*='box-shadow: 0 0 20px'] {
   animation: myTurnPulse 1.5s infinite;
 }
 
@@ -703,8 +907,6 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 
   /* 2026-08-23 mobile pass — tap targets only, layout untouched */
   .multi-table-page__take-seat-btn,
-  .multi-table-page__quickjoin-row,
-  .multi-table-page__quickjoin-lobby,
   .multi-table-grid__action {
     min-height: 44px;
     touch-action: manipulation;
@@ -754,6 +956,13 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   -webkit-backdrop-filter: blur(8px);
 }
 
+@media (max-width: 640px) {
+  .multi-table-page__take-seat {
+    gap: 8px;
+    padding: 5px 10px;
+  }
+}
+
 .multi-table-page__take-seat-info {
   display: flex;
   flex-direction: column;
@@ -770,7 +979,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   font-size: 0.62rem;
   font-weight: 800;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: none;
   color: #4dc660;
 }
 
@@ -807,7 +1016,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: none;
   cursor: pointer;
   box-shadow: 0 2px 10px rgba(63, 185, 80, 0.4);
   transition:
@@ -874,286 +1083,17 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   ROADMAP BATCH 3 — quick-join sheet (anchored under the tab bar)
+   Session sheet backdrop
    ───────────────────────────────────────────────────────────────────────────── */
 
-.multi-table-page__quickjoin-backdrop {
+.multi-table-page__sheet-backdrop {
   position: fixed;
-  inset: 0;
-  z-index: 390;
+  top: var(--ca-global-header-height, var(--ca-header-fallback, 0px));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--ca-z-popover-backdrop, 385);
   background: rgba(0, 0, 0, 0.35);
-}
-
-/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). The sheet drew itself in CSS;
-   it carries only its position, its width and its entrance now. The entrance
-   ANIMATION IS UNTOUCHED (CLAUDE.md 10.6) - same name, same duration, same
-   easing, same reduced-motion branch at the bottom of this block. */
-.multi-table-page__quickjoin {
-  position: fixed;
-  z-index: 391;
-  top: calc(56px + env(safe-area-inset-top, 0));
-  left: 50%;
-  transform: translateX(-50%);
-  /* DOUBLE THE SIZE (Dan 2026-10-16): "ON THE 'QUICK JOIN' MAKE THIS DOUBLE
-     THE CURRENT SIZE, YOU CAN'T SEE ANYTHING... ITS TOO SMALL." Was 340px.
-     Every size inside is cqw of the console, so the art and the type double
-     with the width; a phone that cannot fit 680px gets doubled type below. */
-  width: min(680px, calc(100vw - 24px));
-  /* THE SHEET NEVER RUNS OFF THE SCREEN (2026-10-19). It is fixed under the
-     tab bar and had no height limit, so five rows with full two-line names
-     (at the phone's doubled type) passed the bottom of a 393x852 phone, and
-     on a 375x667 phone the old one-line rows already did: the last rows and
-     "Browse Full Lobby" could not be reached. It scrolls inside the screen
-     instead, frame and all. */
-  max-height: calc(100dvh - 56px - env(safe-area-inset-top, 0px) - 12px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* metallic-popups.css names this class too - see the session ledger above
-     for why every longhand is restated at !important. */
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  outline: 0 !important;
-  background: none !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  animation: quickJoinIn 0.16s ease-out;
-}
-
-@keyframes quickJoinIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -6px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-/* `__quickjoin-title` and `__quickjoin-lobby` are gone with the markup they
-   dressed: the sheet's name is a ZONE on the master's header well, and the one
-   way on is `__way-out`, the shared lit word declared at the top of this file.
-   The dashed 10px box the lobby link used to wear was the last drawn control
-   on this surface. */
-.multi-table-page__quickjoin-empty {
-  padding: 4cqw 2cqw;
-}
-
-/* ENGRAVED ROWS, NOT DRAWN CARDS. Each row was a 10px-radius box with its own
-   rim and a white wash - a frame inside a frame, five of them stacked. A row
-   on the console is a rule cut into the glass; the row is still the button, so
-   it keeps its full width and its hit target. */
-/* THE FULL TABLE NAME, AT EVERY WIDTH (2026-10-19). The phone layout below
-   gave the name its own line on 2026-10-17; the desktop sheet still sat it
-   beside its tag, stakes, seats and Join, which left it under half the row.
-   Rendered at 1280px with the longest live Midway Union names, every row cut
-   to "Short Deck ..." or "PLO 0.25/0....", so no row said whether it was
-   Action, Madness or Classic. The row now wraps at every width: the name
-   across the full row (and onto a second line if it needs one, never cut),
-   the reason beneath it, then stakes and seats with Join at the right. */
-.multi-table-page__quickjoin-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3cqw;
-  row-gap: 1.2cqw;
-  width: 100%;
-  padding: 2.6cqw 1cqw;
-  appearance: none;
-  border: 0;
-  border-top: 1px solid #000;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
-  cursor: pointer;
-  text-align: left;
-}
-
-/* metallic-popups.css bevels every `button` inside a dialog with `!important`,
-   and each row IS a button - so all five rows arrived with a machined rim.
-   The engraved rule is restated here so the row keeps its groove while the
-   bevel goes. */
-[role='dialog'] .multi-table-page__quickjoin-row,
-[aria-modal='true'] .multi-table-page__quickjoin-row {
-  border: 0 !important;
-  border-top: 1px solid #000 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%) !important;
-  transform: none !important;
-}
-
-/* THE RULE SITS HALFWAY BETWEEN TWO ROWS (2026-10-19). The console body
-   spaces its children 3cqw apart (SpadeConsole.css `.sc__body`), and a row's
-   engraved rule is its own top border, so that space landed under every Join
-   and above every rule: 37px below a row's last line, 18px above the next
-   name, measured at 1280px. Taking the body's spacing back between two rows
-   leaves each row's own padding on both sides of its rule. The space before
-   "Browse Full Lobby" is not between two rows and is untouched. */
-.multi-table-page__quickjoin-row + .multi-table-page__quickjoin-row {
-  margin-top: -3cqw;
-}
-
-.multi-table-page__quickjoin-row:first-of-type,
-[role='dialog'] .multi-table-page__quickjoin-row:first-of-type {
-  border-top: 0 !important;
-  box-shadow: none !important;
-}
-
-.multi-table-page__quickjoin-row:active {
-  filter: brightness(1.25);
-}
-
-/* Dan 2026-08-23: holds the table name AND the ranking badge. flex, so the
-   badge keeps its full width and the NAME is what truncates - a badge reading
-   "Favou..." would be worse than a shortened table name.
-
-   AND IT DID NOT TRUNCATE (fixed 2026-09-14). `text-overflow: ellipsis` was
-   declared on THIS box, which is `display: flex`; the property applies to a
-   block container's own inline content, and the name was a bare text node in
-   a flex formatting context, so it was hard-clipped mid-word instead - and it
-   pushed the tag beside it out of the visible box, which is the "Favou" the
-   comment above says must never happen. Measured in the 393px render: the
-   longest fixture name lost its last six characters with no ellipsis and the
-   tag lost its last three. The name is its own span now (`__quickjoin-label`),
-   which is a box the ellipsis can apply to.
-
-   The duplicate `display/align-items/gap` block that used to follow this one
-   is gone with it; the rule was written out twice, verbatim. */
-.multi-table-page__quickjoin-name {
-  flex: 1 1 100%;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2cqw;
-  row-gap: 0.6cqw;
-  font-size: 2.9cqw;
-  font-weight: 700;
-}
-
-/* A NAME IS NEVER CUT OFF (2026-10-19). The ellipsis kept one line at the
-   cost of the word that names the game; a 32-character live name lost
-   "Feeder" on a phone and "0.50/1 Madness Feeder" on the desktop. It wraps
-   onto a second line instead, which every row has room for. */
-.multi-table-page__quickjoin-label {
-  flex: 1 1 100%;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  /* Two balanced lines, never "Action Main" over a lone "4". */
-  text-wrap: balance;
-}
-
-/* WHY this row is where it is. Dan 2026-08-23 asked for Quick Join to lead
-   with favourites and similar games; a list that is silently ranked just reads
-   as a list in a random order, so each row says what earned it its place.
-
-   DECLARED ONCE (2026-09-14). This rule and its `--fav` partner were each
-   written THREE times in this file, with three different sets of values and
-   three different comments - so the colour a player saw was decided by which
-   copy the bundler emitted last, and editing either of the first two changed
-   nothing. "NOTHING CAN BE COPY PASTED." The surviving pair carries the
-   console's own inks, and the `--fav` gold is the brand's #ffd700, not the
-   #f0b90b / #ffd76a / rgb(255 199 60) the three copies disagreed over.
-
-   A TAG IS A LIT WORD, NOT A CAPSULE. Every one of the three copies drew a
-   999px pill with a rim and a wash, which on a row that IS a button reads as
-   a second button inside it (rendered and read at 393px, 2026-09-14). The
-   reason is now printed in ink, which is how the console says "this one is
-   different" everywhere else. */
-.multi-table-page__quickjoin-tag {
-  flex: 0 0 auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 2.1cqw;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-/* A favourite is the one tier the player chose themselves, so it is the one
-   that earns gold. Everything else stays the master's lit blue - if every tag
-   is highlighted, none of them is. The inks are `sc-ink--gold` and
-   `sc-ink--blue` on the element; this rule owns only the type. */
-.multi-table-page__quickjoin-tag--fav {
-  letter-spacing: 0.16em;
-}
-
-.multi-table-page__quickjoin-meta {
-  display: flex;
-  gap: 2.4cqw;
-  flex-shrink: 0;
-  font-size: 2.4cqw;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The row IS the button, so its call to action is a lit word rather than a
-   second button drawn inside it. It was a blue gradient pill, which read as a
-   control inside a control. */
-.multi-table-page__quickjoin-cta {
-  flex-shrink: 0;
-  margin-left: auto;
-  font-size: 2.6cqw;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-/* A PHONE CANNOT DOUBLE THE WIDTH, SO IT DOUBLES THE TYPE (Dan 2026-10-16).
-   Below 704px the sheet is already the screen's width less its gutter, so
-   twice the width is not available; each row prints its words at twice their
-   size instead, on two lines: the table name (and why it is listed) across
-   the full row, then its stakes and seats with Join at the right. */
-@media (max-width: 703px) {
-  .multi-table-page__quickjoin-row {
-    flex-wrap: wrap;
-    row-gap: 1.6cqw;
-    padding: 3.6cqw 1.6cqw;
-  }
-
-  /* The full table name gets its own line (live check 2026-10-17: beside the
-     reason tag, "NLH .25/.50 Action" and "NLH .25/.50 Classic" both cut to
-     "NLH .25/.50..." and the row no longer said which game it was). The tag
-     wraps under the name rather than truncating it. */
-  .multi-table-page__quickjoin-name {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    row-gap: 0.8cqw;
-    font-size: 5.8cqw;
-  }
-
-  .multi-table-page__quickjoin-label {
-    flex: 1 1 100%;
-  }
-
-  .multi-table-page__quickjoin-tag {
-    font-size: 4.2cqw;
-  }
-
-  .multi-table-page__quickjoin-meta {
-    font-size: 4.8cqw;
-  }
-
-  .multi-table-page__quickjoin-cta {
-    margin-left: auto;
-    font-size: 5.2cqw;
-  }
-
-  .multi-table-page__quickjoin-empty {
-    font-size: 5cqw;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .multi-table-page__quickjoin {
-    animation: none;
-  }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -1287,11 +1227,24 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    radius, the outline and the shadow painting. */
 .multi-table-page__session-agg {
   position: fixed;
-  z-index: 391;
-  top: calc(56px + env(safe-area-inset-top, 0));
+  z-index: var(--ca-z-popover, 386);
+  top: max(
+    calc(56px + env(safe-area-inset-top, 0px)),
+    var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+  );
   left: 50%;
   transform: translateX(-50%);
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(
+    100dvh -
+      max(
+        calc(56px + env(safe-area-inset-top, 0px)),
+        var(--ca-notice-top, calc(56px + env(safe-area-inset-top, 0px)))
+      ) -
+      12px
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -1530,21 +1483,97 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
     z-index: 2;
   }
 }
-.mtp-player-follow span {
+.mtp-player-follow span,
+.mtp-player-follow .mtp-player-follow__target {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 .mtp-player-follow button {
   flex-shrink: 0;
   background: transparent;
   border: 0;
   color: #45adff;
-  font: inherit;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   padding: 8px 0;
   cursor: pointer;
 }
+.mtp-player-follow .mtp-player-follow__target {
+  flex-shrink: 1;
+  color: #edf5ff;
+  text-align: left;
+}
 .mtp-player-follow button:focus-visible {
-  outline: 1px solid #45adff;
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* PR 4C: WCAG 2.1 AA visually hidden live announcer & high-contrast focus rings */
+.multi-table-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.multi-table-grid__pane-btn:focus-visible,
+.multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__audio-unlock-btn:focus-visible,
+.multi-table-page__pnl-chip:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* Pop-out window WebAudio autoplay unlock pill (visible only when AudioContext
+   is suspended in a newly popped-out window before first user interaction). */
+.multi-table-page__audio-unlock-bar {
+  position: fixed;
+  top: var(--ca-notice-top, 54px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(12, 18, 30, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.multi-table-page__audio-unlock-copy {
+  white-space: nowrap;
+}
+
+.multi-table-page__audio-unlock-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  background: rgba(251, 191, 36, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.multi-table-page__audio-unlock-btn:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }

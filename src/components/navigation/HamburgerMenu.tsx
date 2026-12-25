@@ -9,8 +9,12 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import * as ownProfileMod from '../../lib/ownProfile';
 import { supabase } from '../../lib/supabase';
 import { identityDNA } from '../../core/IdentityDNA';
+import InstallGuideButtons from './InstallGuideButtons';
+import PokerTutorial from './PokerTutorial';
+import { canWatchTutorial, isClubLanding, type InstallPlatform } from '../../lib/pokerTutorial';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { unionService } from '../../services/UnionService';
 import { useToast } from '../common/Toast';
@@ -18,9 +22,21 @@ import { masterBus } from '../../core/MasterBus';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useWalletStore } from '../../stores/useWalletStore';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
+import { useOpenPlayerNotesLibrary } from '../../stores/usePlayerNoteDialogStore';
+import { isClubStaff } from '../../types/clubRoles';
+import {
+  clubMessageAccessKey,
+  useClubMessageStore,
+  useOpenClubMessageEditor,
+} from '../../stores/useClubMessageStore';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { persistIdentity } from '../../lib/cachedIdentity';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
@@ -28,6 +44,8 @@ import { ThemeSettingsModal } from '../table/ThemeSettingsModal';
 import { getClubLevel, ClubLevelInfo } from '../../utils/clubLevels';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
+import { resolveVipStatus } from '../../utils/vipStatus';
+import { leaveForHub } from '../../lib/openExternal';
 import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 import { AUTH_STORAGE_KEY, SPA_AUTH_BREADCRUMB } from '../../lib/authUtils';
 import { isPlatformStaffRole } from '../../utils/platformRoles';
@@ -43,8 +61,16 @@ import { AvatarGallery } from '../customization/AvatarGallery';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { CLUB_ARENA_SUPPORT_NAV, getClubArenaNavigation } from '../../config/clubArenaNavigation';
 import { switchClubTarget } from '../../utils/clubScopedPath';
+import { usePromoPlayThrough } from '../../hooks/usePromoPlayThrough';
+import { hasPromoWithdrawalRestriction } from '../../utils/promoPlayThroughVisibility';
+import { useUserStore } from '../../stores/useUserStore';
+import { DIAMOND_ARENA_SLUG } from '../../lib/constants';
 import { useClubWorkspace } from '../../contexts/ClubWorkspaceContext';
 import { capture } from '../../lib/analytics';
+import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
+import { useVipMenuOffer } from '../../hooks/useVipMenuOffer';
+import { VipSignupPlate } from '../vip/VipSignupPlate';
+import { usesInAppStorefront } from '../../utils/hubMarketplace';
 import { fetchQuickLinkClubs, type QuickLinkClub } from '../../utils/clubQuickLink';
 import {
   LeaderboardService,
@@ -105,6 +131,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const navigate = useNavigate();
   const { user } = useAuthUser();
   const toast = useToast();
+  const openPlayerNotesLibrary = useOpenPlayerNotesLibrary();
+  const openClubMessageEditor = useOpenClubMessageEditor();
+  const recordClubMessageAccess = useClubMessageStore((state) => state.recordAccess);
   // Turn On Notifications (Dan 2026-10-31): re-read every time the menu opens,
   // because permission and the subscription change outside this component.
   const [pushRow, setPushRow] = useState<PushMenuState>(null);
@@ -170,12 +199,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   );
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
   const [isVIP, setIsVIP] = useState(false);
-  /* An unverified player is offered the welcome package (30-day VIP card and
-     500 diamonds) from here too (2026-10-23): invite signups land in Club
-     Arena, not the Hub home screen, so the Hub menu entry alone was never seen. */
+  /* An unverified player is offered phone verification from here too
+     (2026-10-23, 2026-12-03): invite signups land in Club Arena, not the Hub
+     home screen. Verifying pays 500 Diamonds and no longer grants VIP: VIP is
+     the $1 first month only (Dan, 2026-12-17). */
   const [phoneUnverified, setPhoneUnverified] = useState(false);
   const [isPlatformStaff, setIsPlatformStaff] = useState(false);
   const { diamonds: diamondBalance } = useWalletStore();
+  /* Sign Up For VIP (Dan 2026-12-17): the server's answer for this account,
+     read again on each open once it is a minute old, and this device's live
+     VIP state (src/hooks/useVipMenuOffer.ts). Never the one-shot profile read
+     above: that read happens once per mount and ignores vip_expires_at. */
+  const vipMenu = useVipMenuOffer(user?.id ?? null, isOpen);
   // Bible V8 §11.1: User table settings (12 toggles) from Supabase
   const {
     settings: tableSettings,
@@ -208,6 +243,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const checkoutResumeHandledRef = useRef(false);
 
   const location = useLocation();
+  const [tutorialRequest, setTutorialRequest] = useState<{
+    scope: string;
+    install?: InstallPlatform;
+  } | null>(null);
+  const tutorialScope = `${user?.id}:${location.key}`;
+  useEffect(() => {
+    if (isOpen || tutorialRequest?.scope !== tutorialScope) setTutorialRequest(null);
+  }, [isOpen, tutorialRequest, tutorialScope]);
   const workspace = useClubWorkspace();
   const { canCreateUnion } = useCanCreateUnion();
   const { canOperateUnionNetwork } = useCanOperateUnionNetwork();
@@ -232,6 +275,9 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const [unionManageId, setUnionManageId] = useState<string | null>(null);
   const [gameAuthorityContext, setGameAuthorityContext] = useState('');
   const [gameAccessRevision, setGameAccessRevision] = useState(0);
+  /** Bumped by a recheck: re-read the doors without closing them first. */
+  const [gameAccessRecheck, setGameAccessRecheck] = useState(0);
+  const gameAuthorityInputsRef = useRef('');
 
   // Stripe returns to the route where the player opened Table Studio. The
   // command drawer is mounted globally even while closed, so it is the one
@@ -306,6 +352,55 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   const canManageGamesInContext = gameAuthorityContext === gameAuthorityKey && canManageGames;
   const unionManageIdInContext = gameAuthorityContext === gameAuthorityKey ? unionManageId : null;
   const clubRole = workspace.clubRole;
+  /*
+    Who may write this club's message (2026-12-06). The club's own staff are
+    known from the workspace role. The owner of the union a club plays in is
+    not a member of that club at all, and only the server knows about that
+    oversight, so it is asked once per person per club and remembered for the
+    session. The save is refused by the same server rule either way.
+  */
+  const clubMessageClubId = workspace.clubUUID;
+  const clubMessageServerAccess = useClubMessageStore((state) =>
+    user?.id && clubMessageClubId
+      ? state.access[clubMessageAccessKey(user.id, clubMessageClubId)]
+      : undefined
+  );
+  const canWriteClubMessage =
+    Boolean(user?.id && clubMessageClubId) &&
+    (isClubStaff(clubRole) || clubMessageServerAccess === true);
+  useEffect(() => {
+    const viewerId = user?.id;
+    if (!isOpen || !viewerId || !clubMessageClubId || workspace.isOffline) return;
+    if (clubMessageServerAccess !== undefined) return;
+    let live = true;
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc('fn_get_club_entry_message', {
+          p_club_id: clubMessageClubId,
+        });
+        if (error) throw error;
+        if (!live) return;
+        const result = (data || {}) as { ok?: boolean; can_manage?: boolean };
+        recordClubMessageAccess(
+          viewerId,
+          clubMessageClubId,
+          Boolean(result.ok && result.can_manage)
+        );
+      } catch {
+        /* No answer means no door. Club staff still see it by their role. */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [
+    isOpen,
+    user?.id,
+    clubMessageClubId,
+    clubMessageServerAccess,
+    workspace.isOffline,
+    recordClubMessageAccess,
+  ]);
   const welcomeNudged = useRef(new Set<string>());
   const welcomeActor = useRef<string | null>(user?.id || null);
   welcomeActor.current = user?.id || null;
@@ -389,7 +484,29 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
      drawer is navigation rather than an authorization boundary (the route and
      API guards are what actually enforce /admin). */
   const effectivePlatformStaff = workspace.isPlatformStaff || isPlatformStaff;
+  // Read only on a deliberate drawer open. Never use an agent float, club pot,
+  // or a previous club's snapshot to decide what is in the player's wallet.
+  const lastEnteredClubId = useUserStore((state) => state.currentClubId);
+  const walletClub = inTabLobbyActive
+    ? inTabLobbyClubId
+    : clubId
+      ? workspace.isMember
+        ? workspace.clubUUID
+        : null
+      : lastEnteredClubId;
+  const promoClub =
+    isOpen && user?.id && !workspace.isOffline && walletClub !== DIAMOND_ARENA_SLUG
+      ? walletClub
+      : null;
+  const promo = usePromoPlayThrough(promoClub, user?.id, Boolean(promoClub));
   const navigationGroups = getClubArenaNavigation({
+    hasPlayerPromo: Boolean(
+      promoClub &&
+      !promo.loading &&
+      !promo.error &&
+      promo.summary &&
+      hasPromoWithdrawalRestriction(promo.summary)
+    ),
     clubId,
     clubRole,
     isPlatformStaff: effectivePlatformStaff,
@@ -448,9 +565,26 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
 
   useEffect(() => {
     let cancelled = false;
-    setCanManageGames(false);
-    setUnionManageId(null);
-    setGameAuthorityContext('');
+    /* A RECHECK KEEPS THE DOORS WHILE IT ASKS (2026-11-29). A tab return or
+       an account-channel rejoin announces an access change with `recheck`,
+       and closing the Table Management doors before re-reading made them
+       vanish and come back on every tab return. When nothing but the recheck
+       moved, the answer on screen stays until the new one lands, and stays if
+       the read fails; every other change closes them first, as before. */
+    const inputs = [
+      isOpen,
+      user?.id ?? '',
+      gameAuthorityKey,
+      unionRouteRef ?? '',
+      workspace.clubUUID ?? '',
+    ].join('|');
+    const quiet = gameAuthorityInputsRef.current === inputs;
+    gameAuthorityInputsRef.current = inputs;
+    if (!quiet) {
+      setCanManageGames(false);
+      setUnionManageId(null);
+      setGameAuthorityContext('');
+    }
     if (!isOpen || !user?.id || !gameAuthorityKey) {
       return () => {
         cancelled = true;
@@ -468,12 +602,14 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           const routeUnionId = await resolveUnionUUID(unionRouteRef);
           if (cancelled) return;
           if (!routeUnionId) {
+            setCanManageGames(false);
             setUnionManageId(null);
             setGameAuthorityContext(gameAuthorityKey);
             return;
           }
           const operator = await unionService.isUnionAdmin(routeUnionId, user.id);
           if (cancelled) return;
+          setCanManageGames(false);
           setUnionManageId(operator ? unionRouteRef : null);
           setGameAuthorityContext(gameAuthorityKey);
           return;
@@ -484,17 +620,21 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           if (cancelled) return;
           if (!access.unionId) {
             setCanManageGames(access.allowed);
+            setUnionManageId(null);
             setGameAuthorityContext(gameAuthorityKey);
             return;
           }
           const operator = await unionService.isUnionAdmin(access.unionId, user.id);
           if (cancelled) return;
+          setCanManageGames(false);
           setUnionManageId(operator ? access.unionId : null);
           setGameAuthorityContext(gameAuthorityKey);
         }
       } catch (error) {
         if (cancelled) return;
         reportError(error, 'HamburgerMenu.game_management_authority');
+        // A recheck that could not be answered is not an answer: keep the doors.
+        if (quiet) return;
         setCanManageGames(false);
         setUnionManageId(null);
         setGameAuthorityContext(gameAuthorityKey);
@@ -505,12 +645,21 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     return () => {
       cancelled = true;
     };
-  }, [gameAccessRevision, gameAuthorityKey, isOpen, unionRouteRef, user?.id, workspace.clubUUID]);
+  }, [
+    gameAccessRecheck,
+    gameAccessRevision,
+    gameAuthorityKey,
+    isOpen,
+    unionRouteRef,
+    user?.id,
+    workspace.clubUUID,
+  ]);
 
   useMasterBusSubscription('GAME_MANAGEMENT_ACCESS_CHANGED', (payload) => {
-    if (!payload.clubId || payload.clubId === workspace.clubUUID) {
-      setGameAccessRevision((value) => value + 1);
-    }
+    if (payload.clubId && payload.clubId !== workspace.clubUUID) return;
+    // A recheck re-reads the doors quietly; a real change closes them first.
+    if (payload.recheck) setGameAccessRecheck((value) => value + 1);
+    else setGameAccessRevision((value) => value + 1);
   });
 
   useEffect(() => {
@@ -525,13 +674,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
       try {
         const resolvedId = await resolveClubUUID(clubId!);
         if (!isMounted) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select(
             'member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .eq('id', resolvedId)
           .maybeSingle();
+
+        if (error) {
+          reportError(error, 'HamburgerMenu.fetchClubLevel');
+          return;
+        }
 
         if (data && isMounted) {
           setClubLevelInfo(
@@ -703,37 +857,41 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     if (useReal !== null) setUseRealName(useReal === 'true');
 
     if (user?.id) {
-      supabase
-        .from('profiles')
-        .select(
-          `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, tier, role, phone_verified`
-        )
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            console.warn(
-              '[HamburgerMenu] Profile load failed (using localStorage fallback):',
-              error.message
-            );
-            return;
-          }
-          if (data) {
-            // Avatar is consumed from useHeaderDataStore — no need to set locally
-            /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
+      const menuProfileCols = `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`;
+      (async () =>
+        (typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<any>(user.id, menuProfileCols)
+          : null) ??
+        (await supabase
+          .from('profiles')
+          .select(
+            `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}, sounds_enabled, vibrations_enabled, is_vip, vip_tier, vip_expires_at, role, phone_verified`
+          )
+          .eq('id', user.id)
+          .maybeSingle()))().then(({ data, error }) => {
+        if (error) {
+          console.warn(
+            '[HamburgerMenu] Profile load failed (using localStorage fallback):',
+            error.message
+          );
+          return;
+        }
+        if (data) {
+          // Avatar is consumed from useHeaderDataStore — no need to set locally
+          /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE TIME
                USE THE POKER ALIAS AND NOT THE REAL NAME." The header is an
                arena surface, so it no longer consults USE_REAL_NAME - that
                preference now governs social/World Hub display only, and the
                toggle below says so. */
-            setUserName(playerDisplayName(data));
-            // First-paint identity cache (2026-08-28 flash sweep): what the
-            // database just said is what the header and hero seat should wear
-            // on the NEXT cold open, before any round trip.
-            persistIdentity(user.id, {
-              displayName: playerDisplayName(data),
-              avatarUrl: data.avatar_url || null,
-            });
-            /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
+          setUserName(playerDisplayName(data));
+          // First-paint identity cache (2026-08-28 flash sweep): what the
+          // database just said is what the header and hero seat should wear
+          // on the NEXT cold open, before any round trip.
+          persistIdentity(user.id, {
+            displayName: playerDisplayName(data),
+            avatarUrl: data.avatar_url || null,
+          });
+          /* ── `profiles.sounds_enabled` / `vibrations_enabled` ARE NO LONGER
                   READ BACK OVER THE GATES (2026-08-29) ──────────────────────
                This used to `setState` from the profile row AND write the gate's
                `club_arena_sounds` / `vibrationsEnabled` keys directly, bypassing
@@ -751,13 +909,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                The columns are still WRITTEN below (`updateSetting` mirrors to
                them for older surfaces). They are simply not an input any more:
                the gates are, and they are what the audio engine consults. */
-            /* `profiles.show_stack_bb` is NOT read here any more — see the note
+          /* `profiles.show_stack_bb` is NOT read here any more — see the note
                where the second query used to be. */
-            setIsVIP(data.is_vip || data.tier === 'vip' || false);
-            setPhoneUnverified(data.phone_verified === false && !data.is_vip);
-            setIsPlatformStaff(isPlatformStaffRole(data.role));
-          }
-        });
+          // Membership, for the badge and the member avatars. `tier` was never VIP.
+          setIsVIP(resolveVipStatus(data) !== 'none');
+          /* Dan 2026-12-03: every player who has not verified their phone
+               number yet (including VIP / null rows) must see the top-of-menu
+               Verify Your Phone Number link right under their profile card. */
+          setPhoneUnverified(data.phone_verified !== true);
+          setIsPlatformStaff(isPlatformStaffRole(data.role));
+        }
+      });
 
       /* ── WHY THERE IS NO show_stack_bb QUERY HERE ANY MORE (2026-08-29) ──
        *
@@ -787,6 +949,8 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
        * comment claimed it was "still WRITTEN ... for older surfaces". It was
        * not. `user_table_settings.show_stack_in_bb` is the only copy.
        */
+    } else {
+      setPhoneUnverified(false);
     }
   }, [user?.id]);
 
@@ -870,11 +1034,33 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     setShowDeviceCheck(true);
     onClose();
   };
+  // Player Notes (2026-12-03): the viewer's Notes Library, from anywhere in
+  // the app. Until this date its only doors were at a table (the table menu
+  // and the player's own seat). The library is the one app-level note dialog
+  // (PlayerNoteDialogHost), so this asks the store and holds no state; it is
+  // a modal destination, so the drawer closes in the same click, as it does
+  // for Table Studio and the Device Check.
+  const handleOpenPlayerNotes = () => {
+    openPlayerNotesLibrary();
+    onClose();
+  };
+  // Club Message (2026-12-06): a modal destination like the three above, so
+  // the drawer closes in the same click. The one editor is app-level
+  // (ClubMessageEditorHost); this asks the store and holds no draft.
+  const handleOpenClubMessage = () => {
+    if (!workspace.clubUUID) return;
+    const club = clubChoices.find((candidate) => candidate.id === workspace.clubUUID);
+    openClubMessageEditor({ clubId: workspace.clubUUID, clubName: club?.name ?? null });
+    onClose();
+  };
   // The menu reopened over an open check (edge swipe, Ctrl/Cmd+M, the bus):
   // the check is dismissed with it, so closing the menu never brings back a
   // blank Device Check the player did not ask for.
   useEffect(() => {
     if (isOpen) setShowDeviceCheck(false);
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setSearchQuery('');
   }, [isOpen]);
 
   const togglePinnedPath = (path: string) => {
@@ -900,7 +1086,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     dbKey: string,
     value: boolean,
     rollback: () => void
-  ) => {
+  ): Promise<boolean> => {
     try {
       localStorage.setItem(localKey, String(value));
     } catch (err) {
@@ -921,6 +1107,10 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           } catch {
             /* */
           }
+          return false;
+        }
+        if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+          ownProfileMod.invalidateOwnProfileCache(user.id);
         }
       } catch (error) {
         reportError(error, 'HamburgerMenu.Error_updating_setting');
@@ -931,31 +1121,33 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         } catch {
           /* */
         }
+        return false;
       }
     }
+    return true;
   };
 
-  const handleSoundsToggle = () => {
+  const handleSoundsToggle = async () => {
     const newValue = !soundsEnabled;
     setSoundsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () =>
-      setSoundsEnabled(!newValue)
-    );
     // SOUND AUDIT 2026-08-27: this toggle wrote only STORAGE_KEYS.SOUNDS.
     // The shared gate fails closed on EITHER key, so a player who had muted
     // in-table ('ca_sound_enabled'='false') and then flipped this switch ON
     // got a switch reading ON with a still-silent app. setEnabled() persists
     // the choice to BOTH gate keys so the switches always agree.
     soundService.setEnabled(newValue);
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    const saved = await updateSetting(STORAGE_KEYS.SOUNDS, 'sounds_enabled', newValue, () => {
+      setSoundsEnabled(!newValue);
+      soundService.setEnabled(!newValue);
+    });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isSoundEnabled', value: newValue });
+    }
   };
 
-  const handleVibrationsToggle = () => {
+  const handleVibrationsToggle = async () => {
     const newValue = !vibrationsEnabled;
     setVibrationsEnabled(newValue);
-    updateSetting(STORAGE_KEYS.VIBRATIONS, 'vibrations_enabled', newValue, () =>
-      setVibrationsEnabled(!newValue)
-    );
     /* Through the GATE, which writes both of its keys. The sound sibling above
        got `soundService.setEnabled` on 2026-08-27 for precisely this reason and
        the haptic half was left behind: turning vibration ON here could not clear
@@ -965,13 +1157,24 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     // Turned on: the player feels what they switched on, inside this tap
     // (an iPhone browser feels the switch's own TapHaptic tick instead).
     if (newValue) triggerHaptic('medium');
+    const saved = await updateSetting(
+      STORAGE_KEYS.VIBRATIONS,
+      'vibrations_enabled',
+      newValue,
+      () => {
+        setVibrationsEnabled(!newValue);
+        setVibrationAllowed(!newValue);
+      }
+    );
     /* 2026-08-26: the key was `vibrationsEnabled`, which is NOT a field of
        useTableSettings — the store calls it `isHapticEnabled` — so the
        whitelist at useTableSettings dropped this event silently and an open
        table never learned haptics had been turned off. (The localStorage
        write above still worked, which is why it half-functioned and was easy
        to miss.) The store's own name is what the bus must carry. */
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    if (saved) {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'isHapticEnabled', value: newValue });
+    }
   };
 
   /* ── `handleShowBBToggle` DELETED 2026-08-29 ────────────────────────────
@@ -1009,29 +1212,38 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     onClose();
   };
 
-  const handleUseRealNameToggle = () => {
+  const handleUseRealNameToggle = async () => {
     const newValue = !useRealName;
     setUseRealName(newValue);
-    updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
+    const saved = await updateSetting(STORAGE_KEYS.USE_REAL_NAME, 'use_real_name', newValue, () =>
       setUseRealName(!newValue)
     );
+    if (!saved) return;
     masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     // Switch the local preview
     if (user?.id) {
-      supabase
-        .from('profiles')
-        .select(PLAYER_NAME_COLUMNS)
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data) {
-            /* The preference changed, but the arena name did not depend on it
-               and still does not. Re-read so the header reflects any other
-               edit, and resolve it the one way. */
-            setUserName(playerDisplayName(data));
-          }
-        });
+      const uid = user.id;
+      const cached =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<Record<string, any>>(
+              uid,
+              PLAYER_NAME_COLUMNS
+            )
+          : null;
+      const { data, error } =
+        cached ??
+        (await supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', uid).maybeSingle());
+      if (error) {
+        reportError(error, 'HamburgerMenu.refreshDisplayName');
+        return;
+      }
+      if (data) {
+        /* The preference changed, but the arena name did not depend on it
+           and still does not. Re-read so the header reflects any other
+           edit, and resolve it the one way. */
+        setUserName(playerDisplayName(data));
+      }
     }
   };
 
@@ -1072,7 +1284,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     } catch (error) {
       reportError(error, 'HamburgerMenu.Error_logging_out');
       try {
-        const { useUserStore } = await import('../../stores/useUserStore');
         useUserStore.getState().logout();
       } catch {
         /* store already gone */
@@ -1106,12 +1317,23 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
   // Do not leave an off-canvas tree full of focusable controls in the tab order.
   if (!isOpen) {
     if (showDeviceCheck) return <DeviceCheck isOpen onClose={() => setShowDeviceCheck(false)} />;
+    if (tutorialRequest?.scope === tutorialScope && user?.id) {
+      return (
+        <PokerTutorial
+          club={isClubLanding(location.pathname, workspace)}
+          install={tutorialRequest.install}
+          onReplayEnd={(unavailable) => {
+            setTutorialRequest(null);
+            if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
+          }}
+        />
+      );
+    }
     return showThemeSettings ? (
       <ThemeSettingsModal
         isOpen
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     ) : null;
@@ -1162,6 +1384,82 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           </button>
         </div>
 
+        {/* The World Hub's one search, from here too (owner to-do list,
+            2026-12-22: search on every page). Never offered beside a live
+            table, because it leaves Poker Arena. */}
+        {!inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <button
+            type="button"
+            className={`${styles.watchTutorial} ${styles.searchEverywhere}`}
+            data-search-everywhere
+            onClick={() => {
+              onClose();
+              leaveForHub('/hub?panel=search');
+            }}
+          >
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <circle cx="18" cy="18" r="10" fill="none" stroke="#85d9ff" strokeWidth="3" />
+              <path d="M26 26l8 8" stroke="#85d9ff" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+            <span>
+              Search Everywhere
+              <small>Find Any Game, Tool Or Setting</small>
+            </span>
+            <b aria-hidden="true">›</b>
+          </button>
+        )}
+
+        {user?.id && !inTabLobbyActive && canWatchTutorial(location.pathname) && (
+          <>
+            <button
+              type="button"
+              className={styles.watchTutorial}
+              aria-label="Watch Tutorial"
+              onClick={() => {
+                setTutorialRequest({ scope: tutorialScope });
+                onClose();
+              }}
+            >
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle cx="20" cy="20" r="17" fill="#0b3269" stroke="#85d9ff" strokeWidth="2" />
+                <path d="M16 11.5L29 20L16 28Z" fill="#ecfaff" />
+              </svg>
+              <span>
+                Watch Tutorial
+                <small>
+                  {clubChoices.find((choice) => choice.id === workspace.clubUUID)?.name ||
+                    'Poker Arena'}{' '}
+                  · With Geeves
+                </small>
+              </span>
+              <b aria-hidden="true">›</b>
+            </button>
+            <InstallGuideButtons
+              drawer
+              onSelect={(install) => {
+                setTutorialRequest({ scope: tutorialScope, install });
+                onClose();
+              }}
+            />
+          </>
+        )}
+
+        {/* Sign Up For VIP: the top setting (Dan 2026-12-17). What it says and
+            whether it shows come from the server (src/lib/vipMenuOffer.ts); a
+            tap opens the World Hub page for that answer. */}
+        <VipSignupPlate
+          offer={vipMenu.offer}
+          localVip={vipMenu.localVip}
+          variantKey={user?.id ?? null}
+          visitor={vipMenu.visitor}
+          entry="ca_menu"
+          native={usesInAppStorefront()}
+          mayLeave={mayLeaveCurrentPage}
+          onTapped={onClose}
+          onNativeOpen={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}
+          dataMenuTop="vip-signup"
+        />
+
         <button
           type="button"
           className={styles.navItem}
@@ -1201,8 +1499,13 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             <img
               loading="lazy"
               decoding="async"
-              src={avatarUrl || generateDefaultAvatar()}
+              src={
+                avatarUrl
+                  ? getAvatarWithFallback(avatarUrl, user?.id || 'me', userName || 'Player', 48)
+                  : getDefaultPokerAvatarUrl()
+              }
               alt=""
+              onError={handleAvatarImageError}
               style={{
                 width: 48,
                 height: 48,
@@ -1231,6 +1534,87 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           </div>
           <span className={styles.navArrow}>›</span>
         </button>
+
+        {phoneUnverified && !IS_NATIVE_BUILD && (
+          <button
+            type="button"
+            className={styles.verifyPhonePlate}
+            onClick={() => {
+              if (!mayLeaveCurrentPage()) return;
+              capture('club_arena_navigation_selected', {
+                route: '/hub/verify-phone',
+                from_route: location.pathname,
+                source: 'hamburger',
+              });
+              onClose();
+              // The verify screen is a World Hub page, outside this app; carry
+              // the current Club Arena path so verification returns straight
+              // back to the club (e.g. KINGS CLUB).
+              const returnPath =
+                typeof window !== 'undefined' &&
+                window.location.pathname.startsWith('/hub/club-arena/')
+                  ? `${window.location.pathname}${window.location.search}`
+                  : '';
+              const verifyUrl = returnPath
+                ? `/hub/verify-phone?next=${encodeURIComponent(returnPath)}`
+                : '/hub/verify-phone';
+              window.location.assign(verifyUrl);
+            }}
+          >
+            <span>
+              <span className={styles.verifyPhoneLabel}>{tc('Verify Your Phone Number')}</span>
+              <span className={styles.verifyPhoneDescription}>
+                {tc('Verify Your Phone For 500 Free Diamonds')}
+              </span>
+            </span>
+            <span className={styles.navArrow} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
+
+        {/* Club Message (Dan 2026-12-06): "Club Message should be under the
+            KingFish profile, for union and club owners. Co owners, and admins
+            can change this message at any time as well." Shown only when the
+            server says this person may write this club's message. */}
+        {canWriteClubMessage && workspace.clubUUID && (
+          <button
+            type="button"
+            className={styles.navItem}
+            onClick={handleOpenClubMessage}
+            aria-label="Open Club Message"
+          >
+            <span>
+              <span className={styles.navLabel}>Club Message</span>
+              <span className={styles.navDescription}>
+                Write The Message Every Player Sees When They Enter
+              </span>
+            </span>
+            <span className={styles.navArrow} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
+
+        {/* Notes are private to their author: a signed-out visitor has none. */}
+        {user?.id && (
+          <button
+            type="button"
+            className={styles.navItem}
+            onClick={handleOpenPlayerNotes}
+            aria-label="Open Player Notes"
+          >
+            <span>
+              <span className={styles.navLabel}>Player Notes</span>
+              <span className={styles.navDescription}>
+                Your Private Notes On The Players You Have Met
+              </span>
+            </span>
+            <span className={styles.navArrow} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
 
         <div style={dividerStyle} />
 
@@ -1275,8 +1659,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           >
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               placeholder="Search Destinations Or The Arena"
               aria-label="Search Destinations Or The Arena"
             />
@@ -1436,34 +1829,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                 </div>
               </div>
             )}
-          </section>
-        )}
-
-        {phoneUnverified && !IS_NATIVE_BUILD && (
-          <section className={styles.navGroup} aria-label="Welcome Package">
-            <button
-              type="button"
-              className={styles.navItem}
-              onClick={() => {
-                if (!mayLeaveCurrentPage()) return;
-                capture('club_arena_navigation_selected', {
-                  route: '/hub/verify-phone',
-                  from_route: location.pathname,
-                  source: 'hamburger',
-                });
-                onClose();
-                // The verify screen is a World Hub page, outside this app.
-                window.location.assign('/hub/verify-phone');
-              }}
-            >
-              <span>
-                <span className={styles.navLabel}>{tc('Verify Phone Number')}</span>
-                <span className={styles.navDescription}>
-                  {tc('Claim 1 Month Free VIP And 500 Diamonds')}
-                </span>
-              </span>
-              <span className={styles.navArrow}>›</span>
-            </button>
           </section>
         )}
 
@@ -1808,7 +2173,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           isOpen={showAvatarGallery}
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
-          currentAvatarUrl={avatarUrl || generateDefaultAvatar()}
+          currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
           isVip={isVIP}
         />
       )}
@@ -1818,7 +2183,6 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={user?.id || ''}
-        isVip={isVIP}
         checkoutReturnResult={tableStudioCheckoutResult(location.search)}
       />
     </>

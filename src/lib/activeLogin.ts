@@ -36,6 +36,9 @@ import { isRealtimeLive, startRealtimeAwarePoll } from './realtimeAwarePoll';
 
 export const ENROLLED_DEVICE_STORAGE_KEY = 'ca_enrolled_device_id';
 export const RESUME_SESSION_GONE_SOURCE = 'resume:session_gone';
+const PAIRING_BOOT_SUBSCRIBE_DEDUP_MS = 1_500;
+const PAIRING_APPROVE_MAX_RETRIES = 5;
+const PAIRING_APPROVE_BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 30000];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -43,9 +46,12 @@ let started = false;
 let claiming: string | null = null;
 let myDeviceId: string | null = null;
 let approveListenerUp = false;
+let approveListenerUserId: string | null = null;
+let approveListenerPendingUid: string | null = null;
 let approveListenerEpoch = 0;
 let stopApproveListener: (() => void) | null = null;
 const approvalPrompts = new Set<string>();
+const openPromptDisposers = new Set<() => void>();
 let stopPairingWait: (() => void) | null = null;
 const verifiedThisBoot = new Set<string>();
 const bounced = new Set<string>();
@@ -70,6 +76,12 @@ export function sessionIdOf(token: string | null | undefined): string | null {
   if (!token) return null;
   const sid = parseJwtPayload(token)?.session_id;
   return typeof sid === 'string' && UUID_RE.test(sid.toLowerCase()) ? sid.toLowerCase() : null;
+}
+
+function userIdOfToken(token: string | null | undefined): string | null {
+  if (!token) return null;
+  const sub = parseJwtPayload(token)?.sub;
+  return typeof sub === 'string' && sub.length > 0 ? sub : null;
 }
 
 /** A friendly default name for THIS browser. A label only, never identity. */
@@ -163,7 +175,7 @@ export async function enrollDevice(
     }
     if (a.bound) {
       rememberDevice(a.device_id);
-      startApproveListener();
+      startApproveListener(userIdOfToken(token));
       return;
     }
     if (a.needs_choice) {
@@ -181,6 +193,7 @@ export async function enrollDevice(
 async function askSameOrNewDevice(sid: string, devices: DeviceRow[]): Promise<void> {
   const choice = await promptSameOrNew(devices);
   try {
+    if (choice.kind === 'cancelled') return;
     if (choice.kind === 'new') {
       const { data, error } = await supabase.rpc('ca_register_new_device', {
         p_device_id: getDeviceId(),
@@ -254,23 +267,41 @@ function waitForPairingVerdict(
       resolve(v);
     };
     // Realtime can miss the first event; poll as a backstop.
-    const readVerdict = async () => {
-      if (done) return;
-      try {
-        const { data, error } = await supabase
-          .from('ca_pairing_requests')
-          .select('status')
-          .eq('id', requestId)
-          .maybeSingle();
-        if (error) return;
-        const st = String((data as { status?: string } | null)?.status ?? '');
-        if (st === 'approved') finish('approved');
-        else if (st === 'denied' || st === 'expired') finish('denied');
-      } catch {
-        /* keep waiting */
-      }
+    let verdictInFlight: Promise<void> | null = null;
+    let lastCleanVerdictReadAt = 0;
+    let subscribedOnce = false;
+    let hadPollTickOrDisconnectOrEvent = false;
+    const readVerdict = (): Promise<void> => {
+      if (done) return Promise.resolve();
+      if (verdictInFlight) return verdictInFlight;
+      const task = (async () => {
+        try {
+          const { data, error } = await supabase
+            .from('ca_pairing_requests')
+            .select('status')
+            .eq('id', requestId)
+            .maybeSingle();
+          if (error) return;
+          lastCleanVerdictReadAt = Date.now();
+          const st = String((data as { status?: string } | null)?.status ?? '');
+          if (st === 'approved') finish('approved');
+          else if (st === 'denied' || st === 'expired') finish('denied');
+        } catch {
+          /* keep waiting */
+        }
+      })().finally(() => {
+        if (verdictInFlight === task) verdictInFlight = null;
+      });
+      verdictInFlight = task;
+      return task;
     };
-    const poll = startRealtimeAwarePoll(() => void readVerdict(), { fastMs: 2500 });
+    const poll = startRealtimeAwarePoll(
+      () => {
+        hadPollTickOrDisconnectOrEvent = true;
+        void readVerdict();
+      },
+      { fastMs: 2500 }
+    );
     const ch = supabase
       .channel(`pairing-wait:${requestId}`)
       .on(
@@ -282,6 +313,7 @@ function waitForPairingVerdict(
           filter: `id=eq.${requestId}`,
         },
         (p) => {
+          hadPollTickOrDisconnectOrEvent = true;
           const s = String((p.new as Record<string, unknown>)?.status ?? '');
           if (s === 'approved') finish('approved');
           else if (s === 'denied' || s === 'expired') finish('denied');
@@ -290,11 +322,26 @@ function waitForPairingVerdict(
       .subscribe((status) => {
         // The read below is the safety net: every 2.5 s while this channel is
         // not subscribed, every 30 s while it is (src/lib/realtimeAwarePoll.ts).
-        // Re-read on SUBSCRIBED so a verdict written before the channel joined
+        // Re-read on SUBSCRIBED when not already covered by the clean initial
+        // setup read so a verdict written during a slow join or reconnect gap
         // is not left to the slow cadence.
         const live = isRealtimeLive(status);
         poll.setLive(live);
-        if (live) void readVerdict();
+        if (live) {
+          const isInitialCleanSubscribe = !subscribedOnce && !hadPollTickOrDisconnectOrEvent;
+          subscribedOnce = true;
+          hadPollTickOrDisconnectOrEvent = false;
+          const coveredByInitialRead =
+            isInitialCleanSubscribe &&
+            (verdictInFlight !== null ||
+              (lastCleanVerdictReadAt > 0 &&
+                Date.now() - lastCleanVerdictReadAt < PAIRING_BOOT_SUBSCRIBE_DEDUP_MS));
+          if (!coveredByInitialRead) {
+            void readVerdict();
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadPollTickOrDisconnectOrEvent = true;
+        }
       });
     const onResume = () => {
       if (document.visibilityState !== 'hidden') void readVerdict();
@@ -312,78 +359,239 @@ function waitForPairingVerdict(
  * Approve prompt. Only a browser already on the target device sees this, and
  * the server refuses a resolve from any other device, so it is unforgeable.
  */
-export function startApproveListener(): void {
-  if (approveListenerUp) return;
+export function startApproveListener(expectedUserId?: string | null): void {
+  if (approveListenerUp) {
+    if (
+      expectedUserId &&
+      ((approveListenerUserId && expectedUserId !== approveListenerUserId) ||
+        (!approveListenerUserId &&
+          approveListenerPendingUid &&
+          expectedUserId !== approveListenerPendingUid))
+    ) {
+      stopApproveListener?.();
+      stopApproveListener = null;
+    } else if (!expectedUserId && approveListenerUserId) {
+      const boundUid = approveListenerUserId;
+      void supabase.auth
+        .getSession()
+        .then(({ data, error }) => {
+          if (error) {
+            console.warn('[activeLogin] getSession failed:', error);
+            return;
+          }
+          const nextUid = data?.session?.user?.id ?? null;
+          if (
+            nextUid &&
+            approveListenerUp &&
+            approveListenerUserId === boundUid &&
+            nextUid !== boundUid
+          ) {
+            stopApproveListener?.();
+            stopApproveListener = null;
+            startApproveListener(nextUid);
+          }
+        })
+        .catch(() => {
+          /* ignore transient session check error */
+        });
+      return;
+    } else {
+      return;
+    }
+  }
   const mine = recallDevice();
   if (!mine) return;
   approveListenerUp = true;
+  approveListenerPendingUid = expectedUserId ?? null;
   const epoch = ++approveListenerEpoch;
   stopApproveListener = () => {
     approveListenerEpoch++;
     approveListenerUp = false;
+    approveListenerUserId = null;
+    approveListenerPendingUid = null;
   };
   try {
     supabase.auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          console.warn('[activeLogin] getSession failed:', error);
+          if (epoch === approveListenerEpoch) {
+            approveListenerUp = false;
+            approveListenerUserId = null;
+            approveListenerPendingUid = null;
+          }
+          return;
+        }
         if (epoch !== approveListenerEpoch) return;
         const uid = data.session?.user?.id;
         if (!uid) {
           approveListenerUp = false;
+          approveListenerUserId = null;
+          approveListenerPendingUid = null;
           return;
         }
+        approveListenerUserId = uid;
+        approveListenerPendingUid = null;
         let active = true;
         const controller = new AbortController();
-        const readPending = async () => {
-          if (!active || document.visibilityState === 'hidden') return;
-          try {
-            const { data: requests, error } = await supabase
-              .from('ca_pairing_requests')
-              .select('id,user_id,target_device_id,label,status,created_at')
-              .eq('user_id', uid)
-              .eq('target_device_id', mine)
-              .eq('status', 'pending')
-              .gte('created_at', new Date(Date.now() - 180_000).toISOString());
-            if (!active || error) return;
-            for (const row of requests ?? []) void maybeShowApprove(row, controller.signal);
-          } catch {
-            /* A later foreground/subscription event can read the durable request. */
-          }
-        };
-        const onResume = () => void readPending();
-        const channel = supabase
-          .channel(`pairing-approve:${uid}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'ca_pairing_requests',
-              filter: `user_id=eq.${uid}`,
-            },
-            (p) => void maybeShowApprove(p.new as Record<string, unknown>, controller.signal)
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') void readPending();
+        let pendingInFlight: Promise<void> | null = null;
+        let lastCleanPendingReadAt = 0;
+        let subscribedOnce = false;
+        let hadDisconnectOrEvent = false;
+        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+        let retryCount = 0;
+        let currentChannel: ReturnType<typeof supabase.channel> | null = null;
+        const retiredChannels = new WeakSet<object>();
+
+        const readPending = (): Promise<void> => {
+          if (!active || document.visibilityState === 'hidden') return Promise.resolve();
+          if (pendingInFlight) return pendingInFlight;
+          const task = (async () => {
+            try {
+              const { data: requests, error } = await supabase
+                .from('ca_pairing_requests')
+                .select('id,user_id,target_device_id,label,status,created_at')
+                .eq('user_id', uid)
+                .eq('target_device_id', mine)
+                .eq('status', 'pending')
+                .gte('created_at', new Date(Date.now() - 180_000).toISOString());
+              if (!active || error) return;
+              lastCleanPendingReadAt = Date.now();
+              for (const row of requests ?? []) void maybeShowApprove(row, controller.signal);
+            } catch {
+              /* A later foreground/subscription event can read the durable request. */
+            }
+          })().finally(() => {
+            if (pendingInFlight === task) pendingInFlight = null;
           });
+          pendingInFlight = task;
+          return task;
+        };
+
+        const connectApproveChannel = () => {
+          if (!active || epoch !== approveListenerEpoch) return;
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+          if (currentChannel) {
+            const stale = currentChannel;
+            retiredChannels.add(stale as unknown as object);
+            currentChannel = null;
+            try {
+              void supabase.removeChannel(stale);
+            } catch {
+              /* retiring failed pairing channel */
+            }
+          }
+          const ch = supabase
+            .channel(`pairing-approve:${uid}`)
+            .on(
+              'postgres_changes',
+              {
+                event: 'INSERT',
+                schema: 'public',
+                table: 'ca_pairing_requests',
+                filter: `user_id=eq.${uid}`,
+              },
+              (p) => {
+                if (!active || retiredChannels.has(ch as unknown as object)) return;
+                hadDisconnectOrEvent = true;
+                void maybeShowApprove(p.new as Record<string, unknown>, controller.signal);
+              }
+            )
+            .subscribe((status) => {
+              if (!active || retiredChannels.has(ch as unknown as object)) return;
+              if (status === 'SUBSCRIBED') {
+                if (reconnectTimer) {
+                  clearTimeout(reconnectTimer);
+                  reconnectTimer = null;
+                }
+                retryCount = 0;
+                const isInitialCleanSubscribe = !subscribedOnce && !hadDisconnectOrEvent;
+                subscribedOnce = true;
+                hadDisconnectOrEvent = false;
+                const coveredByBootRead =
+                  isInitialCleanSubscribe &&
+                  (pendingInFlight !== null ||
+                    (lastCleanPendingReadAt > 0 &&
+                      Date.now() - lastCleanPendingReadAt < PAIRING_BOOT_SUBSCRIBE_DEDUP_MS));
+                if (!coveredByBootRead) {
+                  void readPending();
+                }
+              } else if (
+                status === 'CHANNEL_ERROR' ||
+                status === 'TIMED_OUT' ||
+                status === 'CLOSED'
+              ) {
+                hadDisconnectOrEvent = true;
+                if (retryCount >= PAIRING_APPROVE_MAX_RETRIES) return;
+                const delay =
+                  PAIRING_APPROVE_BACKOFF_MS[
+                    Math.min(retryCount, PAIRING_APPROVE_BACKOFF_MS.length - 1)
+                  ];
+                retryCount += 1;
+                if (reconnectTimer) clearTimeout(reconnectTimer);
+                reconnectTimer = setTimeout(() => {
+                  reconnectTimer = null;
+                  connectApproveChannel();
+                }, delay);
+              }
+            });
+          currentChannel = ch;
+        };
+
+        const onResume = () => {
+          if (!active) return;
+          if (
+            retryCount >= PAIRING_APPROVE_MAX_RETRIES &&
+            typeof document !== 'undefined' &&
+            document.visibilityState !== 'hidden'
+          ) {
+            retryCount = 0;
+            hadDisconnectOrEvent = true;
+            connectApproveChannel();
+          }
+          void readPending();
+        };
+
+        connectApproveChannel();
         document.addEventListener('visibilitychange', onResume);
         window.addEventListener('pageshow', onResume);
         stopApproveListener = () => {
           active = false;
           approveListenerEpoch++;
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
           controller.abort();
           document.removeEventListener('visibilitychange', onResume);
           window.removeEventListener('pageshow', onResume);
-          void supabase.removeChannel(channel);
+          if (currentChannel) {
+            const ch = currentChannel;
+            retiredChannels.add(ch as unknown as object);
+            currentChannel = null;
+            void supabase.removeChannel(ch);
+          }
           approveListenerUp = false;
+          approveListenerUserId = null;
+          approveListenerPendingUid = null;
         };
         void readPending();
       })
       .catch(() => {
-        approveListenerUp = false;
+        if (epoch === approveListenerEpoch) {
+          approveListenerUp = false;
+          approveListenerUserId = null;
+          approveListenerPendingUid = null;
+        }
       });
   } catch {
     approveListenerUp = false;
+    approveListenerUserId = null;
+    approveListenerPendingUid = null;
   }
 }
 
@@ -426,10 +634,17 @@ export function startSingleActiveLogin(): void {
   try {
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        myDeviceId = null;
+        claiming = null;
+        approveListenerUserId = null;
+        approveListenerPendingUid = null;
         stopPairingWait?.();
         stopApproveListener?.();
         stopApproveListener = null;
+        for (const dispose of [...openPromptDisposers]) dispose();
+        openPromptDisposers.clear();
         approvalPrompts.clear();
+        choosingFor.clear();
         return;
       }
       if (event !== 'SIGNED_IN' && event !== 'INITIAL_SESSION') return;
@@ -446,11 +661,15 @@ export function __resetActiveLoginForTests(): void {
   stopPairingWait?.();
   stopApproveListener?.();
   stopApproveListener = null;
+  for (const dispose of [...openPromptDisposers]) dispose();
+  openPromptDisposers.clear();
   approvalPrompts.clear();
   started = false;
   claiming = null;
   myDeviceId = null;
   approveListenerUp = false;
+  approveListenerUserId = null;
+  approveListenerPendingUid = null;
   verifiedThisBoot.clear();
   bounced.clear();
   choosingFor.clear();
@@ -495,7 +714,10 @@ function button(text: string, primary: boolean): HTMLButtonElement {
   return b;
 }
 
-type Choice = { kind: 'new' } | { kind: 'same'; deviceId: string; label: string };
+type Choice =
+  | { kind: 'new' }
+  | { kind: 'same'; deviceId: string; label: string }
+  | { kind: 'cancelled' };
 
 function promptSameOrNew(devices: DeviceRow[]): Promise<Choice> {
   return new Promise((resolve) => {
@@ -505,6 +727,16 @@ function promptSameOrNew(devices: DeviceRow[]): Promise<Choice> {
     }
     const w = overlay();
     const c = card();
+    let settled = false;
+    const finish = (choice: Choice) => {
+      if (settled) return;
+      settled = true;
+      openPromptDisposers.delete(cancelPrompt);
+      w.remove();
+      resolve(choice);
+    };
+    const cancelPrompt = () => finish({ kind: 'cancelled' });
+    openPromptDisposers.add(cancelPrompt);
     c.append(heading('Is This The Same Device?'));
     c.append(
       body(
@@ -514,15 +746,13 @@ function promptSameOrNew(devices: DeviceRow[]): Promise<Choice> {
     for (const d of devices.slice(0, 5)) {
       const b = button(`Same As ${d.label}`, true);
       b.addEventListener('click', () => {
-        w.remove();
-        resolve({ kind: 'same', deviceId: d.id, label: d.label });
+        finish({ kind: 'same', deviceId: d.id, label: d.label });
       });
       c.append(b);
     }
     const nb = button('This Is A New Device', false);
     nb.addEventListener('click', () => {
-      w.remove();
-      resolve({ kind: 'new' });
+      finish({ kind: 'new' });
     });
     c.append(nb);
     w.append(c);
@@ -598,6 +828,14 @@ function promptNewDeviceFallback(): void {
   if (typeof document === 'undefined') return;
   const w = overlay();
   const c = card();
+  let aborted = false;
+  const closeOverlay = (wasAborted: boolean) => {
+    if (wasAborted) aborted = true;
+    openPromptDisposers.delete(cancelFallback);
+    w.remove();
+  };
+  const cancelFallback = () => closeOverlay(true);
+  openPromptDisposers.add(cancelFallback);
   c.append(heading('Not Approved'));
   c.append(
     body(
@@ -606,10 +844,15 @@ function promptNewDeviceFallback(): void {
   );
   const nb = button('Sign In As A New Device', true);
   nb.addEventListener('click', () => {
-    w.remove();
+    closeOverlay(false);
     void supabase
       .rpc('ca_register_new_device', { p_device_id: getDeviceId(), p_label: defaultLabel() })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (aborted) return;
+        if (error) {
+          console.warn('[activeLogin] ca_register_new_device failed:', error);
+          return;
+        }
         const a = (data ?? {}) as ClaimAnswer;
         if (a.ok !== false) {
           rememberDevice(a.device_id);
@@ -618,7 +861,7 @@ function promptNewDeviceFallback(): void {
       });
   });
   const cb = button('Not Now', false);
-  cb.addEventListener('click', () => w.remove());
+  cb.addEventListener('click', () => closeOverlay(false));
   c.append(nb, cb);
   w.append(c);
   document.body.append(w);

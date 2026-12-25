@@ -19,8 +19,8 @@
  *  - An ordinary event closes entry at whichever comes first of its last entry
  *    level ending and its configured minutes (fn_tournament_late_registration_open).
  *  - An ADD-ON event ignores its minutes. When the last entry level ends the
- *    engine finishes the hands in play, then opens a fixed 60-second add-on
- *    window (TournamentManagerBase.addOnBreakDurationMs, owner 2026-10-31), and
+ *    engine finishes the hands in play, then opens the add-on window (60
+ *    seconds, or 90 from a 35 chip buy-in: server addOnBreakLength.ts), and
  *    entry stays open until that window ends. Its end is stamped in
  *    `addon_period_ends_at` only when the window opens.
  *  - The hourly synchronized break (from :55 UTC, eligible MTTs only) and the
@@ -43,13 +43,22 @@ import { tournamentEntryWindow } from '../../utils/tournamentEntryWindow';
 import { levelClockNow } from '../../utils/maintenanceLevelClock';
 import { blindLevelMinutes, parseBlindStructure } from './tournamentFigures';
 import { mayTakeSynchronizedBreak } from '../../../server/src/tournament/breakEligibility';
+import { ADD_ON_BREAK_MS, addOnBreakMs } from '../../../server/src/tournament/addOnBreakLength';
+import { tournamentRowUnitCents } from '../tournament/details/types';
 import type { LobbyTournamentRow } from './lobbyEntries';
 
-/** Mirrors TournamentManagerBase.addOnBreakDurationMs (owner 2026-10-31). */
-export const ADD_ON_WINDOW_MS = 60_000;
+/** The shortest add-on break; an event's own length comes from addOnBreakMs. */
+export const ADD_ON_WINDOW_MS = ADD_ON_BREAK_MS;
 /** The hourly synchronized break: starts :55 UTC; stops the level clock ~10 min (measured). */
 const SYNC_BREAK_START_MINUTE = 55;
 export const SYNC_BREAK_PAUSE_MS = 10 * 60_000;
+/**
+ * In the hour before an engine cutover the tournament break is called at :58
+ * with the cutover's own last-hand call and ends with the maintenance window
+ * at :05, one pause instead of two (server/src/tournament/cutoverHourBreak.ts,
+ * 2026-12-06). The level clock stops from :58 to :05.
+ */
+const CUTOVER_HOUR_BREAK_START_MINUTE = 58;
 /**
  * The engine maintenance freeze: five minutes from each scheduled start, now
  * every three hours at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago
@@ -88,6 +97,23 @@ function isChicagoMaintenanceHour(utcHourStartMs: number): boolean {
   return previous !== hour;
 }
 
+/**
+ * Where the synchronized break of the UTC hour starting at `utcHourStartMs`
+ * begins and how long it stops the level clock. An hour whose next hour is an
+ * engine cutover takes its break at :58 and ends it with the maintenance
+ * window; every other hour breaks at :55 for the measured ten minutes.
+ */
+export function synchronizedBreakFor(utcHourStartMs: number): { startMs: number; pauseMs: number } {
+  if (isChicagoMaintenanceHour(utcHourStartMs + HOUR_MS)) {
+    const startMs = utcHourStartMs + CUTOVER_HOUR_BREAK_START_MINUTE * 60_000;
+    return { startMs, pauseMs: utcHourStartMs + HOUR_MS + MAINTENANCE_MS - startMs };
+  }
+  return {
+    startMs: utcHourStartMs + SYNC_BREAK_START_MINUTE * 60_000,
+    pauseMs: SYNC_BREAK_PAUSE_MS,
+  };
+}
+
 function takesSynchronizedBreaks(t: CountdownRow): boolean {
   try {
     return mayTakeSynchronizedBreak(t);
@@ -115,8 +141,9 @@ export function shiftPastPauses(
     // freeze; only one that does not take breaks loses the freeze on top.
     if (!syncBreaks && hour >= fromMs && hour < end && isChicagoMaintenanceHour(hour))
       end += MAINTENANCE_MS;
-    const breakStart = hour + SYNC_BREAK_START_MINUTE * 60_000;
-    if (syncBreaks && breakStart >= fromMs && breakStart < end) end += SYNC_BREAK_PAUSE_MS;
+    const syncBreak = synchronizedBreakFor(hour);
+    if (syncBreaks && syncBreak.startMs >= fromMs && syncBreak.startMs < end)
+      end += syncBreak.pauseMs;
     hour += HOUR_MS;
   }
   return end;
@@ -167,12 +194,13 @@ export function estimatedLevelWindowEndMs(
   if (t.on_break === true) {
     const breakEnds = Date.parse(t.break_ends_at ?? '');
     const hourStart = Math.floor(now / HOUR_MS) * HOUR_MS;
-    let breakStart = hourStart + SYNC_BREAK_START_MINUTE * 60_000;
-    if (breakStart > now) breakStart -= HOUR_MS;
+    let syncBreak = synchronizedBreakFor(hourStart);
+    if (syncBreak.startMs > now) syncBreak = synchronizedBreakFor(hourStart - HOUR_MS);
+    const breakStart = syncBreak.startMs;
     const played = Math.max(0, Math.min(breakStart - anchor, minutesOf(current) ?? 0));
     const resume = Math.max(
       now,
-      breakStart + SYNC_BREAK_PAUSE_MS,
+      breakStart + syncBreak.pauseMs,
       Number.isFinite(breakEnds) ? breakEnds : 0
     );
     return shiftPastPauses(resume, work - played, resume + 1, syncBreaks);
@@ -194,6 +222,7 @@ export function lateRegCountdown(t: LobbyTournamentRow, now: number): LateRegCou
   if (!Number.isFinite(begun)) return null;
 
   if (row.add_on_available === true) {
+    const breakMs = addOnBreakMs(row, tournamentRowUnitCents(row));
     const end = Date.parse(row.addon_period_ends_at ?? '');
     const start = Date.parse(row.addon_period_started_at ?? '');
     // A legacy early offer is not the closing minute; the engine replaces it
@@ -208,11 +237,11 @@ export function lateRegCountdown(t: LobbyTournamentRow, now: number): LateRegCou
       // opens about now, and the boundary was the current level's anchor.
       const boundary = Date.parse(row.level_started_at ?? '');
       if (!Number.isFinite(boundary)) return null;
-      const estimate = boundary + ADD_ON_WINDOW_MS;
+      const estimate = boundary + breakMs;
       return estimate > now ? { endMs: estimate, phase: 'late_reg' } : null;
     }
     const levels = estimatedLevelWindowEndMs(row, window.cap, window.current, now);
-    return levels === null ? null : { endMs: levels + ADD_ON_WINDOW_MS, phase: 'late_reg' };
+    return levels === null ? null : { endMs: levels + breakMs, phase: 'late_reg' };
   }
 
   const clock =

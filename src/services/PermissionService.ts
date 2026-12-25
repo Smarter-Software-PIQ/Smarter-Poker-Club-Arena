@@ -18,6 +18,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
@@ -240,11 +241,16 @@ export const PermissionService = {
   async getUserPermissions(userId: string): Promise<UserPermissions> {
     try {
       // 1. Check if platform admin
-      const { data: profile, error: profileErr } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', userId)
-        .maybeSingle();
+      const cachedOwn =
+        typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+          ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+              userId,
+              'role'
+            )
+          : null;
+      const { data: profile, error: profileErr } =
+        cachedOwn ??
+        (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
 
       if (profileErr) {
         console.warn('[PermissionService] Failed to fetch profile role:', profileErr.message);
@@ -385,13 +391,17 @@ export const PermissionService = {
     // Union admin can manage clubs in their unions
     if (userPerms.contexts.unionIds && userPerms.contexts.unionIds.length > 0) {
       // Club-to-union membership lives in union_clubs (union_id, club_id).
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('union_clubs')
         .select('union_id')
         .eq('club_id', await resolveClubUUID(clubId))
         .in('union_id', userPerms.contexts.unionIds);
 
-      if (data && data.length > 0) return true;
+      if (error) {
+        reportError(error, 'PermissionService.canManageClub.union_clubs', { userId, clubId });
+      } else if (data && data.length > 0) {
+        return true;
+      }
     }
 
     // Club owner can manage their own clubs

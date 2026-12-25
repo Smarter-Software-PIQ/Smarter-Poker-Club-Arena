@@ -1,0 +1,9 @@
+{
+  "id": "a-schedule-cannot-create-a-seat-first-game",
+  "rule": "A schedule cannot create a seat first game",
+  "words": "SPINS AND HEADS UP DO NOT HAVE SCHEDULED TIMES THEY START WHEN 3 PLAYERS HAVE BOUGHT IN AND PAID FOR SPINS, AND WHEN TWO PLAYERS FOR HEADS UP.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-01",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/aScheduleCannotCreateASeatFirstGame.law.test.ts"
+}

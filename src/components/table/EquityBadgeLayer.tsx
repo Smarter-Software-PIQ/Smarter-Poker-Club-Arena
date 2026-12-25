@@ -47,6 +47,7 @@
 import { formatAllInEquity } from '../../lib/allInEquityDisplay';
 import { gateEquityDisplay } from '../../lib/equityDisplayGate';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useTableScalerSize } from './tableScalerContext';
 import {
   placeEquityBadges,
   type Box,
@@ -122,20 +123,37 @@ export function EquityBadgeLayer({
     )
     .join('|');
 
+  const sharedScalerSize = useTableScalerSize();
+  const hasSharedScalerSize = sharedScalerSize != null;
   const hasBadges = badges.length > 0;
   useLayoutEffect(() => {
     const scope = layerRef.current?.parentElement;
     if (!hasBadges || !scope) return;
+    let rafId: number | null = null;
     const remeasure = () => setMeasureTick((n) => n + 1);
+    const scheduleResizeRemeasure = () => {
+      if (rafId !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          remeasure();
+        });
+      } else {
+        remeasure();
+      }
+    };
 
-    /* The felt changed size. Without ResizeObserver (old engines, some test
-       DOMs) the window is the best signal there is. */
+    /* When TablePage supplies TableScalerContext, its single ResizeObserver on
+       `.table-scaler` already drives re-placement via sharedScalerSize below.
+       Only attach a fallback observer when mounted standalone without context. */
     let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(remeasure);
-      resizeObserver.observe(scope);
-    } else {
-      window.addEventListener('resize', remeasure);
+    if (!hasSharedScalerSize) {
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(scheduleResizeRemeasure);
+        resizeObserver.observe(scope);
+      } else {
+        window.addEventListener('resize', scheduleResizeRemeasure);
+      }
     }
 
     /* A hand was tabled (or mucked): the class list of a `.seat__cards` row
@@ -169,12 +187,17 @@ export function EquityBadgeLayer({
     scope.addEventListener('transitionend', onTransitionEnd);
 
     return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
       resizeObserver?.disconnect();
-      if (!resizeObserver) window.removeEventListener('resize', remeasure);
+      if (!hasSharedScalerSize && !resizeObserver) {
+        window.removeEventListener('resize', scheduleResizeRemeasure);
+      }
       mutationObserver?.disconnect();
       scope.removeEventListener('transitionend', onTransitionEnd);
     };
-  }, [hasBadges]);
+  }, [hasBadges, hasSharedScalerSize]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -227,7 +250,7 @@ export function EquityBadgeLayer({
     });
     // `signature` stands in for `badges`: see the note where it is built.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, measureTick, remeasureKey]);
+  }, [signature, measureTick, remeasureKey, sharedScalerSize?.w, sharedScalerSize?.h]);
 
   if (badges.length === 0) return null;
 

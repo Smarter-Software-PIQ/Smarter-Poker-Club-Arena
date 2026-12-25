@@ -1,0 +1,270 @@
+{
+  "schema": "seat-role-button-walks/v1",
+  "note": "Every place that anchors seat arithmetic on the button, by file (aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts). A seat ROLE comes from HorseSeatRoles.ts. A count may fall; it may rise only with its reason.",
+  "files": {
+    "benchmark/FeatureAblationHistory.ts": {
+      "walks": 1,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/HoldemProvingGroundHarness.ts": {
+      "walks": 1,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/JointBoardReference.ts": {
+      "walks": 1,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/OmahaReference.ts": {
+      "walks": 1,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/OmahaVariantPolicyEvidence.ts": {
+      "walks": 2,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/Plo4PolicyLeague.ts": {
+      "walks": 3,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "benchmark/RemainingVariantReference.ts": {
+      "walks": 1,
+      "why": "offline harness: its own tables always post both blinds"
+    },
+    "engine/AHoldemTournamentAllInCallIsPriced.fixtures.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/GtoDecisionContext.ts": {
+      "walks": 1,
+      "why": "calls the shared ring"
+    },
+    "engine/HandController.ts": {
+      "walks": 2,
+      "why": "the poster: told the blinds by the tournament rotation; odd-chip order by seat number"
+    },
+    "engine/HorseAdaptiveObservation.ts": {
+      "walks": 3,
+      "why": "a scope key by physical distance from the button, with its own dead-button form; names no role"
+    },
+    "engine/HorseFixedLimitStructure.ts": {
+      "walks": 3,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseHoldemTournamentPostflopParity.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseHoldemTournamentRaiseDefence.spots.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseHoldemTournamentShortStackReshove.ts": {
+      "walks": 1,
+      "why": "seats to the button counted from the last seat; the blinds are read from gs.blindSeats"
+    },
+    "engine/HorseHoldemTournamentShortStackReshoveOverCalls.ts": {
+      "walks": 1,
+      "why": "seats to the button counted from the last seat; the blinds are read from gs.blindSeats"
+    },
+    "engine/HorseLogic.ts": {
+      "walks": 14,
+      "why": "postflop acting order by seat number (right with a dead small blind or button) and the callers of the shared ring; phase7PlayersBehind walks only where no small blind is dead (open gap: an empty button with a posted small blind)"
+    },
+    "engine/HorseOmahaAcesCommittedReraise.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaBigDrawAggression.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaLimpReraise.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaMadeHandDefense.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaOopChecks.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaOopReraisedPot.ts": {
+      "walks": 4,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaPeopleRaiseFold.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaPreflopHudPriced.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaPreflopReraiseDefenceRule.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaReraiseMeasured.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaReraisedPotPricedRule.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaRundownReraiseMeasured.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaStrongHandSlowplayMix.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOmahaTurnRiverRaiseNeedsNuts.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOopReraiseRangeHolds.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorseOptionTrial.ts": {
+      "walks": 4,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorsePhase6Attribution.ts": {
+      "walks": 1,
+      "why": "calls the shared ring with the posts the recorded decision read"
+    },
+    "engine/HorsePlayersBehindBluffPriced.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/HorsePreflopOrbitState.ts": {
+      "walks": 1,
+      "why": "finds a straddle: cash only, where the small blind is always posted"
+    },
+    "engine/HorseSeatRoles.ts": {
+      "walks": 2,
+      "why": "the shared source itself: the walk every hand with both blinds posted is read from"
+    },
+    "engine/HorseTournamentContinuation.ts": {
+      "walks": 1,
+      "why": "postflop acting order by index: gives no answer where the button seat is empty"
+    },
+    "engine/HorseTournamentFutureGame.ts": {
+      "walks": 1,
+      "why": "the following hands' button, a simulation: OPEN GAP, it moves the button instead of the blinds"
+    },
+    "engine/HorseTournamentFutureHand.ts": {
+      "walks": 4,
+      "why": "the following hands' button, a simulation: OPEN GAP, it moves the button instead of the blinds"
+    },
+    "engine/HorseTournamentPreflop.ts": {
+      "walks": 1,
+      "why": "calls the shared ring"
+    },
+    "engine/HorseTournamentShoveDiscipline.ts": {
+      "walks": 1,
+      "why": "seats to the button counted from the last seat (right with a dead small blind); the small blind is read from gs.blindSeats"
+    },
+    "engine/PokerEngine.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/ServerTableEngineBase.ts": {
+      "walks": 2,
+      "why": "the table's own rotation: it decides where the button and the blinds go"
+    },
+    "engine/ServerTableEngineDealing.ts": {
+      "walks": 1,
+      "why": "the table's own rotation: it decides where the button and the blinds go"
+    },
+    "engine/ServerTableEngineRunout.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/ServerTableEngineTurns.ts": {
+      "walks": 1,
+      "why": "validation only: is the button a dealt seat"
+    },
+    "engine/TableBalancer.ts": {
+      "walks": 3,
+      "why": "OPEN GAP: who is moved next is counted from the button, one seat wrong with a dead small blind (not a Horse decision)"
+    },
+    "engine/eventlog/HandReducer.ts": {
+      "walks": 1,
+      "why": "dealing order from the button by seat number; names no blind"
+    },
+    "engine/horseDecision/replay/independentQualification.ts": {
+      "walks": 4,
+      "why": "the independent replay: written apart from the engine on purpose, reads the lone big blind itself"
+    },
+    "engine/horseDecision/workerRuntime.ts": {
+      "walks": 2,
+      "why": "validation only: is the button a dealt seat"
+    },
+    "engine/multiway/JointActionShared.ts": {
+      "walks": 1,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/multiway/JointInputBinding.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/multiway/JointPotDistribution.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/multiway/JointResponseOrder.ts": {
+      "walks": 2,
+      "why": "reads gs.blindSeats; the walk only for a cash hand that carries none; postflop order by seat number"
+    },
+    "engine/multiway/JointResponseTree.ts": {
+      "walks": 2,
+      "why": "postflop acting order or odd-chip order by seat number: right with a dead small blind and with an empty button seat; names no blind"
+    },
+    "engine/omahaMathCore/OmahaMathCoreRule.ts": {
+      "walks": 2,
+      "why": "cash only (omahaMathCoreInScope), where the small blind is always posted"
+    },
+    "engine/opponentHud/OpponentHudProfile.ts": {
+      "walks": 1,
+      "why": "the recorded posts win over the walk (sbPost, bbPost)"
+    },
+    "engine/plo4/Plo4LivePolicy.ts": {
+      "walks": 3,
+      "why": "offsets checked against gs.blindSeats (plo4CanonicalPosition); plo4Position's inference is not read by a live policy"
+    },
+    "engine/presentation/projectHandState.ts": {
+      "walks": 2,
+      "why": "OPEN GAP: the badges read the posts only where the button seat is empty; with a dealt button and a dead small blind SB and BB are one seat wrong"
+    },
+    "scripts/gtoV31HumanCoverage.ts": {
+      "walks": 2,
+      "why": "offline coverage count of recorded hands; one seat wrong with a dead small blind"
+    },
+    "services/HorseHandReview.ts": {
+      "walks": 4,
+      "why": "OPEN GAP: the reviewed seat zone counts from the button; one seat wrong with a dead small blind; the postflop order is right"
+    },
+    "services/HorsePlayStats.ts": {
+      "walks": 2,
+      "why": "OPEN GAP: rebuilds the posts from the button though the record holds them; one seat wrong with a dead small blind"
+    },
+    "services/HorseSeatChoice.ts": {
+      "walks": 1,
+      "why": "which empty chair to take before any hand: no blind has been posted"
+    },
+    "services/playerHud/PlayerHudPositionToday.ts": {
+      "walks": 1,
+      "why": "the recorded posts win over the walk; analytics, never a decision input"
+    },
+    "services/supabase/handFacts.ts": {
+      "walks": 3,
+      "why": "the stored position reads the recorded posts first (deadSmallBlindRing); the walk names the seats of every other hand, and postflop position is an acting order from the button"
+    }
+  }
+}

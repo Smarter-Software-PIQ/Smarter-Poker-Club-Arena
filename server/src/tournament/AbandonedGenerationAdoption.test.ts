@@ -229,6 +229,11 @@ function fixture(reserved: Record<string, string | null>, doorAnswers: DoorAnswe
 }
 
 beforeEach(() => {
+  const pinnedStart = Date.UTC(2026, 11, 11, 18, 0, 0);
+  const perfStart = performance.now();
+  vi.spyOn(Date, 'now').mockImplementation(
+    () => pinnedStart + Math.floor(performance.now() - perfStart)
+  );
   from.mockReset();
   rpc.mockReset();
   reportError.mockReset();

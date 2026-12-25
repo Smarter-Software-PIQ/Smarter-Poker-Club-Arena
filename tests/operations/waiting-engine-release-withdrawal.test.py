@@ -2281,6 +2281,39 @@ class AnnouncedCancellation(unittest.TestCase):
             return render(config if '--all' in args else {k: v for k, v in config.items() if v})
         with patch.object(module, 'command', side_effect=real_empty_property_behavior):
             module.loaded_stop_contract(unit, key)
+        # Production since 2026-11-06: the installer's two reviewed drop-ins sit
+        # beside the frozen release template, so every release unit lists them.
+        installer = (ROOT / 'server/scripts/install-engine-supervisor.sh').read_text()
+        dropins = {module.RELEASE_V1_DROPIN_DIR + '/' + name: installer.split('cat > "$' + staged + '" <<\'DROPIN\'\n', 1)[1].split('\nDROPIN\n', 1)[0] + '\n'
+                   for name, staged in (('bounded-restarts.conf', 'NEXT_DROPIN'), ('hygiene-write-paths.conf', 'NEXT_HYGIENE_DROPIN'))}
+        self.assertEqual(set(dropins), set(module.RELEASE_V1_REVIEWED_DROPINS))
+        production = config | {'DropInPaths': ' '.join(dropins)}
+        from types import SimpleNamespace
+        folder = SimpleNamespace(st_mode=module.stat.S_IFDIR | 0o755, st_uid=0)
+        def installed(files):
+            def read(path, mode=None):
+                self.assertEqual(mode, 0o644)
+                return files[str(path)]
+            return read
+        with patch.object(module, 'command', return_value=render(production)), patch.object(module.os, 'lstat', return_value=folder), \
+                patch.object(module, 'regular', side_effect=installed(dropins)) as read:
+            self.assertEqual(module.loaded_stop_contract(unit, key)['DropInPaths'], production['DropInPaths'])
+            self.assertEqual([str(call.args[0]) for call in read.call_args_list], list(dropins))
+        for label, listed, files, directory in [
+                ('altered', production['DropInPaths'], dropins | {module.RELEASE_V1_DROPIN_DIR + '/hygiene-write-paths.conf': '[Service]\nExecStart=/bin/true\n'}, folder),
+                ('extra', production['DropInPaths'] + ' ' + module.RELEASE_V1_DROPIN_DIR + '/override.conf', dropins, folder),
+                ('twice', production['DropInPaths'] + ' ' + next(iter(dropins)), dropins, folder),
+                ('missing', production['DropInPaths'], {}, folder),
+                ('loose directory', production['DropInPaths'], dropins, SimpleNamespace(st_mode=module.stat.S_IFDIR | 0o777, st_uid=0)),
+                ('foreign directory owner', production['DropInPaths'], dropins, SimpleNamespace(st_mode=module.stat.S_IFDIR | 0o755, st_uid=1000)),
+                ('linked directory', production['DropInPaths'], dropins, SimpleNamespace(st_mode=module.stat.S_IFLNK | 0o777, st_uid=0))]:
+            def refused_read(path, mode=None, files=files):
+                if str(path) not in files: raise FileNotFoundError(path)
+                return files[str(path)]
+            with self.subTest(dropins=label), patch.object(module, 'command', return_value=render(config | {'DropInPaths': listed})), \
+                    patch.object(module.os, 'lstat', return_value=directory), patch.object(module, 'regular', side_effect=refused_read), \
+                    self.assertRaises(ValueError):
+                module.loaded_stop_contract(unit, key)
         for field in config:
             bad = config | {field: 'foreign'}
             with self.subTest(field=field), patch.object(module, 'command', return_value=render(bad)), self.assertRaises(ValueError):

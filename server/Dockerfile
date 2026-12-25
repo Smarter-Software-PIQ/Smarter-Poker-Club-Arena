@@ -19,43 +19,18 @@ COPY scripts/native/build-legacy-census.mjs ./scripts/native/build-legacy-census
 COPY scripts/legacy-engine-checkpoint.mjs ./scripts/legacy-engine-checkpoint.mjs
 RUN node scripts/native/build-legacy-census.mjs --headers=/usr/local/include/node --output=/native-build/native/legacy-census/legacy-census.node
 
-FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
+# Multi-stage TypeScript builder: install devDependencies and compile dist/
+# outside the final runtime image so ~450 MB of devDependencies (typescript,
+# vitest, esbuild, etc.) are never baked into lower runtime OverlayFS layers.
+FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS builder
 
 WORKDIR /app
 
-# Copy package files
 COPY package.json package-lock.json ./
-
-# Install dependencies
 RUN npm ci --include=dev --no-audit --no-fund
 
-# Copy source
 COPY tsconfig.json tsconfig.runtime.json tsconfig.emit.json ./
 COPY src/ ./src/
-# 2026-11-05 EVERY HASHED POLICY SOURCE SHIPS. The Horse phase authorities
-# recompute their policy digests at boot from the exact bytes of every file in
-# HORSE_REFERENCE_DECISION_SOURCE_FILES (and the per-phase lists), read from
-# /app/<path>. Dan's 2026-10-26 forced activation issues an authority only
-# when that digest exists. #8605 added the native public215 kernel source and
-# its build script to the hashed list; they were compiled in the builder stage
-# above and never copied here, so from release 67bc0e85 (Nov 5 01:57Z) every
-# digest read threw, every digest was null and phases 8, 10, 11, 12, 13 and 14
-# silently fell to shadow. The reviewed source bytes are copied from the build
-# context (not the builder stage) so the digest hashes exactly what main holds.
-# aHashedPolicySourceShipsInTheEngineImage.law.test.ts resolves every hashed
-# path against this stage's COPY set, and the gate after the emit below fails
-# the image build on any unreadable path.
-COPY native/public_hist215_wtl.cc ./native/public_hist215_wtl.cc
-COPY scripts/build-public-hist215-native.mjs ./scripts/build-public-hist215-native.mjs
-COPY --from=public-hist215-native /native-build/native/build/public_hist215_wtl.node ./native/build/public_hist215_wtl.node
-COPY --from=public-hist215-native /native-build/native/legacy-census/ ./native/legacy-census/
-COPY scripts/legacy-census-scale-fixture.mjs ./native/legacy-census/scale-fixture.mjs
-COPY scripts/legacy-engine-checkpoint.mjs scripts/legacy-census-scale-composition.mjs ./native/legacy-census/
-# Committed admission evidence for the Horse Brain protected release selections
-# (qualification, strength and completion records). The image is built from the
-# server tree alone, so these are the only copies the running engine can read;
-# repositoryEvidenceReader reads /app/release-evidence/ first.
-COPY release-evidence/ ./release-evidence/
 
 # Exact-source release preflight performs the full typecheck and tests in CI.
 # Emit every runtime root here without loading dependency type declarations or
@@ -70,14 +45,29 @@ COPY release-evidence/ ./release-evidence/
 # Linux build at this heap peaked at 1261 MiB of cgroup memory including page
 # cache, so the heap sits 88% and the builder 62% above the measured need.
 # Resource CI proves exact runtime output.
-RUN ulimit -c 0 && node --max-old-space-size=1024 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
+# 2026-12-16: the heap is 1152 MiB. The runtime program is 1,336 files and
+# 3.11 million syntax nodes and every one of them is engine runtime or an ops
+# tool run from dist (57 files, 1.2% of the source, are not reachable from
+# index.ts and most of those are the journal and corrective review tools), so
+# there is nothing left to cut: main at 33e864526fe finishes the emit at 924
+# MiB and aborts at 922, and a 600-line engine fix needed 926. At that need
+# the 1024 MiB heap had 98 MiB left. 1152 MiB restores the room, still inside
+# the 2048 MiB no-swap builder (scripts/build-engine-image.sh); the fixed
+# ceiling in scripts/ci/engine-emit-heap-headroom.mjs moves to 1024 with it.
+RUN ulimit -c 0 && node --max-old-space-size=1152 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
 
-# Refuse to ship an image whose policy digests cannot be computed: every path
-# any phase digest hashes must be readable at /app/<path> (see above).
-RUN node dist/engine/horsePolicySourcesShippedMain.js
+FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
 
-# Remove dev dependencies
-RUN npm prune --omit=dev --no-audit --no-fund
+WORKDIR /app
+
+# Copy package files and install ONLY production dependencies directly in the
+# final runtime stage. Chain `npm prune --omit=dev` and npm cache cleanup in the
+# same RUN layer so any stale non-dev lockfile flags and /root/.npm never enter
+# a committed runtime layer (tests/operations/engine-image-dependencies.mjs).
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && npm prune --omit=dev --no-audit --no-fund \
+    && rm -rf /root/.npm
 # Ship the committed lockfile byte for byte (2026-11-11). `npm prune` rewrites
 # package-lock.json (it adds dev flags the committed file lacks) while leaving
 # the installed production tree exactly the locked set; held-out feature
@@ -85,6 +75,41 @@ RUN npm prune --omit=dev --no-audit --no-fund
 # image carries the committed bytes. The pruned tree itself is unchanged.
 # tests/operations/engine-build-resource-proof.py checks both in the built image.
 COPY package-lock.json ./
+
+# Copy compiled runtime output from the builder stage.
+COPY --from=builder /app/dist ./dist
+
+# 2026-11-05 EVERY HASHED POLICY SOURCE SHIPS. The Horse phase authorities
+# recompute their policy digests at boot from the exact bytes of every file in
+# HORSE_REFERENCE_DECISION_SOURCE_FILES (and the per-phase lists), read from
+# /app/<path>. Dan's 2026-10-26 forced activation issues an authority only
+# when that digest exists. #8605 added the native public215 kernel source and
+# its build script to the hashed list; they were compiled in the builder stage
+# above and never copied here, so from release 67bc0e85 (Nov 5 01:57Z) every
+# digest read threw, every digest was null and phases 8, 10, 11, 12, 13 and 14
+# silently fell to shadow. The reviewed source bytes are copied from the build
+# context (not the builder stage) so the digest hashes exactly what main holds.
+# OmahaMathCore tables also read from /app/src/ beside /app/dist/.
+# aHashedPolicySourceShipsInTheEngineImage.law.test.ts resolves every hashed
+# path against this stage's COPY set, and the gate below fails the image build
+# on any unreadable path.
+COPY src/ ./src/
+COPY native/public_hist215_wtl.cc ./native/public_hist215_wtl.cc
+COPY scripts/build-public-hist215-native.mjs ./scripts/build-public-hist215-native.mjs
+COPY --from=public-hist215-native /native-build/native/build/public_hist215_wtl.node ./native/build/public_hist215_wtl.node
+COPY --from=public-hist215-native /native-build/native/legacy-census/ ./native/legacy-census/
+COPY scripts/legacy-census-scale-fixture.mjs ./native/legacy-census/scale-fixture.mjs
+COPY scripts/legacy-engine-checkpoint.mjs scripts/legacy-census-scale-composition.mjs ./native/legacy-census/
+# Committed admission evidence for the Horse Brain protected release selections
+# (qualification, strength and completion records). The image is built from the
+# server tree alone, so these are the only copies the running engine can read;
+# repositoryEvidenceReader reads /app/release-evidence/ first.
+COPY release-evidence/ ./release-evidence/
+
+# Refuse to ship an image whose policy digests cannot be computed: every path
+# any phase digest hashes must be readable at /app/<path> inside the final
+# runtime stage (see above).
+RUN node dist/engine/horsePolicySourcesShippedMain.js
 
 # Run
 ENV NODE_ENV=production
@@ -112,6 +137,11 @@ LABEL sp.alert-journal.schema=1
 # 12 + 8 x 3 = 36 GB of V8 on a 64 GB host with 47 GB free at the 12 GB RSS
 # worst case measured 2026-11-05.
 ENV NODE_OPTIONS="--dns-result-order=ipv4first --max-old-space-size=12288"
+# 2026-12-16 (Wave 5D): Cap glibc per-thread malloc arenas at 4 (vs default 8x
+# CPU cores = up to 64 arenas across ~42 worker/libuv/V8 threads), curbing
+# multi-GB fragmented non-heap native RSS (observed 4.53 GB unattributedNonHeapMb
+# on live ca-engine) without shrinking V8 heap capacity.
+ENV MALLOC_ARENA_MAX=4
 EXPOSE 8080
 
 # 2026-08-15 DEPLOY VERIFIABILITY.
@@ -158,6 +188,16 @@ LABEL sp.engine.livez="1"
 # grace. Once grace clears, three failures still identify a sustained wedge in
 # roughly one minute. Linux exposes /proc stat start time in USER_HZ (100 Hz).
 HEALTHCHECK --interval=20s --timeout=15s --start-period=300s --retries=3 \
-  CMD node -e "const fs=require('fs');const s=fs.readFileSync('/proc/1/stat','utf8');const f=s.slice(s.lastIndexOf(')')+2).trim().split(' ').filter(Boolean);const u=Number(fs.readFileSync('/proc/uptime','utf8').split(' ')[0]);const a=u-Number(f[19])/100;if(a<300)process.exit(0);const m=Number(process.env.PORT||8080);const r=Number(process.env.INTERNAL_LIVENESS_PORT||0);const p=(Number.isInteger(r)&&r>=1&&r<=65535&&r!==m)?r:(m+10000<=65535?m+10000:m-10000);fetch('http://127.0.0.1:'+p+'/livez').then(r=>r.json()).then(j=>{const l=j.liveness;process.exit(j.running===true&&(l==='ok'||l==='standby')?0:1)}).catch(()=>process.exit(1))"
+  CMD node -e "const fs=require('fs');const s=fs.readFileSync('/proc/1/stat','utf8');const f=s.slice(s.lastIndexOf(')')+2).trim().split(' ').filter(Boolean);const u=Number(fs.readFileSync('/proc/uptime','utf8').split(' ')[0]);const a=u-Number(f[19])/100;if(a<300)process.exit(0);const m=Number(process.env.PORT||8080);const raw=(process.env.INTERNAL_LIVENESS_PORT||'').trim().toLowerCase();const off=raw==='0'||raw==='off'||raw==='false'||raw==='none';const r=Number(raw||0);const p=off?0:(Number.isInteger(r)&&r>=1&&r<=65535&&r!==m)?r:(m+10000<=65535?m+10000:m-10000);fetch(p===0?'http://127.0.0.1:'+m+'/health':'http://127.0.0.1:'+p+'/livez').then(r=>r.json()).then(j=>{const l=j.liveness;process.exit(j.running===true&&(l==='ok'||l==='standby')?0:1)}).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/index.js"]
+# 2026-12-01 (incident 5dce66d5): Pass serving V8 flags directly on the node
+# command line so Docker --env-file (which overrides image ENV NODE_OPTIONS
+# after image layering; observed live on ca-engine with
+# NODE_OPTIONS=--dns-result-order=ipv4first clamping heapLimitMb to 4,345 MB
+# instead of 12,288 MB) can never silently strip --max-old-space-size=12288 or
+# --max-semi-space-size=64.
+# --max-semi-space-size=64 (vs Node's 16 MB default) keeps 1-2 s in-flight
+# request/RPC/decision objects in Young Generation so they die in fast minor
+# scavenges rather than promoting into Old Space and driving 575-887 ms
+# Mark-Sweep-Compact pauses every 10-12 s during prime time.
+CMD ["node", "--dns-result-order=ipv4first", "--max-old-space-size=12288", "--max-semi-space-size=64", "dist/index.js"]

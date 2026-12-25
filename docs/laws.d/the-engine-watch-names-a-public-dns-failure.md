@@ -1,0 +1,3 @@
+# tests/the-engine-watch-names-a-public-dns-failure.law.test.ts
+
+When the outside engine watch cannot read engine.smarter.poker/health, it also reads the public delegation of smarter.poker and the address of engine.smarter.poker through Google's resolver (each read bounded to 1.5 s, only on a failed read). A delegation other than ns1/ns2.vercel-dns.com is recorded and paged as public_dns_delegation_changed with the nameservers and address seen, so a domain registration or DNS failure is never reported as an unidentified engine outage again (migration 20261210052723, after the 2026-12-09 expiry produced seventeen "component unknown" alerts while the engine kept serving).

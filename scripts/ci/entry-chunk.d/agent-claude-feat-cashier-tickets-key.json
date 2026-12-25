@@ -1,0 +1,4 @@
+{
+  "_owner": "agent-claude-feat-cashier-tickets-key (Dan 2026-12-10, waiting tickets counted on the footer Cashier door): ClubBottomNav is in first paint on every page, so its count hook (one head-only query, no service import) and the 1-line UUID check it uses ride with it. The Cashier's ticket-book service stays out of the entry. Measured +0 kB gz.",
+  "modules": ["src/hooks/useHeldTicketCount.ts", "src/utils/entityId.ts"]
+}

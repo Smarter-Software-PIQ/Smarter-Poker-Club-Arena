@@ -77,9 +77,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+let nextKillEngineSeq = 0;
+
 function fixture(opts: { count?: number; table?: Record<string, unknown> } = {}) {
   const count = opts.count ?? 5;
-  const engine = new ServerTableEngine('kill-engine-' + Math.random().toString(36).slice(2)) as any;
+  const engine = new ServerTableEngine(`kill-engine-${++nextKillEngineSeq}`) as any;
   engines.push(engine);
   expect(engine.claimProcessOwnership()).toBe(true);
   engine.running = true;
@@ -108,7 +110,9 @@ function fixture(opts: { count?: number; table?: Record<string, unknown> } = {})
   engine.seatedPlayers = seats;
   engine.dealtInUserIds = new Set(seats.map((s) => s.user_id));
   engine.lastButtonSeat = count; // next button: seat 1 -> SB 2, BB 3, UTG 4
-  engine.takePreparedHandNumber = () => 5000 + engine.handsDealtThisSession;
+  // The sequence consumes a number even when a prepared hand never starts.
+  let nextHandNumber = 5000;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
   engine.hub = { emitEvent: vi.fn() };

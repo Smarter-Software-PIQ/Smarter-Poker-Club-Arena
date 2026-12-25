@@ -127,7 +127,7 @@ describe('LightningConfig', () => {
       // Lightning Phase 11: the shadow matcher and integrity keys, off when absent.
       shadow: expect.objectContaining({ enabled: false, integrityEnabled: false }),
       // Lightning Phase 12: the latency ledger, ON by default (inert without traffic).
-      latency: { enabled: true, windowMs: 60_000 },
+      latency: { enabled: true, windowMs: 300_000 },
       // Lightning Phase 13: the rollout controls, today's behaviour when absent.
       rollout: LIGHTNING_ROLLOUT_DEFAULTS,
     });
@@ -353,7 +353,7 @@ describe('LightningClusterWorker', () => {
   });
 
   it('runs on its timer without overlap, and stop() leaves no timer behind', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const rpc = rpcWith(() => ({ data: matchReply(), error: null }));
     const { w } = worker(shadow, rpc);
     w.start();
@@ -416,7 +416,7 @@ describe('LightningSupervisor', () => {
   });
 
   it('starts one worker per qualifying Cluster, and stops it when the Cluster leaves', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let lightning = [CLUSTER_A, CLUSTER_B];
     const { sup, rpc } = supervisor({
       discover: async () => lightning,
@@ -447,7 +447,7 @@ describe('LightningSupervisor', () => {
   });
 
   it("a Cluster switched to 'form' keeps a worker that refuses, and makes no match RPC", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { sup, rpc } = supervisor({
       discover: async () => [CLUSTER_A],
       config: () => ({ data: { worker_mode: 'form' }, error: null }),
@@ -461,7 +461,7 @@ describe('LightningSupervisor', () => {
   });
 
   it('a discovery read that fails changes nothing, and a stopped supervisor starts nothing', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let fail = false;
     const { sup } = supervisor({
       discover: async () => {

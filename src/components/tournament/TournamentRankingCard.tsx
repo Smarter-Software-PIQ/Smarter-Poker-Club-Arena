@@ -31,24 +31,40 @@
  * place (128th) at any size, and gold/silver/bronze/steel by rank.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
+import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { readLocalSession } from '../../lib/authUtils';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { CardImage } from '../table/CardImage';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
-import { offersResultReplay, type TournamentResult } from '../../services/pendingSessionSummary';
+import {
+  offersResultReplay,
+  peekSessionSummary,
+  type TournamentResult,
+} from '../../services/pendingSessionSummary';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './TournamentRankingCard.css';
 import '../../styles/postPlayResults.css';
 import { ChipStackReport } from '../session/ChipStackReport';
+import { HudSessionRecap } from '../session/HudSessionRecap';
+import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
+import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
 import { publicOrigin } from '../../lib/appBase';
 import { downloadBlob } from '../../utils/downloadCsv';
+import { useFoldedSatelliteRemainder } from './useFoldedSatelliteRemainder';
 import { TROPHY_PATHS, type ShareTier } from './rankingTrophy';
 import { formatPrizeCentsAtUnit, moneySuffixAtUnit } from '../../utils/format';
 
@@ -102,6 +118,8 @@ export interface TournamentRankingCardProps {
     onPrimary: () => void;
     onSecondary: () => void;
   };
+  /** Optional table id override when rendered outside pendingSessionSummary. */
+  tableId?: string | null;
 }
 
 /** 1 -> "1st", 22 -> "22nd", 111 -> "111th". */
@@ -262,8 +280,9 @@ function formatDuration(totalSeconds: number): string {
  * prize's kind, the band says it was won, and the medal carries the cup in the
  * first-place metal, because winning a seat is winning the satellite.
  */
-function deliveryWord(kind: 'seat' | 'ticket' | 'cash'): string {
-  return kind === 'seat' ? 'Seat' : kind === 'ticket' ? 'Ticket' : 'Cash';
+function deliveryWord(kind: 'seat' | 'ticket' | 'cash', unitCents: number): string {
+  if (kind === 'cash') return moneySuffixAtUnit(unitCents).trim() || 'Cash';
+  return kind === 'seat' ? 'Seat' : 'Ticket';
 }
 
 /**
@@ -353,8 +372,49 @@ export default function TournamentRankingCard({
   onPlayAgain,
   unitCents,
   rematch,
+  tableId,
 }: TournamentRankingCardProps) {
   const navigate = useNavigate();
+  const localViewerId = readLocalSession()?.userId ?? null;
+  const recapViewerId = result.userId ?? localViewerId;
+  const pendingSummary = peekSessionSummary();
+  const recapTableId =
+    tableId ??
+    pendingSummary?.handStatsTarget?.tableId ??
+    pendingSummary?.closeTableId ??
+    pendingSummary?.pendingCashout?.tableId;
+  const ownsRecap = !result.userId || result.userId === localViewerId;
+  const recapCardKey =
+    ownsRecap && recapViewerId && recapTableId
+      ? `${recapViewerId}:${recapTableId}:${result.tournamentId ?? ''}:${result.finishSequence ?? ''}`
+      : null;
+  const hudSession = useMemo(
+    () => (recapCardKey ? peekHudSessionRecap(recapViewerId, recapTableId) : null),
+    // The card's identity decides when to read; the record itself is not a render input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recapCardKey]
+  );
+  const hudSessionRef = useRef(hudSession);
+  hudSessionRef.current = hudSession;
+
+  const endRecap = useCallback(() => {
+    if (hudSessionRef.current) {
+      endHudSessionRecap(hudSessionRef.current);
+      hudSessionRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => endRecap(), [endRecap]);
+
+  const dismiss = useCallback(() => {
+    endRecap();
+    onDismiss();
+  }, [endRecap, onDismiss]);
+
+  const goVip = useCallback(() => {
+    dismiss();
+    navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+  }, [dismiss, navigate]);
   /* Desktop has no share sheet, so the button reports the clipboard copy on
      itself rather than assuming a toast provider above this portal. */
   const [detailOpen, setDetailOpen] = useState(false);
@@ -400,12 +460,17 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('profiles')
           .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
           .eq('id', uid)
           .maybeSingle();
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        if (error) {
+          reportError(error, 'TournamentRankingCard.profile_load');
+          return;
+        }
+        if (!data) return;
         setProfile({
           /* Was `data.display_name || data.username`, which is how this card
              came to greet Dan as "Marcus Chen" - a seed-data value sitting in
@@ -418,7 +483,7 @@ export default function TournamentRankingCard({
              handle-only surface. Passing it rather than relying on the default
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
-          avatarUrl: data.avatar_url || generateDefaultAvatar(),
+          avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
           playerNumber: data.player_number ?? null,
         });
       } catch {
@@ -430,17 +495,22 @@ export default function TournamentRankingCard({
     };
   }, []);
 
-  // Escape dismisses, like every other modal in the app.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onDismiss]);
+  // Capture-phase Escape + focus trap keep dismissal isolated from surviving
+  // multi-table panes underneath this app-root finish card.
+  const dialogRef = useFocusTrap(true);
+  useDialogEscape(true, dismiss);
 
   const qualification = result.satelliteQualification;
-  const place = result.finishPlace;
+  const foldedRemainder = useFoldedSatelliteRemainder(result);
+  const foldedDelivery =
+    qualification?.deliveryKind === 'seat'
+      ? 'Registered Seat'
+      : qualification?.deliveryKind === 'ticket'
+        ? 'Entry Ticket'
+        : 'Seat Substitute';
+  /* A provisional satellite place is not shown anywhere on the card (the
+     medal, the share line, the Place tile): it can still move at settlement. */
+  const place = !qualification && result.resultProvisional === true ? null : result.finishPlace;
   const eventName = formatTournamentTitle(result.name || tableName || 'Tournament');
   const totalWon = (result.prize || 0) + (result.bountyWinnings || 0);
   /* MYSTERY BOUNTY (section 43). Cents, and absent on any non-mystery event. */
@@ -469,14 +539,19 @@ export default function TournamentRankingCard({
     .join(' · ');
 
   /* The headline figure and its label, once, for the card and the image. */
-  const payoutAmount = qualification?.amount ?? totalWon;
-  const payoutLabel = qualification
-    ? qualification.deliveryKind === 'seat'
-      ? 'Target Entry:'
-      : qualification.deliveryKind === 'ticket'
-        ? 'Entry Ticket:'
-        : 'Cash Award:'
-    : 'Total Payout:';
+  const payoutAmount = qualification ? qualification.amount + (foldedRemainder ?? 0) : totalWon;
+  const payoutLabel =
+    foldedRemainder !== null
+      ? 'Total Award Value:'
+      : qualification
+        ? qualification.deliveryKind === 'seat'
+          ? 'Target Entry:'
+          : qualification.deliveryKind === 'ticket'
+            ? 'Entry Ticket:'
+            : moneySuffixAtUnit(unitCents)
+              ? 'Diamond Award:'
+              : 'Cash Award:'
+        : 'Total Payout:';
   const payoutCents = Math.round((Number(payoutAmount) || 0) * 100);
   /* SETTLEMENT PENDING (Burls, 2026-11-01). A bust card can render before the
      engine's elimination commit has priced the place - the host backfills for
@@ -486,7 +561,12 @@ export default function TournamentRankingCard({
      yet known, so the card says Pending, never 0. A real out-of-the-money 0
      always arrives WITH a place (the same commit writes both), so it still
      prints as the number it is. */
-  const settlementPending = !qualification && place == null && payoutCents <= 0;
+  /* A satellite bust before the satellite settles is the same state: its place
+     is re-ranked and its left over is paid only at the settlement (Dan
+     2026-12-08: "19th, 0" on a recorded "20th, 2"). */
+  const resultProvisional = !qualification && result.resultProvisional === true;
+  const settlementPending =
+    resultProvisional || (!qualification && place == null && payoutCents <= 0);
   const payoutDisplay = settlementPending
     ? 'Pending'
     : `${moneyAtUnit(payoutAmount, unitCents)}${moneySuffixAtUnit(unitCents)}`;
@@ -501,11 +581,13 @@ export default function TournamentRankingCard({
   const placeWord = placeTitle(place, Boolean(qualification) && place == null);
   const tier = qualification ? 'trc2__medal--gold' : medalClass(place);
   const pillText = qualification
-    ? deliveryWord(qualification.deliveryKind)
+    ? deliveryWord(qualification.deliveryKind, unitCents)
     : place != null
       ? `#${place}`
       : null;
-  const bandWord = qualification ? `${deliveryWord(qualification.deliveryKind)} Won` : 'Finished';
+  const bandWord = qualification
+    ? `${deliveryWord(qualification.deliveryKind, unitCents)} Won`
+    : 'Finished';
   const subtitleText = shortEventName(eventName);
   useEffect(() => {
     let live = true;
@@ -622,10 +704,11 @@ export default function TournamentRankingCard({
       return;
     }
     if (onPlayAgain) {
+      endRecap();
       onPlayAgain();
       return;
     }
-    onDismiss();
+    dismiss();
     navigate(result.isSpin ? '/tournaments?type=spin' : '/tournaments');
   };
 
@@ -660,11 +743,18 @@ export default function TournamentRankingCard({
      the same day, so the card has one close control in the one place every
      other popup has it. Escape still closes it for a keyboard. */
   if (typeof document === 'undefined') return null;
+  const hudRecap = hudSession ? <HudSessionRecap recap={hudSession} onGoVip={goVip} /> : null;
 
   if (!detailOpen) {
     const fmt = (amount: number) => moneyAtUnit(amount, unitCents) + moneySuffixAtUnit(unitCents);
     return createPortal(
-      <div className="trc2" role="dialog" aria-modal="true" aria-label="Tournament Ranking">
+      <div
+        ref={dialogRef}
+        className="trc2"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tournament Ranking"
+      >
         <div className="trc2__backdrop" />
         <div className="chip-report-host">
           <ChipStackReport
@@ -681,9 +771,22 @@ export default function TournamentRankingCard({
                 label: 'Buy-In',
                 value: result.buyInAmount == null ? '-' : fmt(result.buyInAmount),
               },
-              { label: 'Prize', value: settlementPending ? 'Pending' : fmt(result.prize) },
+              ...(qualification && foldedRemainder !== null
+                ? [
+                    { label: foldedDelivery, value: fmt(qualification.amount) },
+                    { label: 'Left Over', value: fmt(foldedRemainder) },
+                  ]
+                : [{ label: 'Prize', value: settlementPending ? 'Pending' : fmt(result.prize) }]),
               { label: 'Bounties', value: fmt(result.bountyWinnings) },
-              { label: qualification ? 'Award' : 'Total Payout', value: payoutDisplay },
+              {
+                label:
+                  foldedRemainder !== null
+                    ? 'Total Award Value'
+                    : qualification
+                      ? 'Award'
+                      : 'Total Payout',
+                value: payoutDisplay,
+              },
               { label: 'Knockouts', value: String(result.knockouts) },
               { label: 'Rebuys', value: String(result.rebuys) },
               { label: 'Add Ons', value: String(result.addOns) },
@@ -693,7 +796,7 @@ export default function TournamentRankingCard({
               },
               { label: 'Hands', value: handsPlayed?.toLocaleString() ?? '-' },
             ]}
-            onClose={onDismiss}
+            onClose={dismiss}
             onView={() => setDetailOpen(true)}
             share={{
               label: shareWord,
@@ -715,13 +818,20 @@ export default function TournamentRankingCard({
               )}
             </div>
           )}
+          {hudRecap}
         </div>
       </div>,
       document.body
     );
   }
   return createPortal(
-    <div className="trc2" role="dialog" aria-modal="true" aria-label="Tournament Ranking">
+    <div
+      ref={dialogRef}
+      className="trc2"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tournament Ranking"
+    >
       {/* Dan 2026-08-30: "USER MUST CLICK THE 'X' TO CLOSE IT." The backdrop
           used to be a third dismiss control; a stray tap while reading the
           result threw the card away. It is scenery now - the X (and Escape,
@@ -753,7 +863,7 @@ export default function TournamentRankingCard({
              must never have to go. The head's corner is where the X lives on
              every console, so it lives there here too, and the foot word is
              retired. */
-          onClose={onDismiss}
+          onClose={dismiss}
           plates={{
             secondary: rematch?.secondaryLabel
               ? { label: rematch.secondaryLabel, ink: 'silver', onClick: rematch.onSecondary }
@@ -879,6 +989,19 @@ export default function TournamentRankingCard({
               </span>
             </div>
           </div>
+          {qualification && foldedRemainder !== null && (
+            <div className="trc2__payout-split">
+              <span className="trc2__payout-part">
+                {foldedDelivery} {moneyAtUnit(qualification.amount, unitCents)}
+                {moneySuffixAtUnit(unitCents)}
+              </span>
+              <span aria-hidden="true"> + </span>
+              <span className="trc2__payout-part">
+                Left Over {moneyAtUnit(foldedRemainder, unitCents)}
+                {moneySuffixAtUnit(unitCents)}
+              </span>
+            </div>
+          )}
           {result.bountyWinnings > 0 && (
             <div className="trc2__payout-split">
               <span className="trc2__payout-part">
@@ -898,11 +1021,17 @@ export default function TournamentRankingCard({
             <div className="trc2__player">
               <img
                 className="trc2__avatar"
-                src={profile?.avatarUrl || generateDefaultAvatar()}
+                src={
+                  profile?.avatarUrl
+                    ? getAvatarWithFallback(
+                        profile.avatarUrl,
+                        profile.username || 'player',
+                        profile.username || 'Player'
+                      )
+                    : getDefaultPokerAvatarUrl()
+                }
                 alt=""
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
               <div className="trc2__identity">
                 <span className="trc2__username sc-ink--silver">{profile?.username ?? ' '}</span>
@@ -1018,6 +1147,7 @@ export default function TournamentRankingCard({
               )}
             </div>
           )}
+          {hudRecap}
         </SpadeConsole>
       </div>
     </div>,

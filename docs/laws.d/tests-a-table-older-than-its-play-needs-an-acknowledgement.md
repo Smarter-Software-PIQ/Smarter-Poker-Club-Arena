@@ -1,0 +1,3 @@
+# tests/a-table-older-than-its-play-needs-an-acknowledgement.law.test.ts
+
+The switch's preflight (check 11c) warns and refuses `shadow`, `on_shadow` and `on` (`STALE_TABLE_NOT_ACKNOWLEDGED`) while a measured table the option prices on was fitted before the newest recorded change to the play it measures (a switch change of an option matching its `playChangedBy`, or a recorded source fix), or records no fit window, until `--ack-stale-table <table>` names it; the warning stays after the acknowledgement; `off` and a rollback are exempt; unreadable records are a warning, never a silent pass. The case of 2026-12-20 (a PLO6 table fitted to Dec 13 while Omaha options changed after it) is refused. On the code before this law the preflight had no such check.

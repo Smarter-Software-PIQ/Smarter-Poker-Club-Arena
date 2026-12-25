@@ -24,6 +24,7 @@ import {
 import { seedFastRandom } from './HorseEval.js';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 import type { Card, SeatPlayer } from '../types.js';
 
 const c = (rank: string, suit: string): Card => ({ rank, suit }) as Card;
@@ -297,8 +298,50 @@ type LawAllow = {
   outside: Record<string, [number, string]>;
 };
 
+/**
+ * The census lines of the DECLARED options (2026-12-10): a new option's telemetry-gated sites are listed in its own
+ * declaration (horseOptions/declared/<option>.json, "secondLookIsNotLive": { kind: { name: [count, reason] } }) and
+ * added here to the counts below, so two option pull requests never edit one line of this file. The same law holds
+ * for them: every site found is listed with its count and reason, and every listed count is found.
+ */
+function withDeclaredCensus(
+  allow: LawAllow,
+  declarations: readonly {
+    name: string;
+    secondLookIsNotLive?: Readonly<
+      Partial<Record<keyof LawAllow, Readonly<Record<string, readonly [number, string]>>>>
+    >;
+  }[] = HORSE_OPTION_DECLARATIONS
+): LawAllow {
+  const out: LawAllow = {
+    calls: { ...allow.calls },
+    methods: { ...allow.methods },
+    assigns: { ...allow.assigns },
+    outside: { ...allow.outside },
+  };
+  for (const d of declarations)
+    for (const kind of ['calls', 'methods', 'assigns', 'outside'] as const)
+      for (const [name, [n, why]] of Object.entries(d.secondLookIsNotLive?.[kind] ?? {})) {
+        const had = out[kind][name];
+        out[kind][name] = had
+          ? [had[0] + n, `${had[1]} (+${n} ${d.name}: ${why})`]
+          : [n, `${d.name}: ${why}`];
+      }
+  return out;
+}
+
 const LAW_GATE = /telemetryOn\(\s*opts\s*\)|\btele(15|Live)?\b|\bphase8Live\b/;
 const LAW_COUNTING = /^(noteFire|noteWatch|noteWatchMax|noteDecisionMs)$/;
+/**
+ * COPY-ONLY WRITERS (2026-12-05, PLO-OWNER lead-15 worker HARDEN15): BrainTelemetry functions that only copy a name or an
+ * action into the open decision's capture (their bodies are checked below). Their gated call sites are not counted one by
+ * one: every option PR added a site and bumped the same number on the same line ("noteDecisionRuleReceipt: [53, ...]"), so
+ * any two open option PRs conflicted here. Their safety is a property of the callee, read from its source; the count is
+ * derived from the source, never written.
+ */
+const LAW_COPY_ONLY = /^(noteDecisionRuleReceipt|noteDecisionSource|decidedAt)$/;
+/** The gate's own local name: naming the gate decides nothing, at any number of sites (derived, never written). */
+const LAW_GATE_NAMING = new Set(['const tele = telemetryOn(opts);']);
 const LAW_KEYWORD = /^(if|for|while|switch|return|typeof|catch|function|new|else|do|await|void)$/;
 /** Pure builtins: they read their arguments and write nothing. And the gate itself (an else-if condition inside a gated chain names it). */
 const LAW_PURE_CALL = /^(String|Number|Boolean|telemetryOn)$/;
@@ -380,7 +423,13 @@ function lawSurvey(src: string): LawSurvey {
     const body = S.slice(b.bodyStart, b.bodyEnd);
     for (const call of body.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(/g)) {
       const name = call[1];
-      if (LAW_KEYWORD.test(name) || LAW_COUNTING.test(name) || LAW_PURE_CALL.test(name)) continue;
+      if (
+        LAW_KEYWORD.test(name) ||
+        LAW_COUNTING.test(name) ||
+        LAW_COPY_ONLY.test(name) ||
+        LAW_PURE_CALL.test(name)
+      )
+        continue;
       bump(calls, name);
     }
     for (const call of body.matchAll(
@@ -406,7 +455,10 @@ function lawSurvey(src: string): LawSurvey {
     const re = /telemetryOn\(|\btele(15|Live)?\b|\bphase8Live\b/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(line)))
-      if (inCondition[pos + m.index] !== 1) bump(outside, line.trim().replace(/\s+/g, ' '));
+      if (inCondition[pos + m.index] !== 1) {
+        const site = line.trim().replace(/\s+/g, ' ');
+        if (!LAW_GATE_NAMING.has(site)) bump(outside, site);
+      }
     pos += line.length + 1;
   }
   return { blocks: blocks.length, calls, methods, assigns, outside };
@@ -465,14 +517,66 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'the two rewound counterfactuals (v53 ICM off, tight read off): the RNG is restored in a finally and the deep-dive collector is detached',
       ],
       icmOff53: [1, 'the v53 counterfactual closure (decidePreflopV7, rewound)'],
-      saveFastRandom: [2, 'saves the RNG position a counterfactual restores'],
-      restoreFastRandom: [2, 'restores the RNG position after a counterfactual'],
-      withHorseDeepDiveCapture: [2, 'detaches the deep-dive collector for a counterfactual'],
-      withBrainTelemetrySuspended: [1, 'pauses the counters for the tight-read counterfactual'],
-      inSecondLookCapture: [1, 'the live test itself'],
-      verdictOf: [
+      saveFastRandom: [
+        6,
+        'saves the RNG position a counterfactual restores (+1 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
+      ],
+      restoreFastRandom: [
+        9,
+        'restores the RNG position after a counterfactual (+2 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+2 omahaPeopleTablesArePerPlayer rewound receipt) (+2 omahaFacingBetTablesArePerPlayer rewound receipt)',
+      ],
+      withHorseDeepDiveCapture: [
+        4,
+        'detaches the deep-dive collector for a counterfactual (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
+      ],
+      withRecordCensusSuspended: [
+        2,
+        'suspends the test-only RecordCensus during telemetry-only facing-bet counterfactual receipts (omahaOwnRecordIsRecencyWeighted & omahaRiverRecordCountsMuckedBets); production: one null check',
+      ],
+      withBrainTelemetrySuspended: [
+        11,
+        'pauses the counters for telemetry-only counterfactual receipts (tight-read, omahaHudReadsAreRecencyBlended, omahaDeepTurnRealizationIsDynamic, omahaOwnRecordIsRecencyWeighted facing-bet & flop rules, omahaRiverRecordCountsMuckedBets) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt) (+1 omahaTurnCallAgainstAnAllInIsFinal not-final verdict for its receipt)',
+      ],
+      withOncePerDecisionReceiptsSuppressed: [
         1,
-        'omahaTurnStabDefenceIsPriced receipt: the pure facing-bet verdict (omahaFacingBetEvVerdict: no random draw, no telemetry, no memory) on the unadjusted spot, compared to name a receipt; the decision is the same either way',
+        'suppresses once-per-decision receipt dedup state during the omahaHudReadsAreRecencyBlended rewound counterfactual receipt',
+      ],
+      withStyleRecordsKept: [
+        1,
+        'preserves style records during the omahaHudReadsAreRecencyBlended rewound counterfactual receipt',
+      ],
+      inSecondLookCapture: [1, 'the live test itself'],
+      priceHoldemTournamentPreflopAllInCall: [
+        1,
+        "holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the same all-in call price taken once more with the option off (receiptLook: one range in the pot is priced from the fixed class equity table, no global random draw), compared only to name the receipt; the decision's verdict is already set and is not touched",
+      ],
+      holdemRaiseDefenceOfLastDecision: [
+        1,
+        'holdemTournamentBlindDefenceIsRobustlyPriced per-hand receipt: the robust verdict of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched',
+      ],
+      holdemPricedCall: [
+        1,
+        'holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the action word a priced call takes at this table (call or all_in), read only to write the receipt',
+      ],
+      verdictOf: [
+        3,
+        'omahaTurnStabDefenceIsPriced, omahaDeepTurnRealizationIsDynamic & omahaTurnCallAgainstAnAllInIsFinal receipts: pure facing-bet verdict on the unadjusted (not final) spot, compared only to name a receipt; the decision is the same either way',
+      ],
+      computeInner: [
+        2,
+        'omahaOwnRecordIsRecencyWeighted & omahaRiverRecordCountsMuckedBets facing-bet counterfactual receipts (pure verdict with option off, wrapped in withBrainTelemetrySuspended & withRecordCensusSuspended); never alters the decision',
+      ],
+      runRule: [
+        1,
+        'omahaReraisedFlopFoldIsPriced + omahaOwnRecordIsRecencyWeighted counterfactual receipt (pure verdict with recency off, wrapped in withBrainTelemetrySuspended); never alters the decision',
+      ],
+      runTree: [
+        1,
+        'omahaFlopRealizationIsPriced + omahaOwnRecordIsRecencyWeighted counterfactual receipt (pure verdict with recency off, wrapped in withBrainTelemetrySuspended); never alters the decision',
+      ],
+      runFlopEv: [
+        1,
+        'omahaFlopFacingBetEv + omahaOwnRecordIsRecencyWeighted counterfactual receipt (pure verdict with recency off, wrapped in withBrainTelemetrySuspended); never alters the decision',
       ],
       omahaBetReadBluffShare: [
         1,
@@ -487,9 +591,9 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'pure arithmetic: the same persona shift the live base takes, on the untrimmed base of that receipt',
       ],
-      noteDecisionRuleReceipt: [
-        30,
-        'BrainTelemetry: copies the action a receipted rule was given and the one it left into the active isolated decision or second-look capture; never alters the decision (2026-11-26: +3, the river opening value and bluff receipts and the trips-board full house call; +3 the flop raise price receipts; +3 the opening bluff receipts)',
+      omahaBluffRollReceiptBits: [
+        1,
+        'pure: which roll options own a yielded site (reads two option flags and the site), for the per-hand receipt bits',
       ],
     },
     methods: {
@@ -500,8 +604,44 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'feeds the Phase 8 sentinel: only behind phase8Live, which is false inside a second look (checked below)',
       ],
+      'HorseLogic.decide': [
+        3,
+        'omahaHudReadsAreRecencyBlended rewound counterfactual receipt (observeMind: false, telemetry: false, RNG restored in finally, style records kept); never alters the returned decision (+1 the omahaPeopleTablesArePerPlayer rewound counterfactual with the option off: telemetry suspended, RNG restored in finally, deep-dive detached; never alters the returned decision) (+1 the omahaFacingBetTablesArePerPlayer rewound counterfactual)',
+      ],
+      'HorseMind.withDecisionEffectsDiscarded': [
+        1,
+        'discards any HorseMind plan/outlook mutations during the omahaHudReadsAreRecencyBlended rewound counterfactual receipt',
+      ],
     },
     assigns: {
+      holdemRejamMeasuredNote: [
+        1,
+        'restores the receipt note of the decision price (what range it read) after the option-off receipt look reset it; receipts only, nothing decides from it',
+      ],
+      off: [
+        4,
+        'the omahaPeopleTablesArePerPlayer counterfactual result (a local), read only to choose a receipt (+2 the omahaFacingBetTablesArePerPlayer counterfactual local)',
+      ],
+      null: [
+        2,
+        'the omahaPeopleTablesArePerPlayer counterfactual local reset to null when it throws (+1 the omahaFacingBetTablesArePerPlayer counterfactual local)',
+      ],
+      answer: [
+        2,
+        'attaches telemetry-only recencyOwnRecord / riverMuckedRecord changed metadata onto the already-computed facing-bet answer object; never alters verdict.call',
+      ],
+      deepTurnRealizationAnswer: [
+        1,
+        'records telemetry-only omahaDeepTurnRealizationIsDynamic counterfactual change metadata; never alters verdict.call',
+      ],
+      allInFinalAnswer: [
+        1,
+        'records telemetry-only omahaTurnCallAgainstAnAllInIsFinal counterfactual change metadata (the same spot not final); never alters verdict.call',
+      ],
+      vpipFloorLimpMadePending: [
+        1,
+        'restores vpipFloorLimpMadePending in finally after the omahaHudReadsAreRecencyBlended counterfactual so the counterfactual cannot corrupt live floor-limp state',
+      ],
       tightOff: [
         2,
         'the tight-read counterfactual result (a local), read only to choose a receipt',
@@ -515,12 +655,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'a per-decision pending receipt, reset at each decide, read only by noteFire',
       ],
+      omahaPricedInPlacePending: [
+        2,
+        'the per-decision pending per-hand option receipts (lead-13 RECEIPTS 2026-12-03): bits OR-ed in beside the line price and a yielded bluff roll, reset at each decide, read only by noteDecisionRuleReceipt after decidePostflop',
+      ],
     },
     outside: {
-      'const tele = telemetryOn(opts);': [
-        56,
-        'the local name of the gate (two names on each line; includes holdemPersonaPostflopPriced helper, the opening-side priced rule and the tournament bluff priced rule)',
-      ],
       'const tele15 = telemetryOn(opts);': [2, 'the local name of the gate (preflop)'],
       'const teleLive = tele && !inSecondLookCapture();': [
         2,
@@ -579,21 +719,84 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'a counting callback (one noteFire) handed to withIcmBustPaysPlace, called once after the decision returns; the decision is the same either way',
       ],
       'telemetry: telemetryOn(opts),': [
-        8,
-        'passes the gate to a module that counts with it (2026-11-24: also omahaMultiwayValueBetRule and omahaFlopCallTreeRule, which only noteFire with it; and the re-raised pot price rule)',
+        12,
+        'passes the gate to a module that counts with it (omahaMultiwayValueBetRule, omahaRaisedOwnBetRule, omahaReraisedFlopRealisedRule, omahaBombPotFacingBetRule, and omahaPeoplePriorShare own-cell read telemetry)',
       ],
-      'telemetryOn(opts) &&': [1, 'the head of a gated counting expression'],
+      'telemetry: tele,': [
+        4,
+        'passes the gate to omahaRiverOpeningBetRule and flop recency counterfactual wrappers (omahaReraisedFlopFoldRule, omahaFlopCallTreeRule, omahaFlopFacingBetEvRule) strictly for telemetry/counterfactual gating',
+      ],
+      'const out = runRule(recencyOn, telemetryOn(opts));': [
+        1,
+        'passes telemetryOn(opts) into local wrapper for omahaReraisedFlopFoldRule which only counts with it',
+      ],
+      'const priced = runTree(recencyOn, telemetryOn(opts));': [
+        1,
+        'passes telemetryOn(opts) into local wrapper for omahaFlopCallTreeRule which only counts with it',
+      ],
+      'const out = runFlopEv(recencyOn, telemetryOn(opts));': [
+        1,
+        'passes telemetryOn(opts) into local wrapper for omahaFlopFacingBetEvRule which only counts with it',
+      ],
+      'const runRule = (useRecency: boolean, tele: boolean): HorseDecision =>': [
+        1,
+        'local wrapper parameter forwarding telemetry gate into omahaReraisedFlopFoldRule for counting only',
+      ],
+      'const runTree = (useRecency: boolean, tele: boolean): HorseDecision | null =>': [
+        1,
+        'local wrapper parameter forwarding telemetry gate into omahaFlopCallTreeRule for counting only',
+      ],
+      'const runFlopEv = (useRecency: boolean, tele: boolean): HorseDecision =>': [
+        1,
+        'local wrapper parameter forwarding telemetry gate into omahaFlopFacingBetEvRule for counting only',
+      ],
+      'tele && flopRaiseOn && flopRaiseRecencyBlended': [
+        1,
+        'gates the omahaOwnRecordIsRecencyWeighted flop-raise counterfactual receipt strictly on telemetry being enabled',
+      ],
+      'tele15 && r8RecBlended && opts.mind !== false && mine8 <= 0': [
+        1,
+        'gates the omahaOwnRecordIsRecencyWeighted value-roll flop-raise counterfactual receipt strictly on telemetry being enabled',
+      ],
+      'telemetryOn(opts) &&': [
+        2,
+        'the head of a gated counting expression (+1 omahaSeatRelativeAggressionIsPriced preflop rewound counterfactual receipt)',
+      ],
+      'tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null);': [
+        1,
+        'omahaBetSizeReadsFoldElasticity / omahaSeatRelativeAggressionIsPriced: decides whether to save/restore RNG for the pure-arithmetic v38 counterfactual receipt; the decision is the same either way',
+      ],
+      'const icmCacheBefore = tele && isTournamentMode(gs) ? icmEstimatorCacheStats() : null;': [
+        1,
+        'MTTCOST15 2026-12-05: reads the ICM cache counters before the tournament nodes, only so noteIcmEstimatorCacheUse can count the builds, hits and evictions they cause; a read of counters, the decision is the same either way',
+      ],
       'equilibriumAnchored !== null && verdict !== null && telemetryOn(opts)': [
         1,
         'omahaFacingBetPriorIsPeopleMeasured: decides whether to re-run the verdict on the old read only to name the changed receipt; the decision is the same either way',
       ],
+      'lineSplitPriced !== null && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaTurnFacingBetPriorIsLineSplit: decides whether to re-run the verdict on the reads before the line split only to name the changed receipt; the decision is the same either way',
+      ],
+      'peopleFieldPriced && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaMultiwayFieldIsPeopleMeasured: decides whether to re-run the verdict on the stated field constants only to name the changed receipt; the decision is the same either way',
+      ],
+      'riverMultiwayPriced !== null && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaMultiwayRiverBetPriorIsPeopleMeasured: decides whether to re-run the verdict on the reads before the multiway river people cell only to name the changed receipt; the decision is the same either way',
+      ],
       tele: [
         2,
-        'the gate passed as an argument to a module that counts with it (and to omahaValueSizeIsUnreadableRule, which only counts with it)',
+        'the gate passed as an argument to a module that counts with it (and to omahaValueSizeIsUnreadableRule, which only counts with it; 2026-12-03: +1 omahaFlopRaisePricedRule, which with it also prices the equilibrium fold share beside its answer for the omahaRaiseFoldIsPeopleMeasured per-hand receipt: arithmetic on the same equity bins, read by no decision)',
+      ],
+      '(stepIn) => omahaValueSizeIsUnreadableRule(stepIn, player, gs, vi, opts, tele)': [
+        1,
+        'passes the gate to the value size rule, which only counts with it; the size is the same either way',
       ],
       'tele: boolean': [
-        6,
-        'the gate as the parameter of omahaBetSizeByPublicStateRule, omahaValueSizeIsUnreadableRule, holdemRiverBoatLeadPriced, riverNoBlockerBetRule, holdemAllInCallReference and horseSlowplayPricedDecision, read there only to count',
+        5,
+        'the gate as the parameter of omahaBetSizeByPublicStateRule, omahaValueSizeIsUnreadableRule, holdemRiverBoatLeadPriced, riverNoBlockerBetRule, and holdemAllInCallReference, read there only to count',
       ],
       'readonly tele: boolean;': [
         1,
@@ -604,18 +807,18 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'the gate passed in the v78 priced context (v78NoCommittingBluffRaiseIsPriced), read there only to count',
       ],
       'tele: boolean,': [
-        1,
-        'the gate as the parameter of receiptWagerRuleStage (LEAKMAP), read there only to name a stage receipt; the stage runs the same either way',
+        2,
+        'the gate as the parameter of receiptWagerRuleStage (LEAKMAP) and horseSlowplayPricedDecision, read there only to name a receipt; the decision runs the same either way',
       ],
       'receiptWagerRuleStage(tele, stage, before, run);': [
         1,
         'passes the gate to receiptWagerRuleStage, which runs the stage either way and only counts with it',
       ],
-      'decision = holdemRaiseDefenceReference(decision, player, gs, opts, tele, {': [
+      'holdemRaiseDefenceReference(stepIn, player, gs, opts, tele, {': [
         1,
         'passes the gate to the tournament raise defence reference (HorseHoldemTournamentRaiseDefenceWiring), which only counts with it (its receipts); the fold, call, jam or re-raise is the same either way',
       ],
-      'decision = holdemAllInCallReference(decision, player, gs, vi, opts, tele);': [
+      'holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the tournament all-in call reference, which only counts with it; the call or fold is the same either way',
       ],
@@ -623,12 +826,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'the gate passed as the last argument to holdemRiverBoatLeadPriced, which only counts with it; the lead is the same either way',
       ],
-      'this.omahaBetSizeByPublicStateRule(d, player, gs, vi, opts, tele),': [
+      'this.omahaBetSizeByPublicStateRule(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the public bet size rule, which only counts with it; the size is the same either way',
       ],
       'tele15,': [1, 'the gate passed in the v31 input, read there to count'],
-      '? { ...r, decision: this.riverNoBlockerBetRule(r.decision, player, gs, vi, opts, tele) }': [
+      'this.riverNoBlockerBetRule(stepIn, player, gs, vi, opts, tele)': [
         1,
         'passes the gate to the river no-blocker-bet rule (horseRiverNoBlockerBet), which only counts with it; the decision is the same either way',
       ],
@@ -648,10 +851,75 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
   });
 
   it('every call, method call, assignment and outside use is a counting one or listed with its site count', () => {
-    expect(lawOffenders(lawSurvey(SRC), ALLOW)).toEqual([]);
+    // the frozen counts below plus the declared options' census lines (withDeclaredCensus, 2026-12-10)
+    const allow = withDeclaredCensus(ALLOW);
+    expect(lawOffenders(lawSurvey(SRC), allow)).toEqual([]);
     for (const kind of ['calls', 'methods', 'assigns', 'outside'] as const)
-      for (const [name, [, why]] of Object.entries(ALLOW[kind]))
+      for (const [name, [, why]] of Object.entries(allow[kind]))
         expect(why.length, `${kind} ${name} has a reason`).toBeGreaterThan(10);
+  });
+
+  it("a declared option's census lines add to the counts, never replace them (2026-12-10)", () => {
+    const base: LawAllow = { ...NO_ALLOW, calls: { saveFastRandom: [6, 'six rewound receipts'] } };
+    const merged = withDeclaredCensus(base, [
+      {
+        name: 'scratchOption',
+        secondLookIsNotLive: {
+          calls: { saveFastRandom: [1, 'its rewound receipt'] },
+          assigns: { scratchAnswer: [1, 'its telemetry-only answer'] },
+        },
+      },
+    ]);
+    expect(merged.calls.saveFastRandom).toEqual([
+      7,
+      'six rewound receipts (+1 scratchOption: its rewound receipt)',
+    ]);
+    expect(merged.assigns.scratchAnswer).toEqual([1, 'scratchOption: its telemetry-only answer']);
+    expect(base.calls.saveFastRandom![0]).toBe(6);
+  });
+
+  it('copy-only writers and the gate name are derived, never listed with a count (the shared line cannot come back)', () => {
+    for (const kind of ['calls', 'methods', 'assigns', 'outside'] as const)
+      for (const name of Object.keys(ALLOW[kind])) {
+        expect(
+          LAW_COPY_ONLY.test(name),
+          `${kind} ${name} is a copy-only writer: its count is derived`
+        ).toBe(false);
+        expect(
+          LAW_GATE_NAMING.has(name),
+          `${kind} ${name} names the gate: its count is derived`
+        ).toBe(false);
+      }
+  });
+
+  it('each copy-only writer only copies into the open capture (its BrainTelemetry body)', () => {
+    const BT = lawStrip(
+      readFileSync(fileURLToPath(new URL('./BrainTelemetry.ts', import.meta.url)), 'utf8')
+    );
+    // decidedAt (2026-12-22) names the reference exit and hands back the decision it was given, whatever the gate
+    expect(BT).toMatch(
+      /export function decidedAt<[^(]*\(\s*code: HorseDecisionBranch,\s*decision: T\s*\): T \{\s*if \(enabled && decisionBranch !== null\) \{[^{}]*\}\s*return decision;\s*\}/
+    );
+    for (const fn of ['noteDecisionRuleReceipt', 'noteDecisionSource', 'decidedAt']) {
+      const at = BT.search(new RegExp(`export function ${fn}[<(]`));
+      expect(at, fn).toBeGreaterThan(0);
+      const open = BT.indexOf('{', BT.indexOf(')', at));
+      let j = open + 1;
+      for (let d = 1; d > 0; j++) d += BT[j] === '{' ? 1 : BT[j] === '}' ? -1 : 0;
+      const body = BT.slice(open + 1, j - 1);
+      const calls = [...body.matchAll(/(?<![\w$])([A-Za-z_$][\w$.]*)\s*\(/g)].map((m) => m[1]);
+      expect(
+        calls.filter((c) => !/^(if|ruleAction|Number\.isFinite|[A-Za-z_$.]*\.push)$/.test(c)),
+        `${fn} calls only ruleAction / push`
+      ).toEqual([]);
+      const assigns = [...body.matchAll(/(?<![=!<>])([A-Za-z_$][\w$.]*)\s*=(?![=>])/g)].map(
+        (m) => m[1]
+      );
+      expect(
+        assigns.filter((a) => !/^(decisionTournamentNote|decisionBranch)\./.test(a)),
+        `${fn} assigns only the open note`
+      ).toEqual([]);
+    }
   });
 
   it('the Phase 8 sentinel is fed only behind the live test', () => {

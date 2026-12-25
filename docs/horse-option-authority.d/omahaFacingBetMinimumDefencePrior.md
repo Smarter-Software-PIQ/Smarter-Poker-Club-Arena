@@ -1,6 +1,6 @@
 # omahaFacingBetMinimumDefencePrior: Authority For The Live Switch
 
-Built 2026-11-24 by PLO-OWNER lead-6 (session 01BNteGX) from the PLO4/PLO5 over-fold root cause (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4) and the multiway audit (multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). Evidence NOT MET: the option is registered, default off (read `=== true`), and has offline replay and law-test evidence only. This file does not authorize switching the option on.
+Built 2026-11-24 by PLO-OWNER lead-6 (session 01BNteGX) from the PLO4/PLO5 over-fold root cause (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4) and the multiway audit (multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). Evidence NOT MET: reads the pooled every-player table (owner order Nov 26: people only); superseded by omahaFacingBetPriorIsPeopleMeasured (#12116; it acts only inside omahaFacingBetRangeIsMeasuredByLine and omahaFlopRealizationIsPriced, both superseded). The option is registered, default off (read `=== true`), and has offline replay and law-test evidence only. This file does not authorize switching the option on.
 
 ## What It Does
 
@@ -25,3 +25,7 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 - Replay: fixed 20; newlyWrong 8; changed 31; unchanged 3732; unjudged 3; set HVH48 B PLO4/PLO5 cash (memory off); scorer 5302af2ab3e; source placed verdict-only; arm f1f2f6 vs off; replayed 3763 of 3884
 - Note (2026-11-24): arm f1f2f6 is omahaFacingBetRangeIsMeasuredByLine + omahaFacingBetIndifferenceCalls + omahaFacingBetMinimumDefencePrior together (they act inside one verdict); harness scripts/audited-node-option-replay.ts, seeds 1,7,42, opponent memory off. Bar fixed >= 2 x newly wrong: met (20 vs 8). Real-card EV grade not run (see omahaFlopRealizationIsPriced.md).
+
+## Off Status
+
+- Off status: dead. It acts only inside two superseded options; superseded by omahaFacingBetPriorIsPeopleMeasured.

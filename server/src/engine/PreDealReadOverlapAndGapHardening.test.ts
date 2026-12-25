@@ -74,6 +74,136 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('the current operator decision owns the next deal', () => {
+  const open = { data: { hold: null, close: null }, error: null };
+  const park = { data: { hold: { mode: 'park', reason: 'test' }, close: null }, error: null };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T12:47:22Z'));
+  });
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+  function begin() {
+    const e = makeEngine({ tournament: true });
+    e.nextHandNotBeforeMs = Date.now() + 1500;
+    e.startPreDealReadOverlap();
+    return e;
+  }
+  it.each([open, park])(
+    'a 2272 ms read yields to one fresh floor result inside the rest ($data.hold)',
+    async (decision) => {
+      const rpc = vi
+        .spyOn(supabase, 'rpc')
+        .mockImplementationOnce(
+          (() => new Promise((resolve) => setTimeout(() => resolve(open), 2272))) as any
+        )
+        .mockResolvedValue(decision as any);
+      const e = begin();
+      let paused: boolean | undefined;
+      const outcome = e.passOperatorFloorBoundary().then((held: boolean) => {
+        paused = held;
+      });
+      await vi.advanceTimersByTimeAsync(749);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(101);
+      expect(paused).toBe(Boolean(decision.data.hold));
+      await vi.advanceTimersByTimeAsync(1500);
+      await outcome;
+      expect(e.operatorFloorPaused).toBe(Boolean(decision.data.hold));
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+    }
+  );
+  it('an old open reply cannot let the dealer pass an unfinished operator command', async () => {
+    let answer!: (value: any) => void;
+    let command!: (value: any) => void;
+    vi.spyOn(supabase, 'rpc')
+      .mockImplementationOnce(
+        (() =>
+          new Promise((r) => {
+            answer = r;
+          })) as any
+      )
+      .mockImplementationOnce(
+        (() =>
+          new Promise((r) => {
+            command = r;
+          })) as any
+      );
+    const e = begin();
+    const pending = e.refreshOperatorFloor();
+    let passed = false;
+    const outcome = e.passOperatorFloorBoundary().then((held: boolean) => {
+      passed = !held;
+    });
+    answer(open);
+    await vi.advanceTimersByTimeAsync(1);
+    command(park);
+    await pending;
+    await outcome;
+    expect(passed).toBe(false);
+  });
+  it('keeps a failed fresh read closed when the delayed open arrives', async () => {
+    vi.spyOn(supabase, 'rpc')
+      .mockImplementationOnce((() => new Promise((r) => setTimeout(() => r(open), 2236))) as any)
+      .mockResolvedValueOnce({ data: null, error: { message: 'unknown' } } as any);
+    const e = begin();
+    const result = e.passOperatorFloorBoundary().then(
+      () => 'passed',
+      (err: Error) => err.message
+    );
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await result).toBe('operator_floor_state_unknown');
+    expect(e.operatorFloorPaused).toBe(true);
+  });
+  it.each(['idle', 'paused', 'expired', 'retired'] as const)(
+    'does not duplicate a slow %s read',
+    async (state) => {
+      const rpc = vi
+        .spyOn(supabase, 'rpc')
+        .mockImplementation((() => new Promise((r) => setTimeout(() => r(open), 2272))) as any);
+      const e = makeEngine({ tournament: true });
+      e.nextHandNotBeforeMs =
+        state === 'idle' ? null : Date.now() + (state === 'expired' ? 300 : 1500);
+      e.startPreDealReadOverlap();
+      if (state === 'paused') e.maintenancePaused = true;
+      if (state === 'retired') e.lifecycleCanMutate = () => false;
+      await vi.advanceTimersByTimeAsync(2300);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      await e.consumePreparedOperatorFloor();
+    }
+  );
+
+  it.each(['transport', 'incomplete'] as const)(
+    'fails closed immediately on a %s failure',
+    async (kind) => {
+      const rpc = vi.spyOn(supabase, 'rpc');
+      if (kind === 'transport') rpc.mockRejectedValueOnce(new Error('transport'));
+      else rpc.mockResolvedValueOnce({ data: { hold: null }, error: null } as any);
+      const e = begin();
+      await expect(e.passOperatorFloorBoundary()).rejects.toThrow('operator_floor_state_unknown');
+      expect(e.operatorFloorPaused).toBe(true);
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('bounds extra work across tables, even when every request stalls', async () => {
+    const rpc = vi
+      .spyOn(supabase, 'rpc')
+      .mockImplementation((() => new Promise((r) => setTimeout(() => r(open), 2250))) as any);
+    const a = begin(),
+      b = begin();
+    const both = Promise.all([a.passOperatorFloorBoundary(), b.passOperatorFloorBoundary()]);
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await both).toEqual([false, false]);
+  });
+});
+
 describe('incident 1e532243: pre-deal read overlap eliminates serial floor & seat-move RTTs', () => {
   it('consumes prepared refreshOperatorFloor and pendingSeatMoves without a second RPC on cash tables', async () => {
     const e = makeEngine({ tournament: false, cluster: true });
@@ -337,6 +467,68 @@ describe('incident 1e532243: pre-deal read overlap eliminates serial floor & sea
     const tourn = makeEngine({ tournament: true, cluster: false, nitGame: true });
     tourn.startPreDealReadOverlap();
     expect(statusSpy).not.toHaveBeenCalled();
+  });
+
+  it('overlaps cached drain-candidate read and skips serial closeHourlyCashTable on non-candidate horse-only cash tables (Wave 5B)', async () => {
+    hourly.resetHourlyCashFloorPolicyProofForTests();
+    try {
+      const otherTable = '99999999-9999-4999-8999-999999999999';
+      const rpcSpy = vi.spyOn(supabase, 'rpc').mockImplementation((async (fn: string) => {
+        if (fn === hourly.hourlyCashCloseRpcName) {
+          return { data: { closed: false, reason: 'within_cap_or_human' }, error: null };
+        }
+        if (fn === 'fn_cash_hourly_table_drain_candidate') {
+          return { data: otherTable, error: null };
+        }
+        if (fn === 'fn_ca_operator_floor_state') {
+          return { data: { hold: null, close: null }, error: null };
+        }
+        throw new Error(`unexpected rpc ${fn}`);
+      }) as any);
+
+      // Prove floor policy enabled for this instance once.
+      await hourly.closeHourlyCashTable(TABLE_ID, TABLE_ID, 'engine', TABLE_ID);
+      expect(hourly.hourlyCashFloorPolicyEnabledHere()).toBe(true);
+      rpcSpy.mockClear();
+
+      const e = makeEngine({ tournament: false, cluster: false });
+      e.seatedPlayers = [
+        { user_id: 'horse-1', seat_number: 1, occupancy_id: 'occ-1', stack: 100, is_horse: true },
+        { user_id: 'horse-2', seat_number: 2, occupancy_id: 'occ-2', stack: 100, is_horse: true },
+      ];
+      e.humansSeated = () => 0;
+      const closeSpy = vi.spyOn(hourly, 'closeHourlyCashTable');
+
+      // Pre-deal overlap warms the coalesced drain-candidate read in parallel.
+      e.startPreDealReadOverlap();
+      await Promise.resolve();
+      expect(rpcSpy).toHaveBeenCalledWith('fn_cash_hourly_table_drain_candidate');
+
+      // Boundary skips serial closeHourlyCashTable because otherTable !== TABLE_ID.
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).not.toHaveBeenCalled();
+
+      // When THIS table is the drain candidate, boundary falls through fail-safe to closeHourlyCashTable.
+      hourly.invalidateHourlyDrainCandidateCache();
+      rpcSpy.mockImplementation((async (fn: string) => {
+        if (fn === 'fn_cash_hourly_table_drain_candidate') {
+          return { data: TABLE_ID, error: null };
+        }
+        return { data: { closed: false, reason: 'closure_paced' }, error: null };
+      }) as any);
+      closeSpy.mockResolvedValueOnce({ closed: false, reason: 'closure_paced' });
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+
+      // When drain-candidate RPC errors, boundary falls through fail-safe to closeHourlyCashTable.
+      hourly.invalidateHourlyDrainCandidateCache();
+      rpcSpy.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } } as any);
+      closeSpy.mockResolvedValueOnce({ closed: false, reason: 'within_cap_or_human' });
+      expect(await e.passHourlyCashBoundary()).toBe(false);
+      expect(closeSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      hourly.resetHourlyCashFloorPolicyProofForTests();
+    }
   });
 });
 

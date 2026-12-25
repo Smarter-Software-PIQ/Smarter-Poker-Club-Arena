@@ -31,8 +31,10 @@
  *   - a 14-digit migration file in supabase/migrations on this checkout of
  *     main, with ORDER_FLOOR <= version < V;
  *   - not held by production the way the applier itself reads it (version, or
- *     name, or the name's 55-character truncation), so this never picks a file
- *     the applier would answer ALREADY-APPLIED;
+ *     name, or the name's 55-character truncation, where a name row whose
+ *     version is ANOTHER committed file's belongs to that file:
+ *     recorded-as-this-file.mjs), so this never picks a file the applier would
+ *     answer ALREADY-APPLIED, and never skips one that shares only a name;
  *   - not a "-- @install-window: daily-maintenance" file: those stay QUEUED for
  *     the 04:00 window route and are never sent here, exactly as before, and
  *     they do not hold a later ordinary file back (only the files' own chain
@@ -53,7 +55,8 @@
  *   0  every older file APPLIED or ALREADY-APPLIED (or none was pending);
  *      the workflow then installs V.
  *   1  REFUSED: an older file was refused, or production's history could not
- *      be read, or more than MAX_OLDER files are pending. V is NOT sent: sending
+ *      be read, or the backlog outlasted this run's budget (the oldest files
+ *      are then installed and the next run goes on). V is NOT sent: sending
  *      it would be exactly the inversion this exists to prevent. The fix for a
  *      refused older file is the file (fix it in place, or mark it SUPERSEDED BY
  *      its successor), never sending V over it.
@@ -66,6 +69,7 @@
  * usage: DATABASE_URL=... node scripts/ci/install-older-merged-first.mjs \
  *          --migration <file> --ssl-root-cert <path> [--dry-run]
  */
+import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -73,13 +77,45 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { supersededBy } from './check-migrations-are-live.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
+import {
+  inReleaseSchemaFreeze,
+  threeHourlyDeferralWindow,
+  THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES,
+} from './merged-migration-dispatch.mjs';
+import { declaredCutoverCadence } from './release-freeze-admission.mjs';
 
 export const ORDER_FLOOR = '20261110000000';
-// One run installs at most this many older files before V, so the applier
-// job's 35-minute timeout (queue 15 + one DDL admission wait 12 + sends) holds.
-// A longer backlog is REFUSED with nothing sent and names the oldest file:
-// dispatching that one first drains the backlog in order.
+// How much of a backlog one run installs. The first MAX_OLDER files are always
+// allowed; beyond them a new send starts only while BATCH_BUDGET_MS of this
+// phase is left. The applier job has 35 minutes: queue 15 + one DDL admission
+// wait 12 leave 8, and the older phase and the drain phase may each use 3.
+//
+// It used to be the count alone, and a longer backlog was REFUSED with nothing
+// sent (2026-12-22). One refused file at the head held 18 merged migrations
+// from every lane. The run that finally installs such a head drains the next
+// few, and from then on every newer run saw more than five older files and sent
+// nothing, so the queue could not empty until somebody dispatched the oldest
+// file by hand, again and again.
 export const MAX_OLDER = 5;
+export const BATCH_BUDGET_MS = 180_000;
+
+/**
+ * Send `files` once each, in order, until the batch is spent or one does not
+ * install. {sent, code}: code is the first non-zero answer, else 0.
+ */
+function sendInOrder({ files, send, log, tag, clock }) {
+  const started = clock();
+  let sent = 0;
+  for (const f of files) {
+    if (sent >= MAX_OLDER && clock() - started >= BATCH_BUDGET_MS) break;
+    log(`${tag} ${f} ---`);
+    const code = send(f);
+    if (code !== 0) return { sent, code, stopped: f };
+    sent += 1;
+  }
+  return { sent, code: 0, stopped: null };
+}
 const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 
 /**
@@ -89,21 +125,19 @@ const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 export function pendingOlderFiles({ target, files, readSql, installed }) {
   const t = FILE.exec(target);
   if (!t) throw new Error(`"${target}" is not a migration filename`);
-  const versions = new Set();
-  const names = new Set();
-  for (const r of installed) {
-    versions.add(String(r.version));
-    names.add(String(r.name));
-  }
+  const targetSql = readSql(target);
+  const targetIsNonEngine = typeof targetSql === 'string' && isNonEngineMigration(targetSql);
+  const committed = committedVersions(files);
   const install = [];
   const windowQueued = [];
   const superseded = [];
+  const skippedEngineHeld = [];
   for (const f of [...files].sort()) {
     const m = FILE.exec(f);
     if (!m) continue;
-    const [, version, slug] = m;
+    const [, version] = m;
     if (version < ORDER_FLOOR || version >= t[1]) continue;
-    if (versions.has(version) || names.has(slug) || names.has(slug.slice(0, 55))) continue;
+    if (isHeld(f, installed, committed)) continue;
     const sql = readSql(f);
     if (supersededBy(sql, files)) {
       superseded.push(f);
@@ -113,9 +147,16 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
       windowQueued.push(f);
       continue;
     }
+    // Non-engine install lane isolation (2026-12-23): a non-engine target
+    // installs older pending non-engine migrations in strict version order,
+    // without being stalled by an older engine migration held for a cutover.
+    if (targetIsNonEngine && !isNonEngineMigration(sql)) {
+      skippedEngineHeld.push(f);
+      continue;
+    }
     install.push(f);
   }
-  return { install, windowQueued, superseded };
+  return { install, windowQueued, superseded, skippedEngineHeld };
 }
 
 /**
@@ -123,32 +164,167 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
  * applier); stop at the first that does not install. Returns the run's code:
  * 0 means the target may be sent next, anything else means it must not be.
  */
-export function installOlderFirst({ target, plan, send, log }) {
+export function installOlderFirst({ target, plan, send, log, clock = Date.now }) {
   if (plan.install.length === 0) {
     log(`[order] no older ordinary migration is pending; installing ${target}.`);
     return 0;
   }
-  if (plan.install.length > MAX_OLDER) {
-    log(
-      `[order] REFUSED: ${plan.install.length} older migrations are pending (${plan.install.join(', ')}), more than one run installs (${MAX_OLDER}). Nothing was sent. Dispatch apply-merged-migration for ${plan.install[0]} first; each run installs the oldest pending files in order.`
-    );
-    return 1;
-  }
   log(
     `[order] ${plan.install.length} older migration(s) pending; installing them first, oldest first: ${plan.install.join(', ')}`
   );
-  for (const f of plan.install) {
-    log(`[order] --- older ${f} ---`);
-    const code = send(f);
-    if (code !== 0) {
-      const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
-      log(
-        `[order] ${verdict}: older ${f} did not install (exit ${code}), so ${target} was NOT sent: installing it over a missing older file is the inversion this order prevents. Fix ${f} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
-      );
-      return code === 1 ? 1 : 3;
-    }
+  const { sent, code, stopped } = sendInOrder({
+    files: plan.install,
+    send,
+    log,
+    clock,
+    tag: '[order] --- older',
+  });
+  if (code !== 0) {
+    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+    log(
+      `[order] ${verdict}: older ${stopped} did not install (exit ${code}), so ${target} was NOT sent: installing it over a missing older file is the inversion this order prevents. Fix ${stopped} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
+    );
+    return code === 1 ? 1 : 3;
+  }
+  const left = plan.install.slice(sent);
+  if (left.length > 0) {
+    log(
+      `[order] REFUSED: this run installed the ${sent} oldest and had no time left for ${left.length} more (${left.join(', ')}), so ${target} was NOT sent. The next run goes on from ${left[0]}; dispatching ${target} again is enough.`
+    );
+    return 1;
   }
   log(`[order] every older pending migration is installed; installing ${target}.`);
+  return 0;
+}
+
+/** Format epoch ms as a 14-digit UTC migration version string (YYYYMMDDHHMMSS). */
+export function utcVersionAt(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    String(d.getUTCFullYear()) +
+    pad(d.getUTCMonth() + 1) +
+    pad(d.getUTCDate()) +
+    pad(d.getUTCHours()) +
+    pad(d.getUTCMinutes()) +
+    pad(d.getUTCSeconds())
+  );
+}
+
+/**
+ * Newer already-merged ordinary migrations on main that were stranded behind a
+ * broken head-of-queue migration (incidents 13ba4d28 / c1b92486, 2026-12-02:
+ * fixing 20261202003500..20261202003520 left 20261202013927 stranded past the
+ * 23:45 Chicago freeze, blocking Backup certification and causing the 4 AM
+ * cutover miss).
+ *
+ * Safety boundaries:
+ *   - Never drains inside the 23:45-04:15 Chicago nightly freeze without an
+ *     explicit outage override.
+ *   - Inside a three-hourly pre-cutoff deferral window without an override,
+ *     only drains migrations whose version timestamp strictly predates the
+ *     deferral start (already merged before the hold, stranded behind an older
+ *     head-of-queue failure); never steals a newly-merged deferred migration.
+ *   - Never touches window-queued or SUPERSEDED files.
+ */
+export function pendingNewerDrainFiles({
+  target,
+  files,
+  readSql,
+  installed,
+  nowMs = Date.now(),
+  override = '',
+  cadence = declaredCutoverCadence(),
+}) {
+  const t = FILE.exec(target);
+  if (!t) throw new Error(`"${target}" is not a migration filename`);
+  const hasOverride = Boolean(String(override || '').trim());
+  if (!hasOverride && inReleaseSchemaFreeze(nowMs)) {
+    return {
+      install: [],
+      windowQueued: [],
+      superseded: [],
+      deferredByCycle: [],
+      heldByFreeze: true,
+    };
+  }
+  const cycleWin =
+    !hasOverride && cadence === 'three-hourly' ? threeHourlyDeferralWindow(nowMs) : null;
+  const deferralStartVersion = cycleWin
+    ? utcVersionAt(cycleWin.cycleStartMs - THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES * 60_000)
+    : null;
+
+  const committed = committedVersions(files);
+  const install = [];
+  const windowQueued = [];
+  const superseded = [];
+  const deferredByCycle = [];
+  for (const f of [...files].sort()) {
+    const m = FILE.exec(f);
+    if (!m) continue;
+    const [, version] = m;
+    if (version < ORDER_FLOOR || version <= t[1]) continue;
+    if (isHeld(f, installed, committed)) continue;
+    const sql = readSql(f);
+    if (supersededBy(sql, files)) {
+      superseded.push(f);
+      continue;
+    }
+    if (declaresMaintenanceWindow(sql)) {
+      windowQueued.push(f);
+      continue;
+    }
+    if (deferralStartVersion && version >= deferralStartVersion) {
+      deferredByCycle.push(f);
+      continue;
+    }
+    install.push(f);
+  }
+  return { install, windowQueued, superseded, deferredByCycle, heldByFreeze: false };
+}
+
+/**
+ * Drain stranded newer pending migrations after `target` succeeded, oldest
+ * first, within the run's batch budget so the job timeout always holds.
+ */
+export function drainNewerBlocked({ target, plan, send, log, clock = Date.now }) {
+  if (plan.heldByFreeze) {
+    log(
+      `[drain] nightly release schema freeze is active; leaving any newer pending migrations after ${target} for the post-freeze window.`
+    );
+    return 0;
+  }
+  if (plan.install.length === 0) {
+    if (plan.deferredByCycle?.length) {
+      log(
+        `[drain] no pre-deferral stranded migration after ${target} (${plan.deferredByCycle.length} newer file(s) stay held for the active cutover cycle: ${plan.deferredByCycle.join(', ')}).`
+      );
+    } else {
+      log(`[drain] no newer stranded ordinary migration pending after ${target}.`);
+    }
+    return 0;
+  }
+  log(
+    `[drain] ${plan.install.length} stranded newer ordinary migration(s) pending after ${target}; draining oldest first: ${plan.install.join(', ')}`
+  );
+  const { sent, code, stopped } = sendInOrder({
+    files: plan.install,
+    send,
+    log,
+    clock,
+    tag: '[drain] --- newer',
+  });
+  if (code !== 0) {
+    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+    log(
+      `[drain] ${verdict}: newer ${stopped} did not install (exit ${code}); stopping drain so later migrations stay in version order.`
+    );
+    return code === 1 ? 1 : 3;
+  }
+  const left = plan.install.length - sent;
+  log(
+    `[drain] drained ${sent} stranded newer migration(s) after ${target}${left > 0 ? `; ${left} more left for the next run, from ${plan.install[sent]}` : ''}.`
+  );
   return 0;
 }
 
@@ -185,6 +361,8 @@ function argValue(n) {
 async function main() {
   const target = argValue('--migration') || '';
   const dryRun = args.includes('--dry-run');
+  const drainNewer = args.includes('--drain-newer');
+  const override = argValue('--release-freeze-override') || '';
   const DIR = 'supabase/migrations';
   if (!FILE.exec(target)) {
     // The applier refuses a malformed name itself, with its own sentence.
@@ -197,11 +375,46 @@ async function main() {
     installed = await readInstalled();
   } catch (e) {
     console.log(
-      `[order] REFUSED: could not read production's migration history (${e.message}), so whether an older file is still pending is unread. Nothing was sent; dispatch again.`
+      `[${drainNewer ? 'drain' : 'order'}] REFUSED: could not read production's migration history (${e.message}), so whether ${drainNewer ? 'a newer stranded' : 'an older'} file is still pending is unread. Nothing was sent; dispatch again.`
     );
     return 1;
   }
   const files = readdirSync(DIR);
+  const sendFile = (f) => {
+    const r = spawnSync(
+      process.execPath,
+      [
+        'scripts/ci/apply-recorded-migration.mjs',
+        '--ssl-root-cert',
+        argValue('--ssl-root-cert') || 'system',
+        '--migration',
+        f,
+        ...(dryRun ? ['--dry-run'] : []),
+        ...(override ? ['--release-freeze-override', override] : []),
+      ],
+      { stdio: 'inherit' }
+    );
+    return r.status === null ? 3 : r.status;
+  };
+  if (drainNewer) {
+    const plan = pendingNewerDrainFiles({
+      target,
+      files,
+      readSql: (f) => readFileSync(join(DIR, f), 'utf8'),
+      installed,
+      override,
+    });
+    for (const f of plan.windowQueued)
+      console.log(`[drain] newer ${f} is QUEUED for the daily maintenance window; not sent here.`);
+    for (const f of plan.superseded)
+      console.log(`[drain] newer ${f} is marked SUPERSEDED; it never installs.`);
+    return drainNewerBlocked({
+      target,
+      plan,
+      log: (m) => console.log(m),
+      send: sendFile,
+    });
+  }
   const plan = pendingOlderFiles({
     target,
     files,
@@ -216,24 +429,7 @@ async function main() {
     target,
     plan,
     log: (m) => console.log(m),
-    send: (f) => {
-      const r = spawnSync(
-        process.execPath,
-        [
-          'scripts/ci/apply-recorded-migration.mjs',
-          '--ssl-root-cert',
-          argValue('--ssl-root-cert') || 'system',
-          '--migration',
-          f,
-          ...(dryRun ? ['--dry-run'] : []),
-          ...(argValue('--release-freeze-override')
-            ? ['--release-freeze-override', argValue('--release-freeze-override')]
-            : []),
-        ],
-        { stdio: 'inherit' }
-      );
-      return r.status === null ? 3 : r.status;
-    },
+    send: sendFile,
   });
 }
 

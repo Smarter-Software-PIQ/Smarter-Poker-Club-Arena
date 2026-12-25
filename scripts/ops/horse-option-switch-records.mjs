@@ -30,6 +30,7 @@ import {
   formatSwitchStateSnapshot,
   parseAuthorityDocState,
 } from './horse-option-switch-lib.mjs';
+import { withOffStatus } from './horse-option-off-status-lib.mjs';
 
 export const AUTHORITY_DOC_DIR = 'docs/horse-option-authority.d';
 export const RECORDS_FINISH_COMMAND = 'node scripts/ops/horse-option-switch.mjs records';
@@ -163,7 +164,7 @@ export function buildRecordsChange({
     docChanges.push({
       option: d.option,
       path: `${AUTHORITY_DOC_DIR}/${d.option}.md`,
-      text,
+      text: d.liveState === 'on' ? text : withOffStatus(text, row),
       from: d.docStateText,
       to: reparsed.raw,
     });
@@ -187,7 +188,7 @@ export function buildRecordsChange({
     docChanges.push({
       option: u.option,
       path: `${AUTHORITY_DOC_DIR}/${u.option}.md`,
-      text,
+      text: u.liveState === 'on' ? text : withOffStatus(text, row),
       from: '(no State token)',
       to: reparsed.raw,
     });

@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { canonicalCards } from '../src/utils/tableGeometry';
+import {
+  boardCanJudgeHolding,
+  heroCardsCollideWithBoard,
+  isPrivateHolding,
+} from '../src/lib/tableCardDisplay';
 import { isLightningObserverSnapshot } from '../src/utils/mapEngineSnapshot';
+import { heroCardRecoveryReadCanApply } from '../src/lib/heroCardRecoveryRead';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Execute the actual recovery effect. Mounting the complete TablePage would
@@ -29,7 +36,10 @@ if (!effectSource) throw new Error('Actual recovery effect was not found');
 
 function start(
   userId: string,
-  response = Promise.resolve({ data: null, error: null }),
+  response: Promise<{
+    data: { hand_number: number; cards: unknown[] } | null;
+    error: null;
+  }> = Promise.resolve({ data: null, error: null }),
   observer = false
 ) {
   const filters: Array<[string, unknown]> = [];
@@ -58,7 +68,19 @@ function start(
     lightningRoomRef: { current: null },
     heroCardsRecoveredRef: { current: false },
     heroHandRef: { current: 0 },
-    tableStateRef: { current: { players: [], communityCards: [] } },
+    leftSeatPendingRef: { current: false },
+    heroCardsHandRef: { current: 0 },
+    heroHandOutcomeRef: { current: { dealtIn: false } },
+    heroEngineCardOrderRef: { current: [] },
+    cardsPreSortRef: { current: false },
+    canonicalCards,
+    boardCanJudgeHolding,
+    heroCardsCollideWithBoard,
+    isPrivateHolding,
+    // A seated hero holding no cards: the only state the read can paint
+    // (src/lib/heroCardRecoveryRead.ts asks this before every read).
+    tableStateRef: { current: { players: [{ id: userId, holeCards: [] }], communityCards: [] } },
+    heroCardRecoveryReadCanApply,
     setTableState,
   };
   const javascript = ts.transpileModule(`const effect = ${effectSource}; effect();`, {
@@ -70,6 +92,23 @@ function start(
 }
 
 afterEach(() => vi.useRealTimers());
+
+it('stops reading once the hero holds cards or leaves the roster', async () => {
+  vi.useFakeTimers();
+  const id = '22222222-2222-4222-8222-222222222222';
+  const holding = start(id);
+  // The synchronous first attempt read; then the socket delivered the cards.
+  holding.dependencies.tableStateRef.current.players = [{ id, holeCards: ['As', 'Ah'] as never[] }];
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(holding.from).toHaveBeenCalledTimes(1);
+  holding.cleanup();
+  const leaving = start(id);
+  leaving.dependencies.tableStateRef.current.players = [];
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(leaving.from).toHaveBeenCalledTimes(1);
+  leaving.cleanup();
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 describe('actual private hole-card recovery effect', () => {
   it.each(['', 'guest'])('does not query or arm retries for unresolved identity %s', async (id) => {
@@ -135,4 +174,57 @@ it('does not apply an in-flight private read after the room becomes a public obs
   expect(recovery.setTableState).not.toHaveBeenCalled();
   recovery.cleanup();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+describe('private recovery between request, reply and state commit', () => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  const reply = (cards: unknown[]) =>
+    Promise.resolve({ data: { hand_number: 7, cards }, error: null });
+
+  it.each([
+    [null, null],
+    ['As', 'Aspades'],
+    [{}, {}],
+  ])('rejects unreadable or duplicate cards %j %j', async (a, b) => {
+    vi.useFakeTimers();
+    const recovery = start(id, reply([a, b]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recovery.setTableState).not.toHaveBeenCalled();
+    expect(recovery.dependencies.heroCardsRecoveredRef.current).toBe(false);
+    recovery.cleanup();
+  });
+
+  it('drops a read if the player stands up before the reply', async () => {
+    vi.useFakeTimers();
+    const recovery = start(id, reply(['As', 'Ah']));
+    recovery.dependencies.leftSeatPendingRef.current = true;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recovery.setTableState).not.toHaveBeenCalled();
+    recovery.cleanup();
+  });
+
+  it.each(['current', 'stand', 'next hand'])(
+    'validates the seat and hand again at commit (%s)',
+    async (scenario) => {
+      vi.useFakeTimers();
+      const recovery = start(id, reply(['As', 'Ah']));
+      const deps = recovery.dependencies;
+      deps.heroHandRef.current = 7;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(recovery.setTableState).toHaveBeenCalledOnce();
+      if (scenario === 'stand') deps.leftSeatPendingRef.current = true;
+      if (scenario === 'next hand') deps.heroHandRef.current = 8;
+      const original = deps.tableStateRef.current;
+      const next = recovery.setTableState.mock.calls[0][0](original);
+      if (scenario === 'current') {
+        expect(next.players[0].holeCards).toEqual([
+          { rank: 'A', suit: 's' },
+          { rank: 'A', suit: 'h' },
+        ]);
+      } else expect(next).toBe(original);
+      expect(deps.heroCardsHandRef.current).toBe(scenario === 'current' ? 7 : 0);
+      expect(deps.heroCardsRecoveredRef.current).toBe(scenario === 'current');
+      recovery.cleanup();
+    }
+  );
 });

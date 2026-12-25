@@ -475,7 +475,7 @@ describe('the lobby', () => {
     mocks.rpc.mockResolvedValue({ data: lobby(), error: null });
     render(<MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('NLH 0.10/0.25 Action')).toBeTruthy());
-    expect(screen.getByText('LIGHTNING GAMES')).toBeTruthy();
+    expect(screen.getByText('Lightning Games')).toBeTruthy();
     expect(screen.getByText('Main 1')).toBeTruthy();
     expect(screen.getAllByText('Main 2').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Feeder').length).toBeGreaterThan(0);
@@ -773,6 +773,65 @@ describe('the lobby', () => {
       expect(screen.getByText('Seat Open On Main 1. Moving After This Hand.')).toBeTruthy()
     );
   });
+
+  it('blocks Escape, backdrop click, and Close button while a seat-change action is in flight', async () => {
+    let resolveRequest!: (val: unknown) => void;
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'fn_cash_game_lobby') {
+        return Promise.resolve({
+          data: lobby({ table_id: MAIN2, role: 'main', main_index: 2, must_move_position: 1 }),
+          error: null,
+        });
+      }
+      if (fn === 'fn_cash_seat_change_request') {
+        return new Promise((resolve) => {
+          resolveRequest = resolve;
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    const onClose = vi.fn();
+    const { container } = render(
+      <MustMoveLobbyModal isOpen gameId={GAME} currentTableId={MAIN2} onClose={onClose} />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Request Any Table' })).toBeEnabled()
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request Any Table' }));
+
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    await waitFor(() => expect(closeBtn).toBeDisabled());
+
+    // Escape, backdrop click, and Close button must all be ignored while busy.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const overlay = container.querySelector('.mml-overlay') as HTMLElement;
+    fireEvent.click(overlay);
+    fireEvent.click(closeBtn);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Settle the RPC and verify dismissal works again.
+    resolveRequest({
+      data: {
+        ok: true,
+        action: 'listed',
+        request_id: 'r-busy',
+        to_table_id: null,
+        to_table_name: null,
+        to_role: 'feeder',
+        to_main_index: null,
+        position: 1,
+        used_at: null,
+      },
+      error: null,
+    });
+    await waitFor(() => expect(closeBtn).toBeEnabled());
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 /* Dan 2026-10-24: "PLAYERS SHOULD NOT BE MOVING ON CLASSIC GAMES PERIOD."
@@ -805,6 +864,45 @@ describe('a Classic game lobby never promises a move', () => {
     // The tables and the player's own seat change stay.
     expect(screen.getByText('Bravo')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Request Any Table' })).toBeTruthy();
+  });
+
+  /* Dan 2026-12-23: PLO4 0.50/1.00 was live in Lightning (cluster_mode
+     'lightning', 18 in the pool) and its lobby, opened from the table, still
+     promised a Must Move and offered seat changes the database refuses. */
+  it.each(['lightning', 'pending_off', 'draining'])(
+    'a game the server says is %s reads as one, whoever opened the lobby',
+    async (cluster_mode) => {
+      mocks.rpc.mockResolvedValue({
+        data: { ...lobby(), lightning: { cluster_mode } },
+        error: null,
+      });
+      render(<MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getAllByText('Bravo').length).toBe(2));
+      expect(screen.getByRole('dialog', { name: 'Game Lobby' })).toBeTruthy();
+      expect(screen.queryByText(/Must Move/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Request/ })).toBeNull();
+      // Who is where, and with what, never depends on the mode.
+      expect(screen.getAllByText('Main One 6').length).toBe(2);
+      expect(screen.getByText('12.50')).toBeTruthy();
+    }
+  );
+
+  it('offers no seat change while the game is turning Lightning, and does in must_move', async () => {
+    for (const [cluster_mode, offered] of [
+      ['pending_on', false],
+      ['must_move', true],
+    ] as const) {
+      mocks.rpc.mockResolvedValue({
+        data: { ...lobby(), lightning: { cluster_mode } },
+        error: null,
+      });
+      const view = render(
+        <MustMoveLobbyModal isOpen gameId={GAME} currentTableId={FEEDER} onClose={vi.fn()} />
+      );
+      await waitFor(() => expect(screen.getByText('Must Move List')).toBeTruthy());
+      expect(Boolean(screen.queryByRole('button', { name: 'Request Any Table' }))).toBe(offered);
+      view.unmount();
+    }
   });
 
   it('a game that does move players keeps its list', async () => {
@@ -901,9 +999,7 @@ describe('the tab follows the chair', () => {
     expect(TABLE_PAGE).toMatch(
       /<MustMoveLobbyModal\s+isOpen=\{showMustMoveLobby\}\s+gameId=\{lightningRoomClusterId \?\? tableState\.clusterId\}/
     );
-    expect(TABLE_PAGE).toMatch(
-      /<MustMoveLobbyModal[\s\S]*?asset=\{tableState\.arenaAsset === 'diamonds' \? 'diamonds' : 'chips'\}/
-    );
+    expect(TABLE_PAGE).toMatch(/<MustMoveLobbyModal[\s\S]*?asset=\{tableState\.arenaAsset\}/);
     expect(TABLE_PAGE).toMatch(/case 'SEAT_MOVE_HELD': \{/);
   });
 });

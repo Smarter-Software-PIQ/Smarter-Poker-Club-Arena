@@ -111,7 +111,7 @@ function finishEveryDecidedEvent(): Outcome[] {
 
 describe('a shutdown never waits for a club finish queue', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     openTerminalFinishLanes();
     completeCalls = 0;
     resolverCalls = 0;

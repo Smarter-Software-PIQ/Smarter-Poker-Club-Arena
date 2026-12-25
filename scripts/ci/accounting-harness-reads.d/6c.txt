@@ -1,0 +1,13 @@
+scripts/ci/probes/f06-shared-hand-lane/interrupted_custody_qualification.py
+scripts/ci/test-horse-audit-incomplete-telemetry.py
+scripts/dev/fixtures/committed-payout-terms/installed.json
+scripts/dev/fixtures/committed-payout-terms/native-dependencies.json
+scripts/qualification/own-agent-v1/source-binding.json
+scripts/qualification/spin-repair-evidence.manifest.json
+supabase/migrations/20261007030040_the_solver_binds_immutable_feature_contracts.sql
+supabase/migrations/20261019021553_member_statistics_fees_read_fee_ledger.sql
+supabase/migrations/20261025025659_cashier_history_feed_search_cursor_person_and_club_totals.sql
+supabase/migrations/20261025185247_horse_daily_counts_share_the_accepted_hand_receipt.sql
+supabase/migrations/20261102150315_the_fifteen_frozen_diamond_events_close_and_their_diamonds_g.sql
+tests/fixtures/cash-commission-sources/bootstrap.sql
+tests/sql/run-diamond-jackpot-integration.py

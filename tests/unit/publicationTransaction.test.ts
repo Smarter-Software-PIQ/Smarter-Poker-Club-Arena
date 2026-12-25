@@ -1,14 +1,21 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, it, expect } from 'vitest';
 import { conservativeClientInput } from '../../scripts/ci/client-runtime-inputs.mjs';
 import { publisherJobKey } from '../../scripts/ci/publisher-job-identity.mjs';
+import { unpinUses } from '../support/pinnedActions';
 
-const caller = parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8'));
-const client = parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'));
-const transaction = parse(
-  readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs).
+// The golden hashes were reviewed against tags, so each pin reads back as its tag.
+const caller = unpinUses(parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8')));
+const client = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+);
+const transaction = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8'))
 );
 const golden = JSON.parse(
   readFileSync('tests/operations/publication-transaction-source.json', 'utf8')
@@ -21,6 +28,8 @@ const moved = [
   'bootstrap-record-gateway',
   'install-record-gateway-credentials',
   'inspect-record-gateway-host',
+  'rebind-record-gateway-host',
+  'install-record-gateway-verifier',
 ];
 const replacements: Record<string, string> = {
   'inputs.selection_base': 'needs.publish-needed.outputs.selection_base',
@@ -49,12 +58,15 @@ const gate = (overrides: Record<string, string> = {}) => {
     admission: 'success',
     floor: 'success',
     published: 'false',
+    superseded: 'false',
     ...overrides,
   };
   const expr = (
     values.component === 'client' ? client.jobs.production.if : caller.jobs.production.if
   )
     .replaceAll('needs.admit.outputs.published', JSON.stringify(values.published))
+    .replaceAll('needs.admit.outputs.superseded', JSON.stringify(values.superseded))
+    .replaceAll('needs.build-and-store.outputs.superseded', JSON.stringify(values.superseded))
     .replaceAll('needs.admit.result', JSON.stringify(values.admission))
     .replaceAll('inputs.component', JSON.stringify(values.component))
     .replaceAll('inputs.publish', JSON.stringify(values.publish))
@@ -153,6 +165,8 @@ describe('one publication transaction follows parallel preparation', () => {
           'bootstrap-record-gateway',
           'install-record-gateway-credentials',
           'inspect-record-gateway-host',
+          'rebind-record-gateway-host',
+          'install-record-gateway-verifier',
         ].includes(key)
       ) {
         expect(body['runs-on']).toBe('ubuntu-latest');
@@ -231,6 +245,73 @@ describe('one publication transaction follows parallel preparation', () => {
         );
       }
 
+      // 2026-12-22 (issue #13928): one more admitted component, and the inspector
+      // compares the installed helpers with this checkout. Assert exactly those
+      // additions, then compare every other byte with the reviewed snapshot. The
+      // new job itself is pinned by
+      // tests/a-replaced-origin-is-rebound-by-review.law.test.ts and its own golden.
+      const withoutReviewedAddition = (stepName: string, additions: Array<[string, string]>) => {
+        const steps = body.steps.filter((step: any) => step.name === stepName);
+        expect(steps).toHaveLength(1);
+        let run: string = steps[0].run;
+        for (const [added, reviewed] of additions) {
+          expect(run.split(added)).toHaveLength(2);
+          run = run.replace(added, () => reviewed);
+        }
+        body.steps = body.steps.map((step: any) => (step === steps[0] ? { ...step, run } : step));
+      };
+      if (key === 'publish-needed')
+        withoutReviewedAddition('Resolve the tip of main', [['|private-record-rebind)', ')']]);
+      if (key === 'inspect-record-gateway-host')
+        withoutReviewedAddition('Read fixed gateway host metadata without changing host state', [
+          [
+            "import {reviewedHelperHashes} from './scripts/ci/private-record-gateway-rebind-transport.mjs';\n",
+            '',
+          ],
+          [
+            "runInspectionCli(process.argv.slice(2),undefined,'+JSON.stringify(reviewedHelperHashes(process.cwd()))+');",
+            'runInspectionCli(process.argv.slice(2));',
+          ],
+          [
+            "if(result.hostIdentity?.qualified!==true) console.log('::warning::Gateway publication is refused on this host: '+(result.hostIdentity?.failed??['unknown']).join(', '));\n",
+            '',
+          ],
+          [
+            "if(result.helpers?.current!==true) console.log('::warning::Installed gateway helpers are not this checkout: '+(result.helpers?.files??[]).filter(f=>!f.current).map(f=>f.name).join(', '));\n",
+            '',
+          ],
+        ]);
+
+      if (key === 'publish-needed') {
+        // 2026-12-11 (Wave N) + 2026-12-12 (Wave Q): paginate and server-side filter
+        // PR head check-runs via `gh api --paginate --slurp ... | jq -r '...'` (never
+        // combining --slurp with --jq, which gh 2.86+ refuses) and surface stderr
+        // warnings instead of swallowing CLI failures with `2>/dev/null`.
+        const proven = body.steps.filter((step: any) => step.id === 'proven');
+        expect(proven).toHaveLength(1);
+        const paginatedLookup =
+          'CHECK_RUNS_ERR=$(mktemp)\n' +
+          'OK=(\n' +
+          '  timeout 30s gh api --paginate --slurp \\\n' +
+          '    "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100" 2>"$CHECK_RUNS_ERR" \\\n' +
+          '    | jq -r \'[.[].check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\'\n' +
+          ') || OK=0\n' +
+          'if [ -s "$CHECK_RUNS_ERR" ]; then\n' +
+          '  echo "::warning::check-runs lookup failed: $(tr \'\\n\' \' \' < "$CHECK_RUNS_ERR")"\n' +
+          'fi\n' +
+          'rm -f "$CHECK_RUNS_ERR"';
+        const exactPaginatedLookup = paginatedLookup.replace('OK=(', 'OK=$(');
+        const baselineLookup =
+          'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
+          '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
+        expect(proven[0].run).toContain(exactPaginatedLookup);
+        body.steps = body.steps.map((step: any) =>
+          step === proven[0]
+            ? { ...step, run: step.run.replace(exactPaginatedLookup, baselineLookup) }
+            : step
+        );
+      }
+
       if (key === 'retain-runtime') {
         // Added 2026-11-24 (publisher run 45334000482, incident 838c2142): when another
         // publisher moves the origin while this run waits for the production lock,
@@ -250,6 +331,22 @@ describe('one publication transaction follows parallel preparation', () => {
         });
       }
 
+      if (key === 'build-and-store') {
+        // Added 2026-12-24: the last look for a newer proven publication, before
+        // the production lock. Independently exercised by
+        // tests/a-waiting-publication-ends-early-only-for-a-proven-newer-one.law.test.ts.
+        expect(body.permissions).toEqual({ contents: 'read', actions: 'read' });
+        body.permissions = { contents: 'read' };
+        expect(body.outputs).toEqual({ superseded: '${{ steps.newer.outputs.superseded }}' });
+        delete body.outputs;
+        const looks = [
+          'Is a newer proven publication already carrying this commit',
+          'End early because a newer proven publication carries this commit',
+        ];
+        expect(body.steps.slice(-2).map((step: any) => step.name)).toEqual(looks);
+        body.steps = body.steps.slice(0, -2);
+      }
+
       if (key === 'publish-to-origin') {
         // Independently exercised by mttPayoutPublication.test.ts; the original
         // transaction snapshot must remain identical after this narrow addition.
@@ -257,10 +354,42 @@ describe('one publication transaction follows parallel preparation', () => {
           'Use the production Node major for payout admission',
           'Install locked payout publication driver',
           'Verify installed MTT payout policy before origin publication',
+          // 2026-12-24: independently exercised by
+          // tests/a-client-never-ships-terms-production-refuses.law.test.ts.
+          "Verify the live database accepts this client's terms before origin publication",
+          // 2026-12-24: independently exercised by
+          // tests/a-broken-entry-check-pages-and-holds-publishing.law.test.ts.
+          'Hold unrelated work while a live entry check is failing',
+          // 2026-12-10: the origin's web server config is published too.
+          // Independently exercised by
+          // tests/the-static-origin-sends-its-security-headers.law.test.ts.
+          'Install the reviewed origin web server config',
+          'Verify the origin sends its security headers',
+          'Hold this publication to the origin config it installed',
         ];
-        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(3);
+        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(8);
         body.steps = body.steps.filter((step: any) => !additions.includes(step.name));
       }
+
+      // 2026-12-02: Node 24-native official Actions upgrade (checkout@v5, setup-node@v6,
+      // upload-artifact@v6, download-artifact@v7, cache@v5) preserves every step, secret
+      // scope and command. Assert no deprecated @v4 remains and normalize back to the
+      // baseline action tags before comparing against the immutable golden SHA256.
+      const upgradedActions: Array<[string, string]> = [
+        ['actions/checkout@v5', 'actions/checkout@v4'],
+        ['actions/setup-node@v6', 'actions/setup-node@v4'],
+        ['actions/upload-artifact@v6', 'actions/upload-artifact@v4'],
+        ['actions/download-artifact@v7', 'actions/download-artifact@v4'],
+        ['actions/cache@v5', 'actions/cache@v4'],
+      ];
+      body.steps = body.steps.map((step: any) => {
+        if (typeof step?.uses !== 'string') return step;
+        expect(step.uses).not.toMatch(
+          /^actions\/(?:checkout|setup-node|upload-artifact|download-artifact|cache)@v4$/
+        );
+        const match = upgradedActions.find(([upgraded]) => step.uses === upgraded);
+        return match ? { ...step, uses: match[1] } : step;
+      });
 
       expect(createHash('sha256').update(normalizeSteps(body)).digest('hex')).toBe(
         golden[key].bodySHA256
@@ -286,6 +415,8 @@ describe('one publication transaction follows parallel preparation', () => {
   it('requires successful preparation, accepting only the existing proven-test skip', () => {
     expect(gate()).toBe(true);
     expect(gate({ published: 'true' })).toBe(false);
+    expect(gate({ superseded: 'true' })).toBe(false);
+    expect(gate({ superseded: '' })).toBe(true);
     expect(gate({ client: 'skipped', tests_proven: 'true' })).toBe(true);
     for (const status of ['failure', 'cancelled', 'skipped', 'unknown', '']) {
       expect(gate({ client: status })).toBe(false);
@@ -319,5 +450,99 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const bad of [`other / ${key}`, `production / other / ${key}`, `${key} extra`, '', null])
         expect(publisherJobKey(bad)).toBeNull();
     }
+  });
+  it('paginates and server-side filters check-runs so page-2 Client Unit Tests (vitest) are found', () => {
+    const proven = caller.jobs['publish-needed'].steps.find((step: any) => step.id === 'proven');
+    expect(proven).toBeDefined();
+    expect(proven.run).toContain('gh api --paginate --slurp');
+    expect(proven.run).toContain(
+      'check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100'
+    );
+    expect(proven.run).not.toMatch(/gh\s+api[^\n|]*--slurp[^\n|]*(?:--jq|--template)/);
+    expect(proven.run).not.toContain('2>/dev/null || echo 0');
+    const jqMatch = proven.run.match(/\|\s*jq\s+-r\s+'([^']+)'/);
+    expect(jqMatch).not.toBeNull();
+    const jqFilter = jqMatch![1];
+
+    const twoPageHit = [
+      {
+        total_count: 101,
+        check_runs: [
+          { name: 'Other Required Check', conclusion: 'success' },
+          { name: 'Client Unit Tests (vitest)', conclusion: 'failure' },
+        ],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'success' }],
+      },
+    ];
+    const hitCount = execFileSync('jq', ['-r', jqFilter], {
+      input: JSON.stringify(twoPageHit),
+      encoding: 'utf8',
+    }).trim();
+    expect(hitCount).toBe('1');
+
+    const twoPageMiss = [
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Other Required Check', conclusion: 'success' }],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'cancelled' }],
+      },
+    ];
+    const missCount = execFileSync('jq', ['-r', jqFilter], {
+      input: JSON.stringify(twoPageMiss),
+      encoding: 'utf8',
+    }).trim();
+    expect(missCount).toBe('0');
+  });
+  it('never combines gh api --slurp with --jq or --template in any workflow or script', () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) {
+          walk(full, out);
+        } else if (/\.(?:ya?ml|sh|bash|mjs|cjs|js|ts|py)$/.test(entry)) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    const targets = [...walk('.github/workflows'), ...walk('.github/actions'), ...walk('scripts')];
+    const offenders: string[] = [];
+    for (const file of targets) {
+      // Collapse shell line continuations so multi-line `gh api ... \` commands are checked whole.
+      const collapsed = readFileSync(file, 'utf8').replace(/\\\r?\n/g, ' ');
+      for (const line of collapsed.split(/\r?\n/)) {
+        // Split shell pipelines so `gh api --slurp ... | jq ...` is allowed while
+        // `gh api --slurp ... --jq ...` or `gh api --jq ... --slurp` is refused.
+        for (const segment of line.split(/[|;&]/)) {
+          if (
+            /\bgh\s+api\b/.test(segment) &&
+            /(?:^|\s)--slurp(?:\s|$|=)/.test(segment) &&
+            /(?:^|\s)(?:--jq|-q|--template|-t)(?:\s|$|=)/.test(segment)
+          ) {
+            offenders.push(`${file}: ${segment.trim()}`);
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+  it('content-addresses dynamic font kit assets before pooling so immutable origin activation cannot collide on Google edge drift', () => {
+    const selfHostFonts = readFileSync('scripts/self-host-fonts.mjs', 'utf8');
+    const fetchIdx = selfHostFonts.indexOf(
+      "const buf = await fetchFontInput(url, { kind: 'woff2', userAgent: UA });"
+    );
+    const nameIdx = selfHostFonts.indexOf('const name = fontFileName(url, buf);');
+    expect(fetchIdx).toBeGreaterThan(-1);
+    expect(nameIdx).toBeGreaterThan(fetchIdx);
+    const activate = readFileSync('.github/scripts/publish-origin-activate.sh', 'utf8');
+    expect(activate).toContain('pooled runtime URL would change bytes:');
+    expect(activate).toContain('flock -w 45 9');
   });
 });

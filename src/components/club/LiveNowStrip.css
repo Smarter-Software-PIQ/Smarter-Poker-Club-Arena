@@ -120,3 +120,121 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.arena-workspace.club-members-page .members-live-now {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  padding: 0 4px;
+  min-width: 0;
+}
+.members-live-now[data-expanded] .members-live-now__title {
+  margin: 0;
+  min-width: 0;
+}
+.members-live-now__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 130px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #f1f5fc;
+  font:
+    700 14px 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+.members-live-now__toggle::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #35d95a;
+}
+.members-live-now__toggle::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid #74dfff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 4px 4px;
+}
+.members-live-now__toggle[aria-expanded='true']::after {
+  transform: rotate(225deg);
+  margin: 4px 4px 0;
+}
+.members-live-now__toggle:focus-visible {
+  outline: 2px solid #9ae5ff;
+}
+.members-live-now__toggle .members-live-now__scope {
+  order: 2;
+  flex-basis: 100%;
+  text-align: left;
+  font-size: 12px;
+}
+.members-live-now__toggle .members-live-now__scope::before {
+  content: none;
+}
+.members-live-now__toggle .members-live-now__count {
+  padding: 0 2px;
+  background: none;
+  font-size: 13px;
+  color: #74dfff;
+}
+.members-live-now[data-expanded] .members-live-now__chips {
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+}
+.members-live-now[data-expanded] .members-live-now__chip {
+  border: 0;
+  background: none;
+  padding: 0;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 44px;
+}
+.members-live-now[data-expanded] .members-live-now__avatar {
+  border: 1px solid #9fbacc;
+  background: var(--arena-tile);
+}
+.members-live-now[data-expanded='false'] .members-live-now__text {
+  display: none;
+}
+.arena-workspace.club-members-page .members-live-now[data-expanded='true'] {
+  display: block;
+}
+.members-live-now[data-expanded='true'] .members-live-now__title {
+  border-bottom: 1px solid #253e57;
+  margin-bottom: 8px;
+}
+.members-live-now[data-expanded='true'] .members-live-now__toggle {
+  max-width: none;
+  font-size: 18px;
+}
+.members-live-now[data-expanded='true'] .members-live-now__chip {
+  width: clamp(64px, 18vw, 105px);
+  gap: 4px;
+}
+.members-live-now[data-expanded='true'] .members-live-now__avatar {
+  width: 51px;
+  height: 51px;
+}
+.members-live-now[data-expanded='true'] .members-live-now__text {
+  width: 100%;
+  gap: 2px;
+}
+.members-live-now[data-expanded='true'] .members-live-now__name {
+  font:
+    700 13px/1.15 'Roboto Condensed',
+    sans-serif;
+}

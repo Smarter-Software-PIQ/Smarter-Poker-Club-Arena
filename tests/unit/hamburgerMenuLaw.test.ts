@@ -114,7 +114,7 @@ describe('3. every menu destination is actually connected to a route', () => {
     expect(MENU).toContain('handleNavigate(`/clubs/${clubId}/settings`)');
     expect(MENU).not.toContain('handleNavigate(`/invite/${clubId}`)');
     expect(APP).toContain('path="clubs/:clubId/settings"');
-    expect(CLUB_SETTINGS).toContain('<h3 id="settings-sharing">Share Club</h3>');
+    expect(CLUB_SETTINGS).toMatch(/<h3 id="settings-sharing"[^>]*>\s*Share Club\s*<\/h3>/);
     expect(CLUB_SETTINGS).toContain('Copy Invite Link');
   });
 });
@@ -195,5 +195,94 @@ describe('5. A union operator has a Table Management door', () => {
   it('keeps the union route resolver outside the global first-paint chunk', () => {
     expect(MENU).toContain("await import('../../utils/unionIdResolver')");
     expect(MENU).not.toContain('import { useUnionRouteId }');
+  });
+});
+
+describe('6. Verify Your Phone Number is the top choice under the profile card for all unverified players', () => {
+  it('shows for every player with phone_verified !== true (not gated on !is_vip)', () => {
+    expect(MENU).toContain('setPhoneUnverified(data.phone_verified !== true);');
+    expect(MENU).not.toContain('data.phone_verified === false && !data.is_vip');
+  });
+
+  it('places the clickable Verify Your Phone Number plate immediately under the profile card and above arena context', () => {
+    const profileAt = MENU.indexOf('className={styles.profilePlate}');
+    const verifyAt = MENU.indexOf('className={styles.verifyPhonePlate}');
+    const contextAt = MENU.indexOf('className={styles.contextDeck}');
+    expect(profileAt).toBeGreaterThan(-1);
+    expect(verifyAt).toBeGreaterThan(profileAt);
+    expect(contextAt).toBeGreaterThan(verifyAt);
+    expect(MENU).toContain("tc('Verify Your Phone Number')");
+    expect(MENU).toContain("tc('Verify Your Phone For 500 Free Diamonds')");
+    expect(MENU).toContain('window.location.assign(verifyUrl);');
+    expect(MENU_CSS).toContain('.verifyPhonePlate {');
+  });
+});
+
+/**
+ * Dan, 2026-12-17, verbatim: "the top setting under both the world hub page,
+ * and the poker arena page in the hamburger menu's should be 'sign up for
+ * vip'. where they are offered the $1 Monthly VIP for the first month 25 Chips
+ * & 500 Diamonds."
+ */
+describe('7. Sign Up For VIP is the top setting for every player who is not a member', () => {
+  /* Dan, 2026-12-17: the top setting is "Sign Up For VIP"; then "THEY SHOULD
+     BOTH SAY $1"; then the whole follow-up list. The row's words and whether
+     it shows are the server's (src/lib/vipMenuOffer.ts); its unit and law
+     tests live in tests/unit/vipSignupRow.test.tsx and
+     tests/the-vip-signup-row-reads-one-server-decision.law.test.ts. */
+  const PLATE = read('src/components/vip/VipSignupPlate.tsx');
+
+  it('puts Watch Tutorial in the header, with VIP still above Table Studio and all settings', () => {
+    const railAt = MENU.indexOf('className={styles.utilityRail}');
+    const vipAt = MENU.indexOf('<VipSignupPlate');
+    const studioAt = MENU.indexOf('aria-label="Open Table Studio"');
+    const profileAt = MENU.indexOf('className={styles.profilePlate}');
+    expect(railAt).toBeGreaterThan(-1);
+    const tutorialAt = MENU.indexOf('aria-label="Watch Tutorial"');
+    expect(tutorialAt).toBeGreaterThan(railAt);
+    expect(vipAt).toBeGreaterThan(tutorialAt);
+    const guidesAt = MENU.indexOf('<InstallGuideButtons');
+    expect(guidesAt).toBeGreaterThan(tutorialAt);
+    expect(vipAt).toBeGreaterThan(guidesAt);
+    expect(MENU).toContain('<PokerTutorial');
+    expect(MENU).toContain('With Geeves');
+    expect(studioAt).toBeGreaterThan(vipAt);
+    expect(profileAt).toBeGreaterThan(vipAt);
+    expect(MENU.slice(railAt, vipAt)).not.toContain('className={styles.navItem}');
+    expect(MENU.match(/<VipSignupPlate\b/g)).toHaveLength(1);
+  });
+
+  it('places the same install guides between the promotions shortcuts and offers', () => {
+    const page = read('src/pages/PromotionsPage.tsx');
+    const invite = page.indexOf('Invite Friends');
+    const guides = page.indexOf('<InstallGuideButtons');
+    expect(invite).toBeGreaterThan(-1);
+    expect(guides).toBeGreaterThan(invite);
+    expect(page.indexOf('aria-label="Club Offers"')).toBeGreaterThan(guides);
+    expect(page).toContain('<PokerTutorial');
+  });
+
+  it('reads the server answer and the live VIP state, never the one-shot profile read', () => {
+    expect(MENU).toContain('const vipMenu = useVipMenuOffer(user?.id ?? null, isOpen);');
+    expect(MENU).toContain('offer={vipMenu.offer}');
+    expect(MENU).toContain('localVip={vipMenu.localVip}');
+    // The retired gate is gone: it read VIP once per mount and ignored expiry.
+    expect(MENU).not.toMatch(/vipKnown|showVipSignup|setVipKnown/);
+    // A member on a free VIP month who never took the $1 keeps the row: the
+    // rule lives in vipSignupRowVisible and is pinned by
+    // tests/vip-access-is-not-a-vip-signup.law.test.ts.
+    expect(MENU).not.toContain('vipKnown && !isVIP');
+  });
+
+  it('opens World Hub pages on the web and the in-app membership tab in the native app', () => {
+    expect(MENU).toContain('entry="ca_menu"');
+    expect(MENU).toContain('native={usesInAppStorefront()}');
+    expect(MENU).toContain('onNativeOpen={() => handleNavigate(VIP_MEMBERSHIP_PURCHASE_PATH)}');
+    expect(MENU).toContain('mayLeave={mayLeaveCurrentPage}');
+    expect(PLATE).toContain(': vipSignupRowHref(state, entry)');
+    // A signed-out visitor (the public Help and Legal pages carry this menu)
+    // signs in first.
+    expect(MENU).toContain('visitor={vipMenu.visitor}');
+    expect(PLATE).toContain('? vipSignupVisitorHref(state, entry)');
   });
 });

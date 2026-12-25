@@ -2,7 +2,7 @@
   "_owner": "codex/approved-earned-commission-documents-20261028",
   "_qualification": "Native48 includes real canonical document and connected early-return trigger execution. Canonical definitions/catalog and synthetic data only. Production proof remains separate.",
   "sources": {
-    ".github/workflows/approved-agent-adjustment.yml": "feb340a568cc7698762e38cba26b2dad5aa6537cfd96cddb90527fb3e355544b",
+    ".github/workflows/approved-agent-adjustment.yml": "45c2cea3e862db8f6fbd197ade962765ac7b2de256a241d6372f9ef7b0fba6e6",
     "docs/changelog/2026-10-28-approved-agent-adjustments-execute-once.md": "bf2fef786c25299e45b7c19abc3c8bfb6c3dd797597bcea6c816113c512039b4",
     "docs/laws.d/approved-agent-adjustments-settle-once.md": "c0f740b374055a8efa6d5ae37f969d9cefa892445675d503a341bba34b6bed24",
     "scripts/ci/schema-manifest.d/approved-agent-adjustment.json": "bdb7712e06c3b15ff22e34dd960d239b9c1e2ca5f29a6f08908706b9e4b1ffc4",
@@ -44,7 +44,7 @@
     "paths": {
       ".github/workflows/approved-agent-adjustment.yml": {
         "before": "a3775752eeedf62ca94997541cb57a0a834b3d3e8319b117a1c72e4d8b12c068",
-        "after": "feb340a568cc7698762e38cba26b2dad5aa6537cfd96cddb90527fb3e355544b"
+        "after": "45c2cea3e862db8f6fbd197ade962765ac7b2de256a241d6372f9ef7b0fba6e6"
       }
     },
     "review": "Reviewed exact diff: the only change in each pinned workflow is the inline 'Install PostgreSQL 17 from the signed PGDG source only' block (signed Ubuntu + PGDG sources in a private sourceparts directory, the checkout key .github/pgdg/apt.postgresql.org.asc at the Signed-By path, create_main_cluster=false, then apt-get install) replaced by the one shared installer .github/actions/install-postgres-17 (action step or its install.sh) that runs the same commands with the same packages, plus apt Acquire::Retries, APT::Update::Error-Mode=any and a bounded whole-command retry. ci-accounting-inputs.json changed only by its projection of that accounting_postgres step; chained bindings changed only by their own restamp. Triggers, jobs, other steps, commands and qualification inputs are otherwise byte-identical. No financial, native or production qualification is restamped or claimed.",

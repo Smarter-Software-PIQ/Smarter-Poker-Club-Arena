@@ -46,9 +46,11 @@
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { HUMAN_ARRIVAL_MAX_MS, SPIN_LADDER } from '../config/seatFirstLadder.js';
 import { spinSeatFirstBookingRefusalPrometheusLines } from './seatFirstPrecheckMetrics.js';
+import { horseReservePrometheusLines } from './cashRoomReserve.js';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -239,77 +241,79 @@ export class SpinMetrics {
   /** Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing) return;
-    this.refreshing = true;
-    try {
-      const { data, error } = await supabase.rpc('fn_spin_metrics', {
-        p_lag_window_minutes: LAG_WINDOW_MINUTES,
-      });
+    return runInBackgroundDbLane('SpinMetrics', async () => {
+      this.refreshing = true;
+      try {
+        const { data, error } = await supabase.rpc('fn_spin_metrics', {
+          p_lag_window_minutes: LAG_WINDOW_MINUTES,
+        });
 
-      const row = Array.isArray(data) ? data[0] : data;
-      if (error || !row) {
-        this.noteFailure(error?.message ?? 'no row returned');
-        return;
-      }
+        const row = Array.isArray(data) ? data[0] : data;
+        if (error || !row) {
+          this.noteFailure(error?.message ?? 'no row returned');
+          return;
+        }
 
-      /* The fill-wait split is part of the SAME snapshot. A failed read here
+        /* The fill-wait split is part of the SAME snapshot. A failed read here
          is a failed refresh, not a zero: "nobody is waiting" is the one value
          the human-waiting alert must never be handed by a broken read, so the
          last good snapshot stays and poker_spin_metrics_stale_seconds climbs
          (SpinMetricsStale) exactly as it does for fn_spin_metrics. */
-      const { data: waitData, error: waitError } = await supabase.rpc('fn_spin_fill_waits');
-      const waits = Array.isArray(waitData) ? waitData[0] : waitData;
-      if (waitError || !waits) {
-        this.noteFailure(`fn_spin_fill_waits: ${waitError?.message ?? 'no row returned'}`);
-        return;
+        const { data: waitData, error: waitError } = await supabase.rpc('fn_spin_fill_waits');
+        const waits = Array.isArray(waitData) ? waitData[0] : waitData;
+        if (waitError || !waits) {
+          this.noteFailure(`fn_spin_fill_waits: ${waitError?.message ?? 'no row returned'}`);
+          return;
+        }
+
+        /** Non-negative integer, or 0. For counts, where 0 is a truthful floor. */
+        const n = (v: unknown) => {
+          const x = Number(v);
+          return Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0;
+        };
+        /** A real measurement, or null. NEVER 0 — see the header. */
+        const f = (v: unknown): number | null => {
+          if (v === null || v === undefined) return null;
+          const x = Number(v);
+          return Number.isFinite(x) ? x : null;
+        };
+
+        this.snapshot = {
+          revealSpins: n(row.reveal_spins),
+          revealP50Ms: f(row.reveal_p50_ms),
+          revealP90Ms: f(row.reveal_p90_ms),
+          revealP99Ms: f(row.reveal_p99_ms),
+          revealWorstMs: f(row.reveal_worst_ms),
+          revealPastLeadIn: n(row.reveal_past_lead_in),
+          fairnessDraws: n(row.fairness_draws),
+          fairnessRealisedE: f(row.fairness_realised_e),
+          fairnessSpecE: f(row.fairness_spec_e),
+          fairnessZ: f(row.fairness_z),
+          fairnessDrift: row.fairness_drift === true,
+          fairnessConstrained: n(row.fairness_constrained),
+          attributionGaps: n(row.attribution_gaps),
+          unpaidSettlements: n(row.unpaid_settlements),
+          bookingGaps: n(row.booking_gaps),
+          unbookedSpins: n(row.unbooked_spins),
+          secondsSinceLastStart: f(row.seconds_since_last_start),
+          openBoards: n(row.open_boards),
+          unfilledWaits: n(row.unfilled_waits),
+          humanUnfilledWaits: n(waits.human_unfilled_waits),
+          humanOldestWaitSeconds: n(waits.human_oldest_wait_seconds),
+          unfilledPastWindow: n(waits.unfilled_past_window),
+          unfilledOldestWaitSeconds: n(waits.unfilled_oldest_wait_seconds),
+          reserveThinClubs: n(row.reserve_thin_clubs),
+          reserveMinBalance: f(row.reserve_min_balance),
+          collectedAt: Date.now(),
+        };
+        this.consecutiveFailures = 0;
+        this.reportedBlind = false;
+      } catch (err) {
+        this.noteFailure(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.refreshing = false;
       }
-
-      /** Non-negative integer, or 0. For counts, where 0 is a truthful floor. */
-      const n = (v: unknown) => {
-        const x = Number(v);
-        return Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0;
-      };
-      /** A real measurement, or null. NEVER 0 — see the header. */
-      const f = (v: unknown): number | null => {
-        if (v === null || v === undefined) return null;
-        const x = Number(v);
-        return Number.isFinite(x) ? x : null;
-      };
-
-      this.snapshot = {
-        revealSpins: n(row.reveal_spins),
-        revealP50Ms: f(row.reveal_p50_ms),
-        revealP90Ms: f(row.reveal_p90_ms),
-        revealP99Ms: f(row.reveal_p99_ms),
-        revealWorstMs: f(row.reveal_worst_ms),
-        revealPastLeadIn: n(row.reveal_past_lead_in),
-        fairnessDraws: n(row.fairness_draws),
-        fairnessRealisedE: f(row.fairness_realised_e),
-        fairnessSpecE: f(row.fairness_spec_e),
-        fairnessZ: f(row.fairness_z),
-        fairnessDrift: row.fairness_drift === true,
-        fairnessConstrained: n(row.fairness_constrained),
-        attributionGaps: n(row.attribution_gaps),
-        unpaidSettlements: n(row.unpaid_settlements),
-        bookingGaps: n(row.booking_gaps),
-        unbookedSpins: n(row.unbooked_spins),
-        secondsSinceLastStart: f(row.seconds_since_last_start),
-        openBoards: n(row.open_boards),
-        unfilledWaits: n(row.unfilled_waits),
-        humanUnfilledWaits: n(waits.human_unfilled_waits),
-        humanOldestWaitSeconds: n(waits.human_oldest_wait_seconds),
-        unfilledPastWindow: n(waits.unfilled_past_window),
-        unfilledOldestWaitSeconds: n(waits.unfilled_oldest_wait_seconds),
-        reserveThinClubs: n(row.reserve_thin_clubs),
-        reserveMinBalance: f(row.reserve_min_balance),
-        collectedAt: Date.now(),
-      };
-      this.consecutiveFailures = 0;
-      this.reportedBlind = false;
-    } catch (err) {
-      this.noteFailure(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.refreshing = false;
-    }
+    });
   }
 
   /** Reported ONCE per outage, not once per attempt. */
@@ -486,6 +490,7 @@ export class SpinMetrics {
     );
 
     out.push(...spinSeatFirstBookingRefusalPrometheusLines());
+    out.push(...horseReservePrometheusLines());
 
     return out;
   }

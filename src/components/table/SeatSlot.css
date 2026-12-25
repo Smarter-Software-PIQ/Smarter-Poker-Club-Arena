@@ -425,10 +425,12 @@
   translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
 }
 @media (min-width: 769px), (orientation: landscape) {
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck),
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin {
     translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
   }
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips,
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin > .seat__bet-chips {
     translate: none;
   }
 }
@@ -622,17 +624,30 @@
 /* ═══ THE POST-IT (Dan 2026-11-04) ═══
    A note the viewer wrote on this opponent. Brass face (#d6ad52, the one
    sanctioned warm accent) with a darker folded corner and three ink lines,
-   so it reads as a sticky note at 16px without a word. Lower-left shoulder
+   so it reads as a sticky note without a word. The face carries a thin dark
+   outline (`--sp-note-edge`, the path's own stroke) so it separates from any
+   portrait behind it, brass on a gold frame included. Lower-left shoulder
    of the avatar, mirroring the status dot on the lower-right; the bounty
    pill owns the seat's top-left and the position badge the avatar's
-   top-right, so nothing shares its corner. Never interactive: the avatar
-   tap is the way into the note. */
+   top-right, so nothing shares its corner. The marker itself never takes a
+   tap; the button laid over it does (`.seat__note-open`, below). */
 .seat__note-marker {
   position: absolute;
-  bottom: 1px;
-  left: -2px;
-  width: 16px;
-  height: 16px;
+  /* THE NAME PLATE NEVER COVERS THE POST-IT (2026-12-02). The plate
+     (`.seat__info`, z 3) paints over the bottom `--sp-wrap-overlap` of this
+     wrap (z 2), and the marker used to sit 1px off the wrap's floor, inside
+     that strip: the plate cut its lower edge on every seat and swallowed it
+     whole on the six-max top chair of a phone, where the overlap is a quarter
+     of the avatar. It stands on the same token the plate overlaps by, so its
+     floor is the plate's top edge at every seat, breakpoint and table size.
+     tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts measures it. */
+  bottom: calc(var(--sp-wrap-overlap, 6px) + 1px);
+  left: var(--sp-note-left, -2px);
+  right: var(--sp-note-right, auto);
+  /* SEEN AT A GLANCE (2026-12-02): 18px, and on a phone up to 20px (below).
+     Square by ratio, so the one width decides the size. */
+  width: 18px;
+  aspect-ratio: 1 / 1;
   display: block;
   line-height: 0;
   z-index: 4;
@@ -644,6 +659,118 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+/* THE POST-IT STANDS ON THE SHOULDER THE CARDS ARE NOT ON (2026-12-03).
+   The closed hand fans over one shoulder of the portrait (`.seat--cards-left`
+   / `.seat--cards-right`, further down) and paints above the avatar wrap, so
+   on every chair whose fan is on the left the post-it was painted under the
+   card backs for as long as that opponent was in the hand: half the table,
+   at exactly the moment the note matters. Nothing measured it, because the
+   browser spec seated hand-written markup with no cards (it reads the real
+   seat's markup now). The marker takes the right shoulder on those chairs,
+   and the status dot, which lives there, takes the left one on a chair that
+   carries a marker, so the two still never share a corner. One pair of
+   tokens on the seat says which shoulder; the marker, its button and the dot
+   all read it. */
+.seat--cards-left {
+  --sp-note-left: auto;
+  --sp-note-right: -2px;
+  --sp-note-dot-left: 2px;
+  --sp-note-dot-right: auto;
+}
+.seat__note-marker ~ .seat__status-dot {
+  left: var(--sp-note-dot-left, auto);
+  right: var(--sp-note-dot-right, 2px);
+}
+/* Closed opponent fans remain strictly outboard at every viewport (left on
+   `.seat--cards-left`, right on `.seat--cards-right`), so the Post-It marker
+   stays on the opposite (inboard) shoulder everywhere with zero media swap. */
+
+/* TAP THE POST-IT (2026-12-03). The seat's post-it carries a real button
+   when the table gives it somewhere to go (SeatSlot `onNoteOpen`). It is laid
+   over the glyph, absolutely positioned and 44 by 44 pixels, so a thumb finds
+   it while the glyph, its corner and every box on the seat keep exactly their
+   size (tests/e2e/css/the-post-it-is-never-under-the-plate measures both).
+
+   The square is not centred on the glyph. Centred, it reached 32px into the
+   portrait, and on a full-ring phone chair (34px wide) that left the avatar,
+   the door to the opponent menu, almost nothing to tap (measured on an
+   iPhone SE, 2026-12-03). Its inner edge stops 2px past the glyph and the
+   rest of its width lies outward, over felt, so the portrait gives up only
+   the column the glyph already stands in. The button paints nothing: the
+   glyph is the picture. Every longhand the table's button chassis could set
+   is restated, so no bevel, border or press shift ever draws over the
+   post-it. The name plate (z 3) paints over the wrap's lower strip and so
+   takes the taps that land on it: the button never reaches through it. */
+.seat__note-marker--opens {
+  cursor: pointer;
+}
+.seat__note-open {
+  position: absolute;
+  /* Mirrored from the marker's own side: a marker on the left shoulder has
+     `--sp-note-right: auto`, so the button is pinned by its right edge. */
+  left: var(--sp-note-right, auto);
+  right: var(--sp-note-left, -2px);
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  min-height: 0;
+  margin: -22px 0 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 8px;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  cursor: pointer;
+  /* The marker itself never takes a tap; only this button does. */
+  pointer-events: auto;
+}
+/* The ring is drawn round the glyph, not round the 44px square (which is
+   mostly felt): an inset box the size of the marker, on the marker's side. */
+.seat__note-open::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: var(--sp-note-right, auto);
+  right: var(--sp-note-left, -2px);
+  box-sizing: border-box;
+  width: calc(100% - 20px);
+  aspect-ratio: 1 / 1;
+  transform: translateY(-50%);
+  border-radius: 5px;
+  pointer-events: none;
+}
+.seat__note-open:focus-visible {
+  outline: none;
+}
+.seat__note-open:focus-visible::after,
+.seat__note-open[aria-expanded='true']::after {
+  outline: 2px solid #58a6ff;
+  outline-offset: 1px;
+}
+.seat__note-open:active::after {
+  background: rgb(88 166 255 / 28%);
+}
+
+/* On a phone the marker is as large as its own chair allows: 20px wherever
+   the avatar wrap is 48px or wider, never under the 16px it used to be. The
+   wrap, not the viewport, is the limit: on the narrowest full-ring chair
+   (34px on an iPhone SE) the status dot stands 16px in from the right, and a
+   20px marker would reach it. Nothing else on the seat changes size. */
+@media (max-width: 480px) {
+  .seat__note-marker {
+    width: clamp(16px, 42%, 20px);
+  }
 }
 /* The colour the player chose for the note (PlayerNotesService NOTE_COLORS),
    so a red post-it is a warning before the note is opened. User-chosen data,
@@ -835,6 +962,17 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
+/* ═══ NAMES AND CHIP TOTALS ARE READABLE (Dan 2026-12-13) ═══════════════════
+   "THE PLAYERS NAMES AND CHIP TOTALS ARE FAR TOO SMALL. THE NEED TO BE LARGER,
+   YOU CAN BARELY READ ANY OF THEM."
+
+   Every phone breakpoint below carried one clamp (12px to 14px for the name,
+   14px to 16px for the chips) and a dense-ring override took a seven to ten
+   handed table down to 11px and 13px, which is the table in his screenshot.
+   Now: 14px to 17px and 16px to 19px, and a dense ring keeps 14px and 16px.
+   A long name still fits its plate on one line (`--fit` on .seat__name-text);
+   these are the sizes a name starts from, never a reason to clip one. The
+   floors are pinned in tests/components/SeatPlateWheelReadability.test.tsx. */
 .seat__name {
   font-size: 0.875rem;
   font-weight: var(--weight-semibold);
@@ -900,31 +1038,54 @@
 .seat__stack {
   font-size: 1rem;
   font-weight: 700;
-  color: var(--stack-healthy, #f3f4f6);
+  color: var(--stack-healthy, #ffffff);
   font-family: var(--sp-amount-font);
   font-variant-numeric: tabular-nums;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  overflow-x: clip;
+  overflow-y: visible;
   line-height: 1.3;
   transition:
     color 0.4s ease,
     transform 0.2s ease;
 }
 
-/* Stack depth color coding — BB-based thresholds */
+.seat__stack-text {
+  display: block;
+  width: max-content;
+  margin-inline: auto;
+  font-size: calc(1em * var(--fit, 1));
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* Stack depth classes — all white globally (owner direction 2026-12-18) */
 .seat__stack--normal {
-  color: var(--stack-normal, #3fb950);
+  color: var(--stack-normal, #ffffff);
 }
 
 .seat__stack--warning {
-  color: var(--stack-warning, #f59e0b);
+  color: var(--stack-warning, #ffffff);
 }
 
 .seat__stack--danger {
-  color: var(--stack-danger, #f97316);
+  color: var(--stack-danger, #ffffff);
 }
 
 .seat__stack--critical {
-  color: var(--stack-critical, #ef4444);
+  color: var(--stack-critical, #ffffff);
   animation: stackCriticalPulse 1.5s ease-in-out infinite;
+}
+
+/* Tournament top 10% chip stack highlight (cash games never set this class) */
+.seat__stack--top-ten {
+  color: var(--stack-top-ten, #60a5fa);
 }
 
 @keyframes stackCriticalPulse {
@@ -1046,6 +1207,7 @@
    Every run spends its own fraction of the perimeter at the engine's rate. */
 .seat--active .seat__info {
   border-color: var(--seat-border, rgba(255, 255, 255, 0.08));
+  overflow: visible;
 }
 .seat--active .seat__timer-ring {
   position: absolute;
@@ -1098,6 +1260,7 @@
 }
 /* These are wall-clock information, not ambient motion. Browser suspension
    still avoids hidden painting, but its timeline must catch up on return. */
+.table-page--backgrounded .seat__timer-ring,
 .table-page--backgrounded .seat__timer-wipe,
 .table-page--backgrounded .seat__timer-ink {
   animation-play-state: running !important;
@@ -1109,7 +1272,7 @@
   position: absolute;
   inset: 0;
   border-radius: 8px;
-  background: rgba(15, 20, 35, 0.92);
+  background: var(--seat-bg, rgba(15, 20, 35, 0.92));
   z-index: -1;
 }
 
@@ -1316,6 +1479,26 @@
     calc(-50% + var(--bet-offset-x, 0px)),
     calc(-50% + var(--bet-offset-y, 0px) - 30px)
   );
+}
+
+/* Preferred Seat Auto-Rotation (PR 4C/hardening): when Hero sits on a non-bottom
+   custom visual slot, never apply the bottom-center -30px vertical chip lift
+   (which pushes chips UP onto Hero's avatar/top rail on upper seats). */
+.seat-wrapper--hero-custom-slot .seat--hero .seat__bet-chips,
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group:has(.seat__allin-puck),
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group--allin {
+  transform: translate(
+    calc(-50% + var(--bet-offset-x, 0px)),
+    calc(-50% + var(--bet-offset-y, 0px))
+  );
+}
+
+/* When Hero sits on a top-cap preferred seat, anchor Hero's action pill below
+   the plate so it never clips off the top edge behind the tab bar / BBJ. */
+.seat-wrapper--hero-custom-slot.seat-wrapper--cap .seat--hero .seat__action,
+.seat-wrapper--hero-custom-slot.seat-wrapper--top .seat--hero .seat__action {
+  top: calc(100% + 4px);
+  bottom: auto;
 }
 
 /* Dan 2026-08-15, verbatim: "HERO SHOULD NEVER BE FADED UNTIL THEY FOLD, EVEN
@@ -1669,7 +1852,7 @@
 }
 
 .seat--all_in .seat__stack {
-  color: #f87171;
+  color: var(--stack-healthy, #ffffff);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -1720,10 +1903,23 @@
   --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
   /* How far the cluster's inner card reaches ONTO the avatar. Dan 2026-08-26
      round 3: "opponents' hole cards should be overlapping the avatar faces
-     like in the shared reference." The cluster sits IN FRONT of the art,
-     roughly straddling the avatar's edge: 0.8 of a card width inside it. */
-  --vh-overlap: calc(var(--vh-card-w) * 0.8);
+     like in the shared reference." Two-card Hold'em sits 0.8 card widths into
+     the outer shoulder; wider 4/5/6-card Omaha fans tuck an additional 0.2 card
+     widths per extra card so their rotated outer card stays inside narrow phone
+     viewports (e.g. 6-max PLO4/PLO6 lower rail seats) while remaining strictly
+     outboard of seat center and clear of the table felt. */
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
   --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+  /* Rotation around 50% 120% lowers a fan's outer bottom corner by
+     half-width * sin(angle) + 0.2 * height * (1 - cos(angle)). Lift every
+     closed opponent fan universally across all ring sizes (2–10 max), portrait,
+     landscape, and shared replays so outer rotated corners never dip onto the
+     nameplate edge. */
+  --vh-outer-angle: calc((var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1));
+  --vh-corner-drop: calc(
+    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+      (1 - cos(var(--vh-outer-angle)))
+  );
   /* Mirrors the splay on left-hand clusters; flipped by `.seat--cards-left`. */
   --vh-dir: 1;
   position: absolute;
@@ -1736,14 +1932,18 @@
      and the pixel holds at every breakpoint — including the compact top-cap
      seats — with nothing to retune. translateY(-100%) anchors by the bottom,
      so the showdown reveal grows UPWARD from the same resting edge. */
-  top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px);
+  top: calc(
+    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop, 0px)
+  );
   transform: translateY(-100%);
   /* IN FRONT of the avatar (wrap is z 2, art z 3), like the reference — the
      backs lie on the character's shoulder. Below the status dot / position
      badge pair and every action pill, which must stay readable over it. */
   z-index: 4;
-  /* ONE shadow on the group — per-card shadows stack into mud at 6 cards. */
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  /* Keep container filter clean when no Post-It spotlight dimming is active so
+     browsers never rasterize rotated compact villain cards into a soft bitmap;
+     card-to-card separation lives crisply on `.seat__card` box-shadow below. */
+  filter: var(--sp-note-scene, none);
   pointer-events: none;
 }
 
@@ -1765,13 +1965,16 @@
   top: 0;
   width: var(--vh-card-w);
   height: var(--vh-card-h);
-  border-radius: calc(var(--vh-card-w) * 0.14);
+  border-radius: clamp(2px, calc(var(--vh-card-w) * 0.14), 3.5px);
   margin: 0;
   transform-origin: 50% 120%;
   transform: rotate(var(--vh-rot));
   z-index: calc(6 - var(--vh-i, 0));
-  /* The backs need an edge, or a dark card back on dark felt is a smudge. */
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  /* Crisp dark separation shadow behind each white-rimmed card back (no second
+     outer white ring competing with `.card-back`'s crisp 1px white edge).
+     Driven by `--vh-card-shadow` so `.seat--active` / `.seat--winner` glows
+     propagate cleanly on both mobile and desktop without specificity clashes. */
+  box-shadow: var(--vh-card-shadow, 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 0 0.5px rgba(0, 0, 0, 0.48));
 }
 
 /* ═══ SHOWDOWN REVEAL — FLAT, SEPARATED, AND NEVER BEHIND THE BANNER ═══════
@@ -1826,6 +2029,7 @@
    Child count is no longer read at all here — there is nothing left to vary. */
 .seat__cards--opponent.seat__cards--revealed {
   --vh-reveal: 1.6;
+  --vh-corner-drop: 0px;
   /* ═══════════════════════════════════════════════════════════════════════
      A SHOWN HAND IS THE SAME SIZE AT EVERY SEAT (Dan 2026-09-05, binding)
      ═══════════════════════════════════════════════════════════════════════
@@ -1922,6 +2126,16 @@
   right: auto;
   transform: translate(-50%, -100%);
 }
+/* Tournament top-cap seats carry `.seat-wrapper--cap` without `--top`; apply
+   the exact same centred upward showdown anchor so tournament top caps never
+   fall through to side-anchored `.seat--cards-right` / `.seat--cards-left`. */
+.seat-wrapper--cap .seat .seat__cards--opponent.seat__cards--revealed {
+  top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px);
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -100%);
+}
 
 /* The reveal GROWS instead of snapping: the size/position deltas between the
    resting cluster and the 1.6x reveal tween over 200ms, timed with the flip.
@@ -1948,13 +2162,15 @@
   }
 }
 
-/* The acting player's highlight includes the fan — the hand must sit INSIDE
-   the glow, not next to it looking detached. Winner glow, same idea in gold. */
+/* The acting player's highlight includes the fan — applied as crisp per-card
+   box-shadow via `--vh-card-shadow` rather than parent filter: drop-shadow(...)
+   so rotated compact card backs stay razor-sharp AND keep their cyan/gold glow
+   across every desktop & mobile viewport without specificity overrides. */
 .seat--active .seat__cards--opponent {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 5px rgba(0, 229, 255, 0.4));
+  --vh-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 6px rgba(0, 229, 255, 0.62);
 }
 .seat--winner .seat__cards--opponent {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 7px rgba(255, 215, 0, 0.45));
+  --vh-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 8px rgba(255, 215, 0, 0.68);
 }
 
 /* When opponent cards are revealed at showdown, they pop out larger.
@@ -2622,6 +2838,27 @@
   pointer-events: none;
 }
 
+/* While a seat is actively on the clock, its ::after pseudo-element is reserved
+   for the opaque interior cutout behind .seat__timer-ring, and .seat__info must
+   keep overflow: visible so .seat--winner cannot clip .seat__timer-ring. */
+.seat.seat--active .seat__info {
+  overflow: visible;
+}
+.seat.seat--active .seat__info::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--seat-bg, rgba(15, 20, 35, 0.92));
+  animation: none;
+  pointer-events: none;
+  z-index: -1;
+}
+
 @keyframes winnerInfoSpin {
   from {
     transform: rotate(0deg);
@@ -2865,7 +3102,8 @@
 /* Puck and chips side by side, so the wager slot grows across the felt rather
    than up it: a side player's slot has far more width than height between the
    board, the masthead and the rail. */
-.seat__bet-chips:has(.seat__allin-puck) {
+.seat__bet-chips:has(.seat__allin-puck),
+.seat__bet-chips[data-wager-kind='all-in'] {
   flex-direction: row;
   gap: 3px;
 }
@@ -2897,6 +3135,7 @@
   transform: translateZ(0);
   padding: 0 8px;
   min-width: 30px;
+  max-width: 96px;
   height: var(--sp-bounty-h, 20px);
   box-sizing: border-box;
   justify-content: center;
@@ -2913,6 +3152,8 @@
   font-weight: 800;
   letter-spacing: 0.02em;
   white-space: nowrap;
+  overflow-x: clip;
+  overflow-y: visible;
   z-index: 31;
   display: flex;
   align-items: center;
@@ -2999,8 +3240,18 @@
    beat the seats' cards wait for the deal (SeatSlot `dealPending`), so they
    arrive with it instead of showing first and blinking out. The beat is held
    to its own length by TablePage, never longer. */
+/* `animation: none` is load-bearing: a card mounting while pending would
+   otherwise run its own arrival (heroCardDeal), whose keyframes beat this
+   opacity and flash the face mid-deal. Lifting the class starts that arrival
+   fresh, so the card rises in when the deal is done. */
 .seat__cards--deal-pending .seat__card {
   opacity: 0;
+  animation: none;
+}
+
+/* Nothing in the hero's row can be seen, peeked at, or read out until then. */
+.seat__cards--hero.seat__cards--deal-pending {
+  visibility: hidden;
 }
 
 .seat__cards--dealing .seat__card {
@@ -3030,13 +3281,13 @@
    The fix is the same shape: match the ROW'S OWN CHILD and then the card inside
    it, plus the bare form so an unwrapped card keeps its delay. ANIMATION LAW
    (CLAUDE.md 10.6): the stagger is owed on every deal and now actually plays. */
-.seat__cards--dealing > *:nth-child(1) .seat__card,
-.seat__cards--dealing > .seat__card:nth-child(1) {
+.seat__cards--dealing:not(.seat__cards--opponent) > *:nth-child(1) .seat__card,
+.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(1) {
   animation-delay: var(--deal-delay-1, 0ms);
 }
 
-.seat__cards--dealing > *:nth-child(2) .seat__card,
-.seat__cards--dealing > .seat__card:nth-child(2) {
+.seat__cards--dealing:not(.seat__cards--opponent) > *:nth-child(2) .seat__card,
+.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(2) {
   animation-delay: var(--deal-delay-2, 100ms);
 }
 
@@ -3102,6 +3353,30 @@
   animation-delay: calc(55ms * var(--animation-speed, 1));
   /* Second card rotates the opposite direction for visual variety */
   --fold-spin: -20deg;
+}
+
+.seat__cards--folding > *:nth-child(3) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(3) {
+  animation-delay: calc(95ms * var(--animation-speed, 1));
+  --fold-spin: 18deg;
+}
+
+.seat__cards--folding > *:nth-child(4) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(4) {
+  animation-delay: calc(135ms * var(--animation-speed, 1));
+  --fold-spin: -18deg;
+}
+
+.seat__cards--folding > *:nth-child(5) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(5) {
+  animation-delay: calc(175ms * var(--animation-speed, 1));
+  --fold-spin: 16deg;
+}
+
+.seat__cards--folding > *:nth-child(6) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(6) {
+  animation-delay: calc(215ms * var(--animation-speed, 1));
+  --fold-spin: -16deg;
 }
 
 @keyframes cardFoldOut {
@@ -3178,6 +3453,7 @@
    allows exactly one control over this and it is --animation-speed.
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+.seat__cards--opponent .seat__card--back.seat__card--discarding,
 .seat__card--discarding {
   animation: cardDiscardOut calc(0.42s * var(--animation-speed, 1)) cubic-bezier(0.4, 0, 0.2, 1)
     forwards;
@@ -3287,10 +3563,14 @@
   transition:
     transform 0.26s cubic-bezier(0.2, 0.8, 0.3, 1),
     box-shadow 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
-  will-change: transform;
 }
 .seat__cards--squeeze[data-peeling] .seat__squeeze-flip {
   transition: none;
+  will-change: transform, clip-path;
+}
+.seat__cards--squeeze[data-peeling] .seat__squeeze-face--cover,
+.seat__cards--squeeze[data-peeling] .seat__squeeze-face--under {
+  will-change: clip-path;
 }
 
 .seat__squeeze-face {
@@ -3335,14 +3615,12 @@
 .seat__squeeze-face--cover {
   z-index: 2;
   clip-path: var(--peel-back-clip, inset(0 0 0 0));
-  will-change: clip-path;
 }
 
 .seat__squeeze-face--under {
   z-index: 1;
   background: #fff;
   clip-path: var(--peel-face-clip, inset(100% 0 0 0));
-  will-change: clip-path;
 }
 
 /* THE CREASE. A card that bends is darkest right at the fold and lightens
@@ -3433,14 +3711,34 @@
    SHOWDOWN CARD FLIP — 3D card reveal animation
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+.seat__cards--showdown .seat__card {
+  /* perspective applies to children (.card-image), giving rotateY() real 3D depth. */
+  perspective: 600px;
+}
+
 .seat__cards--showdown .seat__card > .card-image {
   animation: cardShowdownFlip calc(0.35s * var(--animation-speed, 1)) ease-out forwards;
-  perspective: 600px;
 }
 
 .seat__cards--showdown .seat__card:nth-child(2) > .card-image {
   /* 2026-08-27: scaled — see the folding delay note above. */
   animation-delay: calc(120ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(3) > .card-image {
+  animation-delay: calc(190ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(4) > .card-image {
+  animation-delay: calc(260ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(5) > .card-image {
+  animation-delay: calc(330ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(6) > .card-image {
+  animation-delay: calc(400ms * var(--animation-speed, 1));
 }
 
 @keyframes cardShowdownFlip {
@@ -3506,11 +3804,28 @@
     padding: clamp(3px, calc(var(--table-w, 360px) * 0.012), 7px) 5px;
   }
   .seat__name {
-    font-size: clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem);
+    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1.0625rem);
     max-width: 100%;
+    /* Every plate keeps one full name line (2026-12-13). A long name is drawn
+       smaller to fit (`--fit`), and its shorter line used to make that one
+       plate shorter than its neighbours once the type outgrew the plate's
+       min-height. The line is reserved at the name's own size and the fitted
+       text is centred in it, so plates in a ring are the same height. */
+    min-block-size: 1lh;
+    display: grid;
+    align-items: center;
+    /* THE PLATE DOES NOT GROW (2026-12-13). The type is larger and each line
+       is exactly the height it was: the line-height below is the old size
+       (12-14px) at the old 1.3, written out. The pod's height is what
+       tableGeometry.ts places bets, tabled hands, the hand label and the
+       felt's printing around, to a fraction of a pixel, so the bigger type is
+       paid for out of the leading and not out of the table. */
+    line-height: calc(clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem) * 1.3);
   }
   .seat__stack {
-    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem);
+    font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
+    /* The old 14-16px line at 1.3, for the same reason. */
+    line-height: calc(clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem) * 1.3);
   }
 
   /* `.seat__card { width: 28px; height: 38px }` DELETED 2026-08-28 — dead on
@@ -3569,11 +3884,11 @@
     padding: clamp(3px, calc(var(--table-w, 360px) * 0.012), 7px) 5px;
   }
   .seat__name {
-    font-size: clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem);
+    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1.0625rem);
     max-width: 100%;
   }
   .seat__stack {
-    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem);
+    font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
   }
 
   /* `.seat__card { width: 24px; height: 34px }` DELETED 2026-08-28 — see the
@@ -3627,11 +3942,11 @@
     border-radius: 6px;
   }
   .seat__name {
-    font-size: clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem);
+    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1.0625rem);
     max-width: 100%;
   }
   .seat__stack {
-    font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem);
+    font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
   }
 
   /* `.seat__card { width: 22px; height: 30px }` DELETED 2026-08-28 — see the
@@ -4439,6 +4754,10 @@
   left: calc(var(--vh-i, 0) * var(--vh-step));
   right: auto;
 }
+.seat-wrapper--cap .seat .seat__cards--revealed .seat__card {
+  left: calc(var(--vh-i, 0) * var(--vh-step));
+  right: auto;
+}
 
 /* ───────────────────────────────────────────────────────────────────────────
    TIME BANK USED — flashes while time bank is counting down
@@ -4737,11 +5056,10 @@
 }
 
 /* The top pod clears Mini BBJ and spends less of the centre pot lane. */
-.seat-wrapper--top .seat,
-.table-page--tournament[data-seats='9'][data-hero='false'] .seat-wrapper--cap .seat {
+.seat-wrapper--top .seat {
   --seat-plate-min-width: clamp(62px, calc(var(--table-w, 360px) * 0.2), 96px);
 }
-.seat-wrapper--top .seat__info {
+:where(.table-page:not(.table-page--tournament)) .seat-wrapper--top .seat__info {
   min-height: clamp(30px, calc(var(--table-w, 360px) * 0.09), 42px);
   padding-block: 3px;
 }
@@ -4807,6 +5125,40 @@
   }
 }
 
+/* Physical phones running the 600px desktop-reference portrait layout: lift
+   bounty badges above the scaled bust crown (and keep top/cap chairs outboard)
+   instead of leaving them at desktop top:0 left:0 over the upper-left portrait. */
+@media (max-device-width: 480px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .seat__bounty {
+    top: auto;
+    left: 50%;
+    transform: translateX(-50%) translateZ(0);
+    bottom: calc(100% + var(--sp-art-rise, 12px) + var(--sp-tag-gap, 3px));
+  }
+  .seat:has(> .seat__action) .seat__bounty {
+    bottom: calc(
+      100% + var(--sp-art-rise, 12px) + var(--sp-tag-gap, 3px) + var(--sp-tag-h, 20px) + 2px
+    );
+  }
+  .seat-wrapper--top .seat__bounty,
+  .seat-wrapper--cap .seat__bounty,
+  .seat-wrapper--top .seat:has(> .seat__action) .seat__bounty,
+  .seat-wrapper--cap .seat:has(> .seat__action) .seat__bounty {
+    top: 2px;
+    bottom: auto;
+    left: auto;
+    right: calc(100% - 2px);
+    transform: translateZ(0);
+  }
+  .seat-wrapper--top .seat--cards-right .seat__bounty,
+  .seat-wrapper--cap .seat--cards-right .seat__bounty,
+  .seat-wrapper--top .seat--cards-right:has(> .seat__action) .seat__bounty,
+  .seat-wrapper--cap .seat--cards-right:has(> .seat__action) .seat__bounty {
+    right: auto;
+    left: calc(100% - 2px);
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    DENSE RINGS ON A PHONE (Dan 2026-10-22, from a real phone)
    ═══════════════════════════════════════════════════════════════════════════
@@ -4828,7 +5180,7 @@
    portrait card-lane boundary must include them: the old 480px cutoff left
    full-size normalized bust art over the community cards. */
 @media (max-width: 768px) and (orientation: portrait) {
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat {
     --seat-avatar-full: clamp(
@@ -4838,21 +5190,40 @@
     );
     --seat-avatar-base: var(--seat-avatar-full);
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 36px;
     padding: 2px 4px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__name {
-    font-size: 0.6875rem;
+    font-size: 0.875rem;
+    /* The old 11px line at 1.3: the dense plate keeps its height. */
+    line-height: 0.89375rem;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__stack {
-    font-size: 0.8125rem;
+    font-size: 1rem;
+    /* The old 13px line at 1.3. */
+    line-height: 1.05625rem;
   }
 }
 
@@ -4867,10 +5238,16 @@
     --seat-avatar-full: 40px;
   }
   /* There is not a whole lane of headroom per chair on a felt this short
-     (an iPhone SE first generation), so the bounty moves beside the avatar,
-     as it does on the top seats, and only the tag stands above the head. */
-  .table-page .seat-wrapper:not(.seat-wrapper--hero) .seat .seat__bounty,
-  .table-page .seat-wrapper:not(.seat-wrapper--hero) .seat:has(> .seat__action) .seat__bounty {
+     (an iPhone SE first generation), so side-chair bounties move inboard beside
+     the avatar while top/cap chairs preserve their outboard lane above. */
+  .table-page
+    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
+    .seat
+    .seat__bounty,
+  .table-page
+    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
+    .seat:has(> .seat__action)
+    .seat__bounty {
     /* Inboard: a side chair is pinned to the screen edge, so outboard is off
        the screen. */
     top: 2px;
@@ -4879,21 +5256,29 @@
     left: calc(100% - 8px);
     transform: translateZ(0);
   }
-  .table-page .seat-wrapper:not(.seat-wrapper--hero) .seat--cards-right .seat__bounty,
   .table-page
-    .seat-wrapper:not(.seat-wrapper--hero)
+    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
+    .seat--cards-right
+    .seat__bounty,
+  .table-page
+    .seat-wrapper:not(.seat-wrapper--hero):not(.seat-wrapper--cap):not(.seat-wrapper--top)
     .seat--cards-right:has(> .seat__action)
     .seat__bounty {
     left: auto;
     right: calc(100% - 8px);
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat {
     --seat-avatar-full: 32px;
     --seat-avatar-base: 32px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 32px;
@@ -5153,7 +5538,13 @@
     background: transparent;
     border-color: transparent;
     box-shadow: none;
+    overflow: visible;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
+  /* Paint the enlarged outer plate at z-index -3 (matching .seat__info's own
+     background/border paint layer) so .seat__timer-ring (-2) sits above it and
+     .seat__info::after (-1) masks only the enlarged interior. */
   .table-page .seat .seat__info[style*='--sp-frame-w']::before {
     content: '';
     position: absolute;
@@ -5167,6 +5558,53 @@
     border-radius: var(--sp-frame-radius);
     box-shadow: var(--sp-frame-shadow);
     pointer-events: none;
+    z-index: -3;
+  }
+  /* Forward state-driven outer-frame glows onto the enlarged ::before plate,
+     since .seat__info itself delegates its border/shadow to ::before. */
+  .table-page .seat--tb-armed .seat__info[style*='--sp-frame-w']::before {
+    box-shadow:
+      0 0 0 1px rgba(24, 119, 242, 0.85),
+      0 0 10px rgba(24, 119, 242, 0.45);
+  }
+  .table-page .seat--winner .seat__info[style*='--sp-frame-w']::before {
+    border-color: rgba(255, 215, 0, 0.6);
+    box-shadow: 0 0 16px rgba(255, 215, 0, 0.2);
+  }
+  .table-page .seat--winner-glow .seat__info[style*='--sp-frame-w']::before {
+    border-color: rgba(255, 215, 0, 0.6);
+    box-shadow:
+      0 0 12px rgba(255, 215, 0, 0.4),
+      0 0 24px rgba(255, 215, 0, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  /* Keep overflow: visible on enlarged winning plates so ::before is never
+     clipped; suppress the oversized 200% conic ::after spin that relied on
+     overflow: hidden. */
+  .table-page .seat--winner:not(.seat--active) .seat__info[style*='--sp-frame-w']::after {
+    display: none;
+  }
+  .table-page .seat--active .seat__info[style*='--sp-frame-w'] > .seat__timer-ring {
+    left: calc(var(--sp-frame-x) + var(--sp-frame-bw, 1.5px) - 3px);
+    top: calc(var(--sp-frame-y) + var(--sp-frame-bw, 1.5px) - 3px);
+    right: auto;
+    bottom: auto;
+    width: calc(var(--sp-frame-w) - 2 * var(--sp-frame-bw, 1.5px) + 6px);
+    height: calc(var(--sp-frame-h) - 2 * var(--sp-frame-bw, 1.5px) + 6px);
+  }
+  .table-page .seat--active .seat__info[style*='--sp-frame-w']::after {
+    content: '';
+    left: calc(var(--sp-frame-x) + var(--sp-frame-bw, 1.5px));
+    top: calc(var(--sp-frame-y) + var(--sp-frame-bw, 1.5px));
+    right: auto;
+    bottom: auto;
+    width: calc(var(--sp-frame-w) - 2 * var(--sp-frame-bw, 1.5px));
+    height: calc(var(--sp-frame-h) - 2 * var(--sp-frame-bw, 1.5px));
+    transform: none;
+    padding: 0;
+    border-radius: calc(var(--sp-frame-radius, 8px) - var(--sp-frame-bw, 1.5px));
+    background: var(--sp-frame-background, var(--seat-bg, rgba(15, 20, 35, 0.92)));
+    animation: none;
     z-index: -1;
   }
 }
@@ -5218,37 +5656,9 @@
   .table-page[data-seats='6'][data-hero='false'] .seat-wrapper {
     --sp-bust-scale: 2.3;
   }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-left
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: auto;
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-dir: 1;
-  }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: auto;
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-dir: -1;
-  }
-}
-
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-left
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    left: calc(var(--vh-i, 0) * var(--vh-step));
-    right: auto;
-  }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    right: calc(var(--vh-i, 0) * var(--vh-step));
-    left: auto;
-  }
+  /* Closed opponent fans stay strictly outboard via the canonical base rules
+     (`.seat--cards-left` left of seat, `.seat--cards-right` right of seat) so
+     cards never cross onto the table rail or felt on 481-640px portrait tables. */
 }
 
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
@@ -5316,7 +5726,10 @@
   .table-page .seat--folded:has(.seat__avatar--bust) > :not(.seat__avatar-wrap):not(.seat__bounty) {
     opacity: 0.4875;
   }
-  .table-page .seat--folded > .seat__avatar-wrap:has(.seat__avatar--bust) > :not(.seat__avatar),
+  .table-page
+    .seat--folded
+    > .seat__avatar-wrap:has(.seat__avatar--bust)
+    > :not(.seat__avatar):not(.seat__note-marker),
   .table-page .seat--folded:has(.seat__avatar--bust) > .seat__bounty {
     opacity: 0.75;
   }
@@ -5400,7 +5813,7 @@
   .table-page
     .seat:is(.seat--away, .seat--sitting_out)
     > .seat__avatar-wrap:has(.seat__avatar--bust)
-    > :not(.seat__avatar) {
+    > :not(.seat__avatar):not(.seat__note-marker) {
     opacity: 0.55;
   }
 }
@@ -5438,7 +5851,7 @@
     .seat-wrapper--dim
     .seat:not(.seat--empty):not(.seat--folded)
     > .seat__avatar-wrap:has(.seat__avatar--bust)
-    > :not(.seat__avatar) {
+    > :not(.seat__avatar):not(.seat__note-marker) {
     opacity: 0.78;
     filter: brightness(0.85) saturate(0.9) var(--sp-portrait-scene-filter, brightness(1));
   }
@@ -5487,4 +5900,887 @@
     bottom: 0;
     align-items: flex-end;
   }
+}
+
+/* THE POST-IT IS NEVER DIMMED WITH ITS SEAT (Dan 2026-12-03): "THE POST IT NOTE
+   SHOULD ALWAYS APPEAR ON ANY VILLAIN THE HERO IS PLAYING AGAINST IF THEY ARE
+   AT THE SAME TABLE." A folded seat is dimmed to 0.75 and its avatar wrap to
+   0.65 and grey; an away or sitting-out seat to 0.55. The marker lives inside
+   both, so it was painted at about half strength and grey on every folded
+   opponent, which at a table where most seats have folded is most of them.
+   An ancestor's opacity cannot be undone by a child, so on a seat that
+   carries the marker the same dimming is applied to the leaves instead (the
+   way the phone bust rules above already do, for WebKit), with the marker
+   left out. Every other paint on the seat keeps the strength it had. The
+   fold gesture animates transform only, so nothing here touches it.
+   Measured: tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts. */
+@media (min-width: 769px), (orientation: landscape) {
+  /* Folded: the seat's 0.75 and each child's 0.65 and grey, on the leaves. */
+  .table-page .seat--folded:has(> .seat__avatar-wrap > .seat__note-marker) {
+    opacity: 1 !important;
+  }
+  .table-page
+    .seat--folded:has(> .seat__avatar-wrap > .seat__note-marker)
+    > :not(.seat__avatar-wrap):not(.seat__bounty) {
+    opacity: 0.4875;
+  }
+  .table-page .seat--folded:has(> .seat__avatar-wrap > .seat__note-marker) > .seat__bounty {
+    opacity: 0.75;
+  }
+  .table-page .seat--folded:has(> .seat__avatar-wrap > .seat__note-marker) > .seat__avatar-wrap {
+    opacity: 1;
+    filter: none;
+  }
+  .table-page
+    .seat--folded:has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.4875;
+    filter: grayscale(75%);
+  }
+  /* Away and sitting out: the seat's 0.55, on the leaves. */
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):has(> .seat__avatar-wrap > .seat__note-marker) {
+    opacity: 1;
+  }
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):has(> .seat__avatar-wrap > .seat__note-marker)
+    > :not(.seat__avatar-wrap),
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.55;
+  }
+}
+/* A phone in portrait: bust portraits already dim on their leaves (above, with
+   the marker now left out there too), so only the plain circle needs this. */
+@media (max-width: 768px) and (orientation: portrait) {
+  /* Folded: the seat's 0.75 and each child's 0.65 and grey, on the leaves. */
+  .table-page
+    .seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker) {
+    opacity: 1 !important;
+  }
+  .table-page
+    .seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+    > :not(.seat__avatar-wrap):not(.seat__bounty) {
+    opacity: 0.4875;
+  }
+  .table-page
+    .seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__bounty {
+    opacity: 0.75;
+  }
+  .table-page
+    .seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap {
+    opacity: 1;
+    filter: none;
+  }
+  .table-page
+    .seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.4875;
+    filter: grayscale(75%);
+  }
+  /* Away and sitting out: the seat's 0.55, on the leaves. */
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    ) {
+    opacity: 1;
+  }
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > :not(.seat__avatar-wrap),
+  .table-page
+    .seat:is(.seat--away, .seat--sitting_out):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.55;
+  }
+}
+
+/* FULL STRENGTH WHILE ANOTHER SEAT ACTS (2026-12-03). The block above covers
+   a seat that is out of the hand. The seats still IN the hand are dimmed too,
+   every time the action is on somebody else (`.seat-wrapper--dim`,
+   TablePage.css: the seat's opacity 0.78 and a brightness and saturation
+   filter), and the post-it dimmed with them: on the opponents the hero is
+   actually playing against, for most of every hand. Same remedy: on a seat
+   that carries the marker the seat's own dimming moves to the leaves and the
+   marker is left out. A leaf that already wears a filter of its own keeps it,
+   in front of the seat's (the order they were composed in): the grey portrait
+   of an away or sitting-out seat. Phone bust portraits already dim on their
+   leaves (the scene block further up, which now leaves the marker out), so
+   only the desktop layout and the plain phone circle need this.
+   A disconnected seat dims its portrait image only, never the seat, so its
+   marker was already at full strength; the browser spec holds it there. */
+@media (min-width: 769px), (orientation: landscape) {
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):has(> .seat__avatar-wrap > .seat__note-marker) {
+    opacity: 1;
+    filter: none;
+    --sp-note-scene: brightness(0.85) saturate(0.9);
+  }
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):has(> .seat__avatar-wrap > .seat__note-marker)
+    > :not(.seat__avatar-wrap),
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.78;
+  }
+  /* The filter, on every leaf that has none of its own. The closed hand has
+     one (its shadow, and the acting and winner glows): it reads the token. */
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):has(> .seat__avatar-wrap > .seat__note-marker)
+    > :not(.seat__avatar-wrap):not(.seat__cards),
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    filter: var(--sp-note-scene);
+  }
+  /* Dimmed and away or sitting out: the spotlight's opacity replaces the
+     away one (both are set on the seat, and the spotlight's rule wins), and
+     the grey portrait keeps its grey under the scene filter. */
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):is(.seat--away, .seat--sitting_out):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > .seat__avatar-wrap
+    > .seat__avatar {
+    filter: grayscale(60%) var(--sp-note-scene);
+  }
+}
+@media (max-width: 768px) and (orientation: portrait) {
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    ) {
+    opacity: 1;
+    filter: none;
+    --sp-note-scene: brightness(0.85) saturate(0.9);
+  }
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > :not(.seat__avatar-wrap),
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    opacity: 0.78;
+  }
+  /* The filter, on every leaf that has none of its own. The closed hand has
+     one (its shadow, and the acting and winner glows): it reads the token. */
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > :not(.seat__avatar-wrap):not(.seat__cards),
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):not(:has(.seat__avatar--bust)):has(
+      > .seat__avatar-wrap > .seat__note-marker
+    )
+    > .seat__avatar-wrap
+    > :not(.seat__note-marker) {
+    filter: var(--sp-note-scene);
+  }
+  /* Dimmed and away or sitting out: the spotlight's opacity replaces the
+     away one (both are set on the seat, and the spotlight's rule wins), and
+     the grey portrait keeps its grey under the scene filter. */
+  .table-page
+    .seat-wrapper--dim
+    .seat:not(.seat--empty):not(.seat--folded):is(.seat--away, .seat--sitting_out):not(
+      :has(.seat__avatar--bust)
+    ):has(> .seat__avatar-wrap > .seat__note-marker)
+    > .seat__avatar-wrap
+    > .seat__avatar {
+    filter: grayscale(60%) var(--sp-note-scene);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DESKTOP OPPONENT CARD-BACK VISIBILITY, IN-HAND CLARITY & BOUNTY LAYERING
+   (2026-12-11; outboard PokerBros contract restored 2026-12-13)
+   ═══════════════════════════════════════════════════════════════════════════
+   1. Revealed showdown cards (z-index: 14) must ALWAYS paint above the seat's
+      bounty pill (which defaulted to z-index: 31 and covered revealed hands
+      like +11.04 over 7-9 at showdown).
+   2. On desktop (>= 769px wide and short fine-pointer laptops), resting
+      opponent face-down card backs strictly preserve the canonical PokerBros
+      outboard placement (left on `.seat--cards-left`, right on
+      `.seat--cards-right`, never touching the table) and compact rosette
+      proportion (`max(17px, var(--seat-avatar-size) * 0.346)`), with crisp
+      contrast rim, corner-drop clearance above the plate, and active z-index.
+   3. Live in-hand opponent plates carry a clearer gold border so active hands
+      read unmistakably against folded seats at a glance. */
+.table-page .seat:has(> .seat__cards--revealed) > .seat__bounty {
+  z-index: 12;
+}
+
+@media (min-width: 769px) and (min-height: 501px) {
+  .table-page .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-outer-angle: calc(
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
+    );
+    --vh-corner-drop: calc(
+      var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+        (1 - cos(var(--vh-outer-angle)))
+    );
+    top: calc(
+      var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+    );
+    z-index: 6;
+    filter: var(--sp-note-scene, none);
+  }
+
+  /* Lift active in-hand opponent card backs above neighboring plate borders (z 3–6)
+     while staying strictly below revealed showdown cards (14), actions (30) and bounties (31). */
+  .table-page .seat--in-hand:not(.seat--folded) .seat__cards--opponent:not(.seat__cards--revealed) {
+    z-index: 11;
+  }
+
+  /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep
+     their outboard closed fan splay tight so it never clips a neighbor. */
+  .table-page:where([data-seats='9'], [data-seats='10'])
+    .seat-wrapper--cap
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-rot-scale: 0.7;
+  }
+
+  /* Clearer active-in-hand cue on desktop nameplates so live hands stand out
+     from folded players even in peripheral vision. */
+  .table-page .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
+    border-color: rgba(255, 215, 0, 0.52);
+    box-shadow:
+      0 0 0 1px rgba(255, 215, 0, 0.16),
+      0 0 10px rgba(255, 215, 0, 0.18);
+  }
+}
+
+/* Short fine-pointer desktop viewports (1366x768 @ 150%, 1280x720 @ 125–150%,
+   where innerHeight drops to 360–500px): apply the exact same compact outboard
+   PokerBros card-back treatment while keeping landscape touch phones untouched. */
+@media (min-width: 769px) and (min-height: 360px) and (max-height: 500px) and (pointer: fine) {
+  .table-page .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-outer-angle: calc(
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
+    );
+    --vh-corner-drop: calc(
+      var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+        (1 - cos(var(--vh-outer-angle)))
+    );
+    top: calc(
+      var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+    );
+    z-index: 6;
+    filter: var(--sp-note-scene, none);
+  }
+
+  .table-page .seat--in-hand:not(.seat--folded) .seat__cards--opponent:not(.seat__cards--revealed) {
+    z-index: 11;
+  }
+
+  .table-page:where([data-seats='9'], [data-seats='10'])
+    .seat-wrapper--cap
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-rot-scale: 0.7;
+  }
+
+  .table-page .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
+    border-color: rgba(255, 215, 0, 0.52);
+    box-shadow:
+      0 0 0 1px rgba(255, 215, 0, 0.16),
+      0 0 10px rgba(255, 215, 0, 0.18);
+  }
+}
+
+/* Narrow desktop split-screen (481..768px wide on a >= 1024px desktop monitor
+   with mouse/trackpad) renders inside `.table-page--desktop-stage` at canonical
+   desktop dimensions. Restore desktop seat proportions, hero cards, bust scale,
+   top-seat action badges, side-by-side wager assembly, and compact outboard
+   opponent card-back visibility strictly under `.table-page--desktop-stage` so
+   phones, iPads, and non-stage tablets remain 100% untouched. */
+@media (max-width: 768px) {
+  /* Higher-specificity desktop-stage neutralization defeats 481..640px portrait
+     phone rules (up to specificity 0,5,0) without affecting phones or iPads. */
+  .table-page.table-page--desktop-stage .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='6'][data-hero='false'] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper {
+    --sp-bust-scale: 1.45;
+  }
+
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
+    .seat-wrapper--top {
+    --sp-bust-scale: 1.05;
+  }
+
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
+    --seat-avatar-full: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
+    --seat-avatar-base: var(--seat-avatar-full);
+    --seat-plate-min-width: clamp(82px, calc(var(--table-w, 480px) * 0.24), 128px);
+  }
+
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
+    .seat-wrapper--top
+    .seat {
+    --seat-avatar-base: min(var(--seat-avatar-full), 76px);
+  }
+
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__info,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+    min-height: 54px;
+    padding: 4px 7px;
+  }
+
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
+    font-size: min(1.52rem, calc(1.14rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
+  }
+
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
+    font-size: min(1.72rem, calc(1.28rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
+    font-weight: 800;
+  }
+
+  .table-page.table-page--desktop-stage .seat.seat--hero,
+  .table-page.table-page--desktop-stage.table-page--tournament[data-seats='9']
+    .seat-wrapper--hero
+    .seat:not(.seat--empty) {
+    --seat-avatar-hero-ratio: 1.3333;
+  }
+
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
+    --sp-hero-card-w: var(--sp-cardrev-w, 44px);
+  }
+
+  .table-page.table-page--desktop-stage .seat > .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--top .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--cap .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='6'] .seat-wrapper--cap .seat > .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper--cap .seat > .seat__action {
+    top: -26px;
+    bottom: auto;
+    left: 50%;
+  }
+
+  .table-page.table-page--desktop-stage .seat-wrapper--cap {
+    --sp-six-cap-overlap: 3px;
+  }
+
+  .table-page.table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck),
+  .table-page.table-page--desktop-stage .seat__wager-group--allin {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(
+      calc(-50% + var(--bet-offset-x, 0px)),
+      calc(-50% + var(--bet-offset-y, 0px))
+    );
+    translate: calc(var(--sp-opponent-x, 0px) * -1) calc(var(--sp-opponent-y, 0px) * -1);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    z-index: 5;
+  }
+
+  .table-page.table-page--desktop-stage
+    .seat-wrapper--hero:not(.seat-wrapper--hero-custom-slot)
+    .seat--hero
+    .seat__wager-group:has(.seat__allin-puck) {
+    transform: translate(
+      calc(-50% + var(--bet-offset-x, 0px)),
+      calc(-50% + var(--bet-offset-y, 0px) - 30px)
+    );
+  }
+
+  .table-page.table-page--desktop-stage
+    .seat__wager-group:has(.seat__allin-puck)
+    > .seat__bet-chips {
+    position: static;
+    transform: none;
+    translate: none;
+  }
+
+  .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-outer-angle: calc(
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
+    );
+    --vh-corner-drop: calc(
+      var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+        (1 - cos(var(--vh-outer-angle)))
+    );
+    top: calc(
+      var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+    );
+    z-index: 6;
+    filter: var(--sp-note-scene, none);
+  }
+
+  .table-page--desktop-stage
+    .seat--in-hand:not(.seat--folded)
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    z-index: 11;
+  }
+
+  .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
+    .seat-wrapper--cap
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-rot-scale: 0.7;
+  }
+
+  .table-page--desktop-stage .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
+    border-color: rgba(255, 215, 0, 0.52);
+    box-shadow:
+      0 0 0 1px rgba(255, 215, 0, 0.16),
+      0 0 10px rgba(255, 215, 0, 0.18);
+  }
+}
+
+/* Compact multi-table tiles (2x2 / 3x2) and compact desktop stages shrink
+   avatars below 50px; lower the villain card floor from 17px to 13px
+   (`VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX` in villainFanSpec.ts) so small
+   tiled seats stay strictly proportional and never crowd neighboring seats. */
+.multi-table-grid__cell .table-page .seat__cards--opponent:not(.seat__cards--revealed),
+.table-page.table-page--desktop-stage[data-desktop-stage-compact='1']
+  .seat__cards--opponent:not(.seat__cards--revealed) {
+  --vh-card-h: max(13px, calc(var(--seat-avatar-size, 84px) * 0.346));
+  --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+  --vh-step-f: var(--vh-step-f-base, 0.3);
+  --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+  --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+  --vh-outer-angle: calc((var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1));
+  --vh-corner-drop: calc(
+    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+      (1 - cos(var(--vh-outer-angle)))
+  );
+  top: calc(
+    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+  );
+}
+
+/* Desktop mouse-only opponent quick-inspect tooltip (2026-12-11): shows full
+   untruncated name, exact chips + BB, bounty, and right-click note hint on
+   pointer hover without opening a blocking modal or affecting touch layouts. */
+.seat__hover-inspect {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .seat__hover-inspect {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 136px;
+    max-width: 220px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(143, 212, 255, 0.36);
+    background: rgba(8, 15, 26, 0.96);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+    pointer-events: none;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+
+/* 2-in-1 touchscreen Windows laptops (Surface/XPS/Yoga): mirror tooltip
+   container when primary pointer reports coarse touch but a fine mouse/trackpad
+   is attached. */
+@media (any-hover: hover) and (any-pointer: fine) {
+  .seat__hover-inspect {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 136px;
+    max-width: 220px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(143, 212, 255, 0.36);
+    background: rgba(8, 15, 26, 0.96);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+    pointer-events: none;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+
+.seat__hover-inspect-name {
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4f7fb;
+}
+
+.seat__hover-inspect-stack {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4dc660;
+  font-variant-numeric: tabular-nums;
+}
+
+.seat__hover-inspect-bounty {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #74dfff;
+}
+
+.seat__hover-inspect-note {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9aa5b3;
+}
+
+/* PR 4C: WCAG 2.1 AA keyboard focus parity for opponent seat quick-inspect
+   and instant high-contrast focus rings across seat controls (zero :hover). */
+.seat__avatar[role='button']:focus-visible,
+.seat__info:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+  transition-property: none;
+}
+
+.seat:focus-within .seat__hover-inspect {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 136px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(143, 212, 255, 0.36);
+  background: rgba(8, 15, 26, 0.96);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+  white-space: nowrap;
+  text-align: center;
+}
+
+/* PR 4C + Hardening: Desktop Preferred Seat Auto-Rotation.
+   `seatCardSide(x, y)` stamps `.seat--cards-right` on RIGHT-side seats (x >= 50)
+   and `.seat--cards-left` on LEFT-side seats (x < 50). Default `.seat__cards--hero`
+   uses `left: calc(100% + 8px)` (to the right of the avatar), which is already
+   INBOARD for left-side chairs and OUTBOARD for right-side chairs — so right-side
+   chairs MUST flip to `left: auto; right: calc(100% + 8px)` to stay inboard.
+   Also center cards vertically beside the custom-slot pod and disable the bottom-
+   center PLO6 leftward fan shift so Hero never clips off the left rail. */
+@media (min-width: 769px) {
+  .seat-wrapper--hero-custom-slot {
+    --hero-lift: 0px;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero.seat--cards-right > .seat__cards--hero {
+    left: auto;
+    right: calc(100% + 8px);
+  }
+}
+
+@media (max-width: 768px) {
+  .table-page--desktop-stage .seat-wrapper--hero-custom-slot {
+    --hero-lift: 0px;
+  }
+
+  .table-page--desktop-stage
+    .seat-wrapper--hero-custom-slot
+    .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .table-page--desktop-stage .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .table-page--desktop-stage
+    .seat-wrapper--hero-custom-slot
+    .seat--hero.seat--cards-right
+    > .seat__cards--hero {
+    left: auto;
+    right: calc(100% + 8px);
+  }
+}
+
+/* Reduced-motion hardening: `.seat__info` carries `data-motion="keep"` so its
+   turn-countdown `ActionTimerRing` remains animated (a duration-carrying clock).
+   Explicitly suppress the 5 decorative child animations inside `.seat__info`
+   (including the 1Hz `.seat__tb-active` flash) under `prefers-reduced-motion: reduce`. */
+@media (prefers-reduced-motion: reduce) {
+  .seat__info[data-motion='keep'] .seat__tb-active,
+  .seat__info[data-motion='keep'] .seat__stack--critical,
+  .seat--winner .seat__info[data-motion='keep'] .seat__stack,
+  .seat--winner .seat__info[data-motion='keep']::after,
+  .seat__info[data-motion='keep'] .seat__stack--up,
+  .seat__info[data-motion='keep'] .seat__stack--down {
+    animation: none !important;
+  }
+
+  .seat__info[data-motion='keep'] .seat__stack {
+    transition-duration: 1ms !important;
+  }
+
+  .seat__info[data-motion='keep'] .seat__stack-delta {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Unfolded foldable landscape (e.g. 717x512): keep seat plates compact rather
+   than falling back to full 54px desktop padding in the 641..768px dead zone. */
+@media (orientation: landscape) and (min-width: 641px) and (max-width: 768px) and (max-height: 560px) {
+  .seat__info {
+    min-width: 0;
+    min-height: 42px;
+    padding: 3px 5px;
+  }
+}
+
+/* Browser Minimum Font Size & fast-click hygiene on desktop seat plates/badges:
+   never overflow plate boundaries or highlight/drag chrome on rapid clicks. */
+.seat,
+.seat__info,
+.seat__cards {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.seat__name,
+.seat__stack {
+  min-width: 0;
+}
+
+/* Tournament names and stacks use the hero's complete plate (Dan 2026-12-15).
+   Derive its width from the full-size reference slot, not the smaller dense-ring
+   opponent avatar. Artwork, private cards and their own sizing tokens stay
+   unchanged. seatPodPx mirrors the shared pod width and the normal plate height. */
+.table-page--tournament .table-scaler {
+  --sp-tournament-reference-avatar: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
+  --sp-tournament-reference-hero-ratio: 1.3333;
+  --sp-tournament-reference-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+  --sp-tournament-seat-width: max(
+    var(--sp-tournament-reference-min-width),
+    calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 8 / 7)
+  );
+  --sp-tournament-plate-width: min(
+    var(--sp-tournament-seat-width),
+    max(
+      100px,
+      calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 0.95)
+    )
+  );
+}
+
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page--tournament:not(.table-page--desktop-stage)[data-seats='6'] .table-scaler {
+    --sp-tournament-reference-hero-ratio: 1;
+  }
+}
+
+/* The wide desktop table already uses a height-based hero reference. */
+.table-page--tournament.table-page--desktop-landscape .table-scaler {
+  --sp-tournament-reference-avatar: clamp(
+    52px,
+    min(calc(var(--table-w, 1040px) * 0.084), calc(var(--table-h, 650px) * 0.132)),
+    86px
+  );
+  --sp-tournament-reference-min-width: clamp(72px, calc(var(--table-h, 650px) * 0.155), 104px);
+}
+
+.table-page.table-page--tournament .seat-wrapper .seat:not(.seat--empty) {
+  width: var(--sp-tournament-seat-width) !important;
+}
+
+.table-page.table-page--tournament .seat-wrapper .seat:not(.seat--empty) > .seat__info {
+  width: var(--sp-tournament-plate-width);
+}
+
+/* Fitting a long player name or stack changes its ink size, never its reserved line. */
+.table-page--tournament .seat__name {
+  min-block-size: 1lh;
+  display: grid;
+  align-items: center;
+}
+
+.table-page--tournament .seat__stack {
+  min-block-size: 1lh;
+  display: grid;
+  align-items: center;
+}
+
+/* A fold remains visible in the existing avatar, cards and action treatment.
+   The identifying readout stays legible; confirmed fold-identity hiding still
+   owns visibility and inertness on this same plate. */
+.table-page.table-page--tournament .seat-wrapper .seat.seat--folded > .seat__info {
+  opacity: 1;
+  filter: none;
+}
+
+/* Portrait non-bust seats carrying a player note marker move fold dimming onto
+   leaves at specificity (0,7,0); keep the tournament plate legible above it. */
+.table-page.table-page--tournament
+  .seat-wrapper
+  .seat.seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+  > .seat__info {
+  opacity: 1;
+  filter: none;
+}
+
+/* Short desktop rings (2 to 5 seats): a side chair stands level with the
+   board, and on a 1280x800 stage its own plate already reaches the felt
+   edge, so a caption centred on the chair (or even ending at the chair's
+   inner edge) spread over the first and last board cards (2026-12-17).
+   The caption grows outboard from the chair's centre instead, into the
+   empty dark beside the rail. Full rings keep their rule below; their side
+   chairs sit above and below the board. Pinned by
+   tests/every-desktop-ring-holds-its-stations.law.test.ts and the 4 and 5
+   seat Cobalt desktop cases. */
+.table-page--desktop-ui:not(.table-page--desktop-landscape):is(
+    [data-seats='2'],
+    [data-seats='3'],
+    [data-seats='4'],
+    [data-seats='5']
+  ) {
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero) .seat--cards-left > .seat__action {
+    left: calc(50% - var(--sp-tag-w, 0px) / 2);
+  }
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero)
+    .seat--cards-right
+    > .seat__action {
+    left: calc(50% + var(--sp-tag-w, 0px) / 2);
+  }
+}
+
+/* On the upright desktop ring, long action amounts grow outboard from
+   the rail. Leave the same space for the board as the player plate. */
+.table-page--desktop-ui:not(.table-page--desktop-landscape):is(
+    [data-seats='7'],
+    [data-seats='8'],
+    [data-seats='9'],
+    [data-seats='10']
+  ) {
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero) .seat--cards-left > .seat__action {
+    left: min(50%, calc(100% - var(--sp-tag-w, 0px) / 2));
+  }
+  .seat-wrapper:not(.seat-wrapper--cap):not(.seat-wrapper--hero)
+    .seat--cards-right
+    > .seat__action {
+    left: max(50%, calc(var(--sp-tag-w, 0px) / 2));
+  }
+  /* Let the base of the bust tuck behind its own plate so the crown
+     clears the tab strip, including on a scaled short desktop stage. */
+  .seat-wrapper--cap .seat:not(.seat--hero) > .seat__avatar-wrap--bust {
+    top: 18px;
+  }
+  .seat-wrapper--cap .seat:not(.seat--hero) > .seat__action {
+    top: var(--sp-tag-h, 20px);
+    bottom: auto;
+  }
+}
+
+/* Anchor the tower on the player's side. A longer amount must grow
+   toward the pot, including when the chip tower has already landed. */
+@media (min-width: 769px), (orientation: landscape) {
+  .seat--cards-right:not(.seat--hero) .chip-physics.cp--compact {
+    flex-direction: row-reverse;
+  }
+}
+
+/* Two adjacent cap wagers share the narrow strip above the pot. Preserve
+   the user's text size and spend less of that strip on horizontal padding. */
+.table-page.table-page--desktop-ui:not(.table-page--desktop-landscape)
+  .seat-wrapper--cap
+  .cp--compact
+  .cp-amount {
+  padding-inline: 3px;
 }

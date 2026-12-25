@@ -464,6 +464,20 @@ export const createEmptySeats = (count: number): (SeatPlayer | null)[] => {
   return Array(count).fill(null);
 };
 
+/**
+ * Size a per-seat array to the ring WITHOUT touching what is in it
+ * (2026-12-22). A table's row says how many chairs there are and nothing about
+ * who is in them, so learning the size may add empty chairs or trim empty ones
+ * and may never empty an occupied one.
+ */
+export const fitSeats = <T>(seats: readonly T[], count: number, empty: T): T[] => {
+  let needed = count;
+  seats.forEach((seat, i) => {
+    if (seat !== empty && i >= needed) needed = i + 1;
+  });
+  return Array.from({ length: needed }, (_, i) => (i < seats.length ? seats[i] : empty));
+};
+
 // ═══════════════════════════════════════════════════════════════════════════════
 //  SEAT ROTATION + PIXEL PROJECTION
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -505,14 +519,23 @@ export interface RotatedSeat {
  * fractional or Infinite seat number also indexes nothing. All of it only
  * touches inputs that could not render at all, so no working case moves.
  */
-export function rotateSeatsForHero(ring: SeatPos[], heroSeat: number): RotatedSeat[] {
+export function rotateSeatsForHero(
+  ring: SeatPos[],
+  heroSeat: number,
+  preferredVisualIndex = 0
+): RotatedSeat[] {
   const maxP = ring.length;
   if (maxP === 0) return [];
-  const raw = Number.isFinite(heroSeat) && heroSeat > 0 ? Math.floor(heroSeat) - 1 : 0;
+  const hasHero = Number.isFinite(heroSeat) && heroSeat > 0;
+  const raw = hasHero ? Math.floor(heroSeat) - 1 : 0;
   const heroIdx = raw % maxP;
+  const targetSlot =
+    hasHero && Number.isFinite(preferredVisualIndex) && preferredVisualIndex > 0
+      ? ((Math.floor(preferredVisualIndex) % maxP) + maxP) % maxP
+      : 0;
   return ring.map((_, physIdx) => {
-    // Visual slot: rotate so hero's physical index maps to slot 0.
-    const visualIdx = (physIdx - heroIdx + maxP) % maxP;
+    // Visual slot: rotate so hero's physical index maps to slot 0 (or desktop preferred seat).
+    const visualIdx = (physIdx - heroIdx + targetSlot + maxP) % maxP;
     return { pos: ring[visualIdx], visualIndex: visualIdx };
   });
 }

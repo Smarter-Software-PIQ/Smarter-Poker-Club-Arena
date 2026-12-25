@@ -2,6 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+// 2026-12-13 tools20: the pickup bar from the engine and the style holder's receipts in status
+import {
+  DEFAULT_MIN_PICKUP_WORKERS as PICKUP_FLOOR,
+  buildStyleConfigReceiptsSql,
+  engineDecisionWorkerCount,
+  resolvePickupMinWorkers,
+  summarizeStyleConfigReceipts,
+} from '../../scripts/ops/horse-option-switch-lib.mjs';
 import {
   LEGAL_STATES,
   assertSafeOptionName,
@@ -10,13 +18,22 @@ import {
   buildPickupTelemetrySql,
   buildRegistryRefusalSql,
   buildSwitchNote,
+  buildRecordAuthoritySql,
+  liveGamesOf,
+  parseAuthorityDocEvidenceGames,
   buildSwitchSetSql,
   checkAuditSpacing,
   checkHardForbiddenOption,
   checkMaintenanceAndCutoverHold,
   checkNestedChildDependency,
+  checkPairedOptionOrder,
+  PAIRED_OPTION_PARENTS,
   checkServingRegistry,
   checkShadowConcurrency,
+  MAX_CONCURRENT_SHADOW_ROWS,
+  buildPerOptionStageCountersSql,
+  perOptionStageCountersServing,
+  styleOptionsOfRegistries,
   checkUtcWindowAndBlackout,
   evaluateInboxFreezeState,
   evaluatePickup,
@@ -30,6 +47,11 @@ import {
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
   sqlLiteral,
+  summarizeConfigHold,
+  CONFIG_HOLD_AGE_BUCKETS,
+  CONFIG_HOLD_EXPIRED_FEATURE,
+  CONFIG_HOLD_FEATURE,
+  CONFIG_HOLD_MAX_MINUTES,
 } from '../../scripts/ops/horse-option-switch-lib.mjs';
 import { readWhitelistStates, runCli } from '../../scripts/ops/horse-option-switch.mjs';
 
@@ -399,6 +421,84 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       });
       expect(otherPlainShadow.ok).toBe(false);
       expect(otherPlainShadow.code).toBe('SHADOW_CONCURRENCY_VIOLATION');
+    });
+
+    it('admits up to MAX_CONCURRENT_SHADOW_ROWS non-style rows once the serving release counts per option (2026-11-27)', () => {
+      // the switch lib mirrors the engine's constant (server/src/engine/HorseOptionShadowStage.ts)
+      const stageSource = readFileSync(
+        resolve('server/src/engine/HorseOptionShadowStage.ts'),
+        'utf8'
+      );
+      const engineMax = /export const OPTION_SHADOW_STAGE_MAX_ROWS = (\d+);/.exec(stageSource);
+      expect(engineMax).not.toBeNull();
+      expect(MAX_CONCURRENT_SHADOW_ROWS).toBe(Number(engineMax![1]));
+      const rows = [
+        { option: 'omahaFlopPressureCapIsPriced', state: 'shadow' },
+        { option: 'omahaRiverBluffIsPricedOnRangeAdvantage', state: 'shadow' },
+      ];
+      const ok = checkShadowConcurrency({
+        option: 'omahaReraisedPotFoldReraiseIsPriced',
+        targetState: 'shadow',
+        currentRows: rows,
+        perOptionStageCounters: true,
+      });
+      expect(ok.ok).toBe(true);
+      // without the proof the old rule holds
+      expect(
+        checkShadowConcurrency({
+          option: 'omahaReraisedPotFoldReraiseIsPriced',
+          targetState: 'shadow',
+          currentRows: rows.slice(0, 1),
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // a fourth row is refused
+      expect(
+        checkShadowConcurrency({
+          option: 'holdemRiverBluffIsPricedOnPeople',
+          targetState: 'shadow',
+          currentRows: [
+            ...rows,
+            { option: 'omahaReraisedPotFoldReraiseIsPriced', state: 'shadow' },
+          ],
+          perOptionStageCounters: true,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // a style option, or a style row already in shadow, keeps one row
+      const style = new Set(['styleTightPlayerExploit']);
+      expect(
+        checkShadowConcurrency({
+          option: 'styleTightPlayerExploit',
+          targetState: 'shadow',
+          currentRows: rows.slice(0, 1),
+          perOptionStageCounters: true,
+          styleOptions: style,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      expect(
+        checkShadowConcurrency({
+          option: 'omahaReraisedPotFoldReraiseIsPriced',
+          targetState: 'shadow',
+          currentRows: [{ option: 'styleTightPlayerExploit', state: 'shadow' }],
+          perOptionStageCounters: true,
+          styleOptions: style,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // the proof: every fresh serving release seen timing per-option re-decisions
+      const serving = [{ release_sha: 'a' }, { release_sha: 'b' }];
+      expect(
+        perOptionStageCountersServing(serving, [
+          { release_sha: 'a', n: 3 },
+          { release_sha: 'b', n: 1 },
+        ])
+      ).toBe(true);
+      expect(perOptionStageCountersServing(serving, [{ release_sha: 'a', n: 3 }])).toBe(false);
+      expect(perOptionStageCountersServing([], [])).toBe(false);
+      expect(buildPerOptionStageCountersSql()).toContain(
+        'option\\_shadow\\_stage\\_redecide\\_opt\\_%'
+      );
+      expect(
+        styleOptionsOfRegistries([{ registry: { a: ['off', 'canary'], b: ['off', 'shadow'] } }])
+      ).toEqual(new Set(['a']));
     });
 
     it('refuses moving a live ON non-default-on row to plain shadow (must use on_shadow)', () => {
@@ -858,6 +958,7 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
         option: 'styleTightPlayerExploit',
         expectedState: 'on_shadow',
         baseline: 0,
+        minWorkers: 8, // the engine reported 8 workers; 7 picked it up
         telemetryRows: [
           { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 7 },
         ],
@@ -988,6 +1089,16 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       return {
         deps: {
           queryDb,
+          // check 13 runs the snapshot readers on a real tree; here they are stated as run and green
+          runSnapshotReaders: vi.fn(async () => ({
+            ran: true,
+            commit: 'f'.repeat(40),
+            files: ['server/src/x.law.test.ts'],
+            total: 1,
+            passed: 1,
+            failed: [],
+            durationMs: 1,
+          })),
           fetchHealth: vi.fn(async () => healthyEngine()),
           readFile: vi.fn(() => JSON.stringify({ version: 1, windows: [] })),
           readFileBuffer: vi.fn(() => Buffer.from(METAUTHORITY_DOC)),
@@ -1085,6 +1196,141 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       );
       expect(pickupRes.exitCode).toBe(0);
       expect(pickupRes.data.delta).toBe(8);
+    });
+
+    // HOLD THE LAST GOOD READ (2026-12-13): the tools say in words what the workers are playing during an outage.
+    const HOLD_ROWS = (lastAt: string, extra: Array<Record<string, unknown>> = []) => [
+      { feature: 'option_switch_config_unreadable_seen', fires: 16, last_at: lastAt },
+      { feature: CONFIG_HOLD_FEATURE, fires: 16, last_at: lastAt },
+      { feature: 'option_switch_config_held_last_good_le5min_seen', fires: 16, last_at: lastAt },
+      ...extra,
+    ];
+
+    it('the tool reads the engine receipts by their real names and the real bound', () => {
+      const engine = readFileSync(resolve('server/src/engine/HorseStyleSwitch.ts'), 'utf8');
+      expect(engine).toContain(
+        `export const SWITCH_HOLD_LAST_GOOD_MS = ${CONFIG_HOLD_MAX_MINUTES} * 60_000;`
+      );
+      expect(engine).toContain('_config_held_last_good_seen`');
+      expect(engine).toContain('_config_hold_expired_seen`');
+      expect(CONFIG_HOLD_FEATURE).toBe('option_switch_config_held_last_good_seen');
+      expect(CONFIG_HOLD_EXPIRED_FEATURE).toBe('option_switch_config_hold_expired_seen');
+      for (const [bucket] of CONFIG_HOLD_AGE_BUCKETS) expect(engine).toContain(`'${bucket}'`);
+    });
+
+    it('summarizeConfigHold tells none, holding now, held earlier, expired, and never guesses an unreadable time', () => {
+      const now = SAFE_NOW;
+      expect(summarizeConfigHold([], now).state).toBe('none');
+      // an unreadable alarm alone (the old behaviour, or a worker with nothing to hold) is not a hold
+      expect(
+        summarizeConfigHold(
+          [
+            {
+              feature: 'option_switch_config_unreadable_seen',
+              fires: 16,
+              last_at: now.toISOString(),
+            },
+          ],
+          now
+        ).state
+      ).toBe('none');
+      const holding = summarizeConfigHold(HOLD_ROWS('2026-11-21T15:18:30Z'), now);
+      expect(holding).toMatchObject({ state: 'holding', heldChecks: 16, oldestHeldReadMinutes: 5 });
+      expect(holding.line).toMatch(/^HOLDING LAST GOOD NOW/);
+      expect(holding.line).toContain('last reported 2026-11-21T15:18:30Z');
+      const earlier = summarizeConfigHold(
+        HOLD_ROWS('2026-11-21T10:33:34Z', [
+          {
+            feature: 'option_switch_config_held_last_good_le15min_seen',
+            fires: 4,
+            last_at: '2026-11-21T10:33:34Z',
+          },
+        ]),
+        now
+      );
+      expect(earlier).toMatchObject({ state: 'held_earlier', oldestHeldReadMinutes: 15 });
+      expect(earlier.line).toContain('no option changed during it');
+      const expired = summarizeConfigHold(
+        HOLD_ROWS('2026-11-21T15:00:00Z', [
+          { feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T15:19:00Z' },
+        ]),
+        now
+      );
+      expect(expired).toMatchObject({ state: 'expired', expiredChecks: 8 });
+      expect(expired.line).toMatch(/^HOLD EXPIRED, DEFAULTS IN FORCE NOW/);
+      expect(
+        summarizeConfigHold(
+          [{ feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T09:00:00Z' }],
+          now
+        ).state
+      ).toBe('expired_earlier');
+      const unknown = summarizeConfigHold([{ feature: CONFIG_HOLD_FEATURE, fires: 3 }], now);
+      expect(unknown.state).toBe('unknown');
+      expect(unknown.line).toMatch(/^UNKNOWN/);
+    });
+
+    it('status reports a hold truthfully, in the text and in --json', async () => {
+      const quiet = createMockDeps();
+      await runCli(['status'], quiet.deps);
+      expect(quiet.stdoutLines.join('\n')).toContain(
+        'configuration hold: none (no worker reported holding a last good configuration)'
+      );
+      const during = createMockDeps({ telemetryRows: HOLD_ROWS('2026-11-21T15:19:30Z') });
+      const res = await runCli(['status'], during.deps);
+      expect(res.exitCode).toBe(0);
+      const text = during.stdoutLines.join('\n');
+      expect(text).toContain('configuration hold: HOLDING LAST GOOD NOW');
+      expect(text).toContain('option_switch_config_held_last_good_seen=16');
+      const json = createMockDeps({ telemetryRows: HOLD_ROWS('2026-11-21T15:19:30Z') });
+      const jsonRes = await runCli(['status', '--json'], json.deps);
+      expect(jsonRes.data.configHold).toMatchObject({ state: 'holding', heldChecks: 16 });
+    });
+
+    it('verify-pickup during a hold fails and says the workers kept the configuration from before the write', async () => {
+      const rows = [
+        {
+          feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen',
+          fires: 4,
+          last_at: '2026-11-21T15:00:00Z',
+        },
+        ...HOLD_ROWS('2026-11-21T15:21:00Z'),
+      ];
+      const m = createMockDeps({ telemetryRows: rows });
+      const res = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '4'],
+        m.deps
+      );
+      expect(res.exitCode).not.toBe(0);
+      const text = m.stdoutLines.join('\n');
+      expect(text).toContain('configuration hold since the baseline: HELD LAST GOOD');
+      expect(text).toContain('FAIL [PICKUP_CONFIG_HELD_LAST_GOOD]');
+      expect(text).toContain('VERDICT: FAIL');
+      const verdict = evaluatePickup({
+        option: 'styleTightPlayerExploit',
+        expectedState: 'on_shadow',
+        baseline: 4,
+        telemetryRows: [
+          ...rows,
+          { feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T15:21:00Z' },
+        ],
+      });
+      expect(verdict.configHold).toBe('expired');
+      expect(verdict.failures.map((f: { code: string }) => f.code)).toContain(
+        'PICKUP_CONFIG_HOLD_EXPIRED'
+      );
+      // a hold that was already in the alarm baseline (it ended before this write) is not this write's hold
+      const before = evaluatePickup({
+        option: 'styleTightPlayerExploit',
+        expectedState: 'on_shadow',
+        baseline: 0,
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 8 },
+          ...HOLD_ROWS('2026-11-21T10:33:34Z'),
+        ],
+        alarmBaseline: extractAlarmBaseline(HOLD_ROWS('2026-11-21T10:33:34Z')),
+      });
+      expect(before.ok).toBe(true);
+      expect(before.configHold).toBe('none');
     });
 
     it('parseCliArgs handles --workdir and rejects unknown flags and invalid integer flags', () => {
@@ -1290,5 +1536,327 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
         'SHADOW_WOULD_DISABLE_LIVE_ON_ROW'
       );
     });
+
+    it('verify-pickup takes its worker bar from the engine (4 decision workers since 2026-12-13), not a fixed 8', async () => {
+      const fourWorkers = healthyEngine({
+        liveHorseDecision: { phase: 'ready', workerCount: 4, workers: [{}, {}, {}, {}] },
+      });
+      const m = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
+        ],
+      });
+      m.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
+        m.deps
+      );
+      expect(res.exitCode).toBe(0);
+      expect(res.data.delta).toBe(4);
+      expect(res.data.minWorkers).toBe(4);
+      expect(res.data.minWorkersSource).toContain('engine /health');
+      // three of the four workers picked it up: FAIL
+      const m3 = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 5 },
+        ],
+      });
+      m3.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res3 = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
+        m3.deps
+      );
+      expect(res3.exitCode).toBe(2);
+      // an explicit --min-workers still wins, and the engine is not asked
+      const m8 = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
+        ],
+      });
+      m8.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res8 = await runCli(
+        [
+          'verify-pickup',
+          'styleTightPlayerExploit',
+          'on_shadow',
+          '--baseline',
+          '2',
+          '--min-workers',
+          '8',
+        ],
+        m8.deps
+      );
+      expect(res8.exitCode).toBe(2);
+      expect(m8.deps.fetchHealth).not.toHaveBeenCalled();
+    });
+
+    it('status prints the style holder receipts: its alarms and its hold (2026-12-13)', async () => {
+      const NOW = '2026-12-13T10:33:00Z';
+      const styleRows = [
+        {
+          feature: 'style_switch_config_unreadable_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_le5min_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'option_switch_config_unreadable_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+      ];
+      const m = createMockDeps();
+      const inner = m.deps.queryDb;
+      m.deps.queryDb = vi.fn((sql: string) =>
+        sql.includes('style\\_switch\\_config') ? styleRows : inner(sql)
+      );
+      const text = await runCli(['status', '--now', NOW], m.deps);
+      expect(text.exitCode).toBe(0);
+      const out = m.stdoutLines.join('\n');
+      expect(out).toContain(
+        'style holder configuration: alarms style_switch_config_unreadable_seen=8; hold: HOLDING LAST GOOD NOW (8 worker check(s), oldest held read <= 5 min'
+      );
+      const json = await runCli(['status', '--json', '--now', NOW], m.deps);
+      expect(json.data.styleConfig.hold).toBe('holding');
+      expect(json.data.styleConfig.alarms).toEqual([
+        {
+          feature: 'style_switch_config_unreadable_seen',
+          fires: 8,
+          lastAt: '2026-12-13T10:32:30Z',
+        },
+      ]);
+      expect(buildStyleConfigReceiptsSql().startsWith('SELECT ')).toBe(true);
+    });
+
+    it('the style holder summary: none, held earlier, expired, and unknown (never reported as none)', () => {
+      const NOW = '2026-12-13T12:00:00Z';
+      expect(summarizeStyleConfigReceipts([], NOW)).toMatchObject({ hold: 'none', alarms: [] });
+      expect(summarizeStyleConfigReceipts([], NOW).line).toBe('alarms none (0); hold: none');
+      const earlier = [
+        {
+          feature: 'style_switch_config_held_last_good_seen',
+          fires: 4,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_le15min_seen',
+          fires: 1,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+      ];
+      expect(summarizeStyleConfigReceipts(earlier, NOW)).toMatchObject({
+        hold: 'held_earlier',
+        oldestHeldReadMinutes: 15,
+      });
+      const expiredNow = [
+        ...earlier,
+        {
+          feature: 'style_switch_config_hold_expired_seen',
+          fires: 2,
+          last_at: '2026-12-13T11:58:00Z',
+        },
+      ];
+      const ex = summarizeStyleConfigReceipts(expiredNow, NOW);
+      expect(ex.hold).toBe('expired');
+      expect(ex.line).toContain('HOLD EXPIRED, STYLE OPTIONS OFF NOW');
+      expect(
+        summarizeStyleConfigReceipts(
+          [{ feature: 'style_switch_config_held_last_good_seen', fires: 1, last_at: null }],
+          NOW
+        ).hold
+      ).toBe('unknown');
+    });
+
+    it('the worker bar never silently becomes 0: no count, a 0 count or an unreachable engine fall back to the floor', () => {
+      expect(PICKUP_FLOOR).toBeGreaterThanOrEqual(1);
+      expect(engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 4 } })).toBe(4);
+      expect(engineDecisionWorkerCount({ liveHorseDecision: { workers: [{}, {}] } })).toBe(2);
+      expect(
+        engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 0, workers: [] } })
+      ).toBeNull();
+      expect(engineDecisionWorkerCount({ error: 'HTTP 503' })).toBeNull();
+      expect(engineDecisionWorkerCount(null)).toBeNull();
+      for (const health of [
+        null,
+        { error: 'timeout' },
+        { liveHorseDecision: { workerCount: 0 } },
+      ]) {
+        const bar = resolvePickupMinWorkers({ health });
+        expect(bar.minWorkers).toBe(PICKUP_FLOOR);
+        expect(bar.source).toContain('fallback floor');
+      }
+      expect(
+        resolvePickupMinWorkers({ flag: 3, health: { liveHorseDecision: { workerCount: 4 } } })
+      ).toEqual({
+        minWorkers: 3,
+        source: '--min-workers',
+      });
+      expect(() =>
+        evaluatePickup({
+          option: 'styleTightPlayerExploit',
+          expectedState: 'on',
+          minWorkers: resolvePickupMinWorkers({ flag: 0 }).minWorkers,
+        })
+      ).toThrow(/must be >= 1/);
+    });
+  });
+});
+
+describe('buildRecordAuthoritySql (20261201101524): the database reads the authority file itself', () => {
+  it('hands over the exact bytes of the option own file and nothing else', () => {
+    const bytes = Buffer.from("# x\n\nIt's **Evidence MET**.\n");
+    const sql = buildRecordAuthoritySql({
+      option: 'omahaAcesFoldReraisesWhenCommitted',
+      path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+      bytes,
+      changedBy: 'PLO-OWNER lead-12',
+    });
+    expect(sql).toBe(
+      `SELECT public.fn_ca_horse_option_switch_record_authority('omahaAcesFoldReraisesWhenCommitted', 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md', convert_from(decode('${bytes.toString('base64')}', 'base64'), 'UTF8'), 'PLO-OWNER lead-12') AS result;`
+    );
+  });
+  it('refuses another path and an empty file', () => {
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/other.md',
+        bytes: Buffer.from('x'),
+        changedBy: 'a',
+      })
+    ).toThrow(
+      /authority file of omahaAcesFoldReraisesWhenCommitted is docs\/horse-option-authority.d/
+    );
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+        bytes: Buffer.alloc(0),
+        changedBy: 'a',
+      })
+    ).toThrow(/empty or unreadable/);
+  });
+});
+
+describe('per-game evidence (2026-12-01): MET only for the games named, checked against the published scope', () => {
+  const doc = (status: string) =>
+    `# opt\n\n${status}\n\nEvidence MET in a later paragraph is not read.\n`;
+  it('reads a split status as the MET games less the NOT MET games', () => {
+    expect(
+      parseAuthorityDocEvidenceGames(
+        doc('**Evidence MET for PLO5; Evidence NOT MET for PLO4 (2026-11-27, lead-8 lane W8).**')
+      )
+    ).toEqual({ evidence: 'met', games: [5] });
+    expect(
+      parseAuthorityDocEvidenceGames(
+        doc('**Evidence MET for PLO5 (2026-11-28) and for PLO4 (re-graded).**')
+      )
+    ).toEqual({ evidence: 'met', games: null });
+    expect(
+      parseAuthorityDocEvidenceGames(doc('Evidence MET for PLO5 only (lane tenhand).'))
+    ).toEqual({
+      evidence: 'met',
+      games: [5],
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('**Evidence NOT MET**: pending.'))).toEqual({
+      evidence: 'not_met',
+      games: null,
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('**Evidence MET** (lead ruling).'))).toEqual({
+      evidence: 'met',
+      games: null,
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('No claim here.'))).toEqual({
+      evidence: 'none',
+      games: null,
+    });
+  });
+  it('reads the published scope the way the database does', () => {
+    expect(
+      liveGamesOf('omahaFlopRaiseIsPriced', { 'horse.omahaGameScope.omahaFlopRaiseIsPriced': 5 })
+    ).toEqual({
+      key: 'horse.omahaGameScope.omahaFlopRaiseIsPriced',
+      games: [5],
+    });
+    expect(liveGamesOf('omahaFlopRaiseIsPriced', {}).games).toEqual([4, 5]);
+    expect(
+      liveGamesOf('vpipFloorLimpOnlyTenHandWindow', { 'horse.vpipFloorTenHandWindowGame.plo5': 1 })
+        .games
+    ).toEqual([5]);
+  });
+  it('the real omahaFlopRaiseIsPriced file reads MET for PLO5 only', () => {
+    const real = readFileSync(
+      resolve(__dirname, '../../docs/horse-option-authority.d/omahaFlopRaiseIsPriced.md'),
+      'utf8'
+    );
+    expect(parseAuthorityDocEvidenceGames(real)).toEqual({ evidence: 'met', games: [5] });
+  });
+});
+
+describe('paired options keep their order at the switch (lead-12 ruling 2026-12-01)', () => {
+  const rows = (o: Record<string, string>) =>
+    Object.entries(o).map(([option, state]) => ({ option, state }));
+  it('a child goes on only with every parent on, and shadow only with every parent at least shadow', () => {
+    const B = 'omahaTurnFacingBetPriorIsLineSplit';
+    const A = 'omahaPeoplePriorCountsHiddenBets';
+    expect(checkPairedOptionOrder(B, 'on', rows({})).ok).toBe(false);
+    expect(checkPairedOptionOrder(B, 'on', rows({ [A]: 'shadow' })).ok).toBe(false);
+    expect(checkPairedOptionOrder(B, 'on', rows({ [A]: 'on' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(B, 'shadow', rows({ [A]: 'shadow' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(B, 'shadow', rows({})).ok).toBe(false);
+    const R = 'omahaRiverBluffRollIsPriced';
+    const C = 'omahaRiverBluffIsPricedOnPeopleFolds';
+    expect(checkPairedOptionOrder(R, 'shadow', rows({ [C]: 'shadow' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(R, 'on', rows({ [C]: 'shadow' })).ok).toBe(false);
+    const E = 'omahaHiddenBetsArePricedAsGiveUps';
+    expect(checkPairedOptionOrder(E, 'on', rows({ [A]: 'on' })).ok).toBe(false);
+    expect(checkPairedOptionOrder(E, 'on', rows({ [A]: 'on', [B]: 'on' })).ok).toBe(true);
+    expect(
+      checkPairedOptionOrder(
+        'omahaAcesFoldReraisesWhenCommitted',
+        'on',
+        rows({ omahaAcesReraiseWhenCommitted: 'on' })
+      ).ok
+    ).toBe(true);
+  });
+  it('a parent goes down only after its children, and the refusal names the order', () => {
+    const r = checkPairedOptionOrder(
+      'omahaPeoplePriorCountsHiddenBets',
+      'off',
+      rows({ omahaPeoplePriorCountsHiddenBets: 'on', omahaTurnFacingBetPriorIsLineSplit: 'on' })
+    );
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(
+      /Order: switch omahaTurnFacingBetPriorIsLineSplit off first, then omahaPeoplePriorCountsHiddenBets/
+    );
+    expect(
+      checkPairedOptionOrder(
+        'omahaRiverBluffIsPricedOnPeopleFolds',
+        'off',
+        rows({ omahaRiverBluffRollIsPriced: 'shadow' })
+      ).ok
+    ).toBe(false);
+    expect(
+      checkPairedOptionOrder(
+        'omahaRiverBluffIsPricedOnPeopleFolds',
+        'shadow',
+        rows({ omahaRiverBluffRollIsPriced: 'shadow' })
+      ).ok
+    ).toBe(true);
+    expect(Object.keys(PAIRED_OPTION_PARENTS).sort()).toEqual([
+      'omahaAcesFoldReraisesWhenCommitted',
+      'omahaHiddenBetsArePricedAsGiveUps',
+      'omahaRiverBluffRollIsPriced',
+      'omahaTurnBetPriorIsPotTypeSplit',
+      'omahaTurnFacingBetPriorIsLineSplit',
+    ]);
   });
 });

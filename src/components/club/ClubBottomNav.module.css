@@ -328,3 +328,35 @@
     right: auto;
   }
 }
+
+/* The ticket count on the Cashier door (Dan 2026-12-10). A lit chrome pip
+   riding the cell's upper right, over the art rather than replacing it, in
+   the same blue and chrome as the Cashier's lit Tickets key. Never a box over
+   the icon: it sits clear of the coin's face. */
+.ticketBadge {
+  position: absolute;
+  top: 6%;
+  right: 12%;
+  z-index: 2;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #c6cbd0;
+  border-radius: 10px;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+  box-shadow:
+    0 0 6px rgba(116, 223, 255, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font:
+    800 11px/1 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

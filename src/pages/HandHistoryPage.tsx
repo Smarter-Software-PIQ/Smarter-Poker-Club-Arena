@@ -23,8 +23,11 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  */
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { APP_BASE_URL } from '../lib/appBase';
+import { useRewardAppearance } from '../components/member-rewards/useRewardAppearance';
 import { createPortal } from 'react-dom';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { titleCase } from '../utils/titleCase';
 import { handAssetTotals, historyAssetLabel } from '../lib/handAssetTotals';
 import { handHistoryService } from '../services/HandHistoryService';
 import type { HandRecord as ServiceHandRecord } from '../services/HandHistoryService';
@@ -49,8 +52,11 @@ import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { retryFetch } from '../utils/retryFetch';
 import './HandHistoryPage.css';
+import '../components/ops/ArenaOps.css';
+import './HandHistoryArena.css';
 import { reportError } from '../utils/errorReporter';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import PageBar from '../components/help/PageBar';
 import {
   filterHandsByStatsDrilldown,
   readStatsDrilldown,
@@ -152,10 +158,11 @@ export default function HandHistoryPage() {
   const gameMode = statsGameMode(searchParams.get('gameMode'));
   const { user } = useAuthUser();
   const userId = user?.id ?? null;
+  const rewardLook = useRewardAppearance(userId);
   /* Rabbit hunting a previous hand is VIP only past the felt window (Dan
      2026-11-01); the modal shows a non-VIP the note instead of a button the
      engine would refuse. The engine is the authority either way. */
-  const { isVIP: viewerIsVip } = useVIPStatus();
+  const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   const drilldownKey = searchParams.toString();
   const statsDrilldown = useMemo(
     () => readStatsDrilldown(new URLSearchParams(drilldownKey)),
@@ -211,7 +218,7 @@ export default function HandHistoryPage() {
   const [hasMore, setHasMore] = useState(true);
   const [filter, setFilter] = usePlayerPreference<HistoryFilter>('HandHistoryPage:filter', 'all');
   /* Phase 5: the free-text term, and the caller's own notes keyed by hand id. */
-  const [search, setSearch] = usePlayerPreference('HandHistoryPage:search', '');
+  const [search, setSearch] = useState('');
   /* Phase 5 promised a variant and a date range beside the free text. The
      predicate has always understood all three; until the deep dive nothing
      rendered a control for the last two, so two of its terms could not be
@@ -227,6 +234,15 @@ export default function HandHistoryPage() {
   const [flagsKnown, setFlagsKnown] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayId, setReplayId] = useState<string | null>(null);
+  // The replay is a modal dialog: Escape closes it like the X and the backdrop.
+  useEffect(() => {
+    if (!replayId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setReplayId(null);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [replayId]);
   const [detailSelection, setDetailSelection] = useState<{
     scope: string;
     hand: HandRecord;
@@ -297,110 +313,129 @@ export default function HandHistoryPage() {
     setFlagsKnown(false);
   }, [archiveScope, userId]);
 
-  const loadFirstPage = useCallback(async () => {
-    if (
-      !userId ||
-      requestKeyRef.current !== archiveScope ||
-      firstReadPendingRef.current?.scope === archiveScope
-    )
-      return;
-    const requestSequence = ++firstPageSequenceRef.current;
-    firstReadPendingRef.current = { scope: archiveScope, sequence: requestSequence };
-    setFirstReading(true);
-    moreSequenceRef.current += 1;
-    morePendingRef.current = false;
-    setLoadingMore(false);
-    setLoading(firstLoadedScopeRef.current !== archiveScope);
-    setLoadFailed(false);
-    const requestKey = archiveScope;
-    try {
-      const page = useStatsEvidence
-        ? await retryFetch(
-            async () => {
-              const result = statsDrilldown.statsSession
-                ? await StatsEvidenceService.listCashSession(
-                    userId,
-                    statsAssetScope,
-                    statsDrilldown.statsSession,
-                    null,
-                    PAGE_SIZE
-                  )
-                : await StatsEvidenceService.list(
-                    userId,
-                    statsAssetScope,
-                    statsDrilldown.clubId ?? null,
-                    statsEvidenceQueryFromDrilldown(statsDrilldown),
-                    null,
-                    PAGE_SIZE
-                  );
-              if (result.error) throw new Error(result.error);
-              return result;
-            },
-            { maxRetries: 2, isMountedRef: isMounted }
-          )
-        : null;
-      const data = page
-        ? await retryFetch(
-            () => handHistoryService.getHandsByIds(page.hands.map((hand) => hand.hand_id)),
-            { maxRetries: 2, isMountedRef: isMounted }
-          )
-        : await retryFetch(
-            () =>
-              handHistoryService.getPlayerHands(userId, PAGE_SIZE, {
-                asset: arenaAssetScope,
-                clubId: statsDrilldown.clubId,
-                throwOnError: true,
-                indexedArchive: true,
-                gameMode,
-              }),
-            { maxRetries: 2, isMountedRef: isMounted }
-          );
+  const loadFirstPage = useCallback(
+    async (options?: { preserveLoaded?: boolean }) => {
       if (
-        !isMounted.current ||
-        requestKeyRef.current !== requestKey ||
-        firstPageSequenceRef.current !== requestSequence
+        !userId ||
+        requestKeyRef.current !== archiveScope ||
+        firstReadPendingRef.current?.scope === archiveScope
       )
         return;
-      setRows(data);
-      setLoadedScope(requestKey);
-      firstLoadedScopeRef.current = requestKey;
-      evidenceCursorRef.current = page?.next_cursor ?? null;
-      setHasMore(page ? page.has_more : data.length === PAGE_SIZE);
-    } catch (error) {
-      reportError(error, 'HandHistoryPage.Failed_to_load_hands');
-      if (
-        !isMounted.current ||
-        requestKeyRef.current !== requestKey ||
-        firstPageSequenceRef.current !== requestSequence
-      )
-        return;
-      toast.error('Could Not Load Hand History');
-      setLoadFailed(true);
-    } finally {
-      if (firstReadPendingRef.current?.sequence === requestSequence)
-        firstReadPendingRef.current = null;
-      if (
-        requestKeyRef.current === requestKey &&
-        firstPageSequenceRef.current === requestSequence
-      ) {
-        if (isMounted.current) {
-          setLoading(false);
-          setFirstReading(false);
+      const preserveLoaded =
+        options?.preserveLoaded === true && firstLoadedScopeRef.current === archiveScope;
+      const requestSequence = ++firstPageSequenceRef.current;
+      firstReadPendingRef.current = { scope: archiveScope, sequence: requestSequence };
+      setFirstReading(true);
+      moreSequenceRef.current += 1;
+      morePendingRef.current = false;
+      setLoadingMore(false);
+      if (!preserveLoaded) {
+        setLoading(firstLoadedScopeRef.current !== archiveScope);
+        setLoadFailed(false);
+      }
+      const requestKey = archiveScope;
+      try {
+        const page = useStatsEvidence
+          ? await retryFetch(
+              async () => {
+                const result = statsDrilldown.statsSession
+                  ? await StatsEvidenceService.listCashSession(
+                      userId,
+                      statsAssetScope,
+                      statsDrilldown.statsSession,
+                      null,
+                      PAGE_SIZE
+                    )
+                  : await StatsEvidenceService.list(
+                      userId,
+                      statsAssetScope,
+                      statsDrilldown.clubId ?? null,
+                      statsEvidenceQueryFromDrilldown(statsDrilldown),
+                      null,
+                      PAGE_SIZE
+                    );
+                if (result.error) throw new Error(result.error);
+                return result;
+              },
+              { maxRetries: 2, isMountedRef: isMounted }
+            )
+          : null;
+        const data = page
+          ? await retryFetch(
+              () => handHistoryService.getHandsByIds(page.hands.map((hand) => hand.hand_id)),
+              { maxRetries: 2, isMountedRef: isMounted }
+            )
+          : await retryFetch(
+              () =>
+                handHistoryService.getPlayerHands(userId, PAGE_SIZE, {
+                  asset: arenaAssetScope,
+                  clubId: statsDrilldown.clubId,
+                  throwOnError: true,
+                  indexedArchive: true,
+                  gameMode,
+                }),
+              { maxRetries: 2, isMountedRef: isMounted }
+            );
+        if (
+          !isMounted.current ||
+          requestKeyRef.current !== requestKey ||
+          firstPageSequenceRef.current !== requestSequence
+        )
+          return;
+        setRows(data);
+        evidenceCursorRef.current = page?.next_cursor ?? null;
+        setHasMore(page ? page.has_more : data.length === PAGE_SIZE);
+        setLoadedScope(requestKey);
+        firstLoadedScopeRef.current = requestKey;
+        setLoadFailed(false);
+      } catch (error) {
+        reportError(error, 'HandHistoryPage.Failed_to_load_hands');
+        if (
+          !isMounted.current ||
+          requestKeyRef.current !== requestKey ||
+          firstPageSequenceRef.current !== requestSequence
+        )
+          return;
+        if (!preserveLoaded) {
+          toast.error('Could Not Load Hand History');
+          setLoadFailed(true);
+        }
+      } finally {
+        if (firstReadPendingRef.current?.sequence === requestSequence)
+          firstReadPendingRef.current = null;
+        if (
+          requestKeyRef.current === requestKey &&
+          firstPageSequenceRef.current === requestSequence
+        ) {
+          if (isMounted.current) {
+            setLoading(false);
+            setFirstReading(false);
+          }
         }
       }
-    }
-  }, [
-    userId,
-    arenaAssetScope,
-    statsAssetScope,
-    statsDrilldown,
-    useStatsEvidence,
-    drilldownKey,
-    gameMode,
-    archiveScope,
-    isMounted,
-    toast,
-  ]);
+    },
+    [
+      userId,
+      arenaAssetScope,
+      statsAssetScope,
+      statsDrilldown,
+      useStatsEvidence,
+      drilldownKey,
+      gameMode,
+      archiveScope,
+      isMounted,
+      toast,
+    ]
+  );
+
+  const reopenHand = useCallback(
+    async (handId: string) => {
+      const opened = await handHistoryService.getHand(handId, { includeObserved: false });
+      if (!opened || !isMounted.current) return;
+      setRows((prev) => prev.map((row) => (row.id === handId ? opened : row)));
+    },
+    [isMounted]
+  );
 
   const loadMore = useCallback(async () => {
     if (
@@ -503,21 +538,18 @@ export default function HandHistoryPage() {
 
   useVisibilityRefresh(() => loadFirstPageRef.current());
 
-  // Refresh when a hand finishes anywhere, debounced for rapid multi-table finishes.
+  // Refresh when a hand finishes while this tab is visible, preserving any Load More pages.
   useEffect(() => {
     const unsub = masterBus.subscribeDebounced(
       'HAND_COMPLETED',
-      () => void loadFirstPageRef.current(),
+      () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        void loadFirstPageRef.current({ preserveLoaded: true });
+      },
       1000
-    );
-    const unsub2 = masterBus.subscribeDebounced(
-      'TABLE_CREATED',
-      () => void loadFirstPageRef.current(),
-      500
     );
     return () => {
       unsub();
-      unsub2();
     };
   }, []);
 
@@ -681,8 +713,15 @@ export default function HandHistoryPage() {
    * had into their database.
    */
   const exportForTracker = useCallback(() => {
+    /* The server withholds the actions of old hands from a player without full
+       history, so there is no hand to write for those. */
+    const withLog = hands.filter((h) => !h.replay.logLocked);
+    const locked = hands.length - withLog.length;
+    const lockedLine = locked
+      ? ` ${locked} Older Than 7 Days ${locked === 1 ? 'Opens' : 'Open'} With VIP.`
+      : '';
     const file = toPokerStarsFile(
-      hands.map((h) => ({
+      withLog.map((h) => ({
         model: h.replay,
         meta: {
           handNumber: h.handNumber,
@@ -698,7 +737,7 @@ export default function HandHistoryPage() {
       }))
     );
     if (!file.written) {
-      toast.error('None Of These Hands Can Be Written In That Format');
+      toast.error(`None Of These Hands Can Be Written In That Format.${lockedLine}`);
       return;
     }
     downloadBlob(
@@ -707,8 +746,8 @@ export default function HandHistoryPage() {
     );
     toast.success(
       file.skipped.length
-        ? `Exported ${file.written} Hands. ${file.skipped.length} Could Not Be Written In That Format.`
-        : `Exported ${file.written} Hands`
+        ? `Exported ${file.written} Hands. ${file.skipped.length} Could Not Be Written In That Format.${lockedLine}`
+        : `Exported ${file.written} Hands${lockedLine ? `.${lockedLine}` : ''}`
     );
   }, [hands, userId, toast]);
 
@@ -997,11 +1036,19 @@ export default function HandHistoryPage() {
   }, [toast]);
 
   return (
-    <div className="hand-history-page" data-arena-surface="play">
-      <CasinoSurfaceHeader
+    <div className="hand-history-page arena-workspace">
+      {/* #SmarterDesign (Dan 2026-11-27): the arena mast carries the title and
+          the chrome "?", whose panel holds what the archive is for; the page
+          bar under it keeps only the live figures, on chrome meters. */}
+      <ArenaWorkspaceHeader
+        area="handreview"
         title="Hand Archive"
-        description="Every Hand You Played, Across Every Table, Newest First. Expand A Hand For The Full Rundown, Replay It, Share It, Or Open It In Personal Assistant."
-        status="HAND RECORD // LIVE"
+        summary="Every Hand You Played, Across Every Table, Newest First. Expand A Hand For The Full Rundown, Replay It, Share It, Or Open It In Personal Assistant."
+      />
+      <PageBar
+        titleAs={false}
+        showHelp={false}
+        title="Hand Archive"
         metrics={
           showingForeignLink
             ? []
@@ -1021,171 +1068,203 @@ export default function HandHistoryPage() {
         }
       />
 
-      <div className="hh-search">
-        <label className="hh-search__label" htmlFor="hh-search-input">
-          Find A Hand
-        </label>
-        <input
-          id="hh-search-input"
-          className="hh-search__input"
-          type="search"
-          value={search}
-          placeholder="Hand Number, Opponent, Tag Or Note"
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {variantsPresent.length > 1 && (
-          <select
-            className="hh-search__select"
-            aria-label="Game"
-            value={variant}
-            onChange={(e) => setVariant(e.target.value)}
-          >
-            <option value="">Any Game</option>
-            {variantsPresent.map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        )}
-        <input
-          className="hh-search__date"
-          type="date"
-          aria-label="From This Date"
-          value={from}
-          max={to || undefined}
-          onChange={(e) => setFrom(e.target.value)}
-        />
-        <input
-          className="hh-search__date"
-          type="date"
-          aria-label="To This Date"
-          value={to}
-          min={from || undefined}
-          onChange={(e) => setTo(e.target.value)}
-        />
-        {(search || variant || from || to || filter !== 'all') && (
-          <button
-            type="button"
-            className="hh-search__clear"
-            onClick={() => {
-              setSearch('');
-              setVariant('');
-              setFrom('');
-              setTo('');
-              setFilter('all');
+      <section className="hh-controls arena-case arena-ops-case">
+        <div className="hh-search">
+          <label className="hh-search__label arena-section-title" htmlFor="hh-search-input">
+            Find A Hand
+          </label>
+          <input
+            id="hh-search-input"
+            className="hh-search__input arena-ops-well"
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
+            value={search}
+            placeholder="Hand Number, Opponent, Tag Or Note"
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && search) {
+                e.preventDefault();
+                e.stopPropagation();
+                setSearch('');
+              }
             }}
-          >
-            Clear
-          </button>
-        )}
-        <button
-          type="button"
-          className="hh-search__export"
-          onClick={exportForTracker}
-          disabled={hands.length === 0 || gameMode === 'tournament'}
-          aria-describedby={gameMode === 'tournament' ? 'hh-tracker-tournament-note' : undefined}
-          title="Export These Hands In The PokerStars Format"
-        >
-          Export For Tracker
-        </button>
-      </div>
+          />
+          {variantsPresent.length > 1 && (
+            <select
+              className="hh-search__select arena-ops-well"
+              aria-label="Game"
+              value={variant}
+              onChange={(e) => setVariant(e.target.value)}
+            >
+              <option value="">Any Game</option>
+              {variantsPresent.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            className="hh-search__date arena-ops-well"
+            type="date"
+            aria-label="From This Date"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+          <input
+            className="hh-search__date arena-ops-well"
+            type="date"
+            aria-label="To This Date"
+            value={to}
+            min={from || undefined}
+            onChange={(e) => setTo(e.target.value)}
+          />
+          <div className="hh-search__keys arena-switch">
+            {(search || variant || from || to || filter !== 'all') && (
+              <button
+                type="button"
+                className="hh-search__clear"
+                onClick={() => {
+                  setSearch('');
+                  setVariant('');
+                  setFrom('');
+                  setTo('');
+                  setFilter('all');
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="hh-search__export"
+              onClick={exportForTracker}
+              disabled={hands.length === 0 || gameMode === 'tournament'}
+              aria-describedby={
+                gameMode === 'tournament' ? 'hh-tracker-tournament-note' : undefined
+              }
+              title="Export These Hands In The PokerStars Format"
+            >
+              Export For Tracker
+            </button>
+          </div>
+        </div>
 
-      <div className="hh-filters" role="group" aria-label="Hand History Game Mode">
-        {(['cash', 'tournament'] as const).map((mode) => (
-          <button
-            type="button"
-            key={mode}
-            className={`hh-filter-chip${gameMode === mode ? ' active' : ''}`}
-            aria-pressed={gameMode === mode}
-            onClick={() =>
-              setSearchParams((current) => {
-                const next = new URLSearchParams(current);
-                next.set('gameMode', mode);
-                next.delete('hand');
-                next.delete('statsSession');
-                next.delete('statsMetric');
-                return next;
-              })
-            }
-          >
-            {mode === 'cash' ? 'Cash Games' : 'Tournaments'}
-          </button>
-        ))}
-      </div>
-      <div className="hh-filters" role="group" aria-label="Filter Loaded Hands">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className={`hh-filter-chip${filter === f.id ? ' active' : ''}`}
-            aria-pressed={filter === f.id}
-            onClick={() => setFilter(f.id)}
-          >
-            {f.label}
-          </button>
-        ))}
-        {/* The arena scope chip. Unlike its neighbours it is a SERVER scope,
+        <div
+          className="hh-filters arena-switch arena-ops-keys"
+          role="group"
+          aria-label="Hand History Game Mode"
+        >
+          {(['cash', 'tournament'] as const).map((mode) => (
+            <button
+              type="button"
+              key={mode}
+              className={`hh-filter-chip${gameMode === mode ? ' active' : ''}`}
+              aria-pressed={gameMode === mode}
+              onClick={() => {
+                if (mode !== gameMode) setSearch('');
+                setSearchParams((current) => {
+                  const next = new URLSearchParams(current);
+                  next.set('gameMode', mode);
+                  next.delete('hand');
+                  next.delete('statsSession');
+                  next.delete('statsMetric');
+                  return next;
+                });
+              }}
+            >
+              {mode === 'cash' ? 'Cash Games' : 'Tournaments'}
+            </button>
+          ))}
+        </div>
+        <div
+          className="hh-filters hh-filters--loaded arena-switch"
+          role="group"
+          aria-label="Filter Loaded Hands"
+        >
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`hh-filter-chip${filter === f.id ? ' active' : ''}`}
+              aria-pressed={filter === f.id}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+          {/* The arena scope chip. Unlike its neighbours it is a SERVER scope,
             so pressing it moves the route rather than a filter state: the
             record is refetched for the arena, and releasing it returns the
             cross-club record. Title Case, as every chip here is. */}
-        <button
-          type="button"
-          className={`hh-filter-chip${arenaScoped ? ' active' : ''}`}
-          aria-pressed={arenaScoped}
-          onClick={() =>
-            navigate(
-              arenaScoped
-                ? `/hand-history?gameMode=${gameMode}`
-                : `/hand-history?${DIAMOND_HAND_HISTORY_PARAM}=${DIAMOND_HAND_HISTORY_VALUE}&gameMode=${gameMode}`,
-              { replace: true }
-            )
-          }
-        >
-          Diamond Arena
-        </button>
-      </div>
+          <button
+            type="button"
+            className={`hh-filter-chip${arenaScoped ? ' active' : ''}`}
+            aria-pressed={arenaScoped}
+            onClick={() =>
+              navigate(
+                arenaScoped
+                  ? `/hand-history?gameMode=${gameMode}`
+                  : `/hand-history?${DIAMOND_HAND_HISTORY_PARAM}=${DIAMOND_HAND_HISTORY_VALUE}&gameMode=${gameMode}`,
+                { replace: true }
+              )
+            }
+          >
+            Diamond Arena
+          </button>
+        </div>
+      </section>
 
       {gameMode === 'tournament' && (
-        <div className="hh-stats-drilldown" role="status" id="hh-tracker-tournament-note">
+        <div
+          className="hh-stats-drilldown arena-case arena-ops-case"
+          role="status"
+          id="hh-tracker-tournament-note"
+        >
           Tournament CSV Exports Preserve Event IDs. Tracker Export Requires Original Entry And
           Level Metadata.
         </div>
       )}
 
       {showingForeignLink && (
-        <div className="hh-stats-drilldown" role="status">
+        <div className="hh-stats-drilldown arena-case arena-ops-case" role="status">
           <span>
             That Hand Belongs To Another Player, So It Cannot Open Here. Ask Them To Send It With
             The Share Button, Which Opens Their Hand For Anyone.
           </span>
-          <button type="button" onClick={() => void askForShareLink()}>
-            Ask For A Share Link
-          </button>
-          <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
-            Show My Hands
-          </button>
+          <div className="hh-stats-drilldown__keys arena-switch arena-ops-primary">
+            <button type="button" onClick={() => void askForShareLink()}>
+              Ask For A Share Link
+            </button>
+            <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
+              Show My Hands
+            </button>
+          </div>
         </div>
       )}
 
       {showingLinkedError && (
-        <div className="hh-stats-drilldown" role="alert">
+        <div className="hh-stats-drilldown arena-case arena-ops-case" role="alert">
           <span>
             Could Not Load The Linked Hand Right Now. This Looks Like A Network Or Service Issue,
             Not A Missing Hand.
           </span>
-          <button type="button" onClick={() => setLinkedRetry((n) => n + 1)}>
-            Retry Linked Hand
-          </button>
-          <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
-            Show My Hands
-          </button>
+          <div className="hh-stats-drilldown__keys arena-switch arena-ops-primary">
+            <button type="button" onClick={() => setLinkedRetry((n) => n + 1)}>
+              Retry Linked Hand
+            </button>
+            <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
+              Show My Hands
+            </button>
+          </div>
         </div>
       )}
 
       {cameFromPersonalAssistant && (
         <div
-          className="hh-stats-drilldown"
+          className="hh-stats-drilldown arena-case arena-ops-case"
           role="navigation"
           aria-label="Personal Assistant Return"
         >
@@ -1194,14 +1273,16 @@ export default function HandHistoryPage() {
               ? 'Opened From Personal Assistant'
               : 'Opened From Personal Assistant Leak Finder'}
           </span>
-          <button type="button" onClick={returnToPersonalAssistant}>
-            Return To Personal Assistant
-          </button>
+          <div className="hh-stats-drilldown__keys arena-switch arena-ops-primary">
+            <button type="button" onClick={returnToPersonalAssistant}>
+              Return To Personal Assistant
+            </button>
+          </div>
         </div>
       )}
 
       {hasStatsDrilldown && (
-        <div className="hh-stats-drilldown" role="status">
+        <div className="hh-stats-drilldown arena-case arena-ops-case" role="status">
           <span>
             Showing Stats Evidence
             {statsDrilldown.clubId ? ' · Selected Club' : ''}
@@ -1209,44 +1290,55 @@ export default function HandHistoryPage() {
             {statsDrilldown.position ? ` · ${statsDrilldown.position}` : ''}
             {statsDrilldown.bigBlind ? ` · ${statsDrilldown.bigBlind} BB` : ''}
             {statsDrilldown.statsMetric
-              ? ` · ${statsDrilldown.statsMetric.replace(/_/g, ' ')}`
+              ? ` · ${titleCase(statsDrilldown.statsMetric.replace(/_/g, ' '))}`
               : ''}
             {statsDrilldown.statsSession ? ' · Exact Cash Session' : ''}
           </span>
-          <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
-            Clear Evidence Filter
-          </button>
+          <div className="hh-stats-drilldown__keys arena-switch arena-ops-primary">
+            <button type="button" onClick={() => navigate('/hand-history', { replace: true })}>
+              Clear Evidence Filter
+            </button>
+          </div>
         </div>
       )}
 
       {cameFromStats && (
-        <div className="hh-stats-drilldown" role="navigation" aria-label="Stats Evidence Return">
+        <div
+          className="hh-stats-drilldown arena-case arena-ops-case"
+          role="navigation"
+          aria-label="Stats Evidence Return"
+        >
           <span>Opened From Player Stats</span>
-          <button type="button" onClick={() => navigate(-1)}>
-            Back To Stats
-          </button>
+          <div className="hh-stats-drilldown__keys arena-switch arena-ops-primary">
+            <button type="button" onClick={() => navigate(-1)}>
+              Back To Stats
+            </button>
+          </div>
         </div>
       )}
 
       {!loading && hands.length > 0 && !showingForeignLink && (
         <>
-          <div className="hh-summary" aria-label={`Across The ${hands.length} Hands Loaded`}>
-            <div className="summary-stat">
+          <div
+            className="hh-summary arena-case arena-ops-case"
+            aria-label={`Across The ${hands.length} Hands Loaded`}
+          >
+            <div className="summary-stat arena-meter">
               <span className="stat-value">{hands.length}</span>
               <span className="stat-label">Hands</span>
             </div>
-            <div className="summary-stat positive">
+            <div className="summary-stat arena-meter positive">
               <span className="stat-value">{stats.wins}</span>
               <span className="stat-label">Won</span>
             </div>
-            <div className="summary-stat negative">
+            <div className="summary-stat arena-meter negative">
               <span className="stat-value">{stats.losses}</span>
               <span className="stat-label">Lost</span>
             </div>
             {assetTotals.map((total) => (
               <div
                 key={total.asset}
-                className={`summary-stat ${total.net > 0 ? 'positive' : total.net < 0 ? 'negative' : ''}`}
+                className={`summary-stat arena-meter ${total.net > 0 ? 'positive' : total.net < 0 ? 'negative' : ''}`}
               >
                 <span className="stat-value">
                   {total.net > 0 ? '+' : ''}
@@ -1255,22 +1347,24 @@ export default function HandHistoryPage() {
                 <span className="stat-label">Net {historyAssetLabel(total.asset)}</span>
               </div>
             ))}
-            <div className="summary-stat">
+            <div className="summary-stat arena-meter">
               <span className="stat-value">{stats.vpipPct}%</span>
               <span className="stat-label">VPIP</span>
             </div>
-            <div className="summary-stat">
+            <div className="summary-stat arena-meter">
               <span className="stat-value">{biggestPotsByAsset}</span>
               <span className="stat-label">Biggest Pot</span>
             </div>
-            <button
-              type="button"
-              className="export-btn"
-              onClick={handleExport}
-              aria-label="Export The Loaded Hands To CSV"
-            >
-              Export
-            </button>
+            <div className="hh-summary__keys arena-switch arena-ops-primary">
+              <button
+                type="button"
+                className="export-btn"
+                onClick={handleExport}
+                aria-label="Export The Loaded Hands To CSV"
+              >
+                Export
+              </button>
+            </div>
           </div>
           {/* These figures cover the hands LOADED, not the account lifetime. */}
           <div className="hh-summary-scope">
@@ -1281,12 +1375,14 @@ export default function HandHistoryPage() {
       )}
 
       {!loading && loadFailed && (
-        <div className="hh-empty">
+        <div className="hh-empty hh-empty--failed arena-case arena-ops-case">
           <p className="hh-empty__title">Could Not Load Your Hand History</p>
           <p className="hh-empty__body">This Is A Loading Problem, Not An Empty History.</p>
-          <button type="button" className="load-more-btn" onClick={() => void loadFirstPage()}>
-            Retry
-          </button>
+          <div className="hh-load-more arena-switch arena-ops-primary">
+            <button type="button" className="load-more-btn" onClick={() => void loadFirstPage()}>
+              Retry
+            </button>
+          </div>
         </div>
       )}
 
@@ -1295,7 +1391,7 @@ export default function HandHistoryPage() {
           link had opened the wrong person's history (2026-11-06). Show My Hands
           drops the link and brings the list back. */}
       {showingForeignLink ? null : (
-        <div className="hands-list" aria-busy={loading}>
+        <div className="hands-list arena-case arena-ops-case" aria-busy={loading}>
           {loading ? (
             <PageSkeleton variant="list" />
           ) : loadFailed && hands.length === 0 ? null : hands.length === 0 ? (
@@ -1340,7 +1436,7 @@ export default function HandHistoryPage() {
                 <article
                   key={hand.id}
                   id={`hand-${hand.id}`}
-                  className={`hand-card${expanded ? ' hand-card--expanded' : ''}${visible[hand.id] ? ' hand-card--in' : ''}${
+                  className={`hand-card arena-ledger-row${expanded ? ' hand-card--expanded' : ''}${visible[hand.id] ? ' hand-card--in' : ''}${
                     hand.id === linkedHandId ? ' hand-card--linked' : ''
                   }${deferred ? ' hand-card--deferred' : ''}`}
                 >
@@ -1363,7 +1459,9 @@ export default function HandHistoryPage() {
                         </span>
                       </div>
                       <div className="hand-tags">
-                        <span className="hand-tag">{variant}</span>
+                        <span className="hand-tag">
+                          {titleCase(String(variant ?? '').replace(/_/g, ' '))}
+                        </span>
                         {runs > 1 && (
                           <span className="hand-tag">
                             {hand.bombPot ? 'Bomb Pot' : runs >= 3 ? 'Run 3x' : 'Run 2x'}
@@ -1393,7 +1491,37 @@ export default function HandHistoryPage() {
                   </button>
 
                   {expanded && (
-                    <div className="hand-card__detail">
+                    <div className="hand-card__detail" data-reward-layout={rewardLook.layout}>
+                      {rewardLook.layout === 'arena-board' && (
+                        <section className="hand-reward-board">
+                          <h3>Board Reader</h3>
+                          {hand.replay.boards.length ? (
+                            hand.replay.boards.map((board, run) => (
+                              <p key={run}>
+                                Board {run + 1} ·{' '}
+                                {board
+                                  .map(
+                                    (card) =>
+                                      card.rank + { s: '♠', h: '♥', d: '♦', c: '♣' }[card.suit]
+                                  )
+                                  .join(' ') || 'No Community Cards'}
+                              </p>
+                            ))
+                          ) : (
+                            <p>No Community Cards Recorded</p>
+                          )}
+                        </section>
+                      )}
+                      {rewardLook.layout === 'arena-layout' && (
+                        <aside className="hand-reward-review">
+                          <h3>Hand Review</h3>
+                          <p>
+                            Compare Your Position, The Price Of The Call, And The Available Draws
+                            Before Reviewing The Result.
+                          </p>
+                          <Link to="/bonuses">Open Your Private Study Notes</Link>
+                        </aside>
+                      )}
                       <HandDetailView
                         model={hand.replay}
                         currentUserId={heroId}
@@ -1404,14 +1532,16 @@ export default function HandHistoryPage() {
                         handId={hand.id}
                         flag={flags.get(hand.id) ?? null}
                         flagKnown={flagsKnown}
-                        onFiled={(handId, filed) =>
+                        onFiled={(handId, filed) => {
                           setFlags((prev) => {
                             const next = new Map(prev);
                             if (filed) next.set(handId, filed);
                             else next.delete(handId);
                             return next;
-                          })
-                        }
+                          });
+                          // The server opens a flagged hand in full, so read it again.
+                          if (filed && hand.replay.logLocked) void reopenHand(handId);
+                        }}
                       />
                       <HandNoteEditor
                         handId={hand.id}
@@ -1426,7 +1556,7 @@ export default function HandHistoryPage() {
                           })
                         }
                       />
-                      <div className="hand-card__actions">
+                      <div className="hand-card__actions arena-switch arena-ops-keys arena-ops-primary">
                         <button
                           type="button"
                           className="replay-btn"
@@ -1446,6 +1576,7 @@ export default function HandHistoryPage() {
                         <button
                           type="button"
                           className="share-btn"
+                          disabled={hand.replay.logLocked === true}
                           onClick={() => {
                             setShareTableId(hand.tableId ?? null);
                             setShareHand(
@@ -1458,6 +1589,7 @@ export default function HandHistoryPage() {
                         <button
                           type="button"
                           className="replay-btn"
+                          disabled={hand.replay.logLocked === true}
                           onClick={() => setReplayId(hand.id)}
                         >
                           Replay
@@ -1473,14 +1605,16 @@ export default function HandHistoryPage() {
       )}
 
       {!loading && hasMore && rows.length > 0 && !showingForeignLink && (
-        <button
-          type="button"
-          className="load-more-btn"
-          onClick={() => void loadMore()}
-          disabled={loadingMore || firstReading}
-        >
-          {loadingMore ? 'Loading' : 'Load More Hands'}
-        </button>
+        <div className="hh-load-more arena-switch arena-ops-primary">
+          <button
+            type="button"
+            className="load-more-btn"
+            onClick={() => void loadMore()}
+            disabled={loadingMore || firstReading}
+          >
+            {loadingMore ? 'Loading' : 'Load More Hands'}
+          </button>
+        </div>
       )}
 
       {detailHand &&
@@ -1505,7 +1639,7 @@ export default function HandHistoryPage() {
                 : undefined
             }
             rabbitUserId={userId}
-            rabbitIsVIP={viewerIsVip}
+            rabbitIsVIP={viewerVipKnown ? viewerIsVip : undefined}
             rabbitTableId={detailHand.tableId ?? null}
             onReplay={(hand) => {
               setDetailSelection(null);

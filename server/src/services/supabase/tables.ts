@@ -16,6 +16,8 @@ import { parseTableArenaIdentity } from '../../domain/ArenaContext.js';
 import { assertDiamondTable } from '../../domain/DiamondCashBoundary.js';
 import { reportError } from '../errorReporter.js';
 import { SEATED_PROFILE_SELECT } from './tableAvatar.js';
+import { membershipActive } from '../../engine/reconnectProtection.js';
+import { heldReconnectUntil, warmReconnectEntitlement } from '../vipEntitlement.js';
 import { arenaPlayerName, type ArenaNameProfile } from './arenaPlayerName.js';
 import {
   assertDiamondCashSettingsOpen,
@@ -205,22 +207,73 @@ export function resetKillColumnsAbsentReportForTests(): void {
   killColumnsAbsentReported = false;
 }
 
+class TournamentTableNotFoundError extends Error {
+  readonly leaderTableId: string;
+  constructor(tableId: string, tournamentId: string) {
+    super(`Tournament table ${tableId} not found in ${tournamentId}`);
+    this.leaderTableId = tableId;
+  }
+}
+
+const inFlightTournamentBlinds = new Map<
+  string,
+  {
+    leaderTableId: string;
+    promise: Promise<{ small_blind: number; big_blind: number; ante: number }>;
+  }
+>();
+
 /**
  * The pre-deal tournament refresh consumes only these three values. Loading
  * the full table configuration and club relation on every hand needlessly
  * repeats the admission read. Keep a fresh read, bound to the same event;
- * this is not a cache and cannot carry a prior event's blinds into a deal.
+ * concurrent reads for the same tournament coalesce onto one in-flight query
+ * so multi-table MTTs do not stampede the DB with redundant blind selects.
+ *
+ * If the coalesced leader table is breaking/deleted (`data === null`), ONLY
+ * that tableId receives the not-found error; healthy peer tables in the same
+ * tournament fall through to read their own live table row instead of being
+ * poisoned by the broken table.
  */
 export async function loadTournamentBlinds(tableId: string, tournamentId: string) {
-  const { data, error } = await supabase
-    .from('tables')
-    .select('small_blind, big_blind, ante')
-    .eq('id', tableId)
-    .eq('tournament_id', tournamentId)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load tournament blinds ${tableId}: ${error.message}`);
-  if (!data) throw new Error(`Tournament table ${tableId} not found in ${tournamentId}`);
-  return data;
+  const failedLeaders = new Set<string>();
+  for (;;) {
+    const existing = inFlightTournamentBlinds.get(tournamentId);
+    if (existing && !failedLeaders.has(existing.leaderTableId)) {
+      try {
+        const shared = await existing.promise;
+        return { ...shared };
+      } catch (err) {
+        if (err instanceof TournamentTableNotFoundError && existing.leaderTableId !== tableId) {
+          failedLeaders.add(existing.leaderTableId);
+          continue;
+        }
+        throw err;
+      }
+    }
+    break;
+  }
+  const pending = (async () => {
+    const { data, error } = await supabase
+      .from('tables')
+      .select('small_blind, big_blind, ante')
+      .eq('id', tableId)
+      .eq('tournament_id', tournamentId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to load tournament blinds ${tableId}: ${error.message}`);
+    if (!data) throw new TournamentTableNotFoundError(tableId, tournamentId);
+    return data as { small_blind: number; big_blind: number; ante: number };
+  })();
+  const entry = { leaderTableId: tableId, promise: pending };
+  inFlightTournamentBlinds.set(tournamentId, entry);
+  try {
+    const resolved = await pending;
+    return { ...resolved };
+  } finally {
+    if (inFlightTournamentBlinds.get(tournamentId) === entry) {
+      inFlightTournamentBlinds.delete(tournamentId);
+    }
+  }
 }
 
 /**
@@ -259,6 +312,7 @@ export async function loadSeatedPlayers(tableId: string) {
       const profile = Array.isArray(seat.profile) ? (seat.profile[0] ?? null) : seat.profile;
       if (profile) out.push(seatedPlayerFrom(seat, profile));
     }
+    warmReconnectFor(out);
     return out;
   }
   reportError(
@@ -288,9 +342,21 @@ export async function loadSeatedPlayers(tableId: string) {
   const profileMap = new Map<string, SeatedProfileRow>(
     (profiles ?? []).map((p) => [p.id, p as SeatedProfileRow])
   );
-  return (seats as SeatRow[])
+  const out = (seats as SeatRow[])
     .filter((seat) => profileMap.has(seat.user_id))
     .map((seat) => seatedPlayerFrom(seat, profileMap.get(seat.user_id)!));
+  warmReconnectFor(out);
+  return out;
+}
+
+/**
+ * The free first week and a pass are not in the profile row. Ask for them behind this read, never in it: the
+ * roster is on the path of every deal. An active member already has everything the answer could add.
+ */
+function warmReconnectFor(players: ReturnType<typeof seatedPlayerFrom>[]): void {
+  warmReconnectEntitlement(
+    players.filter((p) => !membershipActive(p.reconnect_membership)).map((p) => p.user_id)
+  );
 }
 
 /**
@@ -370,6 +436,7 @@ function seatedPlayerFrom(seat: SeatRow, profile: SeatedProfileRow) {
       is_vip: profile.is_vip,
       vip_tier: profile.vip_tier,
       vip_expires_at: profile.vip_expires_at,
+      entitled_until_ms: heldReconnectUntil(seat.user_id),
     },
     horse_profile: (profile.horse_profile ?? undefined) as string | undefined,
     time_bank_remaining: seat.time_bank_remaining || 0,
@@ -598,4 +665,27 @@ export async function reconcileTableSeatCount(
     }
   }
   return count;
+}
+
+/**
+ * The occupancy of the player's committed, open seat at this table, or null
+ * when the database holds none. Used for a chair the engine roster has not
+ * adopted yet (ArrivalSitOutIntents); never a substitute for the roster.
+ */
+export async function readCommittedSeatOccupancy(
+  tableId: string,
+  userId: string
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('table_seats')
+    .select('occupancy_id')
+    .eq('table_id', tableId)
+    .eq('user_id', userId)
+    .is('left_at', null)
+    .limit(1)
+    .maybeSingle();
+  if (error)
+    throw new Error('readCommittedSeatOccupancy failed for ' + tableId + ': ' + error.message);
+  const occupancy = (data as { occupancy_id?: unknown } | null)?.occupancy_id;
+  return typeof occupancy === 'string' && occupancy.length > 0 ? occupancy : null;
 }

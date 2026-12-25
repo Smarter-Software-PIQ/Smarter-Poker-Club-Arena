@@ -63,11 +63,13 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { allowedStalePins, isPinChecked, stalePinGuardSQL } from './migration-stale-pins.mjs';
+import { handPathGuardSQL } from './hand-path-shared-writes.mjs';
 import { migrationTransactionShape } from './migration-transaction-shape.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { supersededBy } from './check-migrations-are-live.mjs';
 import {
   evidenceFromEnv,
+  parseTableStats,
   planRehearsal,
   readTree,
   rehearsalSQL,
@@ -79,6 +81,56 @@ import {
   GUARD_TABLES,
   copyFile,
 } from './migration-guards-capture.mjs';
+import {
+  HOT_BACKFILL_TABLES,
+  BACKFILL_GUARD_NAME,
+  backfillExemptionAnnotation,
+  unbatchedHotTableBackfillFindings,
+} from './migration-unbatched-backfill-guard.mjs';
+import {
+  TABLE_SIZE_AND_LOCK_GUARD_FROM,
+  MAX_ORDINARY_CONCURRENT_INDEX_PAGES,
+  HOT_ACCESS_EXCLUSIVE_TABLES,
+  TABLE_SIZE_AND_LOCK_GUARD_NAME,
+  stripCommentsAndDollarQuotes,
+  buildTableStatsMap,
+  tableSizeAndLockFindings,
+  sizeCheckedConcurrentIndexTables,
+} from './migration-table-size-and-lock-guard.mjs';
+
+export {
+  HOT_BACKFILL_TABLES,
+  BACKFILL_GUARD_NAME,
+  backfillExemptionAnnotation,
+  unbatchedHotTableBackfillFindings,
+  TABLE_SIZE_AND_LOCK_GUARD_FROM,
+  MAX_ORDINARY_CONCURRENT_INDEX_PAGES,
+  HOT_ACCESS_EXCLUSIVE_TABLES,
+  TABLE_SIZE_AND_LOCK_GUARD_NAME,
+  stripCommentsAndDollarQuotes,
+  buildTableStatsMap,
+  tableSizeAndLockFindings,
+  sizeCheckedConcurrentIndexTables,
+};
+
+/**
+ * The checked files whose concurrent-index size ceiling cannot be judged
+ * because no table sizes were loaded at all. Empty when sizes were loaded or
+ * no checked file builds a concurrent index the ceiling applies to.
+ *
+ * @param {Array<{name: string, sql: string}>} files
+ * @param {Array<unknown>} tableStatsRows
+ * @returns {Array<{name: string, tables: string[]}>}
+ */
+export function unsizedConcurrentIndexFiles(files, tableStatsRows) {
+  if (Array.isArray(tableStatsRows) && tableStatsRows.length > 0) return [];
+  const out = [];
+  for (const file of Array.isArray(files) ? files : []) {
+    const tables = sizeCheckedConcurrentIndexTables(file.name, file.sql);
+    if (tables.length) out.push({ name: file.name, tables });
+  }
+  return out;
+}
 
 const MD5 = /^[0-9a-f]{32}$/;
 
@@ -609,9 +661,22 @@ export const NOT_REHEARSED = {
   ca_break_window_refuses_ddl:
     'refuses by wall clock (:50-:03 UTC) and session role, not by what the file does; the applier and installer schedule around it, and on the copy it would turn a pull request red by the time of day',
   ca_break_window_refuses_drops: 'the same wall-clock guard on sql_drop',
+  ca_release_freeze_refuses_ddl:
+    'refuses by wall clock (23:45-04:15 America/Chicago) and session role, not by what the file does; the applier schedules around it, and leaving it armed turned every overnight pull request into not-installable so exact rehearsal and the hand-path guard never ran (2026-12-03, incident 7a93c2e4 / PR #12603)',
+  ca_release_freeze_refuses_drops: 'the same wall-clock guard on sql_drop',
   ca_live_tables_refuse_manual_ddl:
     'refuses live-table DDL from any session that is not the claimed migration applier; the rehearsal sends files as plain psql, so on the copy it would refuse every window file for who sent it, not for what it does (native proof: scripts/ci/test-manual-ddl-guard-postgres.py)',
   ca_live_tables_refuse_manual_ddl_held: 'the same session guard on ddl_command_end',
+  ca_release_freeze_refuses_mgmt_api_ddl:
+    'refuses by the stored release-freeze row and the session (application_name), not by what the file does; it is the third release-freeze guard and was armed on the copy beside the two skipped above (2026-12-03, PR #12603 rehearsal)',
+  ca_backup_export_refuses_ddl:
+    'refuses while a Backup export is in progress (state) for operator sessions (session), not by what the file does',
+  ca_backup_export_refuses_drops: 'the same backup-export state guard on sql_drop',
+  ca_manual_ddl_refused:
+    'refuses every non-temporary DDL from a postgres session that is not the claimed migration applier, the management API migration route or a recorded override; the rehearsal sends files as plain psql without a claim, so on the copy it would refuse every later migration for who sent it, not for what it does (native proof: scripts/ci/test-manual-ddl-is-refused-postgres.py)',
+  ca_manual_ddl_refused_drops: 'the same session guard on sql_drop',
+  ca_manual_ddl_refused_concurrent:
+    'the same session guard on ddl_command_start, for CONCURRENTLY index builds that cannot run in a transaction',
 };
 const REHEARSED_SCHEMAS = new Set(['public', 'smarter_private']);
 
@@ -676,9 +741,51 @@ export const REFUSING_GUARDS = [
   'fn_ca_function_lineage_on_create',
   'fn_reject_retired_solver_option_rpc_ddl',
   'xp_ban_guard_fn',
-  'fn_ca_release_freeze_refuses_mgmt_api_ddl',
+  // Refuses a rake function whose body drops its provenance call: a verdict
+  // on the file. Unlisted until 2026-12-03, so its refusal would have read as
+  // not-installable and passed on the static half.
+  'fn_cash_rake_provenance_law_guard',
   'fn_ca_function_calls_must_resolve',
+  // Refuses a function that raises SQLSTATE 40001 (20261219000256): a verdict
+  // on the file. PostgREST reruns that code without limit.
+  'fn_ca_refuse_postgrest_rerun',
 ];
+
+/**
+ * The armed event-trigger functions that only log, rewrite or record (read
+ * from production's sources, 2026-12-03). An error raised in one of these is
+ * not a guard's verdict on the file, so the file is not-installable and the
+ * static half decides.
+ *
+ * Every armed function must be in REFUSING_GUARDS or here (incident 838c2142
+ * follow-up): a RAISE from one in neither is an UNCLASSIFIED guard, which
+ * fails the file with "classify it" instead of falling back to the static
+ * half and printing ok, the hole that let #12603's file pass overnight.
+ * tests/a-ddl-guard-rehearsal-never-guesses.law.test.ts requires every event
+ * trigger a migration creates to be classified in the same pull request.
+ */
+export const NON_REFUSING_EVENT_FUNCTIONS = [
+  'ca_log_ddl_event',
+  'ca_log_ddl_drop',
+  'fn_rls_on_new_public_table',
+  'fn_new_view_respects_the_caller',
+  'fn_strip_client_writes_from_new_views',
+  'fn_autorevoke_privileged_anon',
+  'fn_ca_queue_function_for_resolution',
+  'fn_ca_function_lineage_on_drop',
+  'fn_money_law_changed',
+];
+
+const baseName = (fn) => fn.replace(/^.*\./, '').replace(/\(.*$/, '');
+
+/** Armed functions in neither list: their RAISE is never read as "ok". */
+export function unclassifiedArmed(armed) {
+  return armed.filter(
+    (a) =>
+      !REFUSING_GUARDS.includes(baseName(a.fn)) &&
+      !NON_REFUSING_EVENT_FUNCTIONS.includes(baseName(a.fn))
+  );
+}
 export const COMMIT_TIME_GUARDS = ['fn_ca_function_calls_must_resolve'];
 
 /**
@@ -819,7 +926,7 @@ export function pinRehearsalSQL(file, sql) {
   if (!shape.ok) throw new Error(shape.reason);
   let body = shape.body;
   if (declaresMaintenanceWindow(sql)) body = rehearsalSQL(file, body);
-  const guarded = stalePinGuardSQL(file, sql, body);
+  const guarded = handPathGuardSQL(file, sql, stalePinGuardSQL(file, sql, body));
   return (
     shape.indexes.map((i) => i.statement).join('\n') + (shape.indexes.length ? '\n' : '') + guarded
   );
@@ -857,6 +964,20 @@ export function classifyExact(status, output, guardFunctions = []) {
       guard: 'applier preimage-md5 guard (migration-stale-pins.mjs)',
       detail: pm[1].trim(),
     };
+  const hp = /migration_adds_a_shared_write_to_the_hand_path:\s*([^\n]*)/.exec(output);
+  if (hp)
+    return {
+      outcome: 'guard-refused',
+      guard: 'applier hand-path shared-write guard (hand-path-shared-writes.mjs)',
+      detail: hp[1].trim(),
+    };
+  const hpm = /hand_path_door_missing:\s*([^\n]*)/.exec(output);
+  if (hpm)
+    return {
+      outcome: 'guard-refused',
+      guard: 'applier hand-path shared-write guard (hand-path-shared-writes.mjs)',
+      detail: hpm[1].trim(),
+    };
   const armed = new Set([
     ...guardFunctions.map((f) => f.replace(/^.*\./, '').replace(/\(.*$/, '')),
     ...COMMIT_TIME_GUARDS,
@@ -867,9 +988,18 @@ export function classifyExact(status, output, guardFunctions = []) {
     );
   if (raised && armed.has(raised[1]) && REFUSING_GUARDS.includes(raised[1]))
     return { outcome: 'guard-refused', guard: raised[1], detail: err };
-  const probeMarks = [
-    ...String(output).matchAll(/CA_REHEARSAL_PROBE_(ENTER|EXIT):([a-z0-9_.]+)/g),
-  ];
+  if (
+    raised &&
+    armed.has(raised[1]) &&
+    !NON_REFUSING_EVENT_FUNCTIONS.includes(raised[1]) &&
+    !COMMIT_TIME_GUARDS.includes(raised[1])
+  )
+    return {
+      outcome: 'unclassified-guard',
+      guard: raised[1],
+      detail: `${err} (production's event trigger function ${raised[1]} refused this file and is in neither REFUSING_GUARDS nor NON_REFUSING_EVENT_FUNCTIONS in scripts/ci/migration-guards-before-merge.mjs: read its source and classify it; until then this check cannot tell, and that is not a pass)`,
+    };
+  const probeMarks = [...String(output).matchAll(/CA_REHEARSAL_PROBE_(ENTER|EXIT):([a-z0-9_.]+)/g)];
   if (probeMarks.length && probeMarks[probeMarks.length - 1][1] === 'ENTER') {
     const target = probeMarks[probeMarks.length - 1][2];
     return {
@@ -911,18 +1041,43 @@ export function planGuardCheck(files, installed, changed, evidence = {}) {
   return { checked, skipped, prerequisites };
 }
 
-/** Final verdict of one file: the exact half governs; the static half decides when it cannot install. */
-export function verdict(exact, pins, guards = { findings: [] }) {
+/** Final verdict of one file: the exact half governs; unbatched hot-table backfills and table-size/hot-lock violations fail even when an empty copy installs; the static half decides when it cannot install. */
+export function verdict(
+  exact,
+  pins,
+  guards = { findings: [] },
+  backfills = { findings: [] },
+  sizeAndLockFindings = []
+) {
   if (exact.outcome === 'guard-refused')
     return { fail: true, by: 'exact', reason: `${exact.guard}: ${exact.detail}` };
+  if (exact.outcome === 'unclassified-guard')
+    return {
+      fail: true,
+      by: 'exact',
+      reason: `unclassified guard ${exact.guard}: ${exact.detail}`,
+    };
   if (exact.outcome === 'probe-failed')
     return {
       fail: true,
       by: 'exact',
       reason: `${exact.guard}${exact.probe ? ` (${exact.probe})` : ''}: ${exact.detail}`,
     };
-  if (exact.outcome === 'installed') return { fail: false, by: 'exact' };
+  const backfillReasons = (backfills?.findings ?? []).map((b) => `${b.guard}: ${b.reason}`);
+  const sizeAndLockList = Array.isArray(sizeAndLockFindings)
+    ? sizeAndLockFindings
+    : (sizeAndLockFindings?.findings ?? []);
+  const sizeAndLockReasons = sizeAndLockList.map((f) =>
+    f.guard ? `${f.guard}: ${f.reason}` : f.reason
+  );
+  const alwaysFailStatic = [...backfillReasons, ...sizeAndLockReasons];
+  if (exact.outcome === 'installed') {
+    if (alwaysFailStatic.length)
+      return { fail: true, by: 'static', reason: alwaysFailStatic.join('; ') };
+    return { fail: false, by: 'exact' };
+  }
   const reasons = [
+    ...alwaysFailStatic,
     ...pins.stale.map(describe),
     ...guards.findings.map((g) => `${g.guard}: ${g.reason}`),
   ];
@@ -1058,6 +1213,35 @@ function rehearse() {
       '- restored copy: its catalog could not be read; exact results are reported but compared to nothing.'
     );
 
+  // Read captured table-stats.json when present (exported by capture job into
+  // window-rehearsal-schema and downloaded into CAPTURE_DIR) so Check 1 can
+  // enforce MAX_ORDINARY_CONCURRENT_INDEX_PAGES against production rel_pages.
+  const tableStatsPath = join(CAPTURE_DIR, 'table-stats.json');
+  const tableStatsRows = existsSync(tableStatsPath)
+    ? parseTableStats(readFileSync(tableStatsPath, 'utf8'))
+    : [];
+  const tableStatsMap = buildTableStatsMap(tableStatsRows);
+  if (tableStatsRows.length) {
+    say(
+      `- table-size metadata: loaded ${tableStatsRows.length} tables from table-stats.json (ordinary concurrent-index ceiling: ${MAX_ORDINARY_CONCURRENT_INDEX_PAGES} rel_pages).`
+    );
+  } else {
+    // A SIZE CEILING WITH NO SIZES IS NOT A PASS (2026-12-16). Check 1 skips a
+    // table it has no size for, so with no sizes loaded it would pass a
+    // concurrent build on any table, 42 GB included. Say which files it could
+    // not judge and answer UNKNOWN.
+    const unsized = unsizedConcurrentIndexFiles(
+      plan.checked.map((name) => ({ name, sql: readFileSync(join(MIG_DIR, name), 'utf8') })),
+      tableStatsRows
+    );
+    if (unsized.length) {
+      say(
+        `- **UNKNOWN**: table-stats.json is missing or empty, so the concurrent-index size ceiling (${MAX_ORDINARY_CONCURRENT_INDEX_PAGES} rel_pages) cannot be judged for ${unsized.map((u) => `\`${u.name}\` (${u.tables.join(', ')})`).join('; ')}; this is not a pass.`
+      );
+      return 2;
+    }
+  }
+
   // Static answers first, before any file or event trigger touches the copy.
   const statics = new Map();
   for (const name of plan.checked) {
@@ -1085,7 +1269,9 @@ function rehearse() {
               notes: [`the classifiers could not be asked (${r.out.trim().split('\n').pop()})`],
             };
     }
-    statics.set(name, { sql, pins, guards, fns });
+    const backfills = unbatchedHotTableBackfillFindings(sql);
+    const sizeAndLock = tableSizeAndLockFindings(name, sql, tableStatsMap);
+    statics.set(name, { sql, pins, guards, backfills, sizeAndLock, fns });
   }
 
   // As postgres, the role production's event triggers belong to: Supabase
@@ -1102,6 +1288,10 @@ function rehearse() {
     `- re-created ${arm.armed.length} of production's event triggers: ${arm.armed.map((a) => a.name).join(', ')}.`
   );
   for (const s of arm.skipped) say(`  - not re-created \`${s.name}\` (${s.fn}): ${s.why}`);
+  for (const u of unclassifiedArmed(arm.armed))
+    say(
+      `  - **UNCLASSIFIED** \`${u.name}\` (${u.fn}): armed, but in neither REFUSING_GUARDS nor NON_REFUSING_EVENT_FUNCTIONS; a refusal from it fails the file until it is classified`
+    );
 
   // Seed minimal, idempotent production-like control rows (promo enforcement
   // dial, terminal MTT admission contract, minimal profile row for Daily
@@ -1116,9 +1306,7 @@ function rehearse() {
   }
   const seededMatch = /CA_REHEARSAL_SEEDED=([^\n]*)/.exec(seeded.out);
   const seededList = seededMatch?.[1]?.trim();
-  say(
-    `- seeded production-like control fixtures: ${seededList || 'none present on this schema'}.`
-  );
+  say(`- seeded production-like control fixtures: ${seededList || 'none present on this schema'}.`);
 
   for (const f of plan.prerequisites) {
     const r = psql(readFileSync(join(MIG_DIR, f), 'utf8'));
@@ -1131,7 +1319,7 @@ function rehearse() {
   const guardFns = arm.armed.map((a) => a.fn);
   let failed = false;
   for (const name of plan.checked) {
-    const { sql, pins, guards, fns } = statics.get(name);
+    const { sql, pins, guards, backfills, sizeAndLock, fns } = statics.get(name);
     let exact;
     try {
       const r = psql(instrumentProbesSQL(pinRehearsalSQL(name, sql)));
@@ -1140,7 +1328,7 @@ function rehearse() {
     } catch (e) {
       exact = { outcome: 'not-installable', detail: e.message };
     }
-    const v = verdict(exact, pins, guards);
+    const v = verdict(exact, pins, guards, backfills, sizeAndLock);
     failed ||= v.fail;
     say('');
     say(`#### \`${name}\`: ${v.fail ? '**FAIL**' : 'ok'} (decided by the ${v.by} half)`);
@@ -1152,6 +1340,12 @@ function rehearse() {
     );
     for (const f of pins.findings) say(`  - pin: ${describe(f)} -> ${f.verdict}`);
     for (const g of guards.findings) say(`  - guard: ${g.guard}: ${g.reason}`);
+    for (const b of backfills.findings) say(`  - backfill: ${b.guard}: ${b.reason}`);
+    for (const s of sizeAndLock) say(`  - table-size/lock: ${s.guard}: ${s.reason}`);
+    if (backfills.exemptedBy)
+      say(
+        `  - note: unbatched backfill guard exempted by ${backfills.exemptedBy.tag}: ${backfills.exemptedBy.reason}`
+      );
     for (const n of [...pins.notes, ...guards.notes]) say(`  - note: ${n}`);
     if (fidelity) {
       const drift = pins.changed.filter((c) => fidelity.includes(c.signature));
@@ -1165,7 +1359,7 @@ function rehearse() {
   say('');
   if (failed) {
     say(
-      "A migration this pull request adds or changes would be refused by one of production's DDL guards after merge. Fix the file as the refusal says (move a pin or declare `-- @stale-pin-ok`; register a money RPC in ca_money_rpc_registry ABOVE its CREATE FUNCTION; never set a function back to a superseded body), then push again."
+      "A migration this pull request adds or changes would be refused by one of production's DDL guards after merge. Fix the file as the refusal says (move a pin or declare `-- @stale-pin-ok`; register a money RPC in ca_money_rpc_registry ABOVE its CREATE FUNCTION; never set a function back to a superseded body; batch hot-table UPDATE / INSERT ... SELECT with a WHERE / LIMIT / cursor or declare `-- @bounded-backfill:` / `-- @offline-budget:`; move hot-table exclusive DDL or non-concurrent DROP INDEX into `-- @install-window: daily-maintenance`; avoid unbudgeted CREATE INDEX CONCURRENTLY on tables exceeding MAX_ORDINARY_CONCURRENT_INDEX_PAGES or declare `-- @large-table-index-ok:`), then push again."
     );
     return 1;
   }

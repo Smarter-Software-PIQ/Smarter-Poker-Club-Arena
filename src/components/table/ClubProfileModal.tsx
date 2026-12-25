@@ -50,10 +50,12 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { sessionStatsService, type SessionStats } from '../../services/SessionStatsService';
 import { reportError } from '../../utils/errorReporter';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './ClubProfileModal.css';
 
@@ -105,6 +107,11 @@ export function ClubProfileModal({
   const [playerNumber, setPlayerNumber] = useState<string | null>(null);
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [duration, setDuration] = useState('0m');
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen);
+
+  useEffect(() => {
+    setPlayerNumber(null);
+  }, [userId]);
 
   // ── Identity ──────────────────────────────────────────────────────────────
   // Fetched when the sheet OPENS rather than on mount: this modal spends most
@@ -208,7 +215,6 @@ export function ClubProfileModal({
           ? 'sc-ink--red'
           : 'sc-ink--silver';
   const netPrefix = net === null ? '' : net > 0 ? '+' : '';
-  const initial = (username || '?').charAt(0).toUpperCase();
 
   /* Every figure is a row on the glass: label in lit blue on the left, the
      value in silver on the right, an engraved rule between rows. */
@@ -234,6 +240,7 @@ export function ClubProfileModal({
   return (
     <div className="cpm-overlay" onClick={onClose} role="presentation">
       <div
+        ref={dialogRef}
         className="cpc"
         role="dialog"
         aria-modal="true"
@@ -251,13 +258,12 @@ export function ClubProfileModal({
           className="cpc__console"
         >
           <div className="cpc__who">
-            {avatarUrl ? (
-              <img src={avatarUrl} alt="" className="cpc__avatar" />
-            ) : (
-              <span className="cpc__avatar cpc__avatar--initial sc-ink--silver" aria-hidden="true">
-                {initial}
-              </span>
-            )}
+            <img
+              src={getAvatarWithFallback(avatarUrl, userId, username || 'Player', 56)}
+              alt=""
+              className="cpc__avatar"
+              onError={handleAvatarImageError}
+            />
             <div className="cpc__who-lines">
               <span className="cpc__name sc-ink--silver">{username}</span>
               <span className="cpc__id sc-ink--muted">ID: {playerNumber ?? '--'}</span>

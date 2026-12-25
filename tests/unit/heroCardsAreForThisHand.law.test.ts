@@ -228,9 +228,9 @@ describe('LAW: every door into the hero holding asks the question', () => {
     // Clear it - complaining about an impossible hand while still showing it
     // is the failure mode this whole file exists to prevent.
     expect(net).toMatch(/holeCards: \[\]/);
-    // And ask for the real one back, or the hero is left holding nothing.
+    // And ask for the real one back immediately, or the hero is left holding nothing.
     expect(net).toMatch(/heroCardsRecoveredRef\.current = false/);
-    expect(net).toMatch(/heroCardFetchRef\.current\?\.\(\)/);
+    expect(net).toMatch(/heroCardFetchRef\.current\?\.\((?:true)?\)/);
   });
 
   it('the rule itself is never inlined back into the component', () => {

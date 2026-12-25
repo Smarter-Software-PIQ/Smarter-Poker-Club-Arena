@@ -4,6 +4,7 @@ Services-ready is logged before cache admission/READY; never relabel it as those
 """
 import argparse,datetime,json,os,re,selectors,subprocess,sys,time
 MAX_BYTES=2*1024*1024
+MAX_WORKERS=8
 
 def bounded(args,limit=MAX_BYTES,seconds=4,input=None):
     proc=subprocess.Popen(args,stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
@@ -30,8 +31,9 @@ def timestamp(value):
     if not isinstance(value,str) or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|\+00:00)',value):raise ValueError('timestamp')
     return datetime.datetime.fromisoformat(value.replace('Z','+00:00')).timestamp()
 
-def parse_logs(raw,started):
+def parse_logs(raw,started,worker_count=None):
     if len(raw)>MAX_BYTES:raise ValueError('log_bound')
+    if worker_count is not None and (type(worker_count) is not int or not 1<=worker_count<=MAX_WORKERS):raise ValueError('workers_unavailable')
     start=timestamp(started);rows={}
     lines=raw.decode('utf8',errors='strict').splitlines()
     if len(lines)>20000:raise ValueError('log_line_bound')
@@ -49,7 +51,8 @@ def parse_logs(raw,started):
             if not hit:continue
             if key in row:raise ValueError('duplicate_boot')
             row[key]=(at,[int(x) for x in hit.groups()])
-    if set(rows)!=set(range(8)):raise ValueError('missing_shard')
+    expected=worker_count if worker_count is not None else len(rows)
+    if not 1<=expected<=MAX_WORKERS or set(rows)!=set(range(expected)):raise ValueError('missing_shard')
     output=[]
     for index,row in sorted(rows.items()):
         if set(row)!={'loaded','step','ready'}:raise ValueError('missing_boot_marker')
@@ -65,24 +68,25 @@ def remote(source):
         timestamp(fields[4]);return fields
     def health():
         h=json.loads(bounded(['curl','-fsS','--max-time','3','http://127.0.0.1:8080/health']))
-        instance=h.get('instanceId');lane=h.get('liveHorseDecision') or {};workers=lane.get('workers')
+        instance=h.get('instanceId');lane=h.get('liveHorseDecision') or {};workers=lane.get('workers');worker_count=lane.get('workerCount')
         if h.get('releaseSha')!=source or h.get('running') is not True or h.get('liveness')!='ok' or not isinstance(instance,str) or not re.fullmatch('[1-9][0-9]*-[0-9a-f]{8}',instance):raise ValueError('health_identity')
-        if lane.get('phase')!='ready' or lane.get('workerCount')!=8 or not isinstance(workers,list) or len(workers)!=8 or {w.get('index') for w in workers}!=set(range(8)) or any(w.get('phase')!='ready' for w in workers):raise ValueError('workers_unavailable')
-        return instance
-    before=identity();instance=health()
+        if lane.get('phase')!='ready' or type(worker_count) is not int or not 1<=worker_count<=MAX_WORKERS or not isinstance(workers,list) or len(workers)!=worker_count or {w.get('index') for w in workers}!=set(range(worker_count)) or any(w.get('phase')!='ready' for w in workers):raise ValueError('workers_unavailable')
+        return instance,worker_count
+    before=identity();instance,worker_count=health()
     image=bounded(['docker','image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',before[1]],4096).decode().strip()
     if image!=source:raise ValueError('image_identity')
     until=datetime.datetime.fromtimestamp(timestamp(before[4])+120,datetime.timezone.utc).isoformat()
-    rows=parse_logs(bounded(['docker','logs','--timestamps','--since',before[4],'--until',until,before[0]]),before[4])
-    if identity()!=before or health()!=instance:raise ValueError('identity_changed')
-    return {'version':1,'status':'observed','sourceSha':source,'instanceId':instance,'containerId':before[0],'containerStartedAt':before[4],'startupIntervalSeconds':120,'workersReadyAtObservation':8,'shards':rows,'readyMessageOrder':'not_logged','cacheAdmission':'unknown','completePopulation':False,'allPhasesVerified':False}
+    rows=parse_logs(bounded(['docker','logs','--timestamps','--since',before[4],'--until',until,before[0]]),before[4],worker_count)
+    if identity()!=before or health()!=(instance,worker_count):raise ValueError('identity_changed')
+    return {'version':1,'status':'observed','sourceSha':source,'instanceId':instance,'containerId':before[0],'containerStartedAt':before[4],'startupIntervalSeconds':120,'workersReadyAtObservation':worker_count,'shards':rows,'readyMessageOrder':'not_logged','cacheAdmission':'unknown','completePopulation':False,'allPhasesVerified':False}
 
 def validate_receipt(result,source):
     if not isinstance(result,dict) or set(result)!={'version','status','sourceSha','instanceId','containerId','containerStartedAt','startupIntervalSeconds','workersReadyAtObservation','shards','readyMessageOrder','cacheAdmission','completePopulation','allPhasesVerified'}:raise ValueError('remote_receipt')
-    if result['version']!=1 or result['status']!='observed' or result['sourceSha']!=source or result['readyMessageOrder']!='not_logged' or result['cacheAdmission']!='unknown' or result['completePopulation'] is not False or result['allPhasesVerified'] is not False or result['startupIntervalSeconds']!=120 or result['workersReadyAtObservation']!=8:raise ValueError('remote_receipt')
+    worker_count=result['workersReadyAtObservation']
+    if result['version']!=1 or result['status']!='observed' or result['sourceSha']!=source or result['readyMessageOrder']!='not_logged' or result['cacheAdmission']!='unknown' or result['completePopulation'] is not False or result['allPhasesVerified'] is not False or result['startupIntervalSeconds']!=120 or type(worker_count) is not int or not 1<=worker_count<=MAX_WORKERS:raise ValueError('remote_receipt')
     if not re.fullmatch('[1-9][0-9]*-[0-9a-f]{8}',result['instanceId']) or not re.fullmatch('[0-9a-f]{64}',result['containerId']):raise ValueError('remote_receipt')
     start=timestamp(result['containerStartedAt']);rows=result['shards']
-    if not isinstance(rows,list) or len(rows)!=8:raise ValueError('remote_receipt')
+    if not isinstance(rows,list) or len(rows)!=worker_count:raise ValueError('remote_receipt')
     for index,row in enumerate(rows):
         if not isinstance(row,dict) or set(row)!={'shard','status','profileCount','availableAtMs','bootstrapElapsedMs','servicesReadyElapsedMs','bootstrapBeforeServicesReady'}:raise ValueError('remote_receipt')
         if row['shard']!=index or type(row['shard']) is not int or row['status']!='loaded' or row['bootstrapBeforeServicesReady'] is not True:raise ValueError('remote_receipt')

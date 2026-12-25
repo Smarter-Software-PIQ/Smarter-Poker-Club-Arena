@@ -1,0 +1,9 @@
+scripts/ci/fixtures/never-dealt-rebuy/before.sql
+scripts/dev/fixtures/lightning-phase9-formation-fixture.sql
+supabase/migrations/20260914132929_cash_rakeback_reads_observed_earning_evidence.sql
+supabase/migrations/20261031215525_v31_model_validation_serializes_the_same_forest_once.sql
+supabase/migrations/20261117173834_digest_distinguishes_funded_credit_tracking_statements.sql
+supabase/migrations/20261130214012_closed_table_held_obligations_rejoin_the_projection_pass.sql
+tests/fixtures/accounting-alert-38644/regression.sql
+tests/fixtures/pnl-evidence/hooks-regression.sql
+tests/fixtures/routed-accounting/seed.sql

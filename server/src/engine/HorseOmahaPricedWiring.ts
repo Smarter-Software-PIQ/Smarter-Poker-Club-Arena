@@ -20,9 +20,10 @@
  * literal keys; HorseDataLedger.ts registers each).
  */
 import type { HorseDecision, SeatPlayer } from '../types.js';
+import { omahaHeroActsLastPostflop, omahaPreflopRaisesOf } from './HorseOmahaPeopleRaiseFold.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { noteFire, telemetryOn } from './BrainTelemetry.js';
-import { saveFastRandom } from './HorseEval.js';
+import { estimateNodeUnitState } from './HorseEval.js';
 import { HorseMind } from './HorseMind.js';
 import { hudLifetimeCountOf, hudStat } from './opponentHud/OpponentHud.js';
 import { exploitEnvelopeFor } from './HorseOpponentExploit.js';
@@ -305,17 +306,34 @@ function mixTakesLower(
   gap: number,
   uncertainty: number
 ): boolean {
+  if (opts.horseCoreEvIsDeterministic === true) return false;
   if (opts.omahaPricedMix !== true) return false;
   const p = omahaPricedMixProbability(Math.abs(gap), uncertainty);
   if (!(p > 0)) return false;
+  // horseEstimatesAreSeededPerNode v2: inside a node frame the unit hashes the node, never the live position.
   const unit = omahaSlowplayUnit(
-    saveFastRandom(),
+    estimateNodeUnitState(OMAHA_PRICED_MIX_SALT),
     omahaPricedPublicSpotKey(player, gs),
     OMAHA_PRICED_MIX_SALT
   );
   if (!(unit < p)) return false;
   if (telemetryOn(opts)) noteFire('omaha_priced_mix_lower_action_taken');
   return true;
+}
+
+/**
+ * omahaRaiseFoldIsPeopleMeasured PER-HAND RECEIPT (PLO-OWNER lead-13 worker RECEIPTS 2026-12-03, telemetry only): how
+ * many times a raise price read people's measured fold to a raise with telemetry on. HorseLogic.receiptWagerRuleStage
+ * compares it across a stage and names a change of that stage under the option (omaha_raise_fold_people_measured_changed).
+ * Counted only beside the option's telemetry-gated receipt; no decision reads it.
+ */
+let peopleRaiseFoldReads = 0;
+export function omahaPeopleRaiseFoldReadCount(): number {
+  return peopleRaiseFoldReads;
+}
+/** One read of people's fold to a raise by a raise price, telemetry on (called only beside its receipt). */
+export function noteOmahaPeopleRaiseFoldRead(): void {
+  peopleRaiseFoldReads++;
 }
 
 function raiseVerdictOf(
@@ -327,10 +345,23 @@ function raiseVerdictOf(
 ): { verdict: OmahaPricedRaiseVerdict; read: OmahaPricedRead } | null {
   const state = pricedState(gs);
   const lossesOnce = opts.omahaRaiseEvCountsLossesOnce === true;
+  // omahaRaiseFoldIsPeopleMeasured (PLO-OWNER lead-12 lane value 2026-12-01, default off): people's measured fold to
+  // a raise for the raise's cell is the population fold share of every size (HorseOmahaPeopleRaiseFold.ts).
+  const peopleFold =
+    opts.omahaRaiseFoldIsPeopleMeasured === true
+      ? {
+          heroActsLast: omahaHeroActsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
+        }
+      : null;
+  if (peopleFold && telemetryOn(opts)) {
+    noteFire('omaha_raise_fold_people_measured_turn_river');
+    noteOmahaPeopleRaiseFoldRead();
+  }
   const peek = omahaPricedRaise(player, state, {
     rake: deps.rake,
     realization: deps.realization,
     lossesOnce,
+    ...(peopleFold ? { peopleFold } : {}),
   });
   if (!peek) return null;
   const bettor = (gs.players ?? []).find((p) => p.seat === peek.spot.bettorSeat);
@@ -362,6 +393,7 @@ function raiseVerdictOf(
     realization: deps.realization,
     proposedTo,
     lossesOnce,
+    ...(peopleFold ? { peopleFold } : {}),
   });
   if (!verdict) return null;
   // omahaFacingBetValueShareIsMeasured: the call or fold is the facing-bet verdict's (the bettor's measured
@@ -652,6 +684,10 @@ function sampledVerdict(
   spot: SampledSpot,
   to: number
 ) {
+  if (opts.omahaRaiseFoldIsPeopleMeasured === true && telemetryOn(opts)) {
+    noteFire('omaha_raise_fold_people_measured_sampled');
+    noteOmahaPeopleRaiseFoldRead();
+  }
   return omahaPricedSampledRaise({
     street: spot.street,
     hole: player.cards ?? [],
@@ -670,6 +706,14 @@ function sampledVerdict(
       read: omahaPricedReadOfUser(p.user_id, gs, opts),
     })),
     sizes: sampledSizes(player, gs, opts, spot.toCall),
+    ...(opts.omahaRaiseFoldIsPeopleMeasured === true
+      ? {
+          peopleFold: {
+            variant: String(gs.gameVariant ?? ''),
+            preflopRaises: omahaPreflopRaisesOf(gs.actionHistory),
+          },
+        }
+      : {}),
   });
 }
 /**
@@ -1391,6 +1435,22 @@ export function omahaHudPricedRaiseOverCall(
         read: hudPricedReadOf(p, gs, opts),
       })),
       sizes: sampledSizes(player, gs, opts, spot.toCall),
+      ...(opts.omahaRaiseFoldIsPeopleMeasured === true
+        ? {
+            peopleFold: {
+              variant: String(gs.gameVariant ?? ''),
+              preflopRaises: omahaPreflopRaisesOf(gs.actionHistory),
+            },
+          }
+        : {}),
+      ...(opts.omahaRaiseFoldIsPeopleMeasured === true
+        ? {
+            peopleFold: {
+              variant: String(gs.gameVariant ?? ''),
+              preflopRaises: omahaPreflopRaisesOf(gs.actionHistory),
+            },
+          }
+        : {}),
     });
     return verdict ? verdict.raise === true : null;
   } catch {

@@ -93,7 +93,7 @@ function makeSeatLedger(maxTables = 4) {
       const seat = seats.find(
         (s) => s.tableId === tableId && s.userId === userId && s.leftAt === null
       );
-      if (seat) seat.leftAt = Date.now();
+      if (seat) seat.leftAt = Date.UTC(2026, 11, 11, 18, 0, 0);
     },
   };
 }

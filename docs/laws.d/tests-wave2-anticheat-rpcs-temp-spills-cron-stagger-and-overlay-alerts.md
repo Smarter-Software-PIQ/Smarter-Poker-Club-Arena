@@ -1,0 +1,3 @@
+# tests/wave2-anticheat-rpcs-temp-spills-cron-stagger-and-overlay-alerts.law.test.ts
+
+Guards Wave 2 DB migrations 20261216225331 and 20261216225505: concurrent ca_hand_player_stat covering index, service_role-only detect_chip_dump_v1 and detect_bot_timing_v1 RPCs, materialized fn_ca_completed_without_a_champion and watched work_mem redefinitions, horse table autovacuum reloptions, 9-job pg_cron thundering-herd stagger in lockstep with cron-roster.tsv, Class 5B receipt-backed HorseOverlayGuard alert closure, and daily-maintenance fail-closed drop of the 4 legacy INVALID BBJ stubs on hand_atomic_commits.

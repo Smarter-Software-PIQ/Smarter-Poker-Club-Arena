@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import types
@@ -25,6 +26,16 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+for _git_hook_var in (
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_COMMON_DIR',
+    'GIT_PREFIX',
+):
+    os.environ.pop(_git_hook_var, None)
 
 
 def load(name, path):
@@ -38,8 +49,153 @@ im = load('installed', 'server/scripts/engine-release-installed-migrations.py')
 se = load('schema_evidence', 'server/standby/schema-evidence.py')
 sel = load('selector', 'scripts/ci/select-daily-engine.py')
 sel.installed = lambda: im
-_required, _windows = {}, {}
+_required, _windows, _superseded = {}, {}, {}
 _real_required_by, _real_window_versions = im.required_by, im.window_versions
+_real_superseded_versions, _real_git = im.superseded_versions, im.git
+_HEX40_RE = re.compile(r'^[0-9a-f]{40}$')
+_SINCE_HOURS_RE = re.compile(r'^--since=(\d+)\s+hours\s+ago$')
+_local_commits = {}
+_prefetched_migration_trees = set()
+
+
+def _is_root_repo(repo):
+    try:
+        return Path(repo).resolve() == ROOT
+    except OSError:
+        return False
+
+
+def _commit_present_locally(sha):
+    if sha in _local_commits:
+        return _local_commits[sha]
+    check = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '-e', f'{sha}^{{commit}}'],
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1'},
+    )
+    ok = check.returncode == 0
+    if ok:
+        _local_commits[sha] = True
+    return ok
+
+
+def _ensure_root_commit(sha, cmd_name):
+    # Synthetic non-existent SHAs (e.g. 'a' * 40 in negative tests) must fail
+    # closed locally in milliseconds rather than stalling 30s on a doomed
+    # partial-clone promisor fetch to origin.
+    if len(set(sha)) == 1:
+        raise RuntimeError('git ' + cmd_name + ' failed')
+    if _commit_present_locally(sha):
+        return
+    fetch = subprocess.run(
+        ['git', '-C', str(ROOT), 'fetch', '--quiet', '--depth=8', 'origin', sha],
+        capture_output=True,
+        timeout=60,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if fetch.returncode == 0 and _commit_present_locally(sha):
+        return
+    raise unittest.SkipTest(
+        f'historical commit {sha[:12]} is unavailable in this shallow/offline checkout'
+    )
+
+
+def _prefetch_root_migration_blobs(sha):
+    """On --filter=blob:none CI runners under 8-thread Vitest concurrency,
+    `git grep <sha> -- supabase/migrations/` faults missing historical blobs
+    one HTTPS connection at a time and can exceed a 30s subprocess timeout.
+    Prefetch any missing blobs for `<sha>:supabase/migrations/` in one single
+    batched `git cat-file --batch` pack request before running `git grep`."""
+    if sha in _prefetched_migration_trees:
+        return
+    ls_res = subprocess.run(
+        ['git', '-C', str(ROOT), 'ls-tree', '-r', sha, '--', im.MIGRATIONS],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if ls_res.returncode != 0:
+        return
+    blob_oids = []
+    seen = set()
+    for line in ls_res.stdout.splitlines():
+        meta, _, _path = line.partition('\t')
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == 'blob' and parts[2] not in seen:
+            seen.add(parts[2])
+            blob_oids.append(parts[2])
+    if not blob_oids:
+        _prefetched_migration_trees.add(sha)
+        return
+    chk = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '--batch-check=%(objectname) %(objecttype)'],
+        input=('\n'.join(blob_oids) + '\n').encode('ascii'),
+        capture_output=True,
+        timeout=30,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1'},
+    )
+    missing = []
+    if chk.returncode == 0:
+        for raw_line in chk.stdout.decode('ascii', errors='replace').splitlines():
+            oid, _, obj_type = raw_line.partition(' ')
+            if obj_type.strip() == 'missing' and _HEX40_RE.fullmatch(oid):
+                missing.append(oid)
+    if missing:
+        fetch_blobs = subprocess.run(
+            ['git', '-C', str(ROOT), 'cat-file', '--batch'],
+            input=('\n'.join(missing) + '\n').encode('ascii'),
+            capture_output=True,
+            timeout=90,
+            env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+        )
+        if fetch_blobs.returncode != 0:
+            raise unittest.SkipTest(
+                f'promisor blobs for {sha[:12]}:{im.MIGRATIONS} unavailable in offline partial clone'
+            )
+    _prefetched_migration_trees.add(sha)
+
+
+def _bounded_git(repo, *args, ok=(0,)):
+    cmd_args = list(args)
+    if cmd_args and _is_root_repo(repo):
+        cmd_name = cmd_args[0]
+        referenced_shas = []
+        for token in cmd_args[1:]:
+            candidate = token.split(':', 1)[0] if ':' in token else token
+            if _HEX40_RE.fullmatch(candidate):
+                referenced_shas.append(candidate)
+        for sha in dict.fromkeys(referenced_shas):
+            _ensure_root_commit(sha, cmd_name)
+        if cmd_name == 'grep' and im.MIGRATIONS in cmd_args:
+            for sha in dict.fromkeys(referenced_shas):
+                _prefetch_root_migration_blobs(sha)
+        elif (
+            cmd_name == 'log'
+            and '--first-parent' in cmd_args
+            and not any(a.startswith('--max-count') or a == '-n' for a in cmd_args)
+        ):
+            # Historical pinned-SHA tests pass a multi-year `--since=` horizon
+            # so fixed 2026-11-12 commits never age out by wall-clock date.
+            # Bound the first-parent migration-addition walk so `git log` does
+            # not diff all ~13,500 commits back to repository inception under
+            # 8-thread CI load while still covering the real BEFORE..MARKED
+            # supersession window (6 commits) with generous margin.
+            for token in cmd_args[1:]:
+                m = _SINCE_HOURS_RE.fullmatch(token)
+                if m and int(m.group(1)) > 1000:
+                    cmd_args.insert(1, '--max-count=32')
+                    break
+    result = subprocess.run(
+        ['git', '-C', repo, *cmd_args],
+        capture_output=True,
+        timeout=90,
+        env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+    )
+    if result.returncode not in ok:
+        raise RuntimeError('git ' + cmd_args[0] + ' failed')
+    return result.stdout.decode()
 
 
 def _cached_required_by(repo, serving, target, skip=frozenset()):
@@ -55,7 +211,16 @@ def _cached_window_versions(repo, sha):
     return _windows[(repo, sha)]
 
 
-im.required_by, im.window_versions = _cached_required_by, _cached_window_versions
+def _cached_superseded_versions(repo, sha):
+    if (repo, sha) not in _superseded:
+        _superseded[(repo, sha)] = _real_superseded_versions(repo, sha)
+    return _superseded[(repo, sha)]
+
+
+im.git = _bounded_git
+im.required_by = _cached_required_by
+im.window_versions = _cached_window_versions
+im.superseded_versions = _cached_superseded_versions
 HELPER = str(ROOT / 'server/scripts/engine-release-installed-migrations.py')
 
 FEEDER = '20261108193515'
@@ -407,11 +572,14 @@ class Selector(unittest.TestCase):
                                 '20c0ab1c93178c102a5b7353905fa1bee7b5ccb9',
                                 '20c0ab1c93178c102a5b7353905fa1bee7b5ccb9')
 
+    _owners_sha256 = None
+
     def certified(self, rows, functions=None, dump=DUMP, **db):
-        owners = subprocess.check_output(['git', '-C', str(ROOT), 'show',
-                                          self.CONTROL + ':server/standby/standby-owners.sql'])
+        if Selector._owners_sha256 is None:
+            owners = _bounded_git(str(ROOT), 'show', self.CONTROL + ':server/standby/standby-owners.sql').encode()
+            Selector._owners_sha256 = hashlib.sha256(owners).hexdigest()
         data = evidence(rows, functions, dump)
-        return {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest(), **db},
+        return {'database': {**database(data), 'ownersSha256': Selector._owners_sha256, **db},
                 'schemaEvidence': data}
 
     def judge(self, certified, prod):
@@ -905,7 +1073,16 @@ class EngineInertMigration(unittest.TestCase):
         self.assertEqual(im.inert_versions(str(self.repo), self.control), frozenset(self.INCIDENT))
 
     def test_more_inert_versions_than_the_cutover_can_try_leaves_nothing_out(self):
-        many = frozenset(f'2026112620{i:04d}' for i in range(im.INERT_SUBSET_LIMIT + 1))
+        # 15 post-certification inert migrations (> INERT_SUBSET_LIMIT=10, <= INERT_FULL_DROP_LIMIT=100)
+        # are recognised in O(1) full-drop without exponential subset search.
+        fifteen = frozenset(f'2026112620{i:04d}' for i in range(15))
+        prod_15 = {**self.production, **{v: 'register' for v in fifteen}}
+        ok15, why15 = self.judge(self.copy, prod_15, self.inert() | fifteen)
+        self.assertTrue(ok15, why15)
+        self.assertIsNotNone(im.inert_left_out(prod_15, self.inert() | fifteen, im.digest(self.copy)))
+
+        # Exceeding INERT_FULL_DROP_LIMIT still fails closed and leaves nothing out.
+        many = frozenset(f'2026112621{i:04d}' for i in range(im.INERT_FULL_DROP_LIMIT + 1))
         prod = {**self.production, **{v: 'register' for v in many}}
         ok, why = self.judge(self.copy, prod, self.inert() | many)
         self.assertFalse(ok)
@@ -1006,6 +1183,156 @@ class EngineInertMigration(unittest.TestCase):
         # No control, or an unreadable one, leaves nothing out: refused, never READY.
         self.assertEqual(status(self.production, digest).returncode, im.REFUSED)
         self.assertEqual(status(self.production, digest, '--control', 'e' * 40).returncode, im.REFUSED)
+
+    def test_strictly_non_engine_training_and_social_migrations_are_inert_end_to_end(self):
+        mig = self.repo / 'supabase' / 'migrations'
+        training_v = '20261128010000'
+        social_v = '20261128020000'
+        engine_v = '20261128030000'
+        (mig / f'{training_v}_training_bookmarks.sql').write_text(
+            'BEGIN;\n'
+            "SET LOCAL lock_timeout = '3s';\n"
+            'CREATE TABLE IF NOT EXISTS public.training_bookmarks (\n'
+            '  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,\n'
+            '  spot_id TEXT NOT NULL,\n'
+            '  PRIMARY KEY (user_id, spot_id)\n'
+            ');\n'
+            'CREATE INDEX IF NOT EXISTS idx_training_bookmarks_u ON public.training_bookmarks (user_id);\n'
+            'ALTER TABLE public.training_bookmarks ENABLE ROW LEVEL SECURITY;\n'
+            'COMMIT;\n'
+        )
+        (mig / f'{social_v}_social_prefs.sql').write_text(
+            'ALTER TABLE public.social_feed_prefs ADD COLUMN IF NOT EXISTS compact BOOLEAN NOT NULL DEFAULT false;\n'
+        )
+        (mig / f'{engine_v}_engine_table_change.sql').write_text(
+            'ALTER TABLE public.hand_history ADD COLUMN IF NOT EXISTS note TEXT;\n'
+        )
+        self.git('add', '.')
+        self.git('commit', '-qm', 'add non-engine training/social and one engine migration')
+        newer = self.git('rev-parse', 'HEAD')
+
+        inert = im.inert_versions(str(self.repo), newer, self.target)
+        self.assertIn(training_v, inert)
+        self.assertIn(social_v, inert)
+        self.assertNotIn(engine_v, inert)
+
+        # Copy lacking ONLY the inert training + social migrations (plus O33) is accepted.
+        prod_non_engine = {
+            **self.production,
+            training_v: 'training_bookmarks',
+            social_v: 'social_prefs',
+        }
+        tree = im.tree_versions(str(self.repo), self.target, newer)
+        ok, why = self.judge(self.copy, prod_non_engine, inert, tree=tree)
+        self.assertTrue(ok, why)
+        self.assertIn(training_v, why)
+        self.assertIn(social_v, why)
+
+        # Adding the engine table migration to production MUST refuse the same copy.
+        prod_with_engine = {**prod_non_engine, engine_v: 'engine_table_change'}
+        ok_eng, why_eng = self.judge(self.copy, prod_with_engine, inert, tree=tree)
+        self.assertFalse(ok_eng)
+        self.assertIn(engine_v, why_eng)
+
+    def test_inert_classifier_fails_closed_on_all_five_audit_attack_classes(self):
+        attacks = {
+            # Class 1: E'...' / e'...' / U&'...' / backslash escape-string lexer desync
+            'escape string E-quote injection':
+                "INSERT INTO public.ui_notes VALUES (E'a\\''); DROP TABLE public.hands; -- ');",
+            'escape string lowercase e-quote injection':
+                "INSERT INTO public.ui_notes VALUES (e'a\\''); DROP TABLE public.hands; -- ');",
+            'backslash inside single-quoted string':
+                "INSERT INTO public.ui_notes VALUES ('a\\''); DROP TABLE public.hands; -- ');",
+            'unicode escape string':
+                "INSERT INTO public.ui_notes VALUES (U&'a\\0027');",
+            # Class 2: Double-quoted identifiers evading schema/table checks
+            'double-quoted schema and table in ALTER':
+                'ALTER TABLE "public"."tables" ADD COLUMN x TEXT;',
+            'double-quoted unqualified table in VIEW':
+                'CREATE VIEW public.ui_v AS SELECT * FROM "hands";',
+            'double-quoted REFERENCES target':
+                'CREATE TABLE public.ui_notes (id INT REFERENCES "public"."hands"(id));',
+            'double-quoted policy identifier':
+                'CREATE POLICY "p_ui" ON public.ui_notes FOR SELECT USING (true);',
+            # Class 3: Comma-separated FROM, USING outside policy/index, parenthesized FROM/JOIN
+            'comma-join unqualified table':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a, hands;',
+            'comma-join with AS alias':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a AS x, hands;',
+            'comma-join in UPDATE FROM':
+                "UPDATE public.ui_notes SET note = 'x' FROM public.ui_other, hands;",
+            'parenthesized FROM table':
+                'CREATE VIEW public.ui_v AS SELECT * FROM (hands);',
+            'parenthesized FROM subquery':
+                'CREATE VIEW public.ui_v AS SELECT * FROM (SELECT id FROM public.ui_a) AS sub;',
+            'parenthesized JOIN':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a JOIN (hands) ON true;',
+            'DELETE USING engine table':
+                'DELETE FROM public.ui_notes USING hands;',
+            'ALTER COLUMN USING expression':
+                'ALTER TABLE public.ui_notes ALTER COLUMN note TYPE INT USING 1;',
+            'CREATE INDEX USING unknown access method':
+                'CREATE INDEX idx_ui_bad ON public.ui_notes USING custom_am (id);',
+            # Class 4: Table-linking / renaming / schema-moving / partitioning DDL
+            'ALTER TABLE RENAME TO':
+                'ALTER TABLE public.ui_notes RENAME TO hands;',
+            'ALTER TABLE SET SCHEMA':
+                'ALTER TABLE public.ui_notes SET SCHEMA smarter_private;',
+            'ALTER TABLE INHERIT':
+                'ALTER TABLE public.ui_notes INHERIT public.hands;',
+            'CREATE TABLE INHERITS':
+                'CREATE TABLE public.ui_notes (id INT) INHERITS (public.hands);',
+            'CREATE TABLE LIKE':
+                'CREATE TABLE public.ui_notes (LIKE public.hands);',
+            'ALTER TABLE ATTACH PARTITION':
+                'ALTER TABLE public.ui_notes ATTACH PARTITION public.ui_child FOR VALUES FROM (1) TO (2);',
+            'ALTER TABLE DETACH PARTITION':
+                'ALTER TABLE public.ui_notes DETACH PARTITION public.ui_child;',
+            'CREATE TABLE PARTITION BY':
+                'CREATE TABLE public.ui_notes (id INT) PARTITION BY RANGE (id);',
+            # Class 5: Non-prefixed / arbitrary / dangerous Postgres function calls
+            'credit_chips call in INSERT':
+                'INSERT INTO public.ui_notes (note) VALUES (credit_chips(1));',
+            'pg_terminate_backend call in VIEW':
+                'CREATE VIEW public.ui_v AS SELECT pg_terminate_backend(1);',
+            'settle_hand call in UPDATE':
+                'UPDATE public.ui_notes SET note = settle_hand(id);',
+            'settle_tournament call in INSERT':
+                'INSERT INTO public.ui_notes (note) VALUES (settle_tournament());',
+            'pg_sleep call in POLICY':
+                'CREATE POLICY p_ui ON public.ui_notes FOR SELECT USING (pg_sleep(10) IS NULL);',
+            'set_config call in DEFAULT':
+                "CREATE TABLE public.ui_notes (id INT DEFAULT set_config('search_path', 'pg_catalog', false));",
+            'table-named function call':
+                'INSERT INTO public.ui_notes (note) VALUES (public.ui_notes(1));',
+        }
+        for label, sql in attacks.items():
+            with self.subTest(attack=label):
+                self.assertFalse(im.engine_inert(sql), f'MUST fail closed for attack: {label}')
+
+        legitimate = {
+            'CREATE INDEX USING gin and btree': (
+                'CREATE INDEX IF NOT EXISTS idx_ui_tags ON public.ui_notes USING gin (tags);\n'
+                'CREATE INDEX IF NOT EXISTS idx_ui_id ON public.ui_notes USING btree (id);\n'
+            ),
+            'CREATE POLICY USING auth.uid and auth.role': (
+                'CREATE POLICY p_ui_own ON public.ui_notes FOR SELECT '
+                "USING (auth.uid() = user_id AND auth.role() = 'authenticated');\n"
+            ),
+            'parameterized types and pure built-ins': (
+                'CREATE TABLE IF NOT EXISTS public.training_drills (\n'
+                '  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n'
+                '  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,\n'
+                '  slug VARCHAR(64) NOT NULL,\n'
+                '  score NUMERIC(10, 2) NOT NULL DEFAULT 0,\n'
+                '  label TEXT NOT NULL DEFAULT COALESCE(lower(\'A\'), \'a\'),\n'
+                '  created_at TIMESTAMPTZ NOT NULL DEFAULT now()\n'
+                ');\n'
+            ),
+        }
+        for label, sql in legitimate.items():
+            with self.subTest(legitimate=label):
+                self.assertTrue(im.engine_inert(sql), f'MUST remain inert for: {label}')
 
 
 if __name__ == '__main__':

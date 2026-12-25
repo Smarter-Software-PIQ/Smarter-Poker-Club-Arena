@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -35,13 +36,40 @@ def safe_stage(stderr):
     return found[-1] if found else 'unknown'
 
 
+def _handle_sigterm(_signum, _frame):
+    raise SystemExit(143)
+
+
+def _stop_process(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def connection_environment(script):
     """Fail closed on changed CLI connection syntax without exposing values."""
     values = {}
     for line in script.splitlines():
         if not line.startswith('export '):
             continue
-        parts = shlex.split(line)
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            raise ExportError('CLI connection syntax changed') from None
         if len(parts) != 2 or '=' not in parts[1]:
             raise ExportError('CLI connection syntax changed')
         key, value = parts[1].split('=', 1)
@@ -58,6 +86,16 @@ def connection_environment(script):
                 PGOPTIONS='-c default_transaction_read_only=on -c idle_in_transaction_session_timeout=60s')
 
 
+def _has_mounted_external_ancestor(directory, floor):
+    current = directory
+    while True:
+        if current.is_mount():
+            return True
+        if current == floor or current.parent == current:
+            return False
+        current = current.parent
+
+
 def destination(path):
     path = Path(path).absolute()
     roots = [Path('/Volumes/SmarterWork/agent-work'),
@@ -65,12 +103,17 @@ def destination(path):
     if not any(path.is_relative_to(root) for root in roots):
         raise ExportError('Export must be on the authorized external volume')
     volume = next(root.parent for root in roots if path.is_relative_to(root))
-    if not volume.is_mount():
-        raise ExportError('Authorized external volume is not mounted')
     if not path.parent.is_dir() or path.exists() or path.is_symlink():
         raise ExportError('Export requires an existing owned directory and a new file')
     if path.parent.resolve() != path.parent:
         raise ExportError('Export parent must not redirect through a symlink')
+    if not _has_mounted_external_ancestor(path.parent, volume):
+        raise ExportError('Authorized external volume is not mounted')
+    if not path.name or path.name.endswith('.partial'):
+        raise ExportError('Export filename must not end with .partial')
+    partial = path.with_name(path.name + '.partial')
+    if partial.exists() or partial.is_symlink():
+        raise ExportError('Export partial staging path already exists')
     return path
 
 
@@ -92,6 +135,19 @@ def cli_environment(cli, workdir):
     return connection_environment(result.stdout)
 
 
+def _fsync_dir(directory):
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def export(pg_dump, environment, path, mode, timeout):
     started = time.monotonic()
     partial = path.with_name(path.name + '.partial')
@@ -99,13 +155,19 @@ def export(pg_dump, environment, path, mode, timeout):
     # Full mode deliberately has no schema/table exclusions. Supabase's normal
     # schema export excludes managed schemas and cannot certify a full restore.
     command = [pg_dump, '--verbose', '--lock-wait-timeout=5s', *flags]
+    created_partial = False
+    qualified_partial = False
     try:
-        with partial.open('xb') as output:
-            os.chmod(partial, 0o600)
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        created_partial = True
+        with os.fdopen(fd, 'wb') as output:
+            os.fchmod(output.fileno(), 0o600)
             result = subprocess.run(command, env=environment, stdout=output,
                                     stderr=subprocess.PIPE, timeout=timeout)
+            output.flush()
+            os.fsync(output.fileno())
         if result.returncode:
-            diagnostic = result.stderr.decode(errors='replace').lower()
+            diagnostic = (result.stderr or b'').decode(errors='replace').lower()
             kind = next((name for name, phrase in [
                 ('permission_denied', 'permission denied'),
                 ('lock_timeout', 'lock timeout'),
@@ -119,13 +181,23 @@ def export(pg_dump, environment, path, mode, timeout):
             raise ExportError('Native export failed (' + kind + '); partial artifact is not qualified')
         if not partial.stat().st_size:
             raise ExportError('Native export produced an empty artifact')
+        qualified_partial = True
         # Atomic no-replacement promotion: a competing file must never be lost.
         # Both files are on the same authorized volume, so link is atomic.
         os.link(partial, path)
         partial.unlink()
+        _fsync_dir(path.parent)
     except subprocess.TimeoutExpired as failure:
         raise ExportError('Native export exceeded its bounded deadline; metadata stage: '
                           + safe_stage(failure.stderr)) from None
+    finally:
+        # Remove unqualified partial artifacts on failure/timeout/empty dump,
+        # while preserving a completed archive if promotion hit a competing file.
+        if created_partial and not qualified_partial:
+            try:
+                partial.unlink()
+            except FileNotFoundError:
+                pass
     digest = hashlib.sha256()
     with path.open('rb') as exported:
         for block in iter(lambda: exported.read(1024 * 1024), b''):
@@ -136,6 +208,7 @@ def export(pg_dump, environment, path, mode, timeout):
 
 
 def main():
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cli', default='/opt/homebrew/bin/supabase')
     parser.add_argument('--pg-dump', default='/opt/homebrew/bin/pg_dump')

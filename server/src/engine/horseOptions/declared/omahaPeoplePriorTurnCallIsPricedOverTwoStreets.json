@@ -1,0 +1,62 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaPeoplePriorTurnCallIsPricedOverTwoStreets",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO/NLH Strategy lane lead-25 worker plo28 2026-12-24 (lead ruling Dec 24: the turn cell of the people-measured share is a leak by the owner's rule of Dec 22 and is fixed, not parked). PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot), heads-up, the TURN, a call that leaves chips behind; default off (read === true); acts only with omahaFacingBetPriorIsPeopleMeasured on. A call the people-measured share ADDS (the verdict on the reads before that share is a fold) is kept only where the same share's verdict still calls with the turn call's realization read river by river from the hand's own exact counts (HorseOmahaRunoutRealization, its stated constants as they are): on a river where the hand cannot call a river bet against his value region its wins against that region are not realized. Where the two-street price does not carry the call, the fold before the share stands. Call -> fold only; the river, final calls, calls the earlier reads already make, raises and multiway pots are untouched; no card of another seat, no identity. Measured on the live record Dec 14-24 2026 (hands with a person): the share's 34 added turn calls realised -29.5 +/- 10.6 bb each with all-in luck removed (halves -15.9 and -43.1), the call itself break-even on known cards (equity .342 against a price of .303, n 26), 14 of 34 folded the river; its 43 added river calls realised +41.2 +/- 25.2. Not graded; ships OFF; bars hashed before the code (lane plo-lead16-01BNteGa/plo28/item3/BARS.md, sha256 def49a948cf4...).",
+    "since": "2026-12-24",
+    "receipts": [
+      {
+        "key": "omaha_people_prior_turn_call_two_street_kept",
+        "consumer": "HorseLogic omahaFacingBetEvCount (omahaPeoplePriorTurnCallIsPricedOverTwoStreets)",
+        "note": "a heads-up turn call the people-measured share added also calls on the two-street price (realization from the hand's per-river counts): the call stood (omahaPeoplePriorTurnCallIsPricedOverTwoStreets)",
+        "since": "2026-12-24"
+      },
+      {
+        "key": "omaha_people_prior_turn_call_two_street_refused",
+        "consumer": "HorseLogic omahaFacingBetEvCount (omahaPeoplePriorTurnCallIsPricedOverTwoStreets)",
+        "note": "a heads-up turn call the people-measured share added does not call on the two-street price: the fold of the reads before the share stood; per hand, before and after (omahaPeoplePriorTurnCallIsPricedOverTwoStreets)",
+        "since": "2026-12-24"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_people_prior_turn_call_two_street_refused"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": "FACING_BET_EV",
+  "omahaReferenceRuleBasis": {
+    "omaha_people_prior_turn_call_two_street_kept": "FACING_BET_EV",
+    "omaha_people_prior_turn_call_two_street_refused": "FACING_BET_EV"
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "inside omahaFacingBetEv on the PLO4/PLO5 cash heads-up turn: a call the people-measured share adds is priced over two streets (realization from the hand's own per-river counts) before it replaces the fold (default OFF)"
+  },
+  "costLaw": "engine/aPeoplePriorTurnCallTwoStreetPriceIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["turn"],
+    "companions": ["omahaFacingBetEv", "omahaFacingBetPriorIsPeopleMeasured"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_people_prior_turn_call_two_street_refused"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_people_prior_turn_call_is_priced_over_two_streets",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true,
+        "omahaPeoplePriorTurnCallIsPricedOverTwoStreets": true
+      },
+      "b": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true
+      }
+    }
+  ]
+}

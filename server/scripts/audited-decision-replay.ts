@@ -10,6 +10,7 @@
  *     [--placed <nodes.jsonl>] \
  *     (--replay <replay.jsonl> [--base off] [--json <report.json>] [--line <arm>]
  *        [--allow-unchanged <arm>[,<arm>]] [--row <arm> --set <set name> [--scorer-commit <sha>]]
+ *        [--equal-within-tol [--equal-line <arm>]]
  *      | --emit-nodes <nodes.jsonl>)
  *
  * --placed reads audited decisions already placed at their node (scripts/hvh48-audit-nodes.py writes them for the
@@ -20,7 +21,9 @@
  * --plo6 reads the PLO6 audit set (HVH48 auditor C: decisions.csv, meta.jsonl, hands.jsonl; plo6Decisions has
  * the layout and the verdict mapping); it is scored verdict-only, reads no card, and its emitted nodes also carry
  * the audit's decision id and the action's index in the hand's actions array (id, actionIndex) for the harness.
- * Exit 1 when an audit2 or plo6 row cannot be placed at a node or a replay node repeats. A base arm that does not
+ * A replay line {hand, seat, street, k, refused: <reason>} with no arms is a node the harness refused (bounty figures
+ * missing): counted per reason, never scored. Exit 1 when an audit2 or plo6 row cannot be placed at a node, a replay
+ * node repeats, or a node is both refused and replayed. A base arm that does not
  * reproduce the recorded action is counted and listed (never matched to a neighbour).
  *
  * THE REPLAY MUST BE THE ARMS IT NAMES (2026-11-19). The harness declares the option-switch set it handed the brain,
@@ -30,16 +33,24 @@
  *     today makes the whole set invalid: nothing is switched and the arm is inert),
  *   - an arm is identical to the base arm on every compared row and was not declared so (--allow-unchanged), or
  *   - --row is asked from arms whose option set is not declared.
+ * --row names the opponent memory the replay decided from (memory per-horse | pooled | off, read from the harness's own
+ * header; `unrecorded` when it does not say, which the law refuses in a new row: every replay row names its memory).
  * --row prints the machine-read Replay row(s) of the option's authority file (docs/horse-option-authority.d/README.md)
  * for one arm; the scorer commit is read from git (the last commit of the two scorer files, which must be clean)
  * unless --scorer-commit names it.
+ * --equal-within-tol (2026-12-11, proposal, off by default) scores the equal class (scoreReplay ScoreOptions): a change
+ * away from an audited-CORRECT action to one the node's own prices put within its tolerance of the best priced action
+ * is counted equal, not newly wrong. Such a report prints the equal counts and --equal-line <arm>; it refuses --line
+ * and --row (no authority line or row is written from it). Without the flag every output is unchanged.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  equalClassLine,
   audit2Decisions,
+  harnessRefusals,
   nodeKey,
   parseReplayFile,
   placedDecisions,
@@ -138,6 +149,13 @@ if (emit) {
   if (!rp) throw new Error('give --replay <replay.jsonl> or --emit-nodes <out>');
   const base = opt('base') ?? 'off';
   const rowArm = opt('row');
+  const equalOn = args.includes('--equal-within-tol');
+  if (equalOn && (rowArm || opt('line'))) {
+    console.error(
+      'REFUSED: --equal-within-tol is the equal-class proposal; --line and --row (authority output) are written only without it.'
+    );
+    process.exit(2);
+  }
   const file = parseReplayFile(read(rp));
   const validity = replayValidity(file, base);
   for (const v of validity) {
@@ -166,11 +184,23 @@ if (emit) {
     );
     process.exit(2);
   }
-  const report = scoreReplay(audits, file.rows, base);
+  const report = scoreReplay(audits, file.rows, base, equalOn ? { equalWithinTol: true } : {});
   console.log(
     `replay ${rp}: ${report.replayRows} rows, ${report.replayRowsWithoutAudit} without an audited decision, ${report.duplicateReplayNodes.length} duplicate nodes; base arm "${report.base}"`
   );
   if (report.duplicateReplayNodes.length) problems++;
+  // Nodes the harness refused (no arms): not replayed, never scored, counted per reason.
+  const harnessRefused = harnessRefusals(audits, file);
+  for (const [reason, c] of Object.entries(harnessRefused.byReason))
+    console.log(
+      `refused by the harness (${reason}): ${c.nodes} nodes, ${c.audited} with an audited decision; not replayed, not scored`
+    );
+  if (harnessRefused.alsoReplayed.length) {
+    console.log(
+      `refused AND replayed (a node is one or the other): ${harnessRefused.alsoReplayed.length}, first: ${harnessRefused.alsoReplayed.slice(0, 10).join(' ')}`
+    );
+    problems++;
+  }
   const unaudited = Object.entries(report.changedWithoutAudit).filter(([, n]) => n > 0);
   if (unaudited.length)
     console.log(
@@ -195,6 +225,19 @@ if (emit) {
       console.log(
         `  ${a.arm.padEnd(34)} changed ${a.changed} (up ${a.moreAggressive}, down ${a.morePassive}) resized ${a.resized} illegal ${a.illegal} refused ${a.refused} errors ${a.errors} | fixed ${a.fixed} newly wrong ${a.newlyWrong} still wrong ${a.stillWrong} ok->ok ${a.okToOk} unjudged ${a.changedUnjudged} | unchanged ${a.unchanged} (bad unchanged ${a.unchangedBad})${ev}`
       );
+      if (equalOn)
+        console.log(
+          `      equal class (proposal): equal ${a.equal ?? 0}${a.equalNodes?.length ? `; equal nodes: ${a.equalNodes.slice(0, 12).join(' ')}` : ''}`
+        );
+      // The priced judgement (nodes carrying the audit's prices), printed AFTER the verdict-only line above: information
+      // beside the repo law's reading, never instead of it.
+      for (const m of ['oneStreet', 'twoStreet'] as const) {
+        const p = a.priced?.[m];
+        if (!p) continue;
+        console.log(
+          `      priced, ${m === 'oneStreet' ? 'one-street' : 'two-street'} audit price: changes ${p.changes} (resizes ${p.resizes}: FIX ${p.resizeFixed} NEWLY WRONG ${p.resizeNewlyWrong}), priced ${p.priced}, unpriced ${p.unpriced} | FIX ${p.fixed} NEWLY WRONG ${p.newlyWrong} neutral ${p.neutral} | ${p.sumBb >= 0 ? '+' : ''}${p.sumBb} bb (mean ${p.meanBb}, se ${p.seBb ?? 'n/a'})${p.newlyWrongNodes.length ? `; newly wrong: ${p.newlyWrongNodes.slice(0, 12).join(' ')}` : ''}`
+        );
+      }
       for (const [r, c] of Object.entries(a.perReceipt))
         if (c.changed || c.unchangedBad)
           console.log(
@@ -202,13 +245,22 @@ if (emit) {
           );
     }
   }
+  const eqLine = opt('equal-line');
+  if (equalOn && eqLine)
+    console.log(
+      `\nEqual-class reading (${eqLine}; proposal, not an authority row): ${equalClassLine(report, eqLine)}`
+    );
   const line = opt('line');
   if (line) console.log(`\nAuthority replay line (${line}): ${replayBarLine(report, line)}`);
   if (rowArm) {
     const set = opt('set');
     if (!set) throw new Error('--row needs --set <name of the audited decision set>');
     console.log(`\nAuthority Replay row(s) (${rowArm}), copy unedited:`);
-    for (const row of replayBarRows(report, rowArm, { set, scorer: scorerCommit() }))
+    for (const row of replayBarRows(report, rowArm, {
+      set,
+      scorer: scorerCommit(),
+      memory: file.meta.memoryArm,
+    }))
       console.log(row);
   }
   const json = opt('json');

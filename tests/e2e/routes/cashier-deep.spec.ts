@@ -10,7 +10,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openTradeRecord } from '../support/cashierRecords';
+import { emptyTradeRecordMessage, openTradeRecord } from '../support/cashierRecords';
 
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const HAS_AUTH = Boolean(process.env.SP_EMAIL && process.env.SP_PASS);
@@ -71,12 +71,14 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
     page,
   }) => {
     const tablist = await openTradeCashier(page);
-    await openTradeRecord(page, tablist);
+    const feed = await openTradeRecord(page, tablist);
     const panel = page.getByRole('tabpanel', { name: 'Transaction History' });
     await expect(panel).toBeVisible();
 
     const rows = panel.getByRole('button', { name: /^Open Receipt For/ });
-    const empty = panel.getByText('No Transactions Recorded Yet.', { exact: true });
+    const empty = panel.getByText(emptyTradeRecordMessage(feed.request().postDataJSON()), {
+      exact: true,
+    });
     const retry = panel.getByRole('button', { name: 'Retry', exact: true });
     await expect
       .poll(async () => (await rows.count()) + (await empty.count()) + (await retry.count()), {
@@ -95,9 +97,14 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
       await expect(receipt).toBeHidden();
     } else if ((await retry.count()) > 0) {
       await expect(panel.getByRole('alert')).toContainText(
-        'Could not load your transaction history.'
+        'Could Not Load Your Transaction History.'
       );
     } else {
+      expect(feed.status()).toBe(200);
+      const entries: unknown = await feed.json();
+      expect(Array.isArray(entries) && entries.length === 0, 'Expected an empty history feed').toBe(
+        true
+      );
       await expect(empty).toBeVisible();
     }
   });

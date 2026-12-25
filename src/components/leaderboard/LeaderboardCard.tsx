@@ -3,9 +3,11 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { promotionService, LeaderboardEntry } from '../../services/PromotionService';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { SpadeConsole } from '../console/SpadeConsole';
+/* #SmarterDesign (Dan 2026-11-27): the painted console is the old style for a
+   page section; standings on their own print in the thin chrome case. */
+import { ClubPageSection as SpadeConsole } from '../club/ClubPageSection';
 import { compactChips } from '../../utils/format';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import styles from './LeaderboardCard.module.css';
 
@@ -110,20 +112,18 @@ function LeaderboardCardInner({
       </span>
       <div className={styles.player}>
         <div className={styles.avatar}>
-          {entry.avatarUrl ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={entry.avatarUrl}
-              alt=""
-              onError={(event) => {
-                event.currentTarget.onerror = null;
-                event.currentTarget.src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{(entry.displayName || entry.username || '?')[0]?.toUpperCase()}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(
+              entry.avatarUrl,
+              entry.userId,
+              entry.displayName || entry.username || '?',
+              40
+            )}
+            alt=""
+            onError={handleAvatarImageError}
+          />
         </div>
         <span className={styles.name}>
           {entry.displayName || entry.username}
@@ -150,9 +150,11 @@ function LeaderboardCardInner({
           {error && (
             <div className={styles.error} role="alert">
               <p>Rankings Could Not Be Updated.</p>
-              <button type="button" onClick={() => void loadLeaderboard()}>
-                Retry Rankings
-              </button>
+              <span className="arena-switch">
+                <button type="button" onClick={() => void loadLeaderboard()}>
+                  Retry Rankings
+                </button>
+              </span>
             </div>
           )}
           {!error && entries.length === 0 && <p className={styles.message}>No Entries Yet</p>}
@@ -173,6 +175,7 @@ function LeaderboardCardInner({
     content
   ) : (
     <SpadeConsole
+      arena
       className={styles.console}
       crest="flat"
       eyebrow="Promotion Rankings"

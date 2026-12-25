@@ -3,7 +3,10 @@
 // levels on the street; call and posts are increments; return rows are subtracted; ante and dead rows are dead money;
 // uncalled bets are inferred only when the hand has no return rows, and pot_size settles the inference.
 import { parseCard } from './omaha.mjs';
+import { ownCardsOf } from '../horse-audit-own-cards.mjs';
 export const STREETS = ['preflop', 'flop', 'turn', 'river'];
+/** hole-card counts the audit grades: PLO4, PLO5 and PLO6 (six cards since 2026-12-24; see docs/ops/horse-hand-audit-omaha.md) */
+export const HOLE_COUNTS = [4, 5, 6];
 const FORCED = new Set([
   'sb',
   'bb',
@@ -46,8 +49,7 @@ export function shownCards(h) {
   for (const [u, cs] of Object.entries(h.hc ?? {})) {
     if (!showOk.has(u)) continue;
     const cards = (Array.isArray(cs) ? cs : []).map(parseCard);
-    if ((cards.length === 4 || cards.length === 5) && cards.every((c) => c !== null))
-      out.set(u, cards);
+    if (HOLE_COUNTS.includes(cards.length) && cards.every((c) => c !== null)) out.set(u, cards);
   }
   return out;
 }
@@ -245,6 +247,14 @@ export function parseHand(h) {
   if (board.some((c) => c === null)) board = [];
   const reached = new Set((h.ac ?? []).map((a) => a[1]));
   const shown = shownCards(h);
+  // The Horses' own dealt cards (only when the SQL selected the opt-in hoc column; Horse seats only). Used only as the
+  // hero's cards in the grade of that Horse's own decision (audit.mjs), never as an opponent's.
+  const own = ownCardsOf(
+    h.hoc,
+    new Set(players.filter((p) => p.isHorse).map((p) => p.uid)),
+    parseCard,
+    HOLE_COUNTS
+  );
   const potsArr = (h.pots ?? []).map((p) => ({
     amount: Number(p.amount ?? 0),
     eligible: p.eligible ?? [],
@@ -266,6 +276,7 @@ export function parseHand(h) {
     decisions,
     board,
     shown,
+    own,
     pots: potsArr,
     pfRaises,
     reached,

@@ -92,13 +92,15 @@ describe('post-deploy E2E concurrency', () => {
         new RegExp(`${spec.replaceAll('.', '\\.')}[\\s\\S]{0,120}--workers=1 --retries=0`)
       );
     }
-    const sweep = workflow.slice(
-      workflow.indexOf('run_suite sweep.json'),
-      workflow.indexOf('sweep_rc=$?')
-    );
+    // Since 2026-12-17 the sweep runs in parallel shard jobs, each on its own
+    // isolated account, and each shard stays one worker with no retries.
+    const shardJob = workflow.slice(workflow.indexOf('  production-e2e-sweep-shard:'));
+    const sweep = shardJob.slice(0, shardJob.indexOf('sweep_rc=$?'));
     expect(sweep).toContain('production-mobile-lobby-chrome.spec.ts');
     expect(sweep).toContain('production-row-channel-owners.spec.ts');
-    expect(sweep).toContain('--reporter=line,json --workers=1 --retries=0');
+    expect(sweep).toContain(
+      'run_suite sweep.json $SWEEP_SPECS --reporter=line,json --workers=1 --retries=0'
+    );
     expect(sweep).not.toContain('--workers=2');
   });
 
@@ -705,6 +707,29 @@ describe('focused published hero celebration proof', () => {
     expect(config).toContain(
       'only an awarded hero celebrates a published showdown, including chops'
     );
+  });
+
+  it('is no verdict only when a forward release replaced the requested one, never on a failed read', () => {
+    const job = workflow.slice(
+      workflow.indexOf('  hero-celebration-proof:'),
+      workflow.indexOf('  private-record-client-proof:')
+    );
+    const live = job.slice(job.indexOf('id: live'), job.indexOf('- name: Install Chromium only'));
+    expect(live).toContain('set -euo pipefail');
+    expect(live.indexOf('git merge-base --is-ancestor "$LIVE_SHA" "$SERVED"')).toBeLessThan(
+      live.indexOf("echo 'ready=false'")
+    );
+    const proof = job.slice(job.indexOf('id: proof'), job.indexOf('- name: Require an executed'));
+    const superseded = proof.indexOf("echo 'verdict=superseded'");
+    for (const red of [
+      'production-e2e-provenance.mjs build-info) || exit "$code"',
+      '[ "$SERVED" != "$LIVE_SHA" ] || exit "$code"',
+      'git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"',
+    ]) {
+      expect(proof).toContain(red);
+      expect(proof.indexOf(red)).toBeLessThan(superseded);
+    }
+    expect(job).toContain("if: steps.proof.outputs.verdict == 'passed'");
   });
 
   it('keeps served celebration proof independent from cosmetics and closes with write isolation intact', () => {

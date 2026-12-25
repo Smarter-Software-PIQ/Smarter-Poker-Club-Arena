@@ -90,6 +90,7 @@
  *   ... --require-proof      an unverifiable migration also fails
  * Exit: 0 every migration in the window is live · 1 one is not · 2 could not ask
  */
+import { committedVersions } from './recorded-as-this-file.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -153,10 +154,23 @@ export function hasMissingObject(m, missing) {
   return (m.objects || []).some((o) => missing.has(`${o.kind}\t${o.name}`));
 }
 
-export function matchedByName(file, recorded, recordedPrefixes) {
+export function matchedByName(file, recorded, recordedPrefixes, owners = null) {
   const stem = String(file).replace(/\.sql$/, '');
   const slug = stem.slice(stem.indexOf('_') + 1);
-  return [slug, stem].some((n) => recorded.has(n) || recordedPrefixes.has(n.slice(0, NAME_PREFIX)));
+  // With owners ({ byName, byPrefix } maps to the recorded versions, and the
+  // committed versions), a name recorded only under ANOTHER committed file's
+  // version records that file, not this one (recorded-as-this-file.mjs).
+  const ownedHere = (versions) => {
+    if (!owners) return true;
+    const own = stem.slice(0, stem.indexOf('_'));
+    return [...(versions || [])].some((v) => v === own || !owners.committed.has(v));
+  };
+  return [slug, stem].some(
+    (n) =>
+      (recorded.has(n) && ownedHere(owners?.byName.get(n))) ||
+      (recordedPrefixes.has(n.slice(0, NAME_PREFIX)) &&
+        ownedHere(owners?.byPrefix.get(n.slice(0, NAME_PREFIX))))
+  );
 }
 
 /**
@@ -204,7 +218,7 @@ export function mergedAt(file, { cwd = ROOT, spawn = execFileSync } = {}) {
     const out = String(
       spawn(
         'git',
-        ['log', '-1', '--diff-filter=A', '--format=%ct', '--', `supabase/migrations/${file}`],
+        ['log', '-1', '--no-renames', '--diff-filter=A', '--format=%ct', '--', `supabase/migrations/${file}`],
         {
           cwd,
           encoding: 'utf8',
@@ -496,7 +510,7 @@ export function declaredObjects(sql) {
  * the same lines, which tests/a-merged-migration-must-be-live.law.test.ts pins
  * per Lightning file against the raw line count.
  */
-function inlineDeclaredProofs(sql) {
+export function inlineDeclaredProofs(sql) {
   return [...sql.matchAll(/^-- @live-proof: (.*)$/gm)].map((m) => m[1].trim());
 }
 export function declaredProofs(sql) {
@@ -733,11 +747,31 @@ function main() {
   }
 
   // ── 1. names ───────────────────────────────────────────────────────────────
-  const recorded = new Set(
-    rows(psql(`select name from supabase_migrations.schema_migrations where name is not null`))
-  );
+  const nameRows = rows(
+    psql(
+      `select version || '|' || name from supabase_migrations.schema_migrations where name is not null`
+    )
+  ).map((line) => {
+    const i = line.indexOf('|');
+    return { version: line.slice(0, i), name: line.slice(i + 1) };
+  });
+  const recorded = new Set(nameRows.map((r) => r.name));
   if (recorded.size === 0) die('schema_migrations returned no names at all');
   const recordedPrefixes = new Set([...recorded].map((n) => n.slice(0, NAME_PREFIX)));
+  const owners = {
+    byName: new Map(),
+    byPrefix: new Map(),
+    committed: committedVersions(readdirSync(DIR)),
+  };
+  for (const r of nameRows) {
+    for (const [map, key] of [
+      [owners.byName, r.name],
+      [owners.byPrefix, r.name.slice(0, NAME_PREFIX)],
+    ]) {
+      if (!map.has(key)) map.set(key, new Set());
+      map.get(key).add(r.version);
+    }
+  }
   if (!/^\d{8,14}$/.test(floor))
     die(`the window floor ${JSON.stringify(floor)} is not a version stamp`);
   const appliedMd5ByVersion = new Map(
@@ -770,7 +804,7 @@ function main() {
   const superseded = [];
   for (const file of files) {
     const slug = file.slice(file.indexOf('_') + 1, -4);
-    if (matchedByName(file, recorded, recordedPrefixes)) continue;
+    if (matchedByName(file, recorded, recordedPrefixes, owners)) continue;
     if (aliasedLive(file)) continue;
     const sql = readFileSync(join(DIR, file), 'utf8');
     if (matchedByOwnBytes(file, sql, appliedMd5ByVersion)) continue;

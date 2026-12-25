@@ -34,9 +34,11 @@ import { downloadCsv, csvEscape } from '../utils/downloadCsv';
 import { useToast } from '../components/common/Toast';
 import styles from './UnionStatementsPage.module.css';
 import UnionAccountingRunStatus from '../components/agent/UnionAccountingRunStatus';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
-import { SpadeConsole } from '../components/console/SpadeConsole';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
+import { ClubPageSection } from '../components/club/ClubPageSection';
 import { useIsMounted } from '../hooks/useIsMounted';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { titleCase } from '../utils/titleCase';
 import { figureDigits, formatWalletChips } from '../utils/format';
 import {
@@ -211,6 +213,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
     'player_result_excluding_fees',
     'rakeback_paid_to_club',
     'signed_amount_due_positive_union_pays',
+    'weekly_collectible_before_advances_positive_club_owes',
+    'weekly_collectible_at_issue_positive_club_owes',
   ];
   const union = unionName ?? 'Union';
   // Member clubs first; the union's own house club statement last.
@@ -254,7 +258,7 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
       csvMoney(r.weekly_player_results?.total_net_loss),
       csvMoney(r.weekly_player_results?.rakeback_credit),
       csvMoney(r.weekly_player_results?.eco_charge),
-      csvMoney(r.weekly_player_results?.weekly_net_due_to_union),
+      csvMoney(r.weekly_collection ? null : r.weekly_player_results?.weekly_net_due_to_union),
       csvMoney(r.eco_amount),
       ...unionEcoRows(r).map(([, value]) => (value === null ? 'Unavailable' : csvMoney(value))),
       ...(['cash', 'tournament'] as const).flatMap((activity) => {
@@ -268,6 +272,8 @@ function boardToCsv(rows: BoardClub[], unionName: string | null): string {
       csvMoney(r.player_pnl_net),
       csvMoney(r.status === 'missing' ? null : r.rakeback_due),
       csvMoney(r.stored_outstanding),
+      csvMoney(r.weekly_collection?.net_before_advances),
+      csvMoney(r.weekly_collection?.net_after_advances),
     ]
       .map(cell)
       .join(',')
@@ -348,6 +354,7 @@ export default function UnionStatementsPage() {
     loading: true,
     error: null,
   });
+  const [statementFilter, setStatementFilter] = useState<'all' | 'issued' | 'missing'>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [issuingScope, setIssuingScope] = useState<string | null>(null);
   const [confirmIssue, setConfirmIssue] = useState(false);
@@ -370,6 +377,46 @@ export default function UnionStatementsPage() {
   } | null>(null);
 
   const board = snapshot?.scope === scopeIdentity ? snapshot.board : null;
+  const expandedInvoice = board?.clubs.find((club) => club.club_id === expanded)?.invoice_id;
+  const [paymentActions, setPaymentActions] = useState<{
+    invoice: string;
+    scope: string;
+    receive: boolean;
+    reopen: boolean;
+  } | null>(null);
+  const operation = useRef<{
+    scope: string;
+    invoice: string;
+    remaining: number;
+    id: string;
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    setPaymentActions(null);
+    if (expandedInvoice) {
+      void (async () => {
+        try {
+          const { data, error } = await supabase.rpc('ca_union_statement_payment_actions', {
+            p_invoice_id: expandedInvoice,
+          });
+          if (error) throw error;
+          if (active && isRecord(data)) {
+            setPaymentActions({
+              scope: scopeIdentity,
+              invoice: expandedInvoice,
+              receive: data.receive === true,
+              reopen: data.reopen === true,
+            });
+          }
+        } catch (error) {
+          if (active) reportError(error, 'UnionStatementsPage.payment_actions');
+        }
+      })();
+    }
+    return () => {
+      active = false;
+    };
+  }, [expandedInvoice, scopeIdentity, board]);
   const insurancePnl = insuranceSnapshot?.scope === routeIdentity ? insuranceSnapshot.value : null;
   const stateForScope: RequestState =
     requestState.scope === scopeIdentity
@@ -379,6 +426,11 @@ export default function UnionStatementsPage() {
   const issuing = issuingScope === scopeIdentity;
   const payBusy = payingScope === scopeIdentity;
   const settlingId = settlingAction?.scope === scopeIdentity ? settlingAction.invoiceId : null;
+
+  const hasStatementWork = Boolean(
+    confirmIssue || payingClub || payAmount.trim() || payBusy || issuing || settlingId
+  );
+  useEffect(() => (hasStatementWork ? holdUnsavedWork() : undefined), [hasStatementWork]);
 
   useEffect(() => {
     setExpanded(null);
@@ -690,14 +742,74 @@ export default function UnionStatementsPage() {
   );
 
   const setPaid = useCallback(
-    async (invoiceId: string, paid: boolean) => {
-      if (!invoiceId) return;
+    async (invoiceId: string, paid: boolean, remaining: number | null | undefined) => {
+      if (
+        !invoiceId ||
+        paymentActions?.scope !== scopeIdentity ||
+        paymentActions.invoice !== invoiceId ||
+        !(paid ? paymentActions.receive : paymentActions.reopen)
+      )
+        return;
       const actionScope = scopeIdentity;
       if (settlementInFlightRef.current?.scope === actionScope) return;
       settlementInFlightRef.current = { scope: actionScope, invoiceId };
       const isCurrent = () => isMounted.current && activeScopeRef.current === actionScope;
       setSettlingAction({ scope: actionScope, invoiceId });
       try {
+        if (paid) {
+          if (remaining == null || remaining <= 0) return;
+          const { data: session, error: sessionError } = await supabase.auth.getSession();
+          if (!isCurrent()) return;
+          if (sessionError) throw sessionError;
+          const token = session?.session?.access_token;
+          if (!token) throw new Error('Session expired');
+          if (
+            operation.current?.scope !== actionScope ||
+            operation.current?.invoice !== invoiceId ||
+            operation.current?.remaining !== remaining
+          )
+            operation.current = {
+              scope: actionScope,
+              invoice: invoiceId,
+              remaining,
+              id: crypto.randomUUID(),
+            };
+          const id = operation.current.id;
+          const response = await fetch('/api/messenger/receivables', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              action: 'mark_paid',
+              items: [{ invoice_id: invoiceId, operation_id: id, expected_remaining: remaining }],
+            }),
+          });
+          const data = await response.json();
+          if (!isCurrent()) return;
+          const receipt = data?.payments?.[0];
+          if (
+            !response.ok ||
+            data?.success !== true ||
+            receipt?.success !== true ||
+            receipt.invoice_id !== invoiceId ||
+            receipt.amount !== remaining ||
+            receipt.remaining !== 0 ||
+            receipt.status !== 'paid' ||
+            receipt.chips_transferred !== false ||
+            (!receipt.duplicate && receipt.operation_id !== id)
+          ) {
+            reportError(
+              new Error('Payment receipt mismatch or request rejected'),
+              'UnionStatementsPage.set_paid_receipt',
+              { invoiceId, paid }
+            );
+            toast.error('Statement Receipt Could Not Be Verified. Review The Refreshed Board.');
+          } else {
+            operation.current = null;
+            toast.success('Statement Marked Paid');
+          }
+          await load();
+          return;
+        }
         const { data, error: rpcError } = await supabase.rpc('ca_union_set_statement_paid', {
           p_invoice_id: invoiceId,
           p_paid: paid,
@@ -751,7 +863,7 @@ export default function UnionStatementsPage() {
         if (isCurrent()) setSettlingAction(null);
       }
     },
-    [isMounted, load, scopeIdentity, toast]
+    [isMounted, load, scopeIdentity, toast, paymentActions]
   );
 
   const exportCsv = useCallback(() => {
@@ -779,9 +891,17 @@ export default function UnionStatementsPage() {
 
   const unionLabel = board?.union_name ? titleCase(board.union_name) : 'The Union';
   const memberStatements = (board?.clubs || []).filter((c) => !c.union_house);
+  const issuedStatements = (board?.clubs || []).filter((c) => c.status !== 'missing');
+  const ecoNotBilled =
+    issuedStatements.length > 0 && issuedStatements.every((c) => Boolean(c.weekly_collection));
   const houseStatements = (board?.clubs || []).filter((c) => c.union_house);
 
-  const renderStatement = (c: BoardClub) => {
+  const shownStatements = memberStatements.filter(
+    (c) =>
+      statementFilter === 'all' ||
+      (statementFilter === 'missing' ? c.status === 'missing' : c.status !== 'missing')
+  );
+  const renderStatement = (c: BoardClub, index: number) => {
     const open = expanded === c.club_id;
     const clubLabel = titleCase(c.club_name);
     const square = c.status !== 'missing' && (c.direction === 'square' || c.amount === 0);
@@ -790,6 +910,7 @@ export default function UnionStatementsPage() {
     const remaining = credited ? (c.remaining_after_credits ?? 0) : Math.abs(c.amount);
     const nothingDue = square || remaining === 0;
     const week = unionStatementWeekLabel(c.period_start_at, c.period_end_at);
+    const billsEco = !c.weekly_collection;
     const pillClass =
       c.status === 'missing'
         ? styles.pillMissing
@@ -811,22 +932,47 @@ export default function UnionStatementsPage() {
             ['Tournament Player Net Loss', c.weekly_player_results.tournament_net_loss],
             ['Total Player Net Loss', c.weekly_player_results.total_net_loss],
             ['Less Club Rakeback Credit', c.weekly_player_results.rakeback_credit],
+            // 2026-12-14 (Dan): a weekly collection invoice bills the player
+            // result plus rakeback and nothing else. The retired 10% club
+            // profit (ECO) is not billed, so it is not shown: showing it made
+            // MIDWAY-2026-000064 read as The Felt Society owing 7,735.87 in
+            // a week the union paid them 5,140.57.
+            ...(billsEco
+              ? ([
+                  [
+                    'ECO Charge Or Credit (Positive Means The Club Pays)',
+                    c.weekly_player_results.eco_charge,
+                  ],
+                  [
+                    'Full Weekly Net (Positive Club Owes)',
+                    c.weekly_player_results.weekly_net_due_to_union,
+                  ],
+                ] as Array<[string, number]>)
+              : []),
+          ] as Array<[string, number]>)
+        : []),
+      ...(billsEco
+        ? ([
+            ...unionEcoRows(c),
+            ...(c.eco_components || []).map((eco): [string, number] => [
+              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
+              eco.base,
+            ]),
+            ['Combined ECO Adjustment (Negative Means The Club Pays)', c.eco_amount],
+          ] as Array<[string, number | null]>)
+        : []),
+      ...(c.weekly_collection
+        ? ([
             [
-              'ECO Charge Or Credit (Positive Means The Club Pays)',
-              c.weekly_player_results.eco_charge,
+              'Player Result After Rakeback (Positive Club Owes)',
+              c.weekly_collection.net_before_advances,
             ],
             [
-              'Full Weekly Net (Positive Club Owes)',
-              c.weekly_player_results.weekly_net_due_to_union,
+              'Invoice At Issue After Advances (Positive Club Owes)',
+              c.weekly_collection.net_after_advances,
             ],
           ] as Array<[string, number]>)
         : []),
-      ...unionEcoRows(c),
-      ...(c.eco_components || []).map((eco): [string, number] => [
-        `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
-        eco.base,
-      ]),
-      ['Combined ECO Adjustment (Negative Means The Club Pays)', c.eco_amount],
       ['Recorded Presettlements', c.presettled],
       ['Settled In Chips', c.settled_in_chips ?? null],
       ['Remaining Unpaid Balance', c.remaining_unpaid ?? null],
@@ -840,6 +986,9 @@ export default function UnionStatementsPage() {
           aria-expanded={open}
           aria-label={`${titleCase(c.club_name)} Statement Details`}
         >
+          <span className={styles.ordinal} aria-hidden="true">
+            {String(index + 1).padStart(2, '0')}
+          </span>
           <div className={styles.clubText}>
             <div className={styles.clubName}>{titleCase(c.club_name)}</div>
             <div className={styles.clubMeta}>
@@ -945,6 +1094,7 @@ export default function UnionStatementsPage() {
               </>
             )}
             {c.status !== 'missing' &&
+              !c.weekly_collection &&
               c.settled_in_chips !== null &&
               c.settled_in_chips !== undefined &&
               c.player_pnl_net !== null &&
@@ -952,6 +1102,7 @@ export default function UnionStatementsPage() {
                 <div className={styles.state}>{settledInChipsNote(c, unionLabel, clubLabel)}</div>
               )}
             {c.status !== 'missing' &&
+              !c.weekly_collection &&
               c.stored_outstanding !== null &&
               c.stored_outstanding !== undefined && (
                 <div className={styles.state}>
@@ -960,7 +1111,13 @@ export default function UnionStatementsPage() {
                   {square ? 'Nothing Is Owed Either Way.' : `${amountDue}.`}
                 </div>
               )}
-            {c.status !== 'missing' && (
+            {c.weekly_collection && (
+              <div className={styles.state}>
+                The Weekly Invoice Includes Player Win/Loss And Club Rakeback. Advances Apply At
+                Issue. Credit Notes And Payments Reduce The Unpaid Balance.
+              </div>
+            )}
+            {c.status !== 'missing' && !c.weekly_collection && (
               <div className={styles.state}>
                 Signs: Player Win/Loss, Player Result Excluding Fees, Settled In Chips And Combined
                 ECO Are Counted Toward The Club, So Negative Means Players Lost Or The Club Pays.
@@ -1045,24 +1202,30 @@ export default function UnionStatementsPage() {
                 className={styles.linkBtn}
                 onClick={() => openPayment(c.club_id)}
               >
-                {payingClub === c.club_id ? 'Cancel Payment' : 'Record A Payment'}
+                {payingClub === c.club_id ? 'Cancel Advance' : 'Record An Advance'}
               </button>
-              {c.invoice_id && c.status !== 'cancelled' && (
-                <button
-                  type="button"
-                  className={c.status === 'paid' ? styles.linkBtnMuted : styles.linkBtn}
-                  onClick={() => {
-                    void setPaid(c.invoice_id as string, c.status !== 'paid');
-                  }}
-                  disabled={settlingId === c.invoice_id || c.payment_details_available === false}
-                >
-                  {settlingId === c.invoice_id
-                    ? 'Saving...'
-                    : c.status === 'paid'
-                      ? 'Reopen'
-                      : 'Mark Paid'}
-                </button>
-              )}
+              {c.invoice_id &&
+                paymentActions?.scope === scopeIdentity &&
+                paymentActions.invoice === c.invoice_id &&
+                c.payment_details_available !== false &&
+                (c.status === 'paid'
+                  ? paymentActions.reopen
+                  : paymentActions.receive && (c.remaining_unpaid ?? 0) > 0) && (
+                  <button
+                    type="button"
+                    className={c.status === 'paid' ? styles.linkBtnMuted : styles.linkBtn}
+                    onClick={() => {
+                      void setPaid(c.invoice_id as string, c.status !== 'paid', c.remaining_unpaid);
+                    }}
+                    disabled={settlingId === c.invoice_id}
+                  >
+                    {settlingId === c.invoice_id
+                      ? 'Saving...'
+                      : c.status === 'paid'
+                        ? 'Reopen'
+                        : 'Mark Paid'}
+                  </button>
+                )}
             </div>
           </div>
         )}
@@ -1072,145 +1235,93 @@ export default function UnionStatementsPage() {
 
   if (isHydrating) {
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} arena-workspace`}>
         <div className={styles.stateFrame}>
-          <SpadeConsole
+          <ClubPageSection
+            arena
             eyebrow="Union Finance"
             title="Loading Statements"
             pill="Loading"
             pillInk="gold"
-            crest="flat"
-            family="spade"
             foot="foot"
           >
-            <p className={`sc-copy ${styles.stateBody}`}>Preparing The Statement Board.</p>
-          </SpadeConsole>
+            <p className={`arena-ops-copy ${styles.stateBody}`}>Preparing The Statement Board.</p>
+          </ClubPageSection>
         </div>
       </div>
     );
   }
   if (!user) {
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} arena-workspace`}>
         <div className={styles.stateFrame}>
-          <SpadeConsole
+          <ClubPageSection
+            arena
             eyebrow="Union Finance"
             title="Sign In Required"
             pill="Locked"
             pillInk="red"
-            crest="spade"
-            family="spade"
             foot="foot"
           >
-            <p className={`sc-copy ${styles.stateBody}`}>Sign In To View Statements.</p>
-          </SpadeConsole>
+            <p className={`arena-ops-copy ${styles.stateBody}`}>Sign In To View Statements.</p>
+          </ClubPageSection>
         </div>
       </div>
     );
   }
 
   return (
-    <div className={styles.page}>
-      <CasinoSurfaceHeader
+    <div
+      className={`${styles.page} arena-workspace`}
+      data-arena-surface="lobby-board"
+      data-lobby-view="compact"
+    >
+      <ArenaWorkspaceHeader
+        area="finance"
         title="Union Statements"
-        description="Audit Every Member Club For The Selected Period, Including Issued, Delivered, Paid, Outstanding, And Missing Statements."
-        status="STATEMENT BOARD // AUTHORITATIVE"
-        metrics={[
-          { label: 'Clubs', value: totals?.clubs || 0 },
-          { label: 'Issued', value: totals?.issued || 0, tone: 'live' },
-          { label: 'Missing', value: totals?.missing || 0, tone: 'attention' },
-        ]}
-        plates={{
-          secondary: {
-            label: 'Back',
-            onClick: () => navigate(-1),
-            'aria-label': 'Go Back',
-          },
-          primary: {
-            label: 'Export CSV',
-            onClick: exportCsv,
-            disabled: !board?.clubs?.length,
-            'aria-label': 'Export As CSV',
-            ink: 'white',
-          },
-        }}
+        context={board?.union_name ? titleCase(board.union_name) : undefined}
+        subtitle={
+          <>
+            <span>Union Overview</span>
+            <span>Statement Period</span>
+          </>
+        }
+        summary="Review Issued, Delivered, Paid, Outstanding And Missing Club Statements For The Selected Period."
       />
-
-      {!loading && unionId && board?.union_id === unionId && board?.period_end && (
-        <div className={styles.accountingStatus}>
-          <UnionAccountingRunStatus
-            key={`${scopeIdentity}:${board.period_end}`}
-            unionId={unionId}
-            periodEnd={board.period_end}
-          />
-        </div>
-      )}
-
+      <nav className="arena-switch lobby-tabs" aria-label="Filter Member Club Statements">
+        {(
+          [
+            ['all', 'All Clubs'],
+            ['issued', 'Issued'],
+            ['missing', 'Missing'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={statementFilter === value}
+            onClick={() => setStatementFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
       <div className={styles.consoleBand}>
-        <SpadeConsole
-          eyebrow="Union Finance"
-          title={confirmIssue ? 'Confirm Statement Delivery' : 'Issue Statements'}
-          pill={issuing ? 'Issuing' : confirmIssue ? 'Confirm' : 'Ready'}
-          pillInk={issuing || confirmIssue ? 'gold' : 'blue'}
-          crest="flat"
-          family="shark"
-          foot="plates"
-          plates={{
-            primary: {
-              label: confirmIssue
-                ? issuing
-                  ? 'Issuing'
-                  : 'Yes, Issue And Deliver'
-                : 'Issue Statements For The Closed Week',
-              onClick: confirmIssue
-                ? () => {
-                    void issue();
-                  }
-                : () => setConfirmIssue(true),
-              disabled: issuing || !unionId || !board || board.union_id !== unionId,
-              ink: 'white',
-            },
-          }}
-        >
-          <p className={`sc-copy ${styles.actionNote}`}>
-            The Monday Job Already Does This. Issuing Again Only Fills In Clubs That Have No
-            Statement For The Period. Nothing Is Billed Or Delivered Twice.
-          </p>
-          {confirmIssue && (
-            <button
-              type="button"
-              className={styles.cancelAction}
-              onClick={() => setConfirmIssue(false)}
-              disabled={issuing}
-            >
-              Cancel
-            </button>
-          )}
-        </SpadeConsole>
-      </div>
-
-      <div className={styles.consoleBand}>
-        <SpadeConsole
+        <ClubPageSection
+          arena
           eyebrow="Union Ledger"
           title="Statement Board"
           pill={loading ? 'Loading' : error ? 'Offline' : 'Ready'}
           pillInk={loading ? 'gold' : error ? 'red' : 'green'}
-          crest="spade"
-          family="spade"
           foot="foot"
           aria-busy={loading}
         >
           <div className={styles.periodBar}>
-            <div className={`sc-label sc-ink--blue ${styles.periodLabel}`}>{periodLabel}</div>
-            {board?.union_name && (
-              <div className={`sc-ink--silver ${styles.unionName}`}>
-                {titleCase(board.union_name)}
-              </div>
-            )}
+            <div className={`${styles.periodLabel}`}>{periodLabel}</div>
           </div>
 
           {board && (board.history?.length ?? 0) > 1 && (
-            <div className={styles.periodChips} role="tablist" aria-label="Statement Period">
+            <div className="arena-switch lobby-links" role="tablist" aria-label="Statement Period">
               {(board.history || []).map((h) => (
                 <button
                   key={h.period_end}
@@ -1231,6 +1342,42 @@ export default function UnionStatementsPage() {
             </div>
           )}
 
+          <div className={styles.list}>
+            {loading && !board && !error && (
+              <div className={styles.state}>Loading Statement Board.</div>
+            )}
+
+            {error && (
+              <div className={`${styles.state} ${styles.error}`} role="alert">
+                <p>{error}</p>
+                <button type="button" className={styles.linkBtn} onClick={() => void load()}>
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!loading && !error && board && (board.clubs?.length ?? 0) === 0 && (
+              <div className={styles.state}>No Clubs In This Union.</div>
+            )}
+
+            {!error && shownStatements.map(renderStatement)}
+            {!loading && !error && memberStatements.length > 0 && !shownStatements.length && (
+              <p role="status">No Member Clubs Match This Filter.</p>
+            )}
+          </div>
+
+          {!error && houseStatements.length > 0 && (
+            <section className={styles.houseSection} aria-label="Union House Club Statement">
+              <div className={`${styles.sectionLabel}`}>Union House Club Statement</div>
+              <p className={styles.sectionNote}>
+                {unionLabel} Billed Its Own House Club. Issuer And Recipient Are The Same Union, So
+                This Is An Internal Entry With No Outside Club, Listed Apart From The Member Clubs
+                Above.
+              </p>
+              <div className={styles.list}>{houseStatements.map(renderStatement)}</div>
+            </section>
+          )}
+
           {totals && (
             <dl className={styles.summary} aria-label="Statement Totals">
               <div className={styles.tile}>
@@ -1245,28 +1392,35 @@ export default function UnionStatementsPage() {
                 <dt className={styles.tileLabel}>Still Outstanding</dt>
                 <dd className={styles.tileValue}>{money(totals.outstanding)}</dd>
               </div>
-              <div className={styles.tile}>
-                <dt className={styles.tileLabel}>Combined ECO</dt>
-                <dd
-                  className={`${styles.tileValue} ${totals.eco_amount < 0 ? styles.neg : styles.pos}`}
-                >
-                  {money(totals.eco_amount)}
-                </dd>
-              </div>
-              {(['cash', 'tournament'] as const).map((activity) => (
-                <div className={styles.tile} key={activity}>
-                  <dt className={styles.tileLabel}>
-                    {activity === 'cash' ? 'Cash ECO' : 'Tournament ECO'}
-                  </dt>
-                  <dd className={styles.tileValue}>
-                    {money(
-                      (activity === 'cash'
-                        ? totals.cash_eco_amount
-                        : totals.tournament_eco_amount) ?? null
-                    )}
-                  </dd>
-                </div>
-              ))}
+              {/* 2026-12-14 (Dan): weekly collection invoices do not bill the
+                  retired club profit (ECO), so a week billed only that way
+                  shows no ECO tiles that could read as an amount owed. */}
+              {!ecoNotBilled && (
+                <>
+                  <div className={styles.tile}>
+                    <dt className={styles.tileLabel}>Combined ECO</dt>
+                    <dd
+                      className={`${styles.tileValue} ${totals.eco_amount < 0 ? styles.neg : styles.pos}`}
+                    >
+                      {money(totals.eco_amount)}
+                    </dd>
+                  </div>
+                  {(['cash', 'tournament'] as const).map((activity) => (
+                    <div className={styles.tile} key={activity}>
+                      <dt className={styles.tileLabel}>
+                        {activity === 'cash' ? 'Cash ECO' : 'Tournament ECO'}
+                      </dt>
+                      <dd className={styles.tileValue}>
+                        {money(
+                          (activity === 'cash'
+                            ? totals.cash_eco_amount
+                            : totals.tournament_eco_amount) ?? null
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </>
+              )}
             </dl>
           )}
 
@@ -1277,7 +1431,11 @@ export default function UnionStatementsPage() {
               </span>
               <span>{compactInt(totals.delivered)} Delivered</span>
               <span>{compactInt(totals.paid)} Marked Paid</span>
-              <span>{money(totals.collected)} Collected</span>
+              {/* 2026-12-14 (Dan): money in and money out stay apart. A week
+                  where the union pays a club (MIDWAY-2026-000064, the union
+                  paid The Felt Society) never reads as money collected. */}
+              <span>{money(totals.collected_from_clubs)} Collected From Clubs</span>
+              <span>{money(totals.paid_to_clubs)} Paid Out To Clubs</span>
               <span>{money(totals.rake_generated)} Rake</span>
               {totals.missing > 0 && (
                 <span className={styles.warn}>{compactInt(totals.missing)} With No Statement</span>
@@ -1302,41 +1460,6 @@ export default function UnionStatementsPage() {
             </div>
           )}
 
-          <div className={styles.list}>
-            {loading && !board && !error && (
-              <div className={styles.state}>Loading Statement Board.</div>
-            )}
-
-            {error && (
-              <div className={`${styles.state} ${styles.error}`} role="alert">
-                <p>{error}</p>
-                <button type="button" className={styles.linkBtn} onClick={() => void load()}>
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {!loading && !error && board && (board.clubs?.length ?? 0) === 0 && (
-              <div className={styles.state}>No Clubs In This Union.</div>
-            )}
-
-            {!error && memberStatements.map(renderStatement)}
-          </div>
-
-          {!error && houseStatements.length > 0 && (
-            <section className={styles.houseSection} aria-label="Union House Club Statement">
-              <div className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                Union House Club Statement
-              </div>
-              <p className={styles.sectionNote}>
-                {unionLabel} Billed Its Own House Club. Issuer And Recipient Are The Same Union, So
-                This Is An Internal Entry With No Outside Club, Listed Apart From The Member Clubs
-                Above.
-              </p>
-              <div className={styles.list}>{houseStatements.map(renderStatement)}</div>
-            </section>
-          )}
-
           {board && (
             <div className={styles.footNote}>
               Marking A Statement Paid Records That It Was Settled. It Moves No Chips.
@@ -1351,7 +1474,82 @@ export default function UnionStatementsPage() {
                 : ''}
             </div>
           )}
-        </SpadeConsole>
+        </ClubPageSection>
+      </div>
+      {!loading && unionId && board?.union_id === unionId && board?.period_end && (
+        <div className={styles.accountingStatus}>
+          <UnionAccountingRunStatus
+            key={`${scopeIdentity}:${board.period_end}`}
+            unionId={unionId}
+            periodEnd={board.period_end}
+          />
+        </div>
+      )}
+
+      <div className="arena-switch lobby-tabs">
+        <button type="button" aria-label="Go Back" onClick={() => navigate(-1)}>
+          Back
+        </button>
+        <button
+          type="button"
+          aria-label="Export CSV"
+          onClick={exportCsv}
+          disabled={!board?.clubs?.length}
+        >
+          Export CSV
+        </button>
+      </div>
+      {totals && (
+        <ArenaReadings
+          label="Weekly Totals"
+          className="lobby-totals"
+          readings={[
+            { id: 'clubs', label: 'Clubs', value: totals.clubs },
+            { id: 'issued', label: 'Issued', value: totals.issued, tone: 'live' },
+            { id: 'missing', label: 'Missing', value: totals.missing, tone: 'attention' },
+          ]}
+        />
+      )}
+      <div className={styles.consoleBand}>
+        <ClubPageSection
+          arena
+          eyebrow="Union Finance"
+          title={confirmIssue ? 'Confirm Statement Delivery' : 'Issue Statements'}
+          pill={issuing ? 'Issuing' : confirmIssue ? 'Confirm' : 'Ready'}
+          pillInk={issuing || confirmIssue ? 'gold' : 'blue'}
+          foot="plates"
+          plates={{
+            primary: {
+              label: confirmIssue
+                ? issuing
+                  ? 'Issuing'
+                  : 'Yes, Issue And Deliver'
+                : 'Issue Statements For The Closed Week',
+              onClick: confirmIssue
+                ? () => {
+                    void issue();
+                  }
+                : () => setConfirmIssue(true),
+              disabled: issuing || !unionId || !board || board.union_id !== unionId,
+              ink: 'white',
+            },
+          }}
+        >
+          <p className={`arena-ops-copy ${styles.actionNote}`}>
+            The Monday Job Already Does This. Issuing Again Only Fills In Clubs That Have No
+            Statement For The Period. Nothing Is Billed Or Delivered Twice.
+          </p>
+          {confirmIssue && (
+            <button
+              type="button"
+              className={styles.cancelAction}
+              onClick={() => setConfirmIssue(false)}
+              disabled={issuing}
+            >
+              Cancel
+            </button>
+          )}
+        </ClubPageSection>
       </div>
     </div>
   );

@@ -398,6 +398,8 @@ describe('closed tournament favorite priority proof', () => {
     for (const contract of [
       // The account's own favorite records, read and saved as the owner.
       'favoritesRead(',
+      'readPreferenceAfterNavigation(',
+      'const unstarredRead = reloadFavoriteRead()',
       'favoriteSaveAccepted(response, owner, chosen, enabled)',
       'expect(unstarred.find((row) => row.game_id === chosen)?.active).toBe(false)',
       "'Add To Favorites'",
@@ -410,6 +412,7 @@ describe('closed tournament favorite priority proof', () => {
       "route.abort('blockedbyclient')",
     ])
       expect(journey).toContain(contract);
+    expect(journey).not.toContain('page.waitForResponse(isFavoritesRead)');
   });
 });
 
@@ -549,7 +552,7 @@ describe('closed remaining filter proof', () => {
     expect(() =>
       assertPins(finishPin(), finishPin(), { ...cleanup, verified: false }, FILTER_FINISH_ACTION)
     ).toThrow();
-    expect(FILTER_FINISH_COMPONENT_PATHS).toHaveLength(77);
+    expect(FILTER_FINISH_COMPONENT_PATHS).toHaveLength(99);
     for (const path of [
       'src/throwables/AtlasSprite.tsx',
       'src/throwables/atlasUrl.ts',

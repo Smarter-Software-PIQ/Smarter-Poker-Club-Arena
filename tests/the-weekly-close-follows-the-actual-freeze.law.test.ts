@@ -1,6 +1,7 @@
 import { parse } from 'yaml';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { pinned } from './support/pinnedActions';
 const sql = readFileSync(
   'supabase/migrations/20261026144155_weekly_close_uses_the_actual_maintenance_freeze.sql',
   'utf8'
@@ -83,7 +84,7 @@ describe('the weekly close follows the actual freeze', () => {
         step.with?.path === 'artifacts/weekly-payout-owned-pause'
     );
     expect(evidence.if).toBe('always() && matrix.shard == 1');
-    expect(evidence.uses).toBe('actions/upload-artifact@v4');
+    expect(evidence.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(evidence.with['retention-days']).toBeGreaterThan(0);
     expect(workflow.jobs.server.needs).toContain('accounting_postgres');
     expect(

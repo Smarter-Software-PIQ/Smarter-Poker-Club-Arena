@@ -270,6 +270,18 @@ describe('bounded isolated Horse journal publisher', () => {
       'phase15_journal_recorded',
       'phase15_journal_replayed',
     ]);
+    expect((p as unknown as { queuedBytes: number }).queuedBytes).toBe(0);
+  });
+  it('subtracts exact cached enqueue horseJournalJson bytes on ACK without re-canonicalizing head', () => {
+    const source = readFileSync(
+      join(process.cwd(), 'src/services/HorseDecisionJournal.ts'),
+      'utf8'
+    );
+    expect(source).toContain('const bytes = Buffer.byteLength(horseJournalJson(record));');
+    expect(source).toContain('this.queue.push({ record, bytes });');
+    expect(source).toContain('this.queuedBytes = Math.max(0, this.queuedBytes - head.bytes);');
+    expect(source).not.toContain('this.queuedBytes -= Buffer.byteLength(JSON.stringify(head));');
+    expect(source).not.toContain('this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));');
   });
   it('counts a Phase 15.1 plan receipt durable only on its exact fsynced ACK, never on enqueue', async () => {
     const w = new FakeWorker(),
@@ -347,7 +359,7 @@ describe('bounded isolated Horse journal publisher', () => {
     await p.stop();
   });
   it('bounds an unacknowledged writer and shutdown without calling it durable', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const w = new FakeWorker(),
       notes: string[] = [],
       p = new HorseDecisionJournalPublisher(w, (x) => notes.push(x));
@@ -1517,7 +1529,7 @@ describe('capacity is a condition: the journal pauses at its quota and says so',
   it.each(CAPACITY_REASONS)(
     'pauses on %s, keeps its queue, re-probes and replays the same records once when room returns',
     async (reason) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       // Count THIS publisher's pause/resume lines, not every journal line in
       // the worker. A publisher left by an earlier test keeps a real 1 s
@@ -1671,7 +1683,7 @@ describe('capacity is a condition: the journal pauses at its quota and says so',
     }
   });
   it('an integrity refusal stays terminal: ack_mismatch fails, never pauses, never probes', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const w = new FakeWorker(),
@@ -1903,9 +1915,59 @@ describe('/health shows every decision shard, never only the one that answered l
     m.relayHorseDecisionJournalHealth(failed);
     const health = m.horseDecisionJournalHealth();
     expect(health.publishers).toEqual({ total: 1, byMode: { failed: 1 } });
+    expect(health.catalogBytes).toBe(40960);
     expect(health.capture).toMatch(
       /^not running: capture stopped at termination_unverified since .*; a fresh writer is started every minute until one captures;/
     );
+  });
+  it('sums catalogBytes across all active reporting shards rather than reporting only one shard', async () => {
+    vi.resetModules();
+    vi.stubEnv('HORSE_DECISION_JOURNAL_DIR', '/unused-fixture-horse-journal');
+    const m = await import('./HorseDecisionJournal.js');
+    // 4-shard ccx33 fleet: each shard owns its own SQLite catalog file.
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 1_200_000_000, statsAgeMs: 400 }),
+      'shard-0'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 1_100_000_000, statsAgeMs: 300 }),
+      'shard-1'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 950_000_000, statsAgeMs: 200 }),
+      'shard-2'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 900_000_000, statsAgeMs: 100 }),
+      'shard-3'
+    );
+    expect(m.horseDecisionJournalHealth()).toMatchObject({
+      mode: 'ready',
+      catalogBytes: 4_150_000_000,
+      maxCatalogBytes: 4 * STATS_ARCHIVE.maxCatalogBytes,
+      appliedMaxCatalogBytes: 4 * STATS_ARCHIVE.appliedMaxCatalogBytes,
+      publishers: { total: 4, byMode: { ready: 4 } },
+    });
+
+    // If one shard has not yet reported catalogBytes (null), sum the remaining reporting shards.
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: 50 }),
+      'shard-3'
+    );
+    expect(m.horseDecisionJournalHealth().catalogBytes).toBe(3_250_000_000);
+
+    // If no shard has reported catalogBytes yet, report null rather than 0.
+    vi.resetModules();
+    const mNull = await import('./HorseDecisionJournal.js');
+    mNull.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: null }),
+      'shard-0'
+    );
+    mNull.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: null }),
+      'shard-1'
+    );
+    expect(mNull.horseDecisionJournalHealth().catalogBytes).toBeNull();
   });
 });
 
@@ -1969,6 +2031,7 @@ describe('the journal says why it stopped and shows itself to /health', () => {
       appliedMaxCatalogBytes: null,
       maxCatalogBytes: null,
       catalogBytes: null,
+      freelistBytes: null,
       segments: null,
       maxSegments: null,
       publishedSegments: null,
@@ -2103,7 +2166,7 @@ describe('a writer that never said READY never started', () => {
     }
   }, 15_000);
   it('a writer that was once ready and then keeps dying is still retry_exhausted', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const a = new FakeWorker(),
@@ -2142,6 +2205,65 @@ describe('a writer that never said READY never started', () => {
       await p.stop();
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it('wires freelistBytes through publisher STATS -> health() and sums across relayed shards (2026-12-15 Wave 3B)', async () => {
+    const w = new FakeWorker();
+    const p = new HorseDecisionJournalPublisher(w, () => {});
+    w.emit({ type: 'READY' });
+    p.health();
+    w.emit({
+      type: 'STATS',
+      stats: { archive: { ...STATS_ARCHIVE, freelistBytes: 16_384 } },
+    });
+    expect(p.health().freelistBytes).toBe(16_384);
+    await p.stop();
+
+    const prevDir = process.env.HORSE_DECISION_JOURNAL_DIR;
+    process.env.HORSE_DECISION_JOURNAL_DIR = join(tmpdir(), 'test-journal-freelist');
+    try {
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 8_192,
+          statsAgeMs: 10,
+          reportAgeMs: null,
+        },
+        'shard-a'
+      );
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 24_576,
+          statsAgeMs: 5,
+          reportAgeMs: null,
+        },
+        'shard-b'
+      );
+      const combined = horseDecisionJournalHealth();
+      expect(combined.freelistBytes).toBe(32_768);
+      // Wave 4B: maxCatalogBytes and appliedMaxCatalogBytes sum across all active reporting shards
+      const reportingShards = combined.publishers?.total ?? 2;
+      expect(combined.maxCatalogBytes).toBe(reportingShards * STATS_ARCHIVE.maxCatalogBytes);
+      expect(combined.appliedMaxCatalogBytes).toBe(
+        reportingShards * STATS_ARCHIVE.appliedMaxCatalogBytes
+      );
+    } finally {
+      if (prevDir === undefined) delete process.env.HORSE_DECISION_JOURNAL_DIR;
+      else process.env.HORSE_DECISION_JOURNAL_DIR = prevDir;
     }
   });
 });

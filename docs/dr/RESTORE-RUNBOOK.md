@@ -6,14 +6,14 @@ gone, now what" page. Read it before you need it.
 
 ## What the platform is made of, and where each part lives
 
-| Component                          | Lives in                                                            | Reproducible from                                                      | Single copy?                    |
-| ---------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------- |
-| Club Arena frontend                | Hetzner `/srv/club-arena`                                           | GitHub `Smarter-Poker-Club-Arena`                                      | No - GitHub                     |
-| Poker engine code                  | Hetzner `/opt/club-arena`                                           | GitHub `Smarter-Poker-Club-Arena` (`server/`)                          | No - GitHub, exact-SHA workflow |
-| **Engine secrets (`server/.env`)** | **Hetzner disk only**                                               | **nothing**                                                            | **YES — see below**             |
-| Database (chips, users, all state) | Supabase `kuklfnapbkmacvwxktbh` (Postgres 17; measure current size) | Supabase PITR / backups                                                | Supabase-managed                |
-| Open Claw cron dispatcher          | Hetzner `/opt/openclaw`                                             | GitHub `Smarter-Poker-World-Hub` `scripts/openclaw-cron-dispatcher.py` | No — GitHub                     |
-| CI/CD credentials                  | GitHub App + repo secrets                                           | —                                                                      | GitHub-managed                  |
+| Component                          | Lives in                                                              | Reproducible from                                                                               | Single copy?                    |
+| ---------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------- |
+| Club Arena frontend                | Hetzner `/srv/club-arena`                                             | GitHub `Smarter-Poker-Club-Arena`                                                               | No - GitHub                     |
+| Poker engine code                  | Hetzner `/opt/club-arena`                                             | GitHub `Smarter-Poker-Club-Arena` (`server/`)                                                   | No - GitHub, exact-SHA workflow |
+| **Engine secrets (`server/.env`)** | **Hetzner disk only**                                                 | **nothing**                                                                                     | **YES — see below**             |
+| Database (chips, users, all state) | Supabase `kuklfnapbkmacvwxktbh` (Postgres 17; 2,039 GB on 2026-12-11) | Supabase PITR / physical backups only (the Backup host bundle is schema + horse seed, not data) | Supabase-managed                |
+| Open Claw cron dispatcher          | Hetzner `/opt/openclaw`                                               | GitHub `Smarter-Poker-World-Hub` `scripts/openclaw-cron-dispatcher.py`                          | No — GitHub                     |
+| CI/CD credentials                  | GitHub App + repo secrets                                             | —                                                                                               | GitHub-managed                  |
 
 The one host-only component is the engine's runtime `server/.env`. Routine
 publishing never reads a workstation copy. For an explicitly authorized
@@ -73,6 +73,27 @@ Only if forward correction is impossible:
    recovery certificate. Do not overwrite production to test a backup.
 4. After any restore, run `fn_ca_verify_ledger_chain(50000)` and
    `fn_ca_daily_attestation()` before reopening play.
+5. A logical restore target must run with `timezone = 'UTC'`, as production
+   does. `lifetime_vip_diamond_lots_check1` compares `issued_at + '90 days'`,
+   which differs across a DST change in any other session time zone, and the
+   load refuses those rows (found by the 2026-12-11 drill).
+
+A full logical export of production is not a usable restore source at
+2,039 GB (`NATIVE-LOGICAL-EXPORT.md` full mode is for bounded scopes). The
+2026-10-06 export jammed hand settlement, and production now cancels any
+outside snapshot held over five minutes
+(`20261006170925_a_long_outside_snapshot_does_not_stall_the_tables.sql`).
+
+### What the Backup host copy is, and is not
+
+The Backup Engine's nightly `bundle.tgz` on the Backup host holds the schema
+of the eight app schemas, its schema evidence, and a horse-only seed
+(`server/standby/seed-extract.py` excludes every person's data, ledgers,
+logs, histories and tables over 25,000 rows). It restores the platform's
+structure (2026-12-11: 75 s, exact match with production on tables,
+functions, policies, RLS, grants and triggers) but it is **not a data
+backup**: no chip balance, ledger row, hand or real account can come back
+from it.
 
 ## SCENARIO C — the Mac is gone
 
@@ -101,18 +122,24 @@ in Supabase.
 - [ ] Hetzner provider backups/snapshots enabled and restore-tested through configured
       provider access. If the offline backup is retained, refresh it only as an
       explicitly authorized DR operation with the pinned-host inputs.
+- [x] Supabase PITR re-read 2026-12-11 (`supabase backups list`):
+      `pitr_enabled: true`, `walg_enabled: true`, physical window
+      2026-12-04 20:01:10Z to 2026-12-11 20:01:10Z, no downloadable dumps.
 - [ ] A restore drill into a scratch Supabase branch once a quarter — an
-      untested backup is a hope, not a backup.
+      untested backup is a hope, not a backup. Structure-only drill done
+      2026-12-11 ([RESTORE-DRILL-2026-12-11.md](RESTORE-DRILL-2026-12-11.md));
+      a full data restore is still unmeasured. Next drill: 2027-03-11.
 - [ ] Hetzner engine box: enable Hetzner's own snapshot/backup through the configured provider interface so Scenario A is a rollback, not a rebuild.
 
 ## DRILL LOG
 
-| Date       | Scenario                     | Result                                                                                                                                            |
-| ---------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-09-01 | Ledger chain integrity       | 50,000 rows, 0 breaks (verified via MCP)                                                                                                          |
-| 2026-09-01 | Engine secret backup         | 15 keys encrypted + roundtrip-verified                                                                                                            |
-| 2026-10-06 | PITR seven-day configuration | Add-on and backup API readback passed; no database restart. **Not a restore drill.**                                                              |
-| _next_     | Isolated full restore        | **Unverified**: pre-start external-effect containment and sufficient target capacity required. Measure recovery time and recovered data boundary. |
+| Date       | Scenario                     | Result                                                                                                                                                                                                                              |
+| ---------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-01 | Ledger chain integrity       | 50,000 rows, 0 breaks (verified via MCP)                                                                                                                                                                                            |
+| 2026-09-01 | Engine secret backup         | 15 keys encrypted + roundtrip-verified                                                                                                                                                                                              |
+| 2026-10-06 | PITR seven-day configuration | Add-on and backup API readback passed; no database restart. **Not a restore drill.**                                                                                                                                                |
+| 2026-12-11 | Backup host bundle, local    | Schema + horse seed restored into a throwaway local PG 17.11 in 75 s (79 s with copy), 0 errors; tables, functions, policies, RLS, grants, triggers equal production. **Not a data restore.** [Record](RESTORE-DRILL-2026-12-11.md) |
+| _next_     | Isolated full restore        | **Unverified**: pre-start external-effect containment and sufficient target capacity required (2,039 GB on 2026-12-11). Measure recovery time and recovered data boundary. Estimate until measured: 6 to 24 h.                      |
 
 The 2026-10-06 local CLI schema export stopped before export because Docker
 was unavailable. A full restore was not attempted: several individual tables

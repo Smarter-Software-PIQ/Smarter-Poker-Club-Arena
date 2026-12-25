@@ -16,6 +16,12 @@
  * fn_user_rank_period, fn_user_rank_global_period.
  */
 
+import {
+  shiftUtcDate,
+  TREND_DAYS,
+  type DatedPlayerTotals,
+  type PlayerTotals,
+} from '../utils/leaderboardTrend';
 import { supabase } from '../lib/supabase';
 import { retryAsync } from '../utils/retryAsync';
 import { resolveVipStatus } from '../utils/vipStatus';
@@ -403,12 +409,16 @@ async function decorateWithProfiles(
   metric: LeaderboardMetric
 ): Promise<LeaderboardEntry[]> {
   const userIds = rows.map((s) => s.user_id);
-  const { data: profiles } = await supabase
+  const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
     .in('id', userIds);
+
+  if (profilesError) {
+    reportError(profilesError, 'LeaderboardService.decorateWithProfiles');
+  }
 
   const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 
@@ -451,6 +461,15 @@ async function decorateWithProfiles(
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
 // ═══════════════════════════════════════════════════════════════════════════════
+
+interface StoredTotalsRow {
+  club_id: string;
+  hands_dealt: number | string | null;
+  total_winnings: number | string | null;
+  total_losses: number | string | null;
+  tournaments_won: number | string | null;
+  sum_big_blind: number | string | null;
+}
 
 export const LeaderboardService = {
   /**
@@ -816,6 +835,84 @@ export const LeaderboardService = {
   },
 
   /**
+   * The signed-in player's own stored totals for the last seven days: one row a
+   * club a UTC date, plus the live totals. Row security lets a player read their
+   * own rows and nobody else's daily history.
+   *
+   * `clubId` null reads every club (the Global board). A club in a union reads
+   * the union's shared tables too, as fn_club_leaderboard_period_v2 does.
+   */
+  async getOwnWeekTotals(
+    userId: string,
+    clubId: string | null
+  ): Promise<{ today: string; snapshots: DatedPlayerTotals[]; live: PlayerTotals[] }> {
+    const today = new Date().toISOString().slice(0, 10);
+    let scopeIds: string[] | null = null;
+    if (clubId) {
+      const resolvedClubId = await resolveClubUUID(clubId);
+      const { data: membership, error: unionError } = await supabase
+        .from('union_clubs')
+        .select('union_id')
+        .eq('club_id', resolvedClubId)
+        .limit(1)
+        .maybeSingle();
+      if (unionError) throw unionError;
+      scopeIds = [resolvedClubId];
+      if (membership?.union_id) {
+        const { data: siblings, error: siblingsError } = await supabase
+          .from('union_clubs')
+          .select('club_id')
+          .eq('union_id', membership.union_id);
+        if (siblingsError) throw siblingsError;
+        scopeIds = [
+          ...new Set([
+            resolvedClubId,
+            membership.union_id as string,
+            ...(siblings || []).map((row: { club_id: string }) => row.club_id),
+          ]),
+        ];
+      }
+    }
+
+    const totals =
+      'club_id, hands_dealt, total_winnings, total_losses, tournaments_won, sum_big_blind';
+    let snapshotRead = supabase
+      .from('player_stats_snapshots')
+      .select(`snapshot_date, ${totals}`)
+      .eq('user_id', userId)
+      .gte(
+        'snapshot_date',
+        // A few dates early: if the opening midnight was ever missed, the one
+        // before it opens the window instead of the player's whole history.
+        shiftUtcDate(today, -(TREND_DAYS + 2))
+      );
+    let liveRead = supabase.from('player_stats').select(totals).eq('user_id', userId);
+    if (scopeIds) {
+      snapshotRead = snapshotRead.in('club_id', scopeIds);
+      liveRead = liveRead.in('club_id', scopeIds);
+    }
+    const [snapshots, live] = await Promise.all([snapshotRead, liveRead]);
+    if (snapshots.error) throw snapshots.error;
+    if (live.error) throw live.error;
+
+    const toTotals = (row: StoredTotalsRow): PlayerTotals => ({
+      clubId: row.club_id,
+      hands: Number(row.hands_dealt || 0),
+      won: Number(row.total_winnings || 0),
+      lost: Number(row.total_losses || 0),
+      tournamentsWon: Number(row.tournaments_won || 0),
+      bigBlinds: Number(row.sum_big_blind || 0),
+    });
+    return {
+      today,
+      snapshots: ((snapshots.data || []) as (StoredTotalsRow & { snapshot_date: string })[]).map(
+        (row) => ({ ...toTotals(row), date: row.snapshot_date })
+      ),
+      live: ((live.data || []) as StoredTotalsRow[]).map(toTotals),
+    };
+  },
+
+  /**
    * Get user's rank on the GLOBAL leaderboard (all clubs combined).
    */
   async getGlobalUserRank(
@@ -1013,10 +1110,14 @@ export const LeaderboardService = {
       }));
 
       const userIds = statsArray.map((s) => s.userId);
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', userIds);
+
+      if (profilesError) {
+        reportError(profilesError, 'LeaderboardService.getClubTournamentStats.profiles');
+      }
 
       const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 

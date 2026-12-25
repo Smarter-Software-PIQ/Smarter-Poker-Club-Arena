@@ -11,6 +11,7 @@ import { TableAnimationClock } from './tableAnimationClock';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   dealerButtonPosition,
+  isHeroSeat,
   seatPodPx,
   buttonRadiusWidthPct,
   chipRestPosition,
@@ -30,6 +31,7 @@ import {
   type Size,
 } from './tableGeometry';
 import { soundService } from '../../services/SoundService';
+import { useTableScalerSize } from './tableScalerContext';
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THE PUCK NEVER STANDS ON A NAME PLATE
@@ -192,7 +194,8 @@ export function dealerButtonPositionClearOfSeat(
   seat: Pos,
   size: Size = NOMINAL_SCALER,
   pod?: Size,
-  allSeats?: ReadonlyArray<Pos>
+  allSeats?: ReadonlyArray<Pos>,
+  options?: { tournament?: boolean; stageWidth?: number; heroVisualIndex?: number }
 ): Pos {
   const placed = dealerButtonPosition(seat, size, pod);
 
@@ -200,15 +203,29 @@ export function dealerButtonPositionClearOfSeat(
   const puck = buttonRadiusWidthPct(size);
   // Portrait rail wagers may pass a neighbouring chair on a compact cap.
   // Protect the complete wager label for every seat, not only our own chip.
+  const railStageW =
+    options?.stageWidth ?? (typeof window === 'undefined' ? size.w / 0.82 : window.innerWidth);
+  const railRing = options
+    ? {
+        seats: allSeats?.length,
+        canvasHeightPx: size.h,
+        tournament: options.tournament,
+        portraitViewport: size.portraitViewport,
+        landscape: size.landscape,
+      }
+    : undefined;
   const railWagers = size.railBets
-    ? (allSeats ?? [seat]).map((other) =>
+    ? (allSeats ?? [seat]).map((other, idx) =>
         chipRestPosition(
           other,
           size,
           seatPodPx(
-            typeof window === 'undefined' ? size.w / 0.82 : window.innerWidth,
-            other.y >= 100 && other.x === 50,
-            size.w
+            railStageW,
+            options?.heroVisualIndex !== undefined
+              ? idx === options.heroVisualIndex
+              : other.y >= 100 && other.x === 50,
+            size.w,
+            railRing
           )
         )
       )
@@ -407,6 +424,23 @@ export interface DealerButtonProps {
    * not tock every hand. TablePage passes its ambientSoundsAllowed.
    */
   playSounds?: boolean;
+  /**
+   * Single-source-of-truth measured `.table-scaler` geometry from TablePage
+   * (2026-12-06, client_crash_log #3479 / React error #185). When provided,
+   * DealerButton skips its own ResizeObserver and synchronous useLayoutEffect
+   * setState, preventing nested layout-commit loops during rapid table mounts.
+   */
+  scalerSize?: Size | null;
+  /** Canonical layout stage width from TablePage (`seatStageWidth`) so narrow
+   *  desktop split-screen (481..768px) uses desktop pod geometry inside
+   *  `.table-page--desktop-stage` rather than raw `window.innerWidth`. */
+  stageWidth?: number;
+  /** Visual index of the Hero's chair (defaults to bottom-center `isHeroSeat(pos)`
+   *  when omitted; distinguishes Hero occupant when Desktop Preferred Seat moves
+   *  Hero to a non-bottom slot). */
+  heroVisualIndex?: number;
+  /** Tournament identity plates use the hero-sized shared footprint. */
+  tournament?: boolean;
 }
 
 /**
@@ -418,6 +452,10 @@ export function DealerButton({
   seatPositions,
   isVisible,
   playSounds = true,
+  scalerSize: propScalerSize = null,
+  stageWidth,
+  heroVisualIndex,
+  tournament = false,
 }: DealerButtonProps) {
   // COMPETITOR-PARITY 2026-08-19: one very soft felt 'tock' as the puck lands
   // on its new seat. Skipped on first mount — only actual moves speak. The
@@ -449,42 +487,83 @@ export function DealerButton({
    * carries a 0.6s transition on left/top.
    */
   const getAnimationSpeed = React.useContext(TableAnimationClock);
+  const contextScalerSize = useTableScalerSize();
+  const providedScalerSize = propScalerSize ?? contextScalerSize;
   const elRef = useRef<HTMLDivElement | null>(null);
-  const [scalerSize, setScalerSize] = useState<Size | null>(null);
+  const [measuredScalerSize, setMeasuredScalerSize] = useState<Size | null>(null);
+  const lastMeasuredRef = useRef<Size | null>(null);
+  const hasProvidedScalerSize = providedScalerSize != null;
   useLayoutEffect(() => {
+    if (hasProvidedScalerSize) return;
     const host = elRef.current?.offsetParent as HTMLElement | null;
     if (!host) return;
+    let rafId: number | null = null;
     const read = () => {
       const w = host.offsetWidth;
       const h = host.offsetHeight;
       if (w <= 0 || h <= 0) return;
-      const railBets = window.innerWidth <= 480 && h > w;
+      const isDesktopStage = Boolean(host.closest('.table-page--desktop-stage'));
+      const landscape = Boolean(host.closest('.table-page--desktop-landscape'));
+      const portraitViewport = window.innerHeight > window.innerWidth;
+      const railBets = !isDesktopStage && window.innerWidth <= 480 && h > w;
       // The same flag TablePage gives its bets, so the button reasons about
       // the wagers where they really rest.
       const portraitTags =
+        !isDesktopStage &&
         window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-        window.innerHeight > window.innerWidth;
+        portraitViewport;
       const portraitTaper =
         host.closest('.table-page')?.getAttribute('data-hero') === 'false' ? 0 : undefined;
-      setScalerSize((prev) =>
+      const prev = lastMeasuredRef.current;
+      if (
         prev &&
         prev.w === w &&
         prev.h === h &&
         prev.railBets === railBets &&
         prev.portraitTags === portraitTags &&
-        prev.portraitTaper === portraitTaper
-          ? prev
-          : { w, h, railBets, portraitTags, portraitTaper }
-      );
+        prev.portraitTaper === portraitTaper &&
+        prev.portraitViewport === portraitViewport &&
+        prev.landscape === landscape
+      ) {
+        return;
+      }
+      const next: Size = {
+        w,
+        h,
+        railBets,
+        portraitTags,
+        portraitTaper,
+        portraitViewport,
+        landscape,
+      };
+      lastMeasuredRef.current = next;
+      setMeasuredScalerSize(next);
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(read);
+    const scheduleRead = () => {
+      if (rafId !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          read();
+        });
+      } else {
+        read();
+      }
+    };
+    const ro = new ResizeObserver(scheduleRead);
     ro.observe(host);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+    };
     // Re-armed when the puck appears, since there is no element to measure from
     // while it is hidden.
-  }, [isVisible]);
+  }, [isVisible, hasProvidedScalerSize]);
+  const scalerSize = providedScalerSize ?? measuredScalerSize;
 
   const prevIndexRef = useRef<number | null>(null);
   useEffect(() => {
@@ -502,6 +581,8 @@ export function DealerButton({
     );
     return () => clearTimeout(t);
   }, [dealerVisualIndex, isVisible, playSounds]);
+
+  const placementCache = useRef<{ key: string; at: Pos } | null>(null);
 
   if (!isVisible || dealerVisualIndex < 0 || dealerVisualIndex >= seatPositions.length) {
     return null;
@@ -530,17 +611,49 @@ export function DealerButton({
   // name plate (and off the community board) when it is not. See the block at
   // the top of this file for the measurement, and for how to fold it back into
   // tableGeometry.ts where it belongs.
-  const { x: btnX, y: btnY } = dealerButtonPositionClearOfSeat(
-    pos,
-    scalerSize ?? undefined,
-    typeof window === 'undefined'
-      ? undefined
-      : seatPodPx(window.innerWidth, pos.y >= 100 && pos.x === 50, scalerSize?.w),
-    // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
-    // position that reads as another player's button. This component is
-    // already handed every seat; the constraint just needed to be given them.
-    seatPositions
-  );
+  const effectiveStageW =
+    stageWidth ?? (typeof window === 'undefined' ? undefined : window.innerWidth);
+  const dealerIsHeroOccupant =
+    heroVisualIndex !== undefined ? dealerVisualIndex === heroVisualIndex : isHeroSeat(pos);
+  /* SEARCHED WHEN AN INPUT CHANGES, NOT ON EVERY RENDER (2026-12-18). The
+     search walks up to ten thousand felt points, and the table renders for
+     every action, timer tick and chip while the button stands still. On a weak
+     phone that repeated search was 15% of all main-thread work. The key is
+     every value the pure function reads, so a hit is the same answer. */
+  const viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+  const placementKey = JSON.stringify([
+    dealerVisualIndex,
+    seatPositions.map(({ x, y }) => [x, y]),
+    scalerSize,
+    effectiveStageW,
+    viewportWidth,
+    heroVisualIndex,
+    tournament,
+  ]);
+  if (placementCache.current?.key !== placementKey) {
+    placementCache.current = {
+      key: placementKey,
+      at: dealerButtonPositionClearOfSeat(
+        pos,
+        scalerSize ?? undefined,
+        effectiveStageW === undefined
+          ? undefined
+          : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
+              seats: seatPositions.length,
+              canvasHeightPx: scalerSize?.h,
+              tournament,
+              portraitViewport: scalerSize?.portraitViewport,
+              landscape: scalerSize?.landscape,
+            }),
+        // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
+        // position that reads as another player's button. This component is
+        // already handed every seat; the constraint just needed to be given them.
+        seatPositions,
+        { tournament, stageWidth: effectiveStageW, heroVisualIndex }
+      ),
+    };
+  }
+  const { x: btnX, y: btnY } = placementCache.current.at;
 
   // Only position is inlined — every other visual property lives on the
   // `.dealer-button` CSS class so theme tokens, drop-in animation, and the

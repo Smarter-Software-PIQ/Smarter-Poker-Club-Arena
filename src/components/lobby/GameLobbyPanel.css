@@ -25,6 +25,15 @@
   justify-content: center;
   animation: glp-fade 0.16s ease;
 }
+body[data-ca-pinned-bar='1'] .glp-backdrop {
+  top: var(
+    --glp-top,
+    calc(
+      var(--ca-global-header-height, 0px) + var(--mtt-ticker-h, 0px) +
+        var(--ca-notice-bar-height, 48px)
+    )
+  );
+}
 @keyframes glp-fade {
   from {
     opacity: 0;

@@ -1,0 +1,13 @@
+scripts/ci/build-diamond-owner-closure.py
+scripts/ci/fixtures/certification-player-index/installed.sql
+scripts/ci/probes/spin-expiry/inputs/spin-catalog-supplement.sql
+scripts/dev/test-stats-operational-quality-postgres.sh
+supabase/migrations/20260914113514_a_diamond_mystery_chest_holds_whole_diamonds.sql
+supabase/migrations/20260922173914_a_live_crash_round_is_sealed_like_every_other_round.sql
+supabase/migrations/20261003140226_stats_owner_workspace.sql
+supabase/migrations/20261023230807_canonical_lightning_pools_preserve_custody.sql
+supabase/migrations/20261024193818_agent_downline_watch_functions_before_window_policy.sql
+supabase/migrations/20261223172133_saved_hand_evidence_is_read_without_the_hand_record.sql
+tests/fixtures/cashier-statements/totals-index-native.py
+tests/fixtures/rabbit-hunt-enhancements/either-order.sql
+tests/sql/fixtures/bounty-guarantee-before.sql

@@ -1,0 +1,119 @@
+/* Keep each membership area on its painted plate. The centered layout gives
+   the full name the top line. Compact puts the share action beside the title. */
+.club-membership[data-header-layout='centered'] {
+  /* The playing count shares the right column with Share and the wallet. */
+  min-height: 188px;
+}
+.club-membership[data-header-layout='centered'] .club-membership__title {
+  inset: 5% 4% 64% 27%;
+  text-align: center;
+}
+.club-membership[data-header-layout='centered'] .club-membership__title > div {
+  margin-left: 0;
+}
+.club-membership[data-header-layout='centered'] .club-membership__title h1 {
+  text-align: center;
+  margin-inline: auto;
+}
+.club-membership[data-header-layout='centered'] .club-membership__playing {
+  inset: 39% 3% 51% 67%;
+  justify-content: center;
+}
+.club-membership[data-header-layout='centered'] .club-membership__share {
+  top: 61%;
+}
+.club-membership[data-header-layout='compact'] {
+  aspect-ratio: 3.4;
+  min-height: 144px;
+}
+.club-membership[data-header-layout='compact'] .club-membership__title {
+  inset: 6% 35% 63% 29%;
+}
+.club-membership[data-header-layout='compact'] .club-membership__title > span {
+  display: none;
+}
+.club-membership[data-header-layout='compact'] .club-membership__share {
+  top: 21%;
+}
+.club-membership[data-header-layout='compact'] .club-membership__playing {
+  inset: 40% 4% 25% 67%;
+  justify-content: center;
+}
+.club-membership[data-header-layout='compact'] .club-membership__member {
+  inset: 37.5% 34% max(23%, 44px) 31%;
+}
+
+.club-membership[data-header-layout='compact'] .club-membership__alias strong {
+  font-size: calc(3.6cqw * var(--fit, 1));
+}
+
+/* The photo and title vary together. The interactive second row always keeps
+   the existing price, favorite, live status and player controls. */
+.has-premium-chassis tbody tr[data-game-heading][data-board-scene][data-cash-layout]::before {
+  background-position: center, var(--scene-position);
+  background-size: cover, var(--scene-size);
+}
+/* Notes switch older rows to a left-aligned grid. The photo title,
+   rules and optional badges must all follow the selected alignment. */
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-board-scene][data-cash-layout]
+  .lt-tournament-heading__name {
+  display: flex;
+  justify-content: center;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-cash-layout='centered'][data-board-scene] {
+  --banner: max(65px, 15cqw);
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='centered'][data-board-scene]::before {
+  background-image:
+    linear-gradient(90deg, transparent, #010912c9 50%, transparent), var(--panorama);
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='centered'][data-board-scene]
+  .lt-tournament-heading__name {
+  left: 4%;
+  width: 92%;
+  align-items: center;
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='centered'][data-board-scene]
+  .premium-lobby-title-fit {
+  text-align: center;
+  align-self: center;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-cash-layout='compact'][data-board-scene] {
+  --banner: max(44px, 9cqw);
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='compact'][data-board-scene]::before {
+  background-image: linear-gradient(270deg, #000d, #0009 38%, transparent 74%), var(--panorama);
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='compact'][data-board-scene]
+  .lt-tournament-heading__name {
+  left: auto;
+  right: 4%;
+  width: 86%;
+  align-items: flex-end;
+}
+.has-premium-chassis
+  tbody
+  tr[data-game-heading][data-cash-layout='compact'][data-board-scene]
+  .premium-lobby-title-fit {
+  text-align: right;
+  align-self: flex-end;
+  font-size: calc(clamp(17px, 4.7cqw, 38px) * var(--fit, 1));
+}
+
+.club-membership[data-header-art='membership-skyline'] .club-membership__member {
+  text-shadow:
+    0 1px 2px #000,
+    0 0 5px #010912;
+}

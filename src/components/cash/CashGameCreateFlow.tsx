@@ -38,6 +38,15 @@ import { resolveRakeOverride } from '../../lib/rakeOverride';
  * stakes) is greyed with the reason before the database has to refuse it.
  */
 
+import { useUserStore } from '../../stores/useUserStore';
+import { saveBombFinish } from '../../services/BombFinishService';
+import {
+  ownsFinishes,
+  DEFAULT_FINISH,
+  type FinishClub,
+  type BombFinish,
+} from '../../lib/bombFinish';
+import { BombFinishPicker } from './BombFinishPicker';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
@@ -58,6 +67,10 @@ import { getRakeConfig } from '../../config/RakeConfig';
 import { formatCurrency } from '../../lib/utils';
 import ArenaGameCard from '../lobby/game-cards/ArenaGameCard';
 import { rulesLineFor } from './CashGameCard';
+import {
+  PLAYER_HUD_SWITCH_LABEL,
+  setPlayerHudTableSwitch,
+} from '../../services/PlayerHudTableSwitchService';
 import {
   CASH_TEMPLATES,
   CASH_VARIANTS,
@@ -185,11 +198,17 @@ export default function CashGameCreateFlow({
      refused. Advisory only: the database is the authority, and a read the
      host's role cannot see simply leaves the chip enabled. */
   const cashPolicyVersion = useCashRakePolicyVersion();
-  const [rakeClub, setRakeClub] = useState<{
-    union_id: string | null;
-    default_rake_percent: number | null;
-    rake_cap: number | null;
-  } | null>(null);
+  const owner = useUserStore((s) => s.user?.id);
+  const [finish, setFinish] = useState<BombFinish>(DEFAULT_FINISH);
+  useEffect(() => setFinish(DEFAULT_FINISH), [clubId, template]);
+  const [rakeClub, setRakeClub] = useState<
+    | (FinishClub & {
+        union_id: string | null;
+        default_rake_percent: number | null;
+        rake_cap: number | null;
+      })
+    | null
+  >(null);
   const [clubUUID, setClubUUID] = useState<string | null>(null);
   const [existingGames, setExistingGames] = useState<ExistingCashGame[]>([]);
   const [existingGamesEpoch, setExistingGamesEpoch] = useState(0);
@@ -215,6 +234,10 @@ export default function CashGameCreateFlow({
      any other variant, beside bomb pots, and a half kill on an odd big blind. */
   const killGate = usePlatformCapability(limitGame ? 'cash.fixed_limit.kill_pots' : null);
   const [killMode, setKillMode] = useState<KillMode>('off');
+  /* THE SMARTER HUD (lane CLUB-SWITCH, 2026-12-03): allowed unless the host turns it off. Off is saved after the
+     game exists, on the switch's own row keyed by the game id (fn_player_hud_set_table_switch); nothing is sent
+     when it stays on, and fn_cash_game_create never sees it. */
+  const [hudAllowed, setHudAllowed] = useState(true);
   const [killThreshold, setKillThreshold] = useState<KillThresholdBb>(DEFAULT_KILL_THRESHOLD_BB);
 
   /* Step 1 + 2 -> the server's defaults for this template x variant. Every
@@ -301,7 +324,7 @@ export default function CashGameCreateFlow({
     void (async () => {
       const { data, error } = await supabase
         .from('clubs')
-        .select('union_id, default_rake_percent, rake_cap')
+        .select('union_id, default_rake_percent, rake_cap, id, owner_id, is_platform, is_union')
         .eq('id', clubUUID)
         .maybeSingle();
       if (!active) return;
@@ -375,6 +398,7 @@ export default function CashGameCreateFlow({
   /* A template that deals bomb pots cannot also kill (kill-v1: the two are
      refused together), so the control says so instead of offering a choice. */
   const templateBombs = snapshot?.bombs?.enabled === true;
+  const showFinishes = templateBombs && ownsFinishes(rakeClub, owner) && rakeClub.id === clubUUID;
   const killOffered = limitGame && killGate === 'available';
   const killChoice: KillTableRule | null =
     killOffered && !templateBombs && killMode !== 'off'
@@ -430,6 +454,21 @@ export default function CashGameCreateFlow({
         };
         if (!res.ok || !res.table_id) throw new Error('fn_cash_game_create returned no table');
 
+        // The rules RPC already committed. Never retry a game creation for artwork.
+        if (showFinishes && owner && resolvedClubId === clubUUID && finish !== DEFAULT_FINISH) {
+          try {
+            await saveBombFinish(
+              resolvedClubId,
+              owner,
+              res.game_id ?? res.table_id,
+              DEFAULT_FINISH,
+              finish
+            );
+          } catch (err) {
+            reportError(err, 'CashGameCreateFlow.finish');
+            toast.error('Game Created. Check The Design In Bomb Pot Settings Before Saving Again.');
+          }
+        }
         /* KILL POTS through the owner door the database honours,
            fn_set_cash_game_kill_settings(p_game_id, p_kill_mode,
            p_kill_threshold_bb) (20260924034010): it writes the game's
@@ -451,6 +490,18 @@ export default function CashGameCreateFlow({
             reportError(killError, 'CashGameCreateFlow.kill_settings_failed');
             killRefused = killError.message || 'The Kill Setting Was Refused';
             toast.error(`Game Created Without Kill Pots: ${killRefused}`);
+          }
+        }
+
+        /* THE SMARTER HUD switch, on its own row keyed by the game (lane CLUB-SWITCH): only when the host
+           turned it off. The game exists either way; a refused switch is said, never blocks the create. */
+        if (!hudAllowed) {
+          const hud = res.game_id
+            ? await setPlayerHudTableSwitch(res.game_id, true)
+            : ({ ok: false, message: 'The HUD Setting Could Not Be Saved' } as const);
+          if (!hud.ok) {
+            reportError(new Error(hud.message), 'CashGameCreateFlow.hud_switch_failed');
+            toast.error(`Game Created With The HUD Allowed: ${hud.message}`);
           }
         }
 
@@ -518,7 +569,12 @@ export default function CashGameCreateFlow({
       toast,
       onSaved,
       killChoice,
+      showFinishes,
+      owner,
+      clubUUID,
+      finish,
       insuranceOffered,
+      hudAllowed,
     ]
   );
 
@@ -612,11 +668,11 @@ export default function CashGameCreateFlow({
             aria-pressed={tableMode === 'must_move'}
           >
             <span className="cash-create__card-title">
-              {isLightningTemplate ? 'Lightning Pool' : 'Automated Must Move'}
+              {isLightningTemplate ? 'Lightning Tables' : 'Automated Must Move'}
             </span>
             <span className="cash-create__card-blurb">
               {isLightningTemplate
-                ? 'One Lightning Pool Per Stakes. Five Players Minimum, Three Seconds For The Sixth.'
+                ? 'One Lightning Game Per Stakes. Five Players Minimum, Three Seconds For The Sixth.'
                 : 'One Game, Many Tables. Main 1 Is Always On; Feeders Open And Close Themselves. One Per Stakes Per Club.'}
             </span>
           </button>
@@ -851,6 +907,9 @@ export default function CashGameCreateFlow({
               ))}
             </div>
 
+            {showFinishes && (
+              <BombFinishPicker value={finish} onChange={setFinish} disabled={!!busy} />
+            )}
             <Toggle
               label="Private Game"
               value={overrides.options.is_private}
@@ -874,6 +933,12 @@ export default function CashGameCreateFlow({
               value={overrides.options.ban_chat}
               onChange={(v) => setOverride('options', { ...overrides.options, ban_chat: v })}
               tooltip="Players Cannot Send Chat Messages At This Table"
+            />
+            <Toggle
+              label={PLAYER_HUD_SWITCH_LABEL}
+              value={hudAllowed}
+              onChange={setHudAllowed}
+              tooltip="VIP Members Seated Here May See The Smarter HUD. Turn It Off And No One Sees HUD Stats At Any Table Of This Game."
             />
             {insuranceOffered && (
               <Toggle

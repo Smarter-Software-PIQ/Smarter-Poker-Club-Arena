@@ -62,6 +62,53 @@ const RETAINED: Record<string, string> = {
   'src/components/agent/index.ts': 'read by path: tests/the-last-wrong-account-path.law.test.ts',
   'src/components/club/TableOperationsPanel.tsx':
     'read by path: tests/unit/managedGameLifecycleAuthority.test.ts',
+  'src/components/common/Badge.css':
+    'imported only by another retained file (src/components/common/Badge.tsx)',
+  'src/components/common/Badge.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Card.css':
+    'imported only by another retained file (src/components/common/Card.tsx)',
+  'src/components/common/Card.tsx':
+    'read by path: tests/unit/consoleInventoryIsHonest.test.ts and .claude/skills/club-arena-console/scripts/find-generic-surfaces.mjs',
+  'src/components/common/Dropdown.css':
+    'imported only by another retained file (src/components/common/Dropdown.tsx)',
+  'src/components/common/Dropdown.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Input.css':
+    'imported only by another retained file (src/components/common/Input.tsx)',
+  'src/components/common/Input.tsx': 'imported by tests/components/Input.test.tsx',
+  'src/components/common/Notification.css':
+    'imported only by another retained file (src/components/common/Notification.tsx)',
+  'src/components/common/Notification.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/OnlineIndicator.css':
+    'imported only by another retained file (src/components/common/OnlineIndicator.tsx)',
+  'src/components/common/OnlineIndicator.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Progress.css':
+    'imported only by another retained file (src/components/common/Progress.tsx)',
+  'src/components/common/Progress.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Search.css':
+    'read by path: tests/community-search-owns-its-classes.law.test.ts',
+  'src/components/common/Search.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Skeleton.css':
+    'imported only by another retained file (src/components/common/Skeleton.tsx)',
+  'src/components/common/Skeleton.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Table.css': 'read by path: tests/unit/dataTableStyleIsolation.test.tsx',
+  'src/components/common/Table.tsx': 'imported by tests/unit/dataTableStyleIsolation.test.tsx',
+  'src/components/common/Tabs.css':
+    'imported only by another retained file (src/components/common/Tabs.tsx)',
+  'src/components/common/Tabs.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Tooltip.css':
+    'imported only by another retained file (src/components/common/Tooltip.tsx)',
+  'src/components/common/Tooltip.tsx':
+    'read by path: tests/unit/touchCanReachHoverOnlyData.test.ts',
+  'src/components/common/index.ts':
+    'read by path: tests/unit/consoleInventoryIsHonest.test.ts (decoupled from src/main.tsx so framer-motion and unused common CSS stay out of first paint)',
   'src/components/customization/index.ts':
     'read by path: tests/config/cardBackIdsAreReal.test.ts tests/unit/noUnreachableSettingsUi.test.ts',
   'src/components/counters/AnimatedCounter.css': 'imported only by another retained file',
@@ -70,10 +117,6 @@ const RETAINED: Record<string, string> = {
   'src/components/emoji/EmojiPicker.css': 'read by path: scripts/ci/check-no-emoji.mjs',
   'src/components/emoji/EmojiPicker.tsx':
     'read by path: scripts/ci/check-no-emoji.mjs tests/no-emoji-gate.test.ts',
-  'src/components/gamification/LuckyDrawWheel.css':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
-  'src/components/gamification/LuckyDrawWheel.tsx':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
   'src/components/moderation/ReportPlayerModal.css': 'imported only by another retained file',
   'src/components/moderation/ReportPlayerModal.tsx':
     'read by path: scripts/ci/check-nav-title-case.mjs scripts/ci/check-title-case.mjs',

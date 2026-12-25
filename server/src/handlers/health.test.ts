@@ -10,6 +10,12 @@ import {
   horsePlo5DepartureEvidence,
   recordHorsePlo5Departure,
 } from '../services/HorsePlo5DepartureEvidence.js';
+import {
+  horseNewTableJoinEvidence,
+  recordNewTableHorseSeated,
+  recordNewTableJoinWithheld,
+  resetHorseNewTableJoinEvidenceForTest,
+} from '../services/HorseNewTableJoinEvidence.js';
 import { horseWorkScheduleEvidence } from '../services/HorseWorkSchedule.js';
 import { overlayCoverEvidence } from '../services/horseOverlayCover.js';
 import {
@@ -23,21 +29,37 @@ describe('handleHealth', () => {
   // `disabled` when no journal directory is configured, so a body read through
   // the default carries the section. The routing verdict never reads it.
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     vi.stubEnv('HORSE_DECISION_JOURNAL_DIR', '');
     resetHorseDecisionLatencyForTest();
+    resetHorseNewTableJoinEvidenceForTest();
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     resetHorseDecisionLatencyForTest();
+    resetHorseNewTableJoinEvidenceForTest();
+  });
+  const longUptimeMemoryShape = expect.objectContaining({
+    uptimeHours: expect.any(Number),
+    sampleCount: expect.any(Number),
+    baselineRssMb: expect.any(Number),
+    baselineHeapUsedMb: expect.any(Number),
+    peakRssMb: expect.any(Number),
+    peakHeapUsedMb: expect.any(Number),
+    rssDeltaMb: expect.any(Number),
+    heapDeltaMb: expect.any(Number),
   });
   const withDisabledJournal = (status: Record<string, unknown>) => ({
     ...status,
     horseJournal: expect.objectContaining({ mode: 'disabled', lastFailureReason: null }),
     horseDiamondSpins: expect.objectContaining({ active: false, spins: 0, errors: 0 }),
     horsePlo5Departure: horsePlo5DepartureEvidence(),
+    horseNewTableJoinDelay: horseNewTableJoinEvidence(),
     horseWorkSchedule: horseWorkScheduleEvidence(),
     overlayCover: overlayCoverEvidence(),
     horseDecisionLatency: horseDecisionLatencyHealth(),
+    longUptimeMemory: longUptimeMemoryShape,
   });
   function statusCodeFor(status: Record<string, unknown>): number {
     const { res, captured } = mockRes();
@@ -114,6 +136,7 @@ describe('handleHealth', () => {
       appliedMaxCatalogBytes: 6 * 1024 * 1024 * 1024,
       maxCatalogBytes: 6 * 1024 * 1024 * 1024,
       catalogBytes: 6 * 1024 * 1024 * 1024,
+      freelistBytes: 0,
       segments: 500_000,
       maxSegments: 500_000,
       publishedSegments: 499_999,
@@ -147,9 +170,11 @@ describe('handleHealth', () => {
       ...status,
       horseJournal,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
+      longUptimeMemory: longUptimeMemoryShape,
     });
   });
 
@@ -165,9 +190,11 @@ describe('handleHealth', () => {
     expect(parseJson(captured)).toEqual({
       ...status,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
+      longUptimeMemory: longUptimeMemoryShape,
     });
     expect(parseJson(captured)).not.toHaveProperty('horseJournal');
   });
@@ -213,9 +240,11 @@ describe('handleHealth', () => {
       ...status,
       horseDiamondSpins,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
+      longUptimeMemory: longUptimeMemoryShape,
     });
   });
 
@@ -256,9 +285,11 @@ describe('handleHealth', () => {
     expect(parseJson(captured)).toEqual({
       ...status,
       horsePlo5Departure: after,
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
+      longUptimeMemory: longUptimeMemoryShape,
     });
     expect(status).not.toHaveProperty('horsePlo5Departure');
     expect(status).not.toHaveProperty('horseWorkSchedule');
@@ -415,6 +446,35 @@ describe('handleWsMetrics', () => {
       lobbySubscribers: 0,
     });
   });
+
+  it('includes hubMemory when tableStateHub exposes memoryStats()', () => {
+    const { res, captured } = mockRes();
+    const hubMemory = {
+      rooms: 4,
+      emptyZombieRooms: 0,
+      eventSeqs: 4,
+      projections: 1,
+      retainedTables: 0,
+      observedActive: 2,
+      observedFinished: 1,
+      pendingRailbirdFlushes: 1,
+      aliasBooks: 0,
+    };
+    const tableStateHub = {
+      totalSubscribers: vi.fn().mockReturnValue(6),
+      memoryStats: vi.fn().mockReturnValue(hubMemory),
+    };
+    const engineWs = { connectionCount: vi.fn().mockReturnValue(3) };
+    handleWsMetrics(res, { tableStateHub, engineWs });
+    expect(captured.statusCode).toBe(200);
+    expect(parseJson(captured)).toEqual(
+      expect.objectContaining({
+        totalSubscribers: 6,
+        activeConnections: 3,
+        hubMemory,
+      })
+    );
+  });
 });
 
 describe('handleMetrics', () => {
@@ -431,5 +491,78 @@ describe('handleMetrics', () => {
     // Bible V8 §10.4 — Prometheus exposition format, no CORS.
     expect(captured.headers?.['Content-Type']).toBe('text/plain; version=0.0.4; charset=utf-8');
     expect(captured.headers).not.toHaveProperty('Access-Control-Allow-Origin');
+  });
+});
+
+describe('what /health tells a stranger (review F4.10)', () => {
+  const body = () => ({
+    status: 'ok',
+    liveness: 'ok',
+    dealerPrerequisitesReady: true,
+    liveHorseDecision: { phase: 'ready' },
+    releaseSha: 'a'.repeat(40),
+    humansSeatedTotal: 3,
+    handsInFlightTotal: 5,
+    stalledTableCount: 1,
+    maintenance: { phase: 'idle', readyForRestart: false },
+    stalledTables: [{ tableId: 't1', humans: 2, dealable: 6, msSinceProgress: 9 }],
+    tableLivenessSummary: { tables: 4 },
+  });
+  const run = (withoutSeatMix: boolean) => {
+    const { res, captured } = mockRes();
+    handleHealth(
+      res,
+      {
+        gameServer: { getStatus: () => body() } as never,
+        horseJournal: () => null,
+        horseDiamondSpins: () => null,
+      },
+      new URLSearchParams(),
+      { withoutSeatMix }
+    );
+    return { captured, json: parseJson(captured) as Record<string, any>, text: captured.body! };
+  };
+
+  it('does not say how many seats are people, or how many horses a game is allotted', () => {
+    recordNewTableJoinWithheld('first_horse');
+    recordNewTableHorseSeated('first_horse', 48_500);
+    const { json, text, captured } = run(true);
+    expect(captured.statusCode).toBe(200);
+    expect(json).not.toHaveProperty('humansSeatedTotal');
+    expect(json).not.toHaveProperty('horseWorkSchedule');
+    expect(json).not.toHaveProperty('horseNewTableJoinDelay');
+    expect(json.stalledTables[0]).not.toHaveProperty('humans');
+    expect(text).not.toMatch(/"humans/);
+  });
+
+  it('still gives a stranger every field the release route and the drain gate read', () => {
+    const { json } = run(true);
+    expect(json).toMatchObject({
+      status: 'ok',
+      liveness: 'ok',
+      releaseSha: 'a'.repeat(40),
+      handsInFlightTotal: 5,
+      stalledTableCount: 1,
+      maintenance: { phase: 'idle', readyForRestart: false },
+      tableLivenessSummary: { tables: 4 },
+    });
+    expect(json.stalledTables[0]).toMatchObject({ tableId: 't1', dealable: 6 });
+  });
+
+  it('gives a caller on the host the whole body, as before', () => {
+    recordNewTableJoinWithheld('first_horse');
+    recordNewTableHorseSeated('first_horse', 48_500);
+    const { json } = run(false);
+    expect(json.humansSeatedTotal).toBe(3);
+    expect(json.stalledTables[0].humans).toBe(2);
+    expect(json).toHaveProperty('horseWorkSchedule');
+    expect(json.horseNewTableJoinDelay).toEqual(
+      expect.objectContaining({
+        minFloorMs: 40_000,
+        earlyViolations: 0,
+        minObservedFirstHorseDelayMs: 48_500,
+        maxObservedFirstHorseDelayMs: 48_500,
+      })
+    );
   });
 });

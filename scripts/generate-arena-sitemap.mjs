@@ -44,6 +44,7 @@ const SOURCES = {
   '/legal/privacy': ['src/pages/legal/PrivacyPolicyPage.tsx'],
   '/legal/fair-gaming': ['src/pages/legal/FairGamingPage.tsx'],
   '/legal/promotions': ['src/pages/legal/PromotionsPage.tsx'],
+  '/legal/promo-chips': ['src/pages/legal/PromoChipRulesPage.tsx'],
 };
 const SHARED_SOURCES = ['src/lib/seo.ts'];
 
@@ -55,6 +56,7 @@ const PRIORITY = {
   '/legal/privacy': ['0.3', 'yearly'],
   '/legal/fair-gaming': ['0.4', 'yearly'],
   '/legal/promotions': ['0.3', 'yearly'],
+  '/legal/promo-chips': ['0.3', 'yearly'],
 };
 
 export function urlFor(route) {

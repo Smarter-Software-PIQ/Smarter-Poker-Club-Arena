@@ -21,6 +21,7 @@ import { multiplierLabel } from '../../utils/diamondGamesFairness';
 import { compactChips } from '../../utils/format';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { DIAMOND_GAME_TITLES } from '../../utils/diamondGameTitles';
+import { BIG_WIN_CENTS } from '../../utils/bigWin';
 import styles from '../../pages/diamondGames.module.css';
 
 /** One name per game, from the single source; the wheel is not a bonus game. */
@@ -58,8 +59,11 @@ export function FloorRows({
   rows,
   game,
   ranked = false,
+  bigWins = false,
 }: {
   rows: FloorWin[];
+  /** Name the wins of five times the entry or more: shown once wheel contract 7 is live. */
+  bigWins?: boolean;
   /** One game's rows: the meta line then carries only the time. */
   game?: FloorWin['game'];
   /** Print the position: the board is an order, the feed is a stream. */
@@ -79,6 +83,10 @@ export function FloorRows({
             />
             {w.mine ? 'You' : w.name}
             <span className={`${styles.rowMeta} sc-ink--muted`}>
+              {/* Five times the entry or more, in any game: the bar bigWin.ts holds. */}
+              {bigWins && (w.multiplier_cents ?? 0) >= BIG_WIN_CENTS ? (
+                <b className={styles.rowBig}>Big Win</b>
+              ) : null}
               {game ? timeAgo(w.at) : `${GAME_WORD[w.game]}, ${timeAgo(w.at)}`}
             </span>
           </span>
@@ -99,7 +107,9 @@ export default function FloorFeed({
   eyebrow = 'The Floor',
   limit = 10,
   game,
+  bigWins,
 }: {
+  bigWins?: boolean;
   wins: FloorWin[];
   title?: string;
   eyebrow?: string;
@@ -117,7 +127,7 @@ export default function FloorFeed({
             : 'No Wins Yet. Yours Could Be The First.'}
         </p>
       ) : (
-        <FloorRows rows={rows} game={game} />
+        <FloorRows rows={rows} game={game} bigWins={bigWins} />
       )}
     </SpadeConsole>
   );
@@ -128,7 +138,7 @@ export default function FloorFeed({
  * biggest first, straight from fn_diamond_game_floor's top_week. A recent
  * win is small more often than not; this is the one the room talks about.
  */
-export function BiggestWins({ wins }: { wins: FloorWin[] }) {
+export function BiggestWins({ wins, bigWins }: { wins: FloorWin[]; bigWins?: boolean }) {
   return (
     <SpadeConsole eyebrow="This Week" title="Biggest Wins" foot="foot">
       {wins.length === 0 ? (
@@ -136,7 +146,7 @@ export function BiggestWins({ wins }: { wins: FloorWin[] }) {
           No Wins This Week Yet. Yours Could Be The First.
         </p>
       ) : (
-        <FloorRows rows={wins.slice(0, 5)} ranked />
+        <FloorRows rows={wins.slice(0, 5)} ranked bigWins={bigWins} />
       )}
     </SpadeConsole>
   );

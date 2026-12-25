@@ -606,3 +606,55 @@ tests:
   - eval_time: 12m
     alertname: SpinSeatFirstBookingRefusedRepeatedly
     exp_alerts: []
+- name: Q1 HorseReserveHoldsEveryFreeHorse fires when every ask is withheld (the 2026-12-25 shape)
+  interval: 1m
+  input_series:
+  - series: poker_horse_reserve_asks_total{outcome="withheld_all"}
+    values: 0+2x60
+  - series: poker_horse_reserve_asks_total{outcome="offered"}
+    values: 40x60
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: HorseReserveHoldsEveryFreeHorse
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: HorseReserveHoldsEveryFreeHorse
+    exp_alerts:
+    - exp_labels:
+        alertname: HorseReserveHoldsEveryFreeHorse
+        severity: warning
+        component: spin
+        outcome: withheld_all
+      exp_annotations:
+        summary: Horses are free, but the cash-room reserve has kept every one of them from Spins and tournaments for 20 minutes
+        description: |
+          Every horse-only fill ask in the last 20 minutes had a free horse
+          and the cash-room reserve kept all of them. Read cashRoomReserveSlots
+          (server/src/services/cashRoomReserve.ts): the reserve is two seats
+          per live cash table plus each Lightning game's floor, less the cash
+          seats taken. If it is larger than the horses on shift, a floor or
+          the table count is wrong. A board with a person in it is not held
+          back by this reserve.
+        runbook: docs/runbooks/spin-unfilled-backlog.md
+- name: Q2 HorseReserveHoldsEveryFreeHorse stays silent on a thin pool that is still answered
+  interval: 1m
+  input_series:
+  - series: poker_horse_reserve_asks_total{outcome="withheld_all"}
+    values: 0+2x60
+  - series: poker_horse_reserve_asks_total{outcome="offered"}
+    values: 0+0.2x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: HorseReserveHoldsEveryFreeHorse
+    exp_alerts: []
+- name: Q3 HorseReserveHoldsEveryFreeHorse stays silent when nothing asks
+  interval: 1m
+  input_series:
+  - series: poker_horse_reserve_asks_total{outcome="withheld_all"}
+    values: 9x60
+  - series: poker_horse_reserve_asks_total{outcome="offered"}
+    values: 9x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: HorseReserveHoldsEveryFreeHorse
+    exp_alerts: []

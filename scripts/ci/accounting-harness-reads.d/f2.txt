@@ -1,0 +1,9 @@
+scripts/dev/fixtures/lightning-canonical-cashout-preimages.sql
+scripts/operations/remove-diamond-settled-history.sql
+supabase/migrations/20261010190307_deleted_accounts_cannot_receive_cashier_transfers.sql
+supabase/migrations/20261017221938_the_fourteen_day_club_data_screen_reads_only_what_it_shows.sql
+supabase/migrations/20261110032126_keep_every_personal_throwable_favorite.sql
+supabase/migrations/20261125234502_a_horse_option_registers_itself.sql
+tests/fixtures/digest-group-preimages.json
+tests/fixtures/dual-eco/weekly-player-results.sql
+tests/fixtures/spin-mixed-cutover/proof-authority.sql

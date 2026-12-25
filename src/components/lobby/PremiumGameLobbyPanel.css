@@ -1,93 +1,144 @@
-/*
- * SHARK CLUB — SELECTED CASH TABLE
- *
- * The artwork is the interface. This panel intentionally reuses the exact
- * approved game-card renderer and the Club Arena chassis; it does not redraw
- * the hardware with borders, gradients or clipped rectangles.
- */
+/* Table Command. The thin painted frame and plates come from the approved mockup. */
 
 .glp--cash {
-  --pg-blue: #168bff;
-  --pg-cyan: #65d9ff;
-  --pg-green: #32d27a;
+  --command-white: #f4f7fb;
+  --command-silver: #bbc9da;
+  --command-ice: #95ceff;
+  --command-line: #2a455d;
+  --command-frame: url('/assets/club-buttons/lobby/table-command-panel-v1.webp');
   position: relative;
   width: min(720px, 100%);
-  padding: clamp(18px, 2.7vw, 30px) clamp(24px, 4vw, 44px) clamp(28px, 4.8vw, 52px);
+  padding: 14px 0 0;
   isolation: isolate;
   overflow: hidden;
   color: #eef3f8;
-  font-family: 'Roboto Condensed', 'Rajdhani', var(--font-sans, system-ui, sans-serif);
-  /* Black page, no drawer chassis: the game card is the one frame. */
+  font-family: system-ui, sans-serif;
+  /* The unframed surface is shared by the header and scroll area. */
   background: #000;
   border: 0;
   box-shadow: -28px 0 70px rgb(0 0 0 / 88%);
 }
 
-/* Keep the live close control and table name inside the top glass well. */
-.glp--cash .glp__head {
+.glp.glp--cash > .glp__head {
+  --corner: 9px;
   position: relative;
   z-index: 6;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-content: stretch;
   flex: 0 0 auto;
-  min-height: 76px;
-  padding: 17px clamp(18px, 4vw, 34px) 12px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
+  width: min(calc(100% - 48px), 554px);
+  min-height: clamp(86px, 20vw, 112px);
+  margin: 0 auto 4px;
+  padding: 12px 52px 12px clamp(12px, 3.3vw, 20px);
+  gap: clamp(10px, 2.5vw, 16px);
+  border: 0 !important;
+  background:
+    linear-gradient(90deg, #0a1523 2%, #14273b 28%, #111f2ddd 51%, #101b2422 82%),
+    url('/assets/club-buttons/lobby/table-command-chips-v1.webp') right 48% / 68% auto no-repeat,
+    #101c2a !important;
+  box-shadow: none !important;
+  clip-path: polygon(
+    var(--corner) 0,
+    calc(100% - var(--corner)) 0,
+    100% var(--corner),
+    100% calc(100% - var(--corner)),
+    calc(100% - var(--corner)) 100%,
+    var(--corner) 100%,
+    0 calc(100% - var(--corner)),
+    0 var(--corner)
+  );
+}
+
+.glp.glp--cash > .glp__head::before {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 12px solid transparent;
+  border-image: url('/assets/club-buttons/lobby/table-command-header-rim-v1.webp') 12 stretch;
+  pointer-events: none;
+  content: '';
+}
+
+.glp--cash .glp__cash-emblem {
+  display: block;
+  width: clamp(49px, 12vw, 80px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  filter: grayscale(1);
+}
+
+.glp--cash .glp__cash-emblem[data-lightning] {
+  filter: none;
 }
 
 .glp--cash .glp__head-title {
   display: grid;
   min-width: 0;
-  text-transform: capitalize;
+  gap: 5px;
+  white-space: normal;
+  text-shadow: none;
 }
 
 .glp--cash .glp__head-title small {
-  color: var(--pg-cyan);
+  color: var(--command-ice);
   font:
-    800 9px/1 'Roboto Condensed',
+    780 11px/1.15 system-ui,
     sans-serif;
-  letter-spacing: 0.24em;
-  text-shadow: 0 0 8px rgb(22 139 255 / 55%);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
 }
 
 .glp--cash .glp__head-title b {
-  overflow: hidden;
-  color: #f2f4f6;
+  color: var(--command-white);
   font:
-    800 clamp(20px, 4vw, 30px) / 1.04 'Roboto Condensed',
+    850 clamp(22px, 5.7vw, 34px)/1.06 system-ui,
     sans-serif;
-  letter-spacing: 0.025em;
-  text-overflow: ellipsis;
-  text-shadow:
-    0 2px 0 #000,
-    0 4px 8px #000;
-  white-space: nowrap;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 9px #000;
 }
 
-.glp--cash .glp__close {
-  width: 46px;
-  height: 40px;
-  border: 0;
-  border-radius: 0;
-  color: #dfe8ef;
-  font:
-    800 14px/1 'Roboto Condensed',
-    sans-serif;
-  background: url('/assets/club-buttons/club-nav-shell.webp') center top / 100% 114% no-repeat;
-  box-shadow: none;
-  text-shadow: 0 2px 2px #000;
+.glp.glp--cash .glp__close {
+  position: absolute;
+  inset: 4px 5px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 10px !important;
+  color: #e9f2fa !important;
+  background: #070e18a1 !important;
+  box-shadow: none !important;
+  transform: none;
 }
 
-.glp--cash .glp__close:focus-visible {
+.glp.glp--cash .glp__close:focus-visible {
   outline: 2px solid #9be7ff;
   outline-offset: -4px;
+}
+
+.glp--cash .glp__command-icon {
+  display: block;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--command-ice);
+}
+
+.glp--cash .glp__close .glp__command-icon {
+  width: 20px;
+  height: 20px;
+  color: inherit;
 }
 
 .glp--cash .glp__scroll {
   position: relative;
   z-index: 2;
-  gap: 14px;
-  padding: 6px clamp(16px, 3.3vw, 30px) 34px;
+  gap: 12px;
+  padding: 6px 24px 34px;
   background: transparent;
   border: 0;
   scrollbar-color: #168bff #03070a;
@@ -121,113 +172,219 @@
   cursor: pointer;
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   ONE FRAME: THE GAME CARD (Dan 2026-10-23)
-
-   "ONLY THE 'GAME CARD' SHOULD HAVE A FRAME, ALL THE REST OF THE INFO SHOULD
-   BE DISPLAYED IN ITS REGULAR WEB PAGE LAYOUT, NOT THE BULKY FRAME BELOW IT."
-
-   The shark-console chassis that used to wrap every section (crest cap,
-   repeating rails, an octagon plaque per fact) is gone, and so is the drawer
-   chassis behind the whole panel. Under the card the page reads like a page:
-   a lit heading per section, facts as label and value rows on hairline rules,
-   the seat map as small seat tiles, the rules as a plain list and Back To All
-   Games as an ordinary button. The approved game card above keeps its frame.
-   ═══════════════════════════════════════════════════════════════════════════ */
 .glp--cash .glp__scroll {
   container-type: inline-size;
 }
 
-.glp--cash .glp__section {
+.glp.glp--cash .glp__scroll > :is(.glp__section, .glp__invite-bar) {
   position: relative;
-  width: min(100%, 540px);
+  width: min(100%, 554px);
   margin: 0 auto;
-  padding: 16px 2px 4px;
-  overflow: visible;
+  padding: 0 15px 11px;
   border: 0;
-  border-top: 1px solid rgb(255 255 255 / 9%);
+  border-image: var(--command-frame) 12 fill / 12px stretch;
   border-radius: 0;
   background: none;
   box-shadow: none;
 }
 
-.glp--cash .glp__section::before,
-.glp--cash .glp__section::after {
-  content: none;
+.glp.glp--cash .glp__scroll > .glp__invite-bar {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px;
+  gap: 8px 12px;
+  border-image-source: url('/assets/club-buttons/lobby/table-command-seating-v1.webp');
 }
 
-.glp--cash .glp__h {
-  margin: 0 0 10px;
-  color: #45adff;
+.glp--cash .glp__invite-bar .share-link-fallback {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.glp--cash .glp__seating-copy {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.glp--cash .glp__seating-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  border: 1px solid #537da5;
+  border-radius: 8px;
+  background: #18324f;
+}
+
+.glp--cash .glp__seating-copy h3 {
+  margin: 0;
+  color: var(--command-white);
   font:
-    800 13px/1.2 'Roboto Condensed',
-    Inter,
+    800 clamp(16px, 4vw, 20px)/1.2 system-ui,
     sans-serif;
-  letter-spacing: 0.14em;
-  text-align: left;
-  text-transform: capitalize;
-  text-shadow: none;
+  letter-spacing: -0.025em;
+  text-shadow: none !important;
 }
 
-/* ── Facts: label and value rows, two columns where there is room ─────── */
+.glp--cash .glp__seating-copy p {
+  margin: 2px 0 0;
+  color: var(--command-silver);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+
+.glp.glp--cash .glp__invitebtn {
+  max-width: 100%;
+  min-height: 45px;
+  padding: 0 13px;
+  gap: 8px;
+  border: 0 !important;
+  border-image: url('/assets/club-buttons/lobby/table-command-invite-v1.webp') 8 fill / 8px stretch !important;
+  border-radius: 0 !important;
+  color: var(--command-white);
+  background: none !important;
+  font:
+    720 13px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+}
+
+.glp--cash .glp__invitebtn svg {
+  width: 16px;
+  height: 16px;
+  color: #b4deff;
+}
+
+.glp.glp--cash .glp__h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--command-line);
+  color: var(--command-white);
+  font:
+    800 clamp(15px, 3.5vw, 20px)/1.15 system-ui,
+    sans-serif;
+  letter-spacing: -0.025em;
+  text-align: left;
+  text-shadow: none !important;
+}
+
+.glp--cash .glp__section-head {
+  justify-content: space-between;
+  margin: 0;
+  border-bottom: 1px solid var(--command-line);
+}
+
+.glp.glp--cash .glp__section-head .glp__h {
+  border: 0;
+}
+
+.glp__command-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+
+.glp__command-facts > div + div {
+  margin-inline-start: 14px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid #3b5871;
+}
+
+.glp.glp--cash .glp__command-facts .glp__h {
+  font-size: clamp(14px, 3.3vw, 17px);
+}
+
 .glp--cash .glp__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-  row-gap: 0;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
 }
 
 .glp--cash .glp__grid > div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 5px;
   min-width: 0;
-  min-height: 0;
-  aspect-ratio: auto;
-  padding: 10px 0;
-  border: 0;
-  border-bottom: 1px solid rgb(255 255 255 / 7%);
-  background: none;
-  box-shadow: none;
-  clip-path: none;
+  min-height: 35px;
+  padding: 4px 0;
+  border-bottom: 1px solid #294158;
 }
 
 .glp--cash .glp__grid dt {
   flex: none;
-  width: auto;
-  padding: 0;
-  color: #9aa5b3;
+  color: var(--command-ice);
   font:
-    600 13px/1.2 Inter,
-    'Roboto Condensed',
+    670 12px/1.2 system-ui,
     sans-serif;
-  letter-spacing: 0.02em;
-  text-align: left;
-  text-transform: none;
-  text-shadow: none;
 }
 
 .glp--cash .glp__grid dd {
   min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
   margin: 0;
-  color: #e4e7ec;
+  color: var(--command-white);
   font:
-    700 15px/1.2 'Roboto Condensed',
+    800 17px/1.15 system-ui,
     sans-serif;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.025em;
   text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: none;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
-.glp--cash .glp__grid dd.glp__mono {
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+.glp__activity-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #39658d;
+  border-radius: 5px;
+  color: #b9e0ff;
+  background: #132a41;
+  font:
+    750 12px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+}
+
+.glp--cash .glp__grid .glp__activity-status {
+  font-size: 11px;
+  overflow-wrap: normal;
+}
+
+.glp--cash .glp__grid .glp__activity-status::before {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7bd0ff;
+  box-shadow: 0 0 7px #4ba8fd;
+  content: '';
+}
+
+.glp--cash .glp__tick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 3px 0 0;
+  padding: 9px 0 0;
+  color: var(--command-silver);
+  font:
+    11px/1.37 system-ui,
+    sans-serif;
+}
+
+.glp--cash .glp__tick .glp__command-icon {
+  width: 14px;
+  height: 14px;
 }
 
 /* ── Seat map: small seat tiles ───────────────────────────────────────── */
@@ -308,136 +465,209 @@
   color: #c8ffd2;
 }
 
-/* ── Rules: a plain list ──────────────────────────────────────────────── */
+.glp--cash .glp__rules {
+  margin: 0;
+  padding: 0;
+}
+
 .glp--cash .glp__rules li {
-  padding: 10px 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: 33px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  padding: 10px 0 10px 10px;
   border: 0;
-  border-bottom: 1px solid rgb(255 255 255 / 7%);
+  border-bottom: 1px solid #294158;
   background: none;
 }
 
-.glp--cash .glp__rules li:last-child {
+.glp--cash .glp__rules li::before {
+  position: absolute;
+  inset: 13px auto 13px 0;
+  width: 2px;
+  background: #5192d3;
+  content: '';
+}
+
+.glp--cash .glp__rules li > .glp__command-icon {
+  justify-self: center;
+  width: 17px;
+  height: 17px;
+}
+
+.glp--cash .glp__rules li:last-child,
+.glp--cash .glp__waitlist li:last-child {
   border-bottom: 0;
 }
 
 .glp--cash .glp__rules b {
-  color: #e4e7ec;
-  font-family: 'Roboto Condensed', Inter, sans-serif;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  text-shadow: none;
+  display: block;
+  color: var(--command-white);
+  font:
+    750 15px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: -0.025em;
 }
 
 .glp--cash .glp__rules span {
-  color: #9aa5b3;
-  font-size: 13px;
-  line-height: 1.4;
+  display: block;
+  margin-top: 2px;
+  color: var(--command-silver);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
 }
 
-.glp--cash .glp__foot {
+.glp--cash .glp__waitlist {
+  gap: 0;
+}
+
+.glp--cash .glp__waitlist li {
+  min-height: 43px;
   gap: 10px;
-  padding: 8px 0 16px;
+  border-bottom: 1px solid #294158;
+  font:
+    620 14px/1.3 system-ui,
+    sans-serif;
 }
 
-.glp--cash .glp__backlink,
-.glp--cash .glp__deletebtn {
-  position: relative;
+.glp--cash .glp__wl-pos {
   display: grid;
   place-items: center;
-  width: min(100%, 320px);
-  min-height: 46px;
-  aspect-ratio: auto;
-  padding: 0 18px;
-  border: 1px solid rgb(69 173 255 / 55%);
-  border-radius: 6px;
-  color: #f4f7fb;
-  font:
-    700 14px/1 'Roboto Condensed',
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-decoration: none;
-  text-transform: capitalize;
-  white-space: nowrap;
-  background: #0b1420;
+  min-width: 26px;
+  min-height: 24px;
+  padding: 1px 5px;
+  border: 1px solid #3e617d;
+  border-radius: 999px;
+  color: var(--command-ice);
+  background: #152a42;
+  font-size: 12px;
   text-shadow: none;
+}
+
+.glp--cash .glp__wl-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.glp--cash .glp__wl-time {
+  color: var(--command-silver);
+  opacity: 1;
+}
+
+.glp.glp--cash .glp__foot {
+  flex-wrap: wrap;
+  gap: 10px;
+  width: min(100%, 554px);
+  margin: 0 auto;
+  padding: 0 0 12px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.glp.glp--cash .glp__backlink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 0 !important;
+  border-image: url('/assets/club-buttons/lobby/table-command-back-v1.webp') 8 fill / 8px stretch !important;
+  border-radius: 0 !important;
+  color: var(--command-white);
+  background: none !important;
+  font:
+    720 14px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  text-decoration: none;
+  text-transform: none;
+  text-shadow: none;
+}
+
+.glp--cash .glp__backlink .glp__command-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .glp--cash .glp__deletebtn {
-  border-color: rgb(240 40 73 / 60%);
-  color: #ff5b6e;
-  background: #12070a;
-  text-shadow: none;
+  margin-inline-start: auto;
+  color: #ff8b9b;
 }
 
-.glp--cash .glp__backlink:active,
-.glp--cash .glp__deletebtn:active {
-  filter: brightness(1.15);
+@container (max-width: 380px) {
+  .glp__command-facts {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .glp--cash .glp__grid .glp__activity-status {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+
+  .glp__command-facts > div + div {
+    margin-inline-start: 8px;
+    padding-inline-start: 8px;
+  }
+
+  .glp.glp--cash .glp__command-facts .glp__h {
+    gap: 5px;
+  }
+
+  .glp--cash .glp__command-facts .glp__command-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .glp--cash .glp__grid dd {
+    font-size: 15px;
+  }
+
+  .glp--cash .glp__seating-copy {
+    flex-basis: 148px;
+    gap: 8px;
+  }
+
+  .glp--cash .glp__seating-icon {
+    flex-basis: 30px;
+    height: 30px;
+  }
 }
 
-.glp--cash .glp__backlink:focus-visible,
-.glp--cash .glp__deletebtn:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 2px;
-}
-
-@container (max-width: 420px) {
-  .glp--cash .glp__grid {
+@container (max-width: 308px) {
+  .glp__command-facts {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .glp__command-facts > div + div {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 }
 
 @media (max-width: 640px) {
-  /* On a phone the panel is the page, not a drawer: the big chassis bitmap
-     stretched to the page's height put a second set of side rails behind the
-     sections' own rails and turned its bottom chip into an oval (Dan
-     2026-09-03: "the side frames are stacked and doubled ... the bottom chip
-     isn't a circle ... remove all the backgrounds"). Plain black. */
   .glp--cash {
     width: 100%;
-    padding: max(8px, env(safe-area-inset-top, 0px)) 0 0;
-    background: #000;
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
     box-shadow: none;
   }
 
-  .glp--cash .glp__head {
-    min-height: 68px;
-    padding: 14px 12% 8px;
-  }
-
-  .glp--cash .glp__head-title b {
-    font-size: clamp(18px, 6vw, 25px);
-  }
-
-  .glp--cash .glp__close {
-    width: 44px;
-    height: 38px;
+  .glp.glp--cash > .glp__head {
+    width: 91%;
   }
 
   .glp--cash .glp__scroll {
-    gap: 12px;
-    /* Dan 2026-09-03: "LEAVE PADDING AT THE BOTTOM TO CLOSE THE CARD (THE
-       FOOTER IS COVERING IT)". The fixed club footer is ~96px tall on a phone;
-       the last section and the Back button clear it now. */
-    padding: 4px 5.5% calc(124px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 4.5% calc(124px + env(safe-area-inset-bottom, 0px));
   }
 
   .glp--cash .glp__arena-card {
     width: 100%;
     max-width: none;
-  }
-
-  .glp--cash .glp__section {
-    padding: 16px 2px 4px;
-  }
-}
-
-@media (max-width: 390px) {
-  .glp--cash .glp__scroll {
-    padding-inline: 4.5%;
-  }
-
-  .glp--cash .glp__section {
-    padding-inline: 0;
   }
 }
 
@@ -448,45 +678,32 @@
   }
 }
 
-/* One continuous black exterior around the alpha-cut game card. */
+/* Reuse the header's seamless leather tile; a full frame image would repeat
+   its rails behind the game card. Keep the light behind the art and the
+   backing opaque, including the exposed corners beside the global footer. */
+.glp-backdrop.glp-backdrop--cash {
+  background: radial-gradient(ellipse at 50% 28%, #152939, #050b10 68%, #05090d) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body:has(.glp-backdrop--cash) nav[aria-label='Poker Arena'][data-footer-hidden] {
+  background-color: #05090d;
+}
 .glp.glp--cash {
-  background: #000;
-}
-.glp--cash .glp__h {
-  text-align: center;
-  margin-bottom: 16px;
-}
-.glp--cash .glp__grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 24px;
-}
-.glp--cash .glp__grid > div {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 4px;
-}
-.glp--cash .glp__grid dt,
-.glp--cash .glp__grid dd {
-  text-align: center;
-}
-.glp--cash .glp__grid dt {
-  color: #45adff;
-  text-transform: capitalize;
-  letter-spacing: 0.08em;
-}
-.glp--cash .glp__grid dd {
-  font-size: 20px;
-}
-.glp--cash .glp__rules {
-  text-align: center;
-}
-.glp--cash .glp__rules li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow:
+    inset 1px 0 rgb(147 206 246 / 21%),
+    inset -1px 0 rgb(147 206 246 / 21%) !important;
+  background-color: #0a121a;
+  background-image:
+    radial-gradient(ellipse at 50% 28%, rgb(42 114 160 / 31%), transparent 58%),
+    linear-gradient(112deg, rgb(14 31 45 / 23%), rgb(5 12 18 / 38%) 62%, rgb(22 50 65 / 25%)),
+    var(--cash-lobby-quilt, none);
+  background-size:
+    auto,
+    auto,
+    224px 224px;
 }
 .glp--cash .glp__seatmap[data-orbit] {
   display: block;

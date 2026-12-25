@@ -982,3 +982,34 @@ test('completed physical state resumes only pure qualification/history with exac
         s.indexOf('await client.query(cashHashRetirementStatement(retirement))')
   );
 });
+
+test('apply-recorded-migration binds the real uncommented COMMIT and ignores trailing commented -- COMMIT; blocks (2026-12-14)', () => {
+  const s = readFileSync(new URL('./apply-recorded-migration.mjs', import.meta.url), 'utf8');
+  const m = /const atomicSQL = transactionBody\.replace\(\s*(\/[^/]+\/[a-z]*),/.exec(s);
+  assert.ok(m, 'atomicSQL replace regex must be present in apply-recorded-migration.mjs');
+  const raw = m[1];
+  const lastSlash = raw.lastIndexOf('/');
+  const re = new RegExp(raw.slice(1, lastSlash), raw.slice(lastSlash + 1));
+
+  const bind = (sql) =>
+    sql.replace(re, (_whole, begin, middle) => `${begin}${middle}--HIST--\nCOMMIT;`);
+
+  // 1. Standard migration
+  const std = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
+  assert.equal(bind(std), 'BEGIN;\nSELECT 1;\n--HIST--\nCOMMIT;');
+
+  // 2. Trailing commented rollback ending in -- COMMIT; (exact #13398/#13402 failure mode)
+  const withRollbackComment =
+    'BEGIN;\nSELECT 1;\nCOMMIT;\n-- Rollback:\n-- BEGIN;\n-- SELECT 2;\n-- COMMIT;\n';
+  const boundRollback = bind(withRollbackComment);
+  assert.equal(boundRollback, 'BEGIN;\nSELECT 1;\n--HIST--\nCOMMIT;');
+  assert.ok(!boundRollback.includes('-- --HIST--'), 'history insert must never land inside a comment');
+
+  // 3. Inline comment on COMMIT; line
+  const withInlineComment = 'BEGIN;\nSELECT 1;\nCOMMIT; -- end\n';
+  assert.equal(bind(withInlineComment), 'BEGIN;\nSELECT 1;\n--HIST--\nCOMMIT;');
+
+  // 4. Only a commented -- COMMIT; and no real COMMIT; must not match (refused)
+  const onlyCommented = 'BEGIN;\nSELECT 1;\n-- COMMIT;\n';
+  assert.equal(bind(onlyCommented), onlyCommented);
+});

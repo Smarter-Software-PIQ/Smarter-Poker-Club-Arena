@@ -137,6 +137,69 @@ describe('parseUnionStatementBoard', () => {
     });
   });
 
+  // 2026-12-14 (Dan): MIDWAY-2026-000064, the week the union paid The Felt
+  // Society, read on the board as money collected from the clubs.
+  it('keeps a paid union-owes invoice out of money collected from clubs', () => {
+    const value: any = board();
+    value.clubs[0].direction = 'union owes club';
+    value.clubs[0].status = 'paid';
+    value.clubs[0].paid_total = 120.25;
+    value.clubs[0].outstanding = 0;
+    value.totals.paid = 1;
+    value.totals.collected = 120.25;
+    value.totals.outstanding = 0;
+
+    expect(parseUnionStatementBoard(value, 'union-a', '2026-09-14')).toMatchObject({
+      totals: {
+        clubs_owe: 0,
+        union_owes: 120.25,
+        net: -120.25,
+        collected_from_clubs: 0,
+        paid_to_clubs: 120.25,
+      },
+    });
+  });
+
+  it('refuses unsigned totals once the server says it signs by direction', () => {
+    const value: any = board();
+    value.amount_sign_convention = 'positive_club_owes_union';
+    value.clubs[0].direction = 'union owes club';
+
+    expect(() => parseUnionStatementBoard(value, 'union-a', '2026-09-14')).toThrow(
+      /signed totals do not reconcile/i
+    );
+  });
+
+  it('checks the server split of money in and money out against the rows', () => {
+    const value: any = board();
+    value.amount_sign_convention = 'positive_club_owes_union';
+    value.clubs[0].amount = -120.25;
+    value.clubs[0].direction = 'union owes club';
+    value.clubs[0].status = 'paid';
+    value.clubs[0].paid_total = 120.25;
+    value.clubs[0].outstanding = 0;
+    Object.assign(value.totals, {
+      paid: 1,
+      clubs_owe: 0,
+      union_owes: 120.25,
+      net: -120.25,
+      collected: 120.25,
+      collected_from_clubs: 0,
+      paid_to_clubs: 120.25,
+      outstanding: 0,
+    });
+    expect(parseUnionStatementBoard(value, 'union-a', '2026-09-14').totals).toMatchObject({
+      collected_from_clubs: 0,
+      paid_to_clubs: 120.25,
+    });
+
+    value.totals.collected_from_clubs = 120.25;
+    value.totals.paid_to_clubs = 0;
+    expect(() => parseUnionStatementBoard(value, 'union-a', '2026-09-14')).toThrow(
+      /collected from clubs total does not reconcile/i
+    );
+  });
+
   it('rejects a nonzero square statement rather than inventing its direction', () => {
     const value = board();
     value.clubs[0].direction = 'square';

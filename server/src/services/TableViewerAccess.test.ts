@@ -41,9 +41,11 @@ vi.mock('./supabase.js', () => ({
 }));
 
 import { authorizeTableViewer } from './TableViewerAccess.js';
+import { invalidateClubScopeIdsCache } from './clubScopeIdsCache.js';
 
 describe('authorizeTableViewer', () => {
   beforeEach(() => {
+    invalidateClubScopeIdsCache();
     queriedTables.mockClear();
     results.downline = { data: false, error: null };
     results.tables = {

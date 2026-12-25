@@ -2,18 +2,25 @@
 // Pure core of the read-only Horse option shadow watcher (horse-option-shadow-watch.mjs).
 // It builds read-only SELECTs and turns their rows into a report and a one-line VERDICT. No I/O here.
 //
-// What a live shadow trial is read from (one shadow row globally, so the shared counters are the option's):
+// What a live shadow trial is read from (the shared stage counters are the option's only with ONE shadow row; with
+// several rows read the per-option ones, option_shadow_<option>_stage_*, scripts/ops/shadow-read-report.mjs):
 //   ca_horse_style_switch                 the option's switch row (state) and its companions'
 //   horse_brain_flush_receipts.fires      option_shadow_<option>_<changed|same>[_person]_seen,
 //                                         option_shadow_<option>_dir_<from>_to_<to>[_person]_seen (hold'em stage),
 //                                         the stage's guards and skips, and the option's own acted receipts
 //   horse_brain_flush_receipts.latency    option_shadow_stage_redecide, option_shadow_redecide,
-//                                         option_shadow_stage_redecide_game_<game>, option_shadow_stage_redecide_cpu
-//   horse_error_log                       errors in the window
+//                                         option_shadow_stage_redecide_game_<game>, option_shadow_stage_redecide_cpu,
+//                                         option_shadow_stage_redecide_major_gc
+//   (fires, since 2026-12-02)             option_shadow_<option>_stage_<gc_profiled|major_gc|gc_only_slow>_seen and the
+//                                         acted decide's decide_gc_profiled_seen / decide_major_gc_seen (the live rate)
+//   Horse errors                          the three-source read of scripts/ops/horse-errors-lib.mjs (horse_error_log,
+//                                         the failing features of the flush receipts, the live /metrics counters):
+//                                         the runner makes it with readHorseErrors and hands it in as rows.horseErrors
 
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatHorseErrors } from './horse-errors-lib.mjs';
+import { readActedReceiptsTable } from './horse-option-declarations.mjs';
 
 export const OPTION_NAME_RE = /^[A-Za-z][A-Za-z0-9]{0,99}$/;
 export const SINCE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
@@ -26,6 +33,27 @@ export const LATENCY_BUCKET_MS = Object.freeze([1, 2, 5, 10, 15, 25, 50, 100, 20
 export const OVER_100_MS_DIRTY_PCT = 1;
 
 /**
+ * A SLOW RE-DECISION IS A GARBAGE-COLLECTION PAUSE, NOT BLINDLY (2026-12-02, PLO-OWNER lead-13 lane cost). The stage
+ * no longer charges a major collection inside a re-decision to the option (HorseOptionShadowStage
+ * optionShadowStageChargedMs), but an option that allocates heavily CAUSES the collections it would be excused for.
+ * So the watch compares the share of the option's profiled re-decisions that overlapped a major collection with the
+ * share of the acted decides that did, in the same window and workers, and flags the option (DIRTY,
+ * gc_rate_above_live: its gc-only-slow re-decisions are then NOT excused) when its count is above the live rate's
+ * expectation by more than 2 SE (binomial) and at least GC_RATE_MIN_EVENTS. Pure.
+ */
+export const GC_RATE_MIN_EVENTS = 3;
+export function gcRateCheck({ optionMajor, optionProfiled, liveMajor, liveProfiled }) {
+  const optionRate = optionProfiled > 0 ? optionMajor / optionProfiled : null;
+  const liveRate = liveProfiled > 0 ? liveMajor / liveProfiled : null;
+  if (optionRate === null || liveRate === null)
+    return { optionRate, liveRate, expected: null, flagged: false };
+  const expected = optionProfiled * liveRate;
+  const se = Math.sqrt(Math.max(expected * (1 - liveRate), 0));
+  const flagged = optionMajor >= GC_RATE_MIN_EVENTS && optionMajor > expected + 2 * se;
+  return { optionRate, liveRate, expected, flagged };
+}
+
+/**
  * The receipts an option fires only when it ACTS. In shadow the acted decision passes nothing for the option and
  * the re-decision runs with telemetry suspended, so any of these in the window is an acted leak (must be 0).
  * DERIVED from the option's own ledger entries (server/src/engine/HorseOptionActedReceipts.ts, HorseDataLedger.ts)
@@ -34,20 +62,22 @@ export const OVER_100_MS_DIRTY_PCT = 1;
  * shadow has no acted receipt and no reasoned `none`, or when the file is stale. Per option: `keys` (exact receipt
  * keys), `prefixes` (receipt families), `unlessOn` (options whose being on makes them legitimate), `source` (ledger,
  * declared, none_declared, not_applicable = on or code-decided by release default, so it acts in shadow by design),
- * `reason`.
+ * `reason`. A DECLARED option (server/src/engine/horseOptions/declared/, 2026-12-10) has its own generated fragment,
+ * scripts/ops/horse-option-acted-receipts.d/<option>.json, so two option pull requests never edit one json; the
+ * table is the main json plus every fragment (horse-option-declarations.mjs readActedReceiptsTable).
  */
 export const ACTED_RECEIPTS = Object.freeze(
-  JSON.parse(
-    readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'horse-option-acted-receipts.json'),
-      'utf8'
-    )
-  ).options
+  readActedReceiptsTable(join(dirname(fileURLToPath(import.meta.url)), '..', '..'))
 );
 
-/** The counters of the stage and the shadow that are not the option's own (one shadow row globally). */
+/**
+ * The counters of the stage and the shadow that are not the option's own (the option's only with one shadow row).
+ * The stage breaker is read per option (optionBreakerFeature): the shared count adds up every option's trips, so
+ * reading it marked every watched option DIRTY for one option's trip (2026-12-13: 10 trips since Dec 10, all of two
+ * blind-defence options, made the two other rows in shadow read DIRTY too). It stays in the report as context.
+ */
 export const GUARD_FEATURES = Object.freeze({
-  breaker: 'option_shadow_stage_self_disabled_seen',
+  sharedBreaker: 'option_shadow_stage_self_disabled_seen',
   inlineBreaker: 'option_shadow_inline_self_disabled_seen',
   breakerSkips: 'option_shadow_skipped_stage_disabled_seen',
   redecideFailed: 'option_shadow_redecide_failed_seen',
@@ -57,14 +87,20 @@ export const GUARD_FEATURES = Object.freeze({
   wallOnlySlow: 'option_shadow_stage_wall_only_slow_seen',
 });
 
+/** The option's own stage-breaker trip counter (HorseOptionShadowStage per-option stage counters, 2026-11-27). */
+export const optionBreakerFeature = (option) => `option_shadow_${option}_stage_self_disabled_seen`;
+
 export const USAGE = `Usage:
   node scripts/ops/horse-option-shadow-watch.mjs <option> --since <ISO-8601 UTC, e.g. 2026-11-24T15:00:00Z>
       [--release <sha prefix>] [--acted-prefix <receipt prefix>]... [--json]
 
 Read-only: SELECTs only, through \`supabase db query --linked\`. Prints the option's switch row, re-decisions,
 agree/disagree (all and with a person dealt in), disagreement by direction, the stage breaker and guards, acted
-leaks (must be 0), errors, re-decision latency over 100 ms, and one line VERDICT=CLEAN|DIRTY. Exit 0 CLEAN, 1 DIRTY,
-2 when it cannot run.
+leaks (must be 0), Horse errors from three sources (horse_error_log, the failing features of the flush receipts, the
+live /metrics counters: scripts/ops/horse-errors-lib.mjs) with their own HORSE_ERRORS=CLEAN|ERRORS|UNKNOWN line,
+re-decision latency over 100 ms, and one line VERDICT=CLEAN|DIRTY|UNKNOWN. The flush-receipt reads are paged by
+day, each with a bounded read timeout (scripts/ops/read-only-query-lib.mjs). Exit 0 CLEAN, 1 DIRTY (the option
+misbehaved), 2 bad input, 3 UNKNOWN (a read failed or timed out: no answer, never DIRTY).
 `;
 
 export function parseWatchArgs(argv) {
@@ -135,19 +171,21 @@ const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const likeLit = (prefix) => lit(`${String(prefix).replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
 
 /** The read-only SELECTs of one watch. Every input is validated by parseWatchArgs first. */
-export function buildWatchQueries({ option, since, release = null, actedPrefixes = [] }) {
+export function buildWatchQueries({ option, since, until = null, release = null, actedPrefixes = [] }) {
   if (!OPTION_NAME_RE.test(option)) throw new Error('unsafe option name');
   if (!SINCE_RE.test(since)) throw new Error('unsafe since');
+  if (until !== null && !SINCE_RE.test(until)) throw new Error('unsafe until');
   if (release !== null && !RELEASE_PREFIX_RE.test(release)) throw new Error('unsafe release');
   const acted = actedReceiptsFor(option, actedPrefixes);
   const switchNames = [option, ...acted.unlessOn];
   const window = `r.collected_at >= ${lit(since)}::timestamptz${
-    release ? ` AND r.source_release LIKE ${likeLit(release)}` : ''
-  }`;
+    until !== null ? ` AND r.collected_at < ${lit(until)}::timestamptz` : ''
+  }${release ? ` AND r.source_release LIKE ${likeLit(release)}` : ''}`;
   const featureFilters = [
     `e->>'feature' LIKE ${likeLit('option_shadow_')}`,
     ...acted.prefixes.map((p) => `e->>'feature' LIKE ${likeLit(p)}`),
     ...(acted.keys.length ? [`e->>'feature' IN (${acted.keys.map(lit).join(', ')})`] : []),
+    `e->>'feature' IN (${['decide_gc_profiled_seen', 'decide_major_gc_seen'].map(lit).join(', ')})`,
   ].join(' OR ');
   return {
     switchRows: `SELECT option, state, updated_at FROM ca_horse_style_switch WHERE option IN (${switchNames
@@ -163,9 +201,35 @@ export function buildWatchQueries({ option, since, release = null, actedPrefixes
     )} FROM horse_brain_flush_receipts r, LATERAL jsonb_array_elements(r.latency) e WHERE ${window} AND (e->>'scope' LIKE ${likeLit(
       'option_shadow_'
     )}) GROUP BY 1 ORDER BY 1;`,
-    errors: `SELECT error_type, count(*) AS n, max(created_at) AS last_at FROM horse_error_log WHERE created_at >= ${lit(
-      since
-    )}::timestamptz GROUP BY 1 ORDER BY 2 DESC;`,
+  };
+}
+
+/**
+ * The flush-receipt reads paged by day (read-only-query-lib dayPages), merged back into the rows one whole-window
+ * read returns: fires summed per feature; latency summed per scope (samples, total, every bucket), max of the max.
+ * The same report, without one statement scanning the whole window (2026-12-17: the full-window read timed out).
+ */
+export function mergeWatchPages(pages) {
+  const fires = new Map();
+  const latency = new Map();
+  for (const page of pages) {
+    for (const r of page.fires ?? [])
+      fires.set(String(r.feature), (fires.get(String(r.feature)) ?? 0) + num(r.fires));
+    for (const r of page.latency ?? []) {
+      const k = String(r.scope);
+      const acc = latency.get(k) ?? { scope: k, samples: 0, total_ms: 0, max_ms: 0 };
+      acc.samples += num(r.samples);
+      acc.total_ms += num(r.total_ms);
+      acc.max_ms = Math.max(acc.max_ms, num(r.max_ms));
+      for (let i = 0; i < 10; i++) acc[`b${i}`] = (acc[`b${i}`] ?? 0) + num(r[`b${i}`]);
+      latency.set(k, acc);
+    }
+  }
+  return {
+    fires: [...fires.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([feature, n]) => ({ feature, fires: n })),
+    latency: [...latency.values()].sort((a, b) => (a.scope < b.scope ? -1 : a.scope > b.scope ? 1 : 0)),
   };
 }
 
@@ -236,6 +300,7 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
   const guards = Object.fromEntries(
     Object.entries(GUARD_FEATURES).map(([k, feat]) => [k, f(feat)])
   );
+  guards.breaker = f(optionBreakerFeature(option));
   const skips = [...fires]
     .filter(
       ([k]) =>
@@ -295,22 +360,43 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
   const primarySamples = primary?.samples ?? 0;
   const over100 = primary?.over100 ?? 0;
   const over100Pct = primarySamples ? (100 * over100) / primarySamples : 0;
-  const errors = (rows.errors ?? []).map((r) => ({
-    errorType: String(r.error_type),
-    n: num(r.n),
-    lastAt: r.last_at ?? null,
-  }));
-  const errorTotal = errors.reduce((a, e) => a + e.n, 0);
+  // THE ONE READ OF HORSE ERRORS (scripts/ops/horse-errors-lib.mjs readHorseErrors), made by the runner. The DIRTY
+  // rule is what it was: an occurrence in horse_error_log. The other two sources are printed with the combined
+  // HORSE_ERRORS verdict; a watch that was handed no read cannot be CLEAN (horse_errors_unread).
+  const horseErrors = rows.horseErrors ?? null;
+  const errorLogRead = horseErrors?.sources?.errorLog?.read === true;
+  const errors = errorLogRead
+    ? horseErrors.sources.errorLog.byReason.map((r) => ({
+        errorType: r.errorType,
+        reason: r.reason,
+        n: r.occurrences,
+        lastAt: r.lastAt,
+      }))
+    : [];
+  const errorTotal = errorLogRead ? horseErrors.sources.errorLog.occurrences : 0;
   const w = (rows.workers ?? [])[0] ?? {};
 
+  const gc = {
+    optionProfiled: f(`${own}stage_gc_profiled_seen`),
+    optionMajor: f(`${own}stage_major_gc_seen`),
+    gcOnlySlow: f(`${own}stage_gc_only_slow_seen`),
+    liveProfiled: f('decide_gc_profiled_seen'),
+    liveMajor: f('decide_major_gc_seen'),
+  };
+  Object.assign(gc, gcRateCheck(gc));
+  // The inline breaker (hold'em, re-decided before the answer) has only a shared counter: it is the option's when no
+  // other option was re-decided in the window, and otherwise cannot be attributed (reported, not DIRTY).
+  const inlineAttributable = others.length === 0;
   const reasons = [];
   if (redecisions === 0) reasons.push('no_redecisions');
+  if (gc.flagged) reasons.push('gc_rate_above_live');
   if (leakCheck === 'checked' && actedLeaks > 0) reasons.push('acted_leak');
   if (leakCheck === 'unknown') reasons.push('acted_leak_unchecked');
-  if (guards.breaker > 0 || guards.inlineBreaker > 0) reasons.push('breaker');
+  if (guards.breaker > 0 || (guards.inlineBreaker > 0 && inlineAttributable)) reasons.push('breaker');
   if (guards.redecideFailed > 0) reasons.push('redecide_failed');
   if (guards.unencodable > 0) reasons.push('unencodable');
   if (errorTotal > 0) reasons.push('errors');
+  if (!errorLogRead) reasons.push('horse_errors_unread');
   if (over100Pct >= OVER_100_MS_DIRTY_PCT) reasons.push('latency_over_100ms');
   return {
     option,
@@ -334,6 +420,8 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
     directions,
     directionTotal,
     guards,
+    inlineAttributable,
+    gc,
     skips,
     others,
     actedLeaks,
@@ -348,6 +436,7 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
     over100Pct,
     errors,
     errorTotal,
+    horseErrors,
     verdict: reasons.length === 0 ? 'CLEAN' : 'DIRTY',
     reasons,
   };
@@ -378,18 +467,24 @@ export function formatWatchReport(rep) {
     `  person  hands reached=${rep.personHands} agree=${rep.samePerson} disagree=${rep.changedPerson}`
   );
   L.push(`  horse   re-decisions=${rep.redecisions - rep.personHands}`);
-  L.push("--- disagree by direction (hold'em stage) ---");
+  L.push("--- disagree by direction (hold'em and PLO stage) ---");
   if (rep.directions.length === 0) L.push('  (none)');
   for (const d of rep.directions)
     L.push(`  ${d.direction.padEnd(18)} all=${d.all} person=${d.person}`);
   if (rep.directions.length > 0 && rep.directionTotal !== rep.changed)
     L.push(
-      `  (directions ${rep.directionTotal} of ${rep.changed} changed: PLO and inline re-decisions count no direction)`
+      `  (directions ${rep.directionTotal} of ${rep.changed} changed: inline re-decisions, and PLO staged ones before 2026-11-27, count no direction)`
     );
   L.push('--- breaker and guards ---');
   L.push(
-    `  breaker(self_disabled)=${rep.guards.breaker} inline_breaker=${rep.guards.inlineBreaker} stage_disabled_skips=${rep.guards.breakerSkips} redecide_failed=${rep.guards.redecideFailed} unencodable=${rep.guards.unencodable} scale_mismatch=${rep.guards.scaleMismatch} receipt_dropped=${rep.guards.receiptDropped} wall_only_slow=${rep.guards.wallOnlySlow}`
+    `  breaker(self_disabled, this option)=${rep.guards.breaker} all_options_breaker=${rep.guards.sharedBreaker} inline_breaker=${rep.guards.inlineBreaker}${rep.guards.inlineBreaker > 0 && !rep.inlineAttributable ? ' (not attributable: other options re-decided in the window)' : ''} stage_disabled_skips=${rep.guards.breakerSkips} redecide_failed=${rep.guards.redecideFailed} unencodable=${rep.guards.unencodable} scale_mismatch=${rep.guards.scaleMismatch} receipt_dropped=${rep.guards.receiptDropped} wall_only_slow=${rep.guards.wallOnlySlow}`
   );
+  if (rep.gc) {
+    const r = (x) => (x === null || x === undefined ? 'n/a' : pct(100 * x));
+    L.push(
+      `  major_gc: option ${rep.gc.optionMajor}/${rep.gc.optionProfiled} (${r(rep.gc.optionRate)}) vs acted decide ${rep.gc.liveMajor}/${rep.gc.liveProfiled} (${r(rep.gc.liveRate)}) gc_only_slow=${rep.gc.gcOnlySlow} ${rep.gc.flagged ? 'FLAGGED: above the live rate, gc-only-slow re-decisions NOT excused' : 'within the live rate'}`
+    );
+  }
   for (const s of rep.skips) L.push(`  ${s.feature} = ${s.n}`);
   for (const o of rep.others) L.push(`  other option: ${o.feature} = ${o.n}`);
   L.push('--- acted leaks (must be 0) ---');
@@ -409,9 +504,9 @@ export function formatWatchReport(rep) {
       `  acted_leaks=${rep.actedLeaks} (${rep.actedSource}: ${[...rep.actedKeys, ...rep.actedPrefixes.map((p) => `${p}*`)].length} receipts${rep.actedPrefixes.length ? `, prefixes ${rep.actedPrefixes.join(', ')}` : ''})`
     );
   for (const r of rep.leakRows) L.push(`    ${r.feature} = ${r.n}`);
-  L.push('--- errors (horse_error_log) ---');
-  if (rep.errors.length === 0) L.push('  0');
-  for (const e of rep.errors) L.push(`  ${e.errorType} n=${e.n} last=${e.lastAt}`);
+  L.push('--- Horse errors (horse_error_log, flush receipts, live /metrics) ---');
+  if (rep.horseErrors) for (const line of formatHorseErrors(rep.horseErrors)) L.push(`  ${line}`);
+  else L.push('  NOT READ (no three-source read was handed to this report)');
   L.push('--- re-decision latency (over 100 ms) ---');
   if (rep.latency.length === 0) L.push('  (no re-decision timings in the window)');
   for (const l of rep.latency)

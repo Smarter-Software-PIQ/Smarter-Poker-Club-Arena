@@ -230,6 +230,194 @@ class StepDownPastHeldMigration(unittest.TestCase):
         self.assertEqual(sd.decide(**{**base, 'control_inputs': lambda: []})[0], 3)
         self.assertEqual(sd.decide(**{**base, 'serving': ''})[0], 3)
 
+    def test_o37_held_migration_skips_prequal_failed_commit_below_it(self):
+        # 2026-11-27 13:31 CST incident: f9abf5eb carried an uninstallable migration,
+        # ec879864 below it had already failed Engine release prequalification, and
+        # a044fa56 below that was good. Stepping down skips ec879864 to a044fa56.
+        repo = self.repo
+        serving = repo.commit('serving build', {'server/src/a.ts': 'a\n'})
+        good = repo.commit('good build (a044fa56)', {'server/src/a.ts': 'b\n'})
+        bad_pq = repo.commit('failed prequal (ec879864)', {'server/src/a.ts': 'c\n'})
+        migration = repo.commit('held migration (f9abf5eb)',
+                                {'supabase/migrations/%s_fix.sql' % HELD: 'SELECT 1;\n'})
+
+        def git(*args):
+            result = subprocess.run(['git', '-C', str(repo.path), *args], capture_output=True, text=True, env=ENV)
+            return result.returncode, result.stdout
+
+        res = sd.decide(
+            sha=migration, control=migration, producer=migration, serving=serving, pending=[HELD],
+            input_sha='', git=git, projection=lambda _sha: 'same',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda c: 'failed' if c == bad_pq else 'passed',
+            backup_reader=lambda _c: 'missing',
+        )
+        self.assertEqual(res, (0, good))
+
+    def test_o37_skip_failed_prequal_walks_past_multiple_bad_commits_to_first_good(self):
+        # 2026-11-27 07:00 CST incident: two newest commits failed prequalification
+        # in 4m; stepping down with allow_empty_pending=True lands on the good commit
+        # below them instead of spending 108m certifying unselectable commits.
+        repo = self.repo
+        serving = repo.commit('serving build', {'server/src/a.ts': 'a\n'})
+        good = repo.commit('good build', {'server/src/a.ts': 'b\n'})
+        bad_backup = repo.commit('failed backup', {'server/src/a.ts': 'c\n'})
+        bad_pq_1 = repo.commit('failed prequal 1', {'server/src/a.ts': 'd\n'})
+        bad_pq_2 = repo.commit('failed prequal 2', {'server/src/a.ts': 'e\n'})
+
+        def git(*args):
+            result = subprocess.run(['git', '-C', str(repo.path), *args], capture_output=True, text=True, env=ENV)
+            return result.returncode, result.stdout
+
+        res = sd.decide(
+            sha=bad_pq_2, control=bad_pq_2, producer=bad_pq_2, serving=serving, pending=[],
+            input_sha='', git=git, projection=lambda _sha: 'same',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda c: 'failed' if c in (bad_pq_1, bad_pq_2) else 'passed',
+            backup_reader=lambda c: 'failure' if c == bad_backup else 'missing',
+            allow_empty_pending=True,
+        )
+        self.assertEqual(res, (0, good))
+
+        # Unknown prequalification (API unreadable) is NEVER treated as failed (CLAUDE.md 10.86),
+        # AND BUG 1B: with allow_empty_pending=True the caller already proved `sha` itself
+        # failed prequalification, so the walk starts strictly below `sha` (`sha^1`), never
+        # re-querying or returning `sha` itself.
+        seen_prequal = []
+        res_unknown = sd.decide(
+            sha=bad_pq_2, control=bad_pq_2, producer=bad_pq_2, serving=serving, pending=[],
+            input_sha='', git=git, projection=lambda _sha: 'same',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda c: (seen_prequal.append(c), 'unknown')[1],
+            backup_reader=lambda _c: 'unknown',
+            allow_empty_pending=True,
+        )
+        self.assertEqual(res_unknown, (0, bad_pq_1))
+        self.assertNotIn(bad_pq_2, seen_prequal)
+
+        # Even when a held migration sits above `sha` (control == producer == mig_above),
+        # allow_empty_pending=True excludes `sha` itself.
+        mig_above = repo.commit('held migration above failed sha',
+                                {'supabase/migrations/%s_fix.sql' % HELD: 'SELECT 1;\n'})
+        res_below_mig = sd.decide(
+            sha=bad_pq_2, control=mig_above, producer=mig_above, serving=serving,
+            pending=['  ' + HELD + '\n'],
+            input_sha='', git=git, projection=lambda _sha: 'same',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda _c: 'unknown',
+            backup_reader=lambda _c: 'unknown',
+            allow_empty_pending=True,
+        )
+        self.assertEqual(res_below_mig, (0, bad_pq_1))
+        self.assertNotEqual(res_below_mig[1], mig_above)
+
+    def test_o37_walk_stops_at_release_control_mismatch_and_reports_none_when_exhausted(self):
+        repo = self.repo
+        serving = repo.commit('serving build', {'server/src/a.ts': 'a\n',
+                                                '.github/workflows/stage-engine-release.yml': 'v1\n'})
+        old_ctrl = repo.commit('below control change', {'server/src/a.ts': 'b\n'})
+        new_ctrl = repo.commit('control change that failed prequal',
+                               {'.github/workflows/stage-engine-release.yml': 'v2\n'})
+
+        def git(*args):
+            result = subprocess.run(['git', '-C', str(repo.path), *args], capture_output=True, text=True, env=ENV)
+            return result.returncode, result.stdout
+
+        code, reason = sd.decide(
+            sha=new_ctrl, control=new_ctrl, producer=new_ctrl, serving=serving, pending=[],
+            input_sha='', git=git,
+            projection=lambda c: 'v2' if c == new_ctrl else 'v1',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda c: 'failed' if c == new_ctrl else 'passed',
+            allow_empty_pending=True,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn('release controls that differ', reason)
+        self.assertNotIn(old_ctrl, reason)
+
+        # With an additional failed-prequal commit above the control boundary, both reasons are summarized.
+        bad_above_ctrl = repo.commit('second failed prequal on v2', {'server/src/a.ts': 'c\n'})
+        code2, reason2 = sd.decide(
+            sha=bad_above_ctrl, control=bad_above_ctrl, producer=bad_above_ctrl, serving=serving, pending=[],
+            input_sha='', git=git,
+            projection=lambda c: 'v2' if c in (new_ctrl, bad_above_ctrl) else 'v1',
+            control_inputs=lambda: ['.github/workflows/stage-engine-release.yml'],
+            pending_reader=lambda _sha: [],
+            prequal_reader=lambda c: 'failed' if c in (new_ctrl, bad_above_ctrl) else 'passed',
+            allow_empty_pending=True,
+        )
+        self.assertEqual(code2, 1)
+        self.assertIn('failed prequalification', reason2)
+        self.assertIn('different release controls', reason2)
+        self.assertNotIn(old_ctrl, reason2)
+
+    def test_o37_check_prequal_only_mode_reports_unknown_without_network(self):
+        sha = 'a' * 40
+        result = subprocess.run(
+            [sys.executable, '-B', SCRIPT, '--check-prequal-only', '--sha', sha, '--repo', ''],
+            cwd=self.repo.path, capture_output=True, text=True, env=ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'prequal=unknown')
+
+    def test_o37b_prequal_state_enforces_read_engine_prequalification_trust_predicates(self):
+        from unittest.mock import patch
+
+        sha = 'a' * 40
+        repo = 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
+        base_run = {
+            'id': 999,
+            'head_sha': sha,
+            'head_branch': 'main',
+            'event': 'push',
+            'path': '.github/workflows/engine-release-prequalification.yml',
+            'repository': {'full_name': repo},
+            'head_repository': {'full_name': repo},
+            'status': 'completed',
+            'conclusion': 'success',
+        }
+
+        def fake_run(payload, rc=0):
+            return subprocess.CompletedProcess(
+                args=['gh'], returncode=rc,
+                stdout=json.dumps(payload) if isinstance(payload, dict) else str(payload),
+                stderr='',
+            )
+
+        with patch.object(sd.subprocess, 'run', return_value=fake_run({'workflow_runs': [base_run]})):
+            self.assertEqual(sd.prequal_state(repo, sha), ('passed', '999', 'success'))
+        for bad_conclusion in ('failure', 'cancelled', 'timed_out'):
+            with patch.object(sd.subprocess, 'run',
+                              return_value=fake_run({'workflow_runs': [{**base_run, 'conclusion': bad_conclusion}]})):
+                self.assertEqual(sd.prequal_state(repo, sha), ('failed', '999', bad_conclusion))
+        with patch.object(sd.subprocess, 'run',
+                          return_value=fake_run({'workflow_runs': [{**base_run, 'status': 'in_progress', 'conclusion': ''}]})):
+            self.assertEqual(sd.prequal_state(repo, sha), ('pending', '999', ''))
+        with patch.object(sd.subprocess, 'run', return_value=fake_run({'workflow_runs': []})):
+            self.assertEqual(sd.prequal_state(repo, sha), ('absent', '', ''))
+
+        # Any untrusted provenance field fails safe to 'unknown' (CLAUDE.md 10.86),
+        # matching scripts/ci/read-engine-prequalification.py.
+        for field, bad_val in (
+            ('head_sha', 'b' * 40),
+            ('head_branch', 'feature'),
+            ('event', 'pull_request'),
+            ('path', '.github/workflows/other.yml'),
+            ('repository', {'full_name': 'fork/other'}),
+            ('head_repository', {'full_name': 'fork/other'}),
+        ):
+            with self.subTest(field=field), patch.object(
+                    sd.subprocess, 'run',
+                    return_value=fake_run({'workflow_runs': [{**base_run, field: bad_val}]})):
+                self.assertEqual(sd.prequal_state(repo, sha), ('unknown', '', ''))
+
+        with patch.object(sd.subprocess, 'run', return_value=fake_run('', rc=1)):
+            self.assertEqual(sd.prequal_state(repo, sha), ('unknown', '', ''))
+
 
 if __name__ == '__main__':
     unittest.main()

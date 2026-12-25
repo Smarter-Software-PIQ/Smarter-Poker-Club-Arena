@@ -35,3 +35,32 @@ export async function durableRecovery<T>(
   if (error) throw error;
   return data;
 }
+
+export const CASHIER_SEND_REVIEW_MS = 30 * 60 * 1000;
+
+/** A SQL error or an old browser entry only prompts a check. A committed
+ * server refusal under the actual send lock is what makes closure safe. */
+export async function closeUnpostedCashierSend(
+  userId: string,
+  clubId: string,
+  kind: RecoveryKind,
+  identity: string,
+  operationId: string,
+  reason: unknown
+): Promise<boolean> {
+  if (reason !== '57014' && reason !== 'P0001' && reason !== 'aged') return false;
+  try {
+    const { data, error } = await supabase.rpc('fn_cashier_browser_recovery_close_send', {
+      p_actor_id: userId,
+      p_club_id: clubId,
+      p_kind: kind,
+      p_identity: identity,
+      p_operation_id: operationId,
+      p_reason: reason,
+    });
+    return !error && data === true;
+  } catch {
+    // A lost closure acknowledgement is itself unknown until receipt readback.
+    return false;
+  }
+}

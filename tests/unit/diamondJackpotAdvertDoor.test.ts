@@ -78,8 +78,8 @@ describe('Diamond jackpot advert opens its current asset-owned lobby modal', () 
       ['/diamonds'],
     ]);
     make(false)('/clubs/diamond-arena/jackpot');
-    expect(navigate).toHaveBeenLastCalledWith('/clubs/diamond-arena/jackpot');
-    expect(setShowBBJInfo).toHaveBeenCalledTimes(2);
+    expect(setShowBBJInfo).toHaveBeenCalledTimes(3);
+    expect(navigate).toHaveBeenCalledTimes(3);
     expect(haptic.selection).toHaveBeenCalledTimes(6);
     expect(source).toContain("asset={isAutomaticArena ? 'diamonds' : 'chips'}");
     expect(source).toContain('isOpen={showBBJInfo}');

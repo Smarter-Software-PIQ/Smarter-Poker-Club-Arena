@@ -133,7 +133,7 @@ describe('Item 1 - a running tournament can be watched', () => {
       expect(playersQuery).toMatch(/\btable_id\b/);
       const reader = code(read('src/services/readTournamentStandings.ts'));
       expect(reader).toContain(".from('tournament_players_public')");
-      expect(reader).toContain('.select(projection,');
+      expect(reader).toContain('.select(projection)');
       expect(src).toMatch(/table_id: \(e\.table_id as string \| null\) \|\| null/);
     }
 
@@ -508,7 +508,7 @@ describe('Item 9 - the level shown is the level being played', () => {
 
   it('the banner does not add its own offset, and does not launder a zero', () => {
     const src = code(read(ANNOUNCE));
-    expect(src).toMatch(/LEVEL \$\{data\?\.level \?\? '-'\}/);
+    expect(src).toMatch(/Level \$\{data\?\.level \?\? '-'\}/);
     expect(src).not.toMatch(/data\?\.level \|\| 1/);
   });
 
@@ -618,7 +618,7 @@ describe('Item 10 - busting holds action so the rebuy can be offered', () => {
     const raw = read(TABLE_PAGE);
     const from = raw.indexOf('// Tournament bust / rebuy & elimination watcher');
     expect(from).toBeGreaterThan(-1);
-    const to = raw.indexOf('const rebuyCheck = await tournamentService.canRebuy', from);
+    const to = raw.indexOf('tournamentService.canRebuy(tableState.tournamentId!, userId)', from);
     expect(to).toBeGreaterThan(from);
     const tourneyWatcher = code(raw.slice(from, to));
 

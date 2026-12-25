@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.smarter-poker.hetzner-network-watch</string>
+<key>ProgramArguments</key><array><string>/bin/zsh</string><string>-c</string><string>exec python3 -B __HOME__/.smarter-poker/ops/hetzner_network_watch.py</string></array>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+<key>RunAtLoad</key><true/>
+
+<key>StartInterval</key><integer>60</integer>
+<key>ProcessType</key><string>Background</string>
+<key>StandardOutPath</key><string>__HOME__/.smarter-poker/logs/com.smarter-poker.hetzner-network-watch.out.log</string>
+<key>StandardErrorPath</key><string>__HOME__/.smarter-poker/logs/com.smarter-poker.hetzner-network-watch.err.log</string>
+</dict></plist>

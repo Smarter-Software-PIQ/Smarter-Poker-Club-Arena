@@ -1,0 +1,9 @@
+{
+  "id": "the-board-is-a-fixed-schedule",
+  "rule": "The board is a fixed schedule",
+  "words": "TOURNAMENTS CAN NEVER FAIL, AND MUST ALWAYS RUN AND SPAWN, INSTEAD OF RANDOMLY SPAWNING THEM, PUT THEM ON A HARD CODED SCHEDULE",
+  "wordsKind": "verbatim",
+  "date": "2026-10-16",
+  "dateSource": "earliest commit of the law (f1a479205); the law does not state the date of the order",
+  "law": "server/src/services/theBoardIsAFixedSchedule.law.test.ts"
+}

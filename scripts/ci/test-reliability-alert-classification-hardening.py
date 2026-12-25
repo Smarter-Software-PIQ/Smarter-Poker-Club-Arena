@@ -57,6 +57,54 @@ HISTORICAL_AFTER_LATCH = [
     '20261118165420_a_warming_throughput_baseline_is_not_an_incident.sql',
 ]
 TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unclassified_incident.sql'
+# Later migrations that classify an alert added to infra/monitoring after
+# TARGET. Each is a data-only insert-if-absent into reliability_alert_classes
+# that installs on this chain; the 100%-classified assertion below covers them.
+# They are discovered, not listed by hand: a hand-kept list made every new
+# alert's classification migration fail this proof until someone edited this
+# file (2026-12-17, EventDbBetweenHandsCallsWaiting). A follow-on is any
+# migration after TARGET that inserts into reliability_alert_classes and runs
+# no DDL and whose insert columns all exist on this chain's table (a later
+# migration that writes columns added by another schema migration is proved by
+# that migration's own test, not skipped on error here).
+_DDL = re.compile(r'^\s*(create|alter|drop|grant|revoke|truncate)\b', re.IGNORECASE | re.MULTILINE)
+_INSERTS_CLASS = re.compile(r'insert\s+into\s+smarter_private\.reliability_alert_classes\s*\(([^)]*)\)', re.IGNORECASE)
+# A file may also edit an installed function through pg_get_functiondef and EXECUTE. That is DDL no line starts with, and
+# the function is not on this chain (20261224221525, 2026-12-25: every later pull request with an alert class failed
+# here). Of such a file only the classification statement runs.
+_EDITS_FUNCTION = re.compile(r'pg_get_functiondef\s*\(', re.IGNORECASE)
+_CLASS_STATEMENT = re.compile(r'^insert\s+into\s+smarter_private\.reliability_alert_classes\b.*?;\s*$', re.IGNORECASE | re.MULTILINE | re.DOTALL)
+
+
+def classification_sql(text: str) -> str:
+    if not _EDITS_FUNCTION.search(text):
+        return text
+    statements = _CLASS_STATEMENT.findall(text)
+    assert statements, 'a file that edits a function has no classification statement of its own'
+    return '\n'.join(statements)
+
+
+def follow_on_classifications(table_columns: set[str]) -> list[str]:
+    found = []
+    for path in sorted(MIGRATIONS.glob('*.sql')):
+        if path.name <= TARGET.name or path == DOMAIN_REGISTRATION_CLASSIFICATION:
+            continue
+        text = path.read_text(encoding='utf-8')
+        inserts = _INSERTS_CLASS.findall(text)
+        if not inserts or _DDL.search(text):
+            continue
+        columns = {c.strip().strip('"').lower() for cols in inserts for c in cols.split(',')}
+        if columns <= table_columns:
+            found.append(path.name)
+    return found
+
+
+FOLLOW_ON_CLASSIFICATIONS_PINNED = [
+    '20261210053117_world_hub_unreachable_from_monitoring_is_a_monitoring_self_i.sql',
+    '20261214081401_add_on_break_left_horses_unserved_is_a_tournament_lifecycle_.sql',
+    '20261217134637_add_on_break_left_horses_unserved_is_a_critical_tournament_d.sql',
+    '20261217185313_expiry_alerts_are_monitoring_self_incidents.sql',
+]
 
 
 def pg_bin(name: str) -> str:
@@ -107,19 +155,32 @@ def scratch_root() -> str | None:
     return None
 
 
+# Domain registration alerts (2026-12-10, incident 567fc8dd) are classified by a
+# later data-only insert-if-absent migration. It is installed on this chain
+# just before TARGET (after the RED-before checks, which do not name it), so
+# the 100%-classified assertion below covers the three new Prometheus alerts.
+DOMAIN_REGISTRATION_CLASSIFICATION = (
+    MIGRATIONS / '20261210074614_domain_registration_alerts_are_monitoring_self_incidents.sql'
+)
+
+
 def main() -> None:
     os.environ.setdefault('LC_ALL', 'C')
     os.environ.setdefault('LANG', 'C')
     scratch = Path(tempfile.mkdtemp(prefix='pg17-alert-classes-', dir=scratch_root()))
     data = scratch / 'data'
+    # PostgreSQL refuses to run as root, which is what a cloud agent session is.
+    as_owner = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
+    if as_owner:
+        shutil.chown(scratch, 'postgres')
     subprocess.run(
-        [pg_bin('initdb'), '-D', str(data), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'],
+        as_owner + [pg_bin('initdb'), '-D', str(data), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'],
         check=True,
         capture_output=True,
     )
     port = str(free_port())
     subprocess.run(
-        [
+        as_owner + [
             pg_bin('pg_ctl'),
             '-D', str(data),
             '-o', f"-h 127.0.0.1 -p {port} -c unix_socket_directories=''",
@@ -287,6 +348,10 @@ def main() -> None:
             )
             assert got == 'unclassified', f'RED-before expected unclassified for {src}/{name}, got {got}'
 
+        r = psql(['-f', str(DOMAIN_REGISTRATION_CLASSIFICATION)])
+        assert r.returncode == 0, f'Domain registration classification failed:\n{r.stderr}'
+        ok('domain registration classification 20261210074614 installed cleanly on PG17')
+
         unclass_before = int(sql(
             "SELECT count(*) FROM smarter_private.reliability_incidents WHERE status NOT IN ('recovered','closed') AND incident_class = 'unclassified'"
         ))
@@ -297,6 +362,17 @@ def main() -> None:
         r = psql(['-f', str(TARGET)])
         assert r.returncode == 0, f'Migration install failed:\n{r.stderr}'
         ok('migration 20261125022248 installed cleanly on PG17')
+        table_columns = set(sql("""
+            SELECT string_agg(column_name, ',') FROM information_schema.columns
+            WHERE table_schema = 'smarter_private' AND table_name = 'reliability_alert_classes'
+        """).split(','))
+        follow_ons = follow_on_classifications(table_columns)
+        missing = [n for n in FOLLOW_ON_CLASSIFICATIONS_PINNED if n not in follow_ons]
+        assert not missing, f'discovery lost a known follow-on classification: {missing}'
+        for name in follow_ons:
+            r = psql(['-f', '-'], text=classification_sql((MIGRATIONS / name).read_text(encoding='utf-8')))
+            assert r.returncode == 0, f'Follow-on classification {name} failed:\n{r.stderr}'
+            ok(f'follow-on classification {name} installed cleanly on PG17')
 
         # ── GREEN-AFTER ASSERTIONS ───────────────────────────────────────────
         # 1. All Prometheus alerts in infra/monitoring/*.yml + EventDbBulkhead*
@@ -358,7 +434,7 @@ def main() -> None:
 
         print(f'PASS ({len(passed)} checks)')
     finally:
-        subprocess.run([pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
+        subprocess.run(as_owner + [pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
         shutil.rmtree(scratch, ignore_errors=True)
 
 

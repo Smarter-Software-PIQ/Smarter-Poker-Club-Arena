@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261124004000_promo_wallet_sends_follow_promo_chip_rules.sql'
 HARDENING_MIGRATION = ROOT / 'supabase/migrations/20261124042000_harden_promo_wallet_invariants.sql'
 CONTRACT = ROOT / 'scripts/verification-harness/cashier-release-contract.sql'
+RECEIPT_LOOKUP_MIGRATION = ROOT / 'supabase/migrations/20261211040315_cashier_receipts_find_exact_ledger_rows.sql'
 pg = Path(
     os.environ.get(
         'PG_BIN',
@@ -579,6 +580,50 @@ try:
     """).splitlines()
     check('fn_cashier_history_feed tracks promo_used_after_send across agent_wallet_send and peer_transfer',
           feed_rows == ['agent_wallet_send:30', 'peer_transfer:50'])
+
+    # Exercise the actual scoped book when looking up an exact older receipt,
+    # using the two authenticated actors and four ledger legs already seeded.
+    q('DROP FUNCTION public.fn_cashier_history_book(uuid,uuid,text,uuid);')
+    q(extract_fn(
+        'supabase/migrations/20261025025659_cashier_history_feed_search_cursor_person_and_club_totals.sql',
+        'fn_cashier_history_book',
+    ))
+    receipt_lookup_sql = RECEIPT_LOOKUP_MIGRATION.read_text()
+    q(receipt_lookup_sql)
+    for expr in re.findall(r'^-- @live-proof: (.+)$', receipt_lookup_sql, re.M):
+        check('exact receipt lookup live proof passes', q(f'SELECT {expr};') == 't')
+    receipt_lookup_hash = q(
+        "SELECT md5(pg_get_functiondef('public.fn_cashier_history_feed(uuid,text,text,timestamptz,timestamptz,uuid,text,timestamptz,uuid,integer)'::regprocedure));"
+    )
+    receipt_lookup_md5 = hashlib.md5(RECEIPT_LOOKUP_MIGRATION.read_bytes()).hexdigest()
+    check('contract pins exact lookup successor and migration hashes',
+          f"'receipt_lookup_hash', '{receipt_lookup_hash}'" in contract_sql
+          and f"md5(statements[1]) = '{receipt_lookup_md5}'" in contract_sql)
+
+    recent_id = q(f"SET request.jwt.claim.sub='{agent}'; SELECT id FROM public.fn_cashier_history_feed('{club}','mine','all',NULL,NULL,NULL,NULL,NULL,NULL,1);")
+    exact_id = r_nonpromo_ag['transaction_id']
+    check('receipt predates one-row history preview', recent_id and recent_id != exact_id)
+    check('exact older transaction UUID is applied before limit, including uppercase UUID',
+          q(f"SET request.jwt.claim.sub='{agent}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','mine','all',NULL,NULL,NULL,'{exact_id.upper()}',NULL,NULL,1);") == exact_id)
+    check('same exact UUID works for the staff club book',
+          q(f"SET request.jwt.claim.sub='{owner}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','club','all',NULL,NULL,NULL,'{exact_id}',NULL,NULL,1);") == exact_id)
+    check('unrelated player cannot read the UUID by requesting the club book',
+          not q(f"SET request.jwt.claim.sub='{player}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','club','all',NULL,NULL,NULL,'{exact_id}',NULL,NULL,1);"))
+    other_club = str(uuid.uuid4())
+    q(f"""
+      INSERT INTO public.clubs(id, owner_id) VALUES ('{other_club}', '{owner}');
+      INSERT INTO public.club_members(club_id, user_id, role, status)
+        VALUES ('{other_club}', '{owner}', 'owner', 'active'),
+               ('{other_club}', '{agent}', 'agent', 'active');
+    """)
+    check('transaction UUID cannot cross club boundaries even for an authorized viewer in both clubs',
+          not q(f"SET request.jwt.claim.sub='{owner}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{other_club}','club','all',NULL,NULL,NULL,'{exact_id}',NULL,NULL,1);")
+          and not q(f"SET request.jwt.claim.sub='{agent}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{other_club}','mine','all',NULL,NULL,NULL,'{exact_id}',NULL,NULL,1);"))
+    check('exact UUID cannot bypass the history kind or date filter',
+          not q(f"SET request.jwt.claim.sub='{owner}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','club','cashout',NULL,NULL,NULL,'{exact_id}',NULL,NULL,1);")
+          and not q(f"SET request.jwt.claim.sub='{agent}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','mine','all',now() + interval '1 day',NULL,NULL,'{exact_id}',NULL,NULL,1);"))
+    check('missing UUID does not fall through to a broader search',
+          not q(f"SET request.jwt.claim.sub='{owner}'; SET ROLE authenticated; SELECT id FROM public.fn_cashier_history_feed('{club}','club','all',NULL,NULL,NULL,gen_random_uuid()::text,NULL,NULL,1);"))
 
     # ── TEST 3: Unified 250-chip / 24-hour per-agent daily cap across all 3 doors ──
     # Agent already sent 50 to down_agent; send 50 each to 4 more downlines across mixed sources -> 250 total.

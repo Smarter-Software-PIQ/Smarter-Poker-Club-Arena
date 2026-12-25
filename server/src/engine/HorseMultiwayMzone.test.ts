@@ -61,7 +61,7 @@ function rec(
     userId: `horse-${seat}`,
     action,
     amount,
-    timestamp: Date.now(),
+    timestamp: Date.UTC(2026, 11, 11, 18, 0, 0),
     stage,
     ...extra,
   };

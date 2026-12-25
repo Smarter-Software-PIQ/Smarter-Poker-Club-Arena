@@ -51,6 +51,7 @@ import { isRetiredTableId } from '../lib/retiredTournamentVisibility';
 import { getFreshAccessToken } from '../lib/authToken';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
 import { engineSocketMux, isMuxEnabled, type MuxTableSocket } from './EngineSocketMux';
+import type { EngineSnapshot } from './EngineStateClient';
 import { tableService } from './TableService';
 import { preloadRoute } from '../utils/ChunkPreloader';
 
@@ -58,6 +59,8 @@ import { preloadRoute } from '../utils/ChunkPreloader';
 export const WARM_TTL_MS = 25_000;
 /** A cached roster older than this is not painted; the live read replaces it. */
 export const SEATS_FRESH_MS = 15_000;
+/** One explicit click keeps this deadline across auth and owned state recovery. */
+const ENTRY_PREPARATION_TIMEOUT_MS = 15_000;
 
 /** One row of tableService.getSeatedPlayers - what TablePage's prefetch paints from. */
 export type WarmSeat = Awaited<ReturnType<typeof tableService.getSeatedPlayers>>[number];
@@ -70,6 +73,8 @@ interface WarmEntry {
   /** The roster read rejected; TablePage's prefetch makes its own. */
   seatsFailed: boolean;
   facade: MuxTableSocket | null;
+  socketToken: string | null;
+  recovery: { facade: MuxTableSocket; task: Promise<void> } | null;
   socketPending: boolean;
   socketTask: Promise<void> | null;
   ttl: ReturnType<typeof setTimeout> | null;
@@ -87,6 +92,17 @@ function withWarmDeadline<T>(request: Promise<T>, timeoutMs: number): Promise<T>
   }).finally(() => clearTimeout(timer));
 }
 
+/** Cancellation observes the shared request without cancelling auth or roster reads. */
+function duringPreparation<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  let abort: () => void;
+  return new Promise<T>((resolve, reject) => {
+    abort = () => reject(signal.reason ?? new Error('Table Preparation Cancelled'));
+    signal.addEventListener('abort', abort, { once: true });
+    request.then(resolve, reject);
+    if (signal.aborted) abort();
+  }).finally(() => signal.removeEventListener('abort', abort));
+}
+
 /** Engine URL resolution shared with useEngineTableState (same env contract). */
 function engineBaseUrl(): string {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
@@ -100,21 +116,35 @@ function dropEntry(tableId: string, entry: WarmEntry, closeFacade: boolean): voi
   if (entries.get(tableId) !== entry) return;
   entries.delete(tableId);
   if (entry.ttl !== null) clearTimeout(entry.ttl);
-  if (closeFacade && entry.facade && entry.facade.readyState !== 3) {
-    // release() -> UNSUBSCRIBE. A superseded facade is already CLOSED (3) and
-    // must not release: the table now belongs to the real client.
+  if (
+    closeFacade &&
+    entry.facade &&
+    entry.facade.readyState !== 3 &&
+    entry.facade.isWarmSubscription?.() !== false
+  ) {
+    // release() -> UNSUBSCRIBE. A superseded facade is already CLOSED (3) and an
+    // adopted in-flight facade has isWarmSubscription() === false; neither may be
+    // closed when the warm-up TTL expires because the real client owns it now.
     entry.facade.close(1000, 'table warm-up expired unclaimed');
   }
   entry.facade = null;
 }
 
-function startWarmSocket(tableId: string, entry: WarmEntry): Promise<void> {
+function startWarmSocket(
+  tableId: string,
+  entry: WarmEntry,
+  replacingTableId?: string
+): Promise<void> {
   if (entry.socketPending && entry.socketTask) return entry.socketTask;
-  entry.socketTask = warmSocket(tableId, entry);
+  entry.socketTask = warmSocket(tableId, entry, replacingTableId);
   return entry.socketTask;
 }
 
-async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
+async function warmSocket(
+  tableId: string,
+  entry: WarmEntry,
+  replacingTableId?: string
+): Promise<void> {
   if (!isMuxEnabled() || entry.socketPending) return;
   if (entry.facade && entry.facade.readyState !== 3) {
     entry.facade.probeWarmState();
@@ -128,9 +158,12 @@ async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
     // The entry may have expired or been claimed while the token resolved.
     if (entries.get(tableId) !== entry) return;
     if (engineSocketMux.isSubscribed(tableId)) return;
-    const facade = engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token);
+    const facade = replacingTableId
+      ? engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token, replacingTableId)
+      : engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token);
     if (!facade) return;
     entry.facade = facade;
+    entry.socketToken = token;
     // Retain bounded public state. Historical/private events are not replayed.
     facade.onmessage = null;
     facade.onclose = ({ code, reason }) => {
@@ -143,11 +176,17 @@ async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
         (reason === 'no traffic after foreground state probe' ||
           reason === 'no table state after foreground probe')
       ) {
-        queueMicrotask(() => {
-          if (entries.get(tableId) === entry && document.visibilityState !== 'hidden') {
-            void startWarmSocket(tableId, entry);
-          }
-        });
+        // The clicked request follows this exact recovery, not another acquire
+        // that happens to name the same table. Record it before close rejection
+        // continuations run, and share the existing speculative recovery task.
+        entry.recovery = {
+          facade,
+          task: Promise.resolve().then(() => {
+            if (entries.get(tableId) === entry && document.visibilityState !== 'hidden') {
+              return startWarmSocket(tableId, entry);
+            }
+          }),
+        };
       }
     };
   } catch {
@@ -168,18 +207,25 @@ export function warmLightningRoom(): void {
   preloadRoute('/table/lightning-room');
 }
 
+export interface WarmTableOptions {
+  /** When warming the destination of a committed seat move while 4 tables are open,
+   *  names the departing table slot that may yield its mux subscription. */
+  replacingTableId?: string;
+}
+
 /**
  * Start loading a table in the background. Idempotent while fresh: a table
  * already warming (or already live) is left alone; a stale one restarts.
  */
-export function warmTable(tableId: string | null | undefined): void {
+export function warmTable(tableId: string | null | undefined, options?: WarmTableOptions): void {
   if (!tableId || isRetiredTableId(tableId)) return;
   preloadRoute(`/table/${tableId}`);
+  const replacingTableId = options?.replacingTableId;
   const existing = entries.get(tableId);
   if (existing && !existing.seatsFailed && Date.now() - existing.startedAt < SEATS_FRESH_MS) {
     // Fresh seats do not imply a live stream: actual entry may have reclaimed
     // this speculative slot, or all slots may have been occupied earlier.
-    void startWarmSocket(tableId, existing);
+    void startWarmSocket(tableId, existing, replacingTableId);
     return;
   }
   // Refresh roster data without tearing down a healthy speculative stream.
@@ -191,6 +237,8 @@ export function warmTable(tableId: string | null | undefined): void {
     promise: Promise.resolve([]),
     seatsFailed: false,
     facade: null,
+    socketToken: null,
+    recovery: null,
     socketPending: false,
     socketTask: null,
     ttl: null,
@@ -199,7 +247,13 @@ export function warmTable(tableId: string | null | undefined): void {
   entry.startedAt = Date.now();
   entry.seatsFailed = false;
   entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
-  const request = withWarmDeadline(tableService.getSeatedPlayers(tableId), 5_000)
+  let seatRead: Promise<WarmSeat[]>;
+  try {
+    seatRead = tableService.getSeatedPlayers(tableId);
+  } catch (err) {
+    seatRead = Promise.reject(err);
+  }
+  const request = withWarmDeadline(seatRead, 5_000)
     .then((seats) => {
       if (entries.get(tableId) === entry && entry.promise === request) {
         entry.seats = seats;
@@ -220,20 +274,79 @@ export function warmTable(tableId: string | null | undefined): void {
   // rejection must not surface as an unhandled one.
   entry.promise.catch(() => undefined);
   entries.set(tableId, entry);
-  void startWarmSocket(tableId, entry);
+  void startWarmSocket(tableId, entry, replacingTableId);
 }
 
 /** Explicit entry shares preparation and never opens an unprepared felt. */
-export async function prepareTableForEntry(tableId: string): Promise<void> {
-  warmTable(tableId);
-  if (!isMuxEnabled()) return;
-  const entry = entries.get(tableId);
-  if (!entry) throw new Error('Table Preparation Could Not Start');
-  // Explicit View renews ownership while its original request finishes.
-  if (entry.ttl !== null) clearTimeout(entry.ttl);
-  entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
-  await entry.socketTask;
-  await Promise.all([entry.promise, engineSocketMux.waitForTableEntry(tableId)]);
+export async function prepareTableForEntry(tableId: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw signal.reason;
+  const owner = new AbortController();
+  const cancel = () => owner.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  const deadline = Date.now() + ENTRY_PREPARATION_TIMEOUT_MS;
+  const assertOwned = () => {
+    if (Date.now() >= deadline) owner.abort(new Error('Table Preparation Timed Out'));
+    if (owner.signal.aborted) throw owner.signal.reason;
+  };
+  const timer = setTimeout(
+    () => owner.abort(new Error('Table Preparation Timed Out')),
+    Math.max(0, deadline - Date.now())
+  );
+  let prepared = false;
+  try {
+    warmTable(tableId);
+    if (!isMuxEnabled()) return;
+    const entry = entries.get(tableId);
+    if (!entry) throw new Error('Table Preparation Could Not Start');
+    // Explicit View renews the warm slot, but never renews its own deadline.
+    if (entry.ttl !== null) clearTimeout(entry.ttl);
+    entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
+    void entry.promise.catch((error) => owner.abort(error));
+    await duringPreparation(entry.socketTask ?? Promise.resolve(), owner.signal);
+    const token = entry.socketToken;
+    for (;;) {
+      assertOwned();
+      if (entries.get(tableId) !== entry) throw new Error('Table Preparation Cancelled');
+      const facade = entry.facade;
+      try {
+        await duringPreparation(
+          Promise.all([entry.promise, engineSocketMux.waitForTableEntry(tableId, owner.signal)]),
+          owner.signal
+        );
+        assertOwned();
+        // The roster may finish after state arrived. Its delay cannot turn a
+        // retired facade's earlier proof into permission to open a new owner.
+        if (
+          entries.get(tableId) !== entry ||
+          entry.socketToken !== token ||
+          (facade && (entry.facade !== facade || facade.readyState === 3))
+        ) {
+          throw new Error('Table Connection Closed Before Preparation Finished');
+        }
+        prepared = true;
+        return;
+      } catch (error) {
+        const recovery = entry.recovery;
+        if (owner.signal.aborted || !facade || recovery?.facade !== facade) throw error;
+        await duringPreparation(recovery.task, owner.signal);
+        assertOwned();
+        if (
+          entries.get(tableId) !== entry ||
+          entry.socketToken !== token ||
+          !entry.facade ||
+          entry.facade === facade
+        ) {
+          throw error;
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    // Failed/cancelled requests release their state waiters and prepared pins.
+    // Successful state stays selected until the felt adopts it or the warm TTL ends.
+    if (!prepared) owner.abort();
+  }
 }
 
 /**
@@ -246,6 +359,30 @@ export function peekWarmSeats(tableId: string | null | undefined): WarmSeat[] | 
   if (!entry || !entry.seats) return null;
   if (Date.now() - entry.seatsAt > SEATS_FRESH_MS) return null;
   return entry.seats;
+}
+
+/**
+ * Resolve once a warmed table holds the engine's own state. That state seats
+ * every player, so nothing here waits for the slower roster read. Rejects when
+ * the socket refuses or never answers.
+ */
+export async function waitForWarmTableState(tableId: string, signal: AbortSignal): Promise<void> {
+  await duringPreparation(entries.get(tableId)?.socketTask ?? Promise.resolve(), signal);
+  await engineSocketMux.waitForTableEntry(tableId, signal);
+}
+
+/** The engine's own state for a warmed table, for the felt's first paint. */
+export function peekWarmTableState(tableId: string | null | undefined): EngineSnapshot | null {
+  if (!tableId) return null;
+  const state = engineSocketMux.peekWarmSnapshot(tableId);
+  return state && state.table_id === tableId && Array.isArray(state.players)
+    ? (state as unknown as EngineSnapshot)
+    : null;
+}
+
+/** The player a warmed table's engine is waiting on right now, or null. */
+export function warmTableActor(tableId: string): string | null {
+  return engineSocketMux.peekWarmActor(tableId);
 }
 
 /**

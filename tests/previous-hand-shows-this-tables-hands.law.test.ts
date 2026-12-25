@@ -179,17 +179,18 @@ describe('the correct data', () => {
     expect(seedEnd).toBeGreaterThan(seedStart);
     const seedSource = svc.slice(seedStart, seedEnd);
     expect(
-      [...seedSource.matchAll(/from\('hand_history'\)\s*\.select\(([^)]*)\)/g)].map((m) =>
-        m[1].trim()
+      [...seedSource.matchAll(/from\('hand_history_for_viewer'\)\s*\.select\(([^)]*)\)/g)].map(
+        (m) => m[1].trim()
       )
     ).toEqual(["'id, hand_number'"]);
     const payloadSource = svc.slice(0, seedStart) + svc.slice(seedEnd);
     const handReads = [
-      ...payloadSource.matchAll(/from\('hand_history'\)\s*\.select\(([^)]*)\)/g),
+      ...payloadSource.matchAll(/from\('hand_history_for_viewer'\)\s*\.select\(([^)]*)\)/g),
     ].map((m) => m[1].trim());
-    // getHand, the bounded Stats evidence resolver, and the table-history list
-    // all share the same canonical projection.
-    expect(handReads.length).toBe(3);
+    // getHand, the bounded Stats evidence resolver, the table-history list and
+    // the Smarter HUD's Hands Vs You (getHandsTogether, 2026-12-05) all share
+    // the same canonical projection.
+    expect(handReads.length).toBe(4);
     for (const read of handReads) expect(read).toContain('HAND_HISTORY_COLUMNS');
     // Behaviour: with winners_by_board, a player who took only board 2 is a
     // winner on board 2 and not on board 1, under board 2's own hand name.

@@ -1,0 +1,3 @@
+# server/src/benchmark/aReplayedDecisionNeverSeesItsOwnOrALaterHand.law.test.ts
+
+With horse-memory-replay.ts --betread-hand-asof, the bet-read record a replayed decision reads equals a record built from the hands settled strictly before that decision, in settled order with their own times, without the decision's own hand: it never holds the hand being decided or any later hand, a hand that came due while it was being decided is held and learned at the next decision of another hand, and the learner refuses to go backwards in time. Without the flag the default day rule is unchanged (a whole UTC day learned two days after it), and the law shows that rule's 24-48 h lag. Record: docs/horse-root-causes.d/replay-betread-learns-whole-days-two-days-late.md.

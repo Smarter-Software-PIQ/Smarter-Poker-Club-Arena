@@ -1,0 +1,14 @@
+scripts/ci/fixtures/diamond-resolution/cause-guard.sql
+scripts/ci/fixtures/midway-weekly/final-clock-before-ten-levels.sql
+scripts/ci/test-referral-milestones.py
+scripts/qualification/fixtures/direct-operational-source-intake/readback.sql
+supabase/migrations/20260908125235_a_player_may_belong_to_ten_clubs.sql
+supabase/migrations/20260909040806_admin_departure_authority_is_recorded_before_cashout.sql
+supabase/migrations/20261022165130_club_data_and_union_data_read_each_window_once.sql
+supabase/migrations/20261025000729_lightning_hands_reach_the_stats_facts_and_the_collusion_scan.sql
+supabase/migrations/20261110023124_prepare_wide_diamond_journal_and_audit_columns.sql
+supabase/migrations/20261112184216_promo_chips_fund_cashier_tickets_and_cancel_returns_escrow.sql
+tests/fixtures/club-weekly-summary/routed-role-regression.sql
+tests/fixtures/credit-reduction-authority/baseline-ordinal-transform.json
+tests/fixtures/union-statement-availability/after.sql
+tests/sql/diamond-wheel-quarter-doors.sql

@@ -1,0 +1,4 @@
+{
+  "_owner": "fix/vital-table-notices-at-top. The root ToastProvider filters events and positions alerts before any route mounts, including during reconnection. The shared host uses the existing React DOM portal and toast CSS. The filter has no imports. Both need to be ready for the first event, while individual cards and table measurement stay in their own views. The production build measured 174 kB gzipped versus the 173 kB reference.",
+  "modules": ["src/components/common/TopNotice.tsx", "src/components/common/noticePolicy.ts"]
+}

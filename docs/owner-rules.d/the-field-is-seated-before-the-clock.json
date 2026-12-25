@@ -1,0 +1,9 @@
+{
+  "id": "the-field-is-seated-before-the-clock",
+  "rule": "The field is seated before the clock",
+  "words": "inside the tournament cards when they load, you need to be able to scroll up or down inside all pages.",
+  "wordsKind": "verbatim",
+  "date": "2026-08-30",
+  "dateSource": "earliest commit of the law (450d7acb1); the law does not state the date of the order",
+  "law": "tests/the-field-is-seated-before-the-clock.law.test.ts"
+}

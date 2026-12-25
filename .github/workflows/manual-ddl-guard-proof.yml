@@ -14,8 +14,20 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
+      - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
+      - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
+      - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
       - 'scripts/ci/test-manual-ddl-guard-postgres.py'
+      - 'scripts/ci/test-live-guards-reach-smarter-private-postgres.py'
+      - 'supabase/migrations/20261202233707_a_manual_session_never_locks_smarter_private.sql'
+      - 'supabase/migrations/20261202231735_the_writer_lock_sentinel_guards_every_schema_and_ends_an_idl.sql'
+      - 'supabase/migrations/20261223140856_the_writer_lock_sentinel_ends_a_session_that_holds_rows.sql'
+      - 'scripts/ci/test-backup-export-ddl-guard-postgres.py'
+      - 'tests/a-backup-export-is-never-invalidated-by-out-of-band-ddl.law.test.ts'
+      - '.github/workflows/backup-engine.yml'
       - 'scripts/ci/migration-session-identity.mjs'
       - 'scripts/ci/apply-recorded-migration.mjs'
       - '.github/actions/install-postgres-17/**'
@@ -23,8 +35,20 @@ on:
   push:
     branches: [main]
     paths:
+      - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
+      - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
+      - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
+      - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
       - 'scripts/ci/test-manual-ddl-guard-postgres.py'
+      - 'scripts/ci/test-live-guards-reach-smarter-private-postgres.py'
+      - 'supabase/migrations/20261202233707_a_manual_session_never_locks_smarter_private.sql'
+      - 'supabase/migrations/20261202231735_the_writer_lock_sentinel_guards_every_schema_and_ends_an_idl.sql'
+      - 'supabase/migrations/20261223140856_the_writer_lock_sentinel_ends_a_session_that_holds_rows.sql'
+      - 'scripts/ci/test-backup-export-ddl-guard-postgres.py'
+      - 'tests/a-backup-export-is-never-invalidated-by-out-of-band-ddl.law.test.ts'
+      - '.github/workflows/backup-engine.yml'
       - 'scripts/ci/migration-session-identity.mjs'
       - 'scripts/ci/apply-recorded-migration.mjs'
       - '.github/workflows/manual-ddl-guard-proof.yml'
@@ -40,9 +64,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       # ubuntu-latest carries no PostgreSQL 16 of its own; both majors come
@@ -64,9 +88,43 @@ jobs:
           python3 -B scripts/ci/test-manual-ddl-guard-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
             --out artifacts/manual-ddl-guard/pg17.json | tee artifacts/manual-ddl-guard/pg17.log
           grep -q '^PASS  every manual-DDL guard assertion held$' artifacts/manual-ddl-guard/pg17.log
+      # 2026-12-02: the guards reach smarter_private (incidents 77e30480,
+      # 84a55549, 153d749a, 816b36a9), and the writer lock sentinel with them.
+      - name: Prove the smarter_private guards and the sentinel on PostgreSQL 16
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-live-guards-reach-smarter-private-postgres.py --pg-bin /usr/lib/postgresql/16/bin \
+            --out artifacts/manual-ddl-guard/smarter-private-pg16.json | tee artifacts/manual-ddl-guard/smarter-private-pg16.log
+          grep -q '^PASS  every smarter_private guard assertion held$' artifacts/manual-ddl-guard/smarter-private-pg16.log
+      - name: Prove the smarter_private guards and the sentinel on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-live-guards-reach-smarter-private-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
+            --out artifacts/manual-ddl-guard/smarter-private-pg17.json | tee artifacts/manual-ddl-guard/smarter-private-pg17.log
+          grep -q '^PASS  every smarter_private guard assertion held$' artifacts/manual-ddl-guard/smarter-private-pg17.log
+      - name: Prove the Backup export lock and DDL guard on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          export TMPDIR=$(mktemp -d "$RUNNER_TEMP/backup-export-proof.XXXXXX")
+          python3 -B scripts/ci/test-backup-export-ddl-guard-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
+            --out artifacts/manual-ddl-guard/backup-export-pg17.json | tee artifacts/manual-ddl-guard/backup-export-pg17.log
+          grep -q '^PASS  every backup-export DDL guard assertion held$' artifacts/manual-ddl-guard/backup-export-pg17.log
+      # 2026-12-17: manual DDL is refused outside the protected route.
+      - name: Prove manual DDL is refused outside the protected route on PostgreSQL 16
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-manual-ddl-is-refused-postgres.py --pg-bin /usr/lib/postgresql/16/bin \
+            --out artifacts/manual-ddl-guard/refused-pg16.json | tee artifacts/manual-ddl-guard/refused-pg16.log
+          grep -q '^PASS  every manual-DDL refusal assertion held$' artifacts/manual-ddl-guard/refused-pg16.log
+      - name: Prove manual DDL is refused outside the protected route on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-manual-ddl-is-refused-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
+            --out artifacts/manual-ddl-guard/refused-pg17.json | tee artifacts/manual-ddl-guard/refused-pg17.log
+          grep -q '^PASS  every manual-DDL refusal assertion held$' artifacts/manual-ddl-guard/refused-pg17.log
       - name: Retain the proof evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: manual-ddl-guard-proof
           path: artifacts/manual-ddl-guard/

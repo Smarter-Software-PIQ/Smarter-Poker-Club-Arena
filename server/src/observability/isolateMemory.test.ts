@@ -30,11 +30,18 @@ describe('worker-isolate diagnostic scalars', () => {
       expect(isolateMemoryIsValid(sample, 3)).toBe(true);
       expect(sample.threadId).toBe(originalThreadId);
       expect(sample.heapUsedBytes).toBeGreaterThan(0);
-      expect(Object.keys(sample)).toHaveLength(7);
+      expect(Number.isSafeInteger(sample.externalBytes)).toBe(true);
+      expect(sample.externalBytes).toBeGreaterThanOrEqual(0);
+      expect(Object.keys(sample)).toHaveLength(8);
+      const { externalBytes: _omitExternal, ...legacyShape } = sample;
+      void _omitExternal;
+      expect(isolateMemoryIsValid(legacyShape, 3)).toBe(true);
       for (const bad of [
         null,
         { ...sample, shardIndex: 4 },
         { ...sample, heapUsedBytes: NaN },
+        { ...sample, externalBytes: -1 },
+        { ...sample, externalBytes: NaN },
         { ...sample, threadId: 0 },
         { ...sample, privatePayload: 'forbidden' },
       ])

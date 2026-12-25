@@ -439,7 +439,7 @@
     var(--cb-image, none),
     var(--cb-gradient, var(--card-back-gradient, linear-gradient(135deg, #1e3a5f 0%, #0d2137 100%))) !important;
   background-color: #35598f !important;
-  background-size: contain, cover !important;
+  background-size: cover, cover !important;
   background-position: center center !important;
   background-repeat: no-repeat !important;
   border: 1px solid var(--cb-border, var(--card-accent, #7aa7dd)) !important;
@@ -448,10 +448,12 @@
     0 1px 4px rgba(0, 0, 0, 0.5) !important;
 }
 
-/* Guaranteed fallback: if the card back image fails to render (Safari variable dropping, etc),
-   paint the entire outline box solid blue so they are never transparent outlines. */
+/* Keep the outer seat__card--back wrapper transparent and cleanly clipped so
+   no blue corner fringe ever peeks outside the crisp white playing-card rim.
+   The opaque fallback floor remains directly on .card-back inside. */
 .table-page .seat__cards--opponent .seat__card--back {
-  background-color: #35598f !important;
+  background-color: transparent !important;
+  overflow: hidden;
 }
 
 /* Fix inline-block baseline shift clipping .card-image out of the overflow box */
@@ -469,4 +471,46 @@
 }
 .table-page .seat__cards--opponent .seat__card--back .card-back {
   border-radius: inherit !important;
+}
+
+/* Villain face-down hole cards render full-bleed high-DPI compact prints
+   inside one crisp white playing-card stock edge — zero double borders, zero
+   aspect-ratio letterboxing, and zero moire distortion across all 12 designs
+   plus flat 2:3 daily/cosmetic reward decks. */
+.table-page:not([data-reward-deck='true'])
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back
+  .card-image--back
+  .card-back {
+  --cb-image: var(--cb-compact-image, var(--cb-full-image));
+}
+
+.table-page[data-reward-deck='true'] .seat .card-image--back .card-back {
+  --cb-image: var(--reward-deck-image);
+  background-color: #0b1930 !important;
+}
+
+.table-page[data-reward-deck='true']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back
+  .card-image--back
+  .card-back {
+  --cb-image: var(--reward-deck-compact-image, var(--reward-deck-image));
+}
+
+.table-page
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back
+  .card-image--back
+  .card-back {
+  background-size: cover, cover !important;
+}
+
+.table-page:not([data-desktop-high-contrast='1'])
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back
+  .card-image--back
+  .card-back {
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  box-shadow: none !important;
 }

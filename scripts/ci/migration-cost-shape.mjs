@@ -1,6 +1,7 @@
 /**
  * A MIGRATION THAT CANNOT FINISH INSIDE THE INSTALL BUDGET DOES NOT MERGE
- * (2026-11-07; hardened 2026-11-19 and 2026-11-26 after incident 37a45c05).
+ * (2026-11-07; hardened 2026-11-19, 2026-11-26 after incident 37a45c05, and
+ * 2026-11-27 after PR #12217 / run 46054847104).
  *
  * apply-recorded-migration.mjs runs an ordinary migration under
  * transaction_timeout = TRANSACTION_BUDGET_SECONDS + 4 (12 s). Migrations that
@@ -26,6 +27,12 @@
  *               v_spin_reserve_health inside DO $post$ with a 5,000 ms
  *               clock_timestamp() assertion and SET LOCAL statement_timeout =
  *               '20s'; cold cache took 6,229 ms and refused the install.
+ *   2026-11-27  20261127172908 (#12217, run 46054847104) defined zero-arg
+ *               public.fn_ca_free_buy_funding_watch() with SET statement_timeout
+ *               TO '60s', then executed PERFORM public.fn_ca_free_buy_funding_watch()
+ *               inside DO $probe$ under SET LOCAL statement_timeout = '8s'.
+ *               Killed by ERROR 57014 at 9,952 ms, leaving a merged migration
+ *               uninstalled on main and blocking cutover candidates above it.
  *
  * This is the merge-time question the applier also asks, so the two cannot
  * disagree (the same arrangement as migration-transaction-shape.mjs). It is a
@@ -64,6 +71,7 @@ export const HOT_QUERY_TABLES = Object.freeze([
   'bbj_contributions',
   'rake_records',
   'chip_ledger',
+  'hand_history',
   'hand_histories',
   'spin_reserve_ledger',
 ]);
@@ -83,6 +91,65 @@ const GRANDFATHERED_WALL_CLOCK_AND_VIEW_PROOFS = new Set([
   '20261119120000_a_roster_edge_reads_only_its_own_rake.sql',
   '20261119174500_lightning_wait_is_judged_against_the_pool_that_could_end_it.sql',
   '20261126195422_the_spin_reserve_gauge_reads_each_table_once.sql',
+]);
+
+/**
+ * Frozen historical exceptions already merged to main before the 2026-11-27
+ * unbounded watcher / high-timeout install-call guard existed. Closed set:
+ * never add a new filename here. Using a closed set instead of a future
+ * version cutoff ensures open PRs with older reserved timestamps are still
+ * caught before merge.
+ */
+const GRANDFATHERED_UNBOUNDED_WATCHER_PROBES = new Set([
+  '20261109151859_net_guarantee_promo_conservation_and_settled_tournament_aler.sql',
+  '20261109212210_freebuy_rebuy_cutoff_and_rebuild_storm_resolution.sql',
+  '20261110000927_freebuy_watch_jsonb_array_length_and_audit_resolution.sql',
+  '20261110021359_tourney_self_healing_and_freebuy_guard_hardening.sql',
+  '20261119052955_an_unintended_delay_between_hands_pages_within_minutes.sql',
+  '20261119171234_the_drill_chooses_its_club_and_weekly_failures_are_heard.sql',
+  '20261119173000_a_recovered_job_stops_paging_on_its_old_failures.sql',
+  '20261119180500_sustained_hand_delay_alerts_and_cadence_grading.sql',
+  '20261119180800_harden_rake_lock_timeout_cron_watch_and_drill.sql',
+  '20261119183127_the_drill_skips_protected_clubs_proven_jobs_clear.sql',
+  '20261119234116_the_3_am_check_says_whether_the_4_am_cutover_will_ship.sql',
+  '20261120000047_player_felt_latency_is_recorded_hourly.sql',
+  '20261120001649_cron_watch_reads_proof_and_drill_skips_delete_triggers.sql',
+  '20261120034809_a_hand_delay_pages_through_the_owner_page_route.sql',
+  '20261120222900_harden_drill_trigger_body_and_watch_pass_proof.sql',
+  '20261121000757_the_hand_delay_alert_names_where_the_delay_comes_from.sql',
+  '20261121175912_horse_option_shadow_scoreboard_in_the_daily_digest.sql',
+  '20261122145848_cutover_readiness_classification_resolution_and_cron_recover.sql',
+  '20261123083752_a_refunded_entry_notifies_the_player_and_successor_grants_st.sql',
+  '20261125163000_orphaned_checks_scope_and_sms_registry_scrub.sql',
+]);
+
+/**
+ * Tables of a million rows or more, measured on production 2026-12-24
+ * (pg_class.reltuples): calling a function once per row of one of these cannot
+ * finish inside the install budget.
+ */
+const PER_ROW_CALL_TABLES = Object.freeze([
+  'tables', // 1,152,352
+  'tournaments', // 1,007,205
+  'table_seats', // 3,340,633
+  'tournament_players', // 3,328,720
+  'hand_history', // 2,960,846
+  'hand_atomic_commits', // 3,270,296
+  'chip_transactions', // 3,382,012
+  'chip_ledger', // 33,025,082
+  'rake_records', // 11,157,959
+  'bbj_contributions', // 6,551,376
+]);
+
+/**
+ * Files merged with a clock-limited install loop before that rule existed.
+ * Closed set: never add a new filename here.
+ */
+const GRANDFATHERED_CLOCK_LIMITED_LOOPS = new Set([
+  '20261110023653_admit_single_full_wallet_spins_and_guarantee_earned_payouts.sql',
+  '20261115020406_a_function_that_calls_a_missing_signature_is_refused_at_comm.sql',
+  '20261223044500_engine_alert_twins_owner_notif_parity_and_cron_balance.sql',
+  '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql',
 ]);
 
 const baseName = (file) => String(file).split('/').pop();
@@ -376,6 +443,31 @@ function extractInstallExecutable(sql) {
           continue;
         }
       }
+      const doSingle = /^do\b(?:\s+language\s+[a-z_0-9"']+)?\s*'/i.exec(rest);
+      if (doSingle) {
+        let j = i + doSingle[0].length;
+        let rawBody = '';
+        while (j < text.length) {
+          if (text[j] === "'") {
+            if (text[j + 1] === "'") {
+              rawBody += "'";
+              j += 2;
+              continue;
+            }
+            j += 1;
+            break;
+          }
+          rawBody += text[j++];
+        }
+        const cleaned = stripComments(rawBody);
+        const beforeLine = String(sql).slice(Math.max(0, i - 240), i);
+        const probeHeader =
+          /--[ \t]*@probe-for:[ \t]*([^\n]+)\n[ \t]*$/i.exec(beforeLine)?.[1]?.trim() ?? null;
+        doBlocks.push({ body: cleaned, probeFor: probeHeader });
+        out += ' DO ' + cleaned + ' ';
+        i = j;
+        continue;
+      }
     }
     // Non-DO dollar-quoted literal at top level (e.g. a string argument): blank it.
     if (text[i] === '$') {
@@ -423,6 +515,7 @@ export function migrationCostRisks(file, sql) {
   const reasons = [];
   const base = baseName(file);
   const grandfatheredProof = GRANDFATHERED_WALL_CLOCK_AND_VIEW_PROOFS.has(base);
+  const grandfatheredWatcherProbe = GRANDFATHERED_UNBOUNDED_WATCHER_PROBES.has(base);
 
   for (const hit of ledgerPrefixScans(stripComments(sql))) {
     reasons.push(
@@ -440,12 +533,22 @@ export function migrationCostRisks(file, sql) {
       );
     }
   }
+  const cataloguedOverBudget = new Set();
   for (const [fn, why] of overBudgetCalls(sql)) {
+    if (grandfatheredWatcherProbe && fn === 'public.fn_ca_free_buy_funding_watch') {
+      continue;
+    }
+    cataloguedOverBudget.add(fn);
     reasons.push(
       `${file}: calls ${fn}(...) at install time (a probe, a DO block or a top-level statement), and ${why} - ` +
         'at or past the ~12 s install budget, so the applier is killed by transaction/statement timeout. Prove the changed ' +
         'statement directly and name the function with -- @probe-exempt (scripts/ci/migration-function-probes.mjs).'
     );
+  }
+  if (!grandfatheredWatcherProbe) {
+    for (const hit of unboundedInstallTimeFunctionCalls(file, sql, cataloguedOverBudget)) {
+      reasons.push(`${file}: ${hit}`);
+    }
   }
   if (!grandfatheredProof) {
     for (const [rel, why] of overBudgetRelationReads(sql)) {
@@ -470,17 +573,38 @@ export function migrationCostRisks(file, sql) {
         'Prove equivalence read-only before merge, or use a point-key lookup.'
     );
   }
+  for (const [table, fn] of perRowInstallCalls(sql)) {
+    reasons.push(
+      `${file}: calls ${fn}(...) once per row of public.${table} at install time - ` +
+        'the table holds a million rows or more, and a LIMIT or EXISTS outside the filter does not stop the scan when no row matches ' +
+        '(2026-12-18, 20261218170931 refused twice with 57014 and held every later migration). ' +
+        'Pick a few rows first: FROM (SELECT x.id FROM ... LIMIT 20) t WHERE fn(t.id).'
+    );
+  }
+  if (!GRANDFATHERED_CLOCK_LIMITED_LOOPS.has(base)) {
+    for (const loop of clockLimitedInstallLoops(sql)) {
+      reasons.push(
+        `${file}: limits an install-time loop by the clock (${loop}) - the clock is read only between passes, ` +
+          'so one slow pass outlasts the statement timeout and the whole file is refused ' +
+          '(2026-12-24, 20261224043100, a 4.5 s limit that ran past 8 s and held every later migration). ' +
+          'Write the repair as one statement that finds its rows by key, and time that statement read-only on production before merge.'
+      );
+    }
+  }
   for (const problem of overBudgetStatementTimeouts(file, sql)) {
     reasons.push(`${file}: ${problem}`);
   }
   for (const hit of correlatedHotTableSubqueries(file, sql)) {
     reasons.push(`${file}: ${hit}`);
   }
+  for (const hit of operationalAlertTriggerDoubleIngest(file, sql)) {
+    reasons.push(`${file}: ${hit}`);
+  }
   return reasons;
 }
 
 /**
- * FUNCTIONS MEASURED AT OR OVER THE INSTALL BUDGET (2026-11-19, 2026-11-26).
+ * FUNCTIONS MEASURED AT OR OVER THE INSTALL BUDGET (2026-11-19, 2026-11-26, 2026-11-27).
  *
  * Calling any of these at install time (a probe, a DO block, or a top-level
  * statement) risks killing the ordinary 12 s install transaction on cold
@@ -501,12 +625,13 @@ export const OVER_BUDGET_FUNCTIONS = Object.freeze({
     'production measured 10.7 s old / 10.9 s new cold on 2026-11-26 (run 45903772035 killed by FATAL 25P04 at 12,156 ms; incident 37a45c05)',
   'public.fn_tournament_money_conservation':
     'production measured 8.3-24.9 s cold on 2026-11-26 (docs/changelog/2026-11-26-statement-timeouts-lane.md)',
-  'public.fn_bbj_reconcile':
-    'production measured ~18 s across chip_ledger legs for BBJ pools',
+  'public.fn_bbj_reconcile': 'production measured ~18 s across chip_ledger legs for BBJ pools',
   'public.fn_bbj_reconcile_all':
     'it calls public.fn_bbj_reconcile across all BBJ pools (~18 s+ on production)',
   'public.fn_bbj_promo_bank_check':
     'production measured 5.3-25 s across 6M+ bbj_contributions rows (20261022062934)',
+  'public.fn_ca_free_buy_funding_watch':
+    'production timed out at 9,952 ms (ERROR 57014) inside DO $probe$ on 2026-11-27 (run 46054847104, PR #12217); zero-arg 14-day multi-table cron watcher',
 });
 
 /**
@@ -525,6 +650,7 @@ export const OVER_BUDGET_RELATIONS = Object.freeze({
 const WIDE_SCAN_TABLES = Object.freeze([
   'rake_records',
   'bbj_contributions',
+  'hand_history',
   'hand_histories',
 ]);
 
@@ -577,6 +703,58 @@ export function overBudgetRelationReads(sql) {
 }
 
 /**
+ * [table, function] for each install-time query that filters a million-row
+ * table by calling a project function on its rows, with nothing else to bound
+ * them. Allowed: any comparison on one of the table's own columns (IS NULL, IS
+ * NOT NULL, <> and NOT LIKE do not count), live seats (left_at IS NULL is a small partial
+ * index), and a derived table that picks its rows first.
+ */
+export function perRowInstallCalls(sql) {
+  const found = [];
+  for (const statement of installExecutedText(sql).split(';')) {
+    const from = new RegExp(
+      `\\b(?:from|join)\\s+(?:only\\s+)?(?:public\\s*\\.\\s*)?(${PER_ROW_CALL_TABLES.join('|')})\\s+(?:as\\s+)?([a-z_]\\w*)\\b`,
+      'gi'
+    );
+    let m;
+    while ((m = from.exec(statement))) {
+      const [, table, alias] = m;
+      const rest = statement.slice(m.index);
+      if (/\bleft_at\s+is\s+null\b/i.test(rest)) continue;
+      const cmp = '\\s*(?:=|>|<(?!>)|~|\\b(?:in|like|between)\\b)';
+      const column = `\\b${alias}\\s*\\.\\s*\\w+`;
+      const cleaned = `(?:\\b(?:upper|lower|btrim|coalesce)\\s*\\(\\s*)+${column}(?:\\s*,\\s*'')?(?:\\s*\\))+`;
+      const bounded = new RegExp(`(?:${column}|${cleaned})${cmp}`, 'i');
+      if (bounded.test(rest)) continue;
+      const call = new RegExp(
+        `\\b(?:where|and|or|on)\\s+(?:not\\s+)?\\(*\\s*((?:public|smarter_private)\\s*\\.\\s*\\w+)\\s*\\(\\s*${alias}\\s*\\.`,
+        'i'
+      ).exec(rest);
+      if (call) found.push([table.toLowerCase(), call[1].replace(/\s+/g, '')]);
+    }
+  }
+  return found;
+}
+
+/** Each install-time loop whose only stop on a slow pass is a clock read between passes. */
+export function clockLimitedInstallLoops(sql) {
+  const text = installExecutedText(sql);
+  const found = [];
+  for (const re of [
+    /\bwhile\b[^;]*?\bloop\b/gi,
+    /\bexit\s+when\b[^;]*/gi,
+    /\bif\b[^;]*?\bthen\s+exit\b/gi,
+  ]) {
+    for (const [hit] of text.matchAll(re)) {
+      if (/\b(?:clock_timestamp|statement_timestamp|timeofday)\s*\(/i.test(hit)) {
+        found.push(hit.replace(/\s+/g, ' ').trim().slice(0, 90));
+      }
+    }
+  }
+  return found;
+}
+
+/**
  * Detect install-time wall-clock latency gates (`clock_timestamp()` /
  * `statement_timestamp()` elapsed duration feeding a `RAISE EXCEPTION` in the
  * same DO block). Returns short descriptions of each hit.
@@ -610,9 +788,7 @@ export function wallClockLatencyGates(sql) {
     )) {
       assignedVars.add(m[1].toLowerCase());
     }
-    for (const m of block.matchAll(
-      /\binto\s+(?:strict\s+)?([a-z_][a-z0-9_]*)\b/gi
-    )) {
+    for (const m of block.matchAll(/\binto\s+(?:strict\s+)?([a-z_][a-z0-9_]*)\b/gi)) {
       const before = block.slice(Math.max(0, block.lastIndexOf(';', m.index) + 1), m.index);
       if (elapsedExpr.test(before)) assignedVars.add(m[1].toLowerCase());
     }
@@ -723,9 +899,7 @@ export function overBudgetStatementTimeouts(file, sql) {
       const val = resolveVal(m[1]);
       checkValue(`'${val}'`, val);
     }
-    for (const m of stmt.matchAll(
-      /\bset_config\s*\(\s*(__STR_\d+__)\s*,\s*(__STR_\d+__)\s*,/gi
-    )) {
+    for (const m of stmt.matchAll(/\bset_config\s*\(\s*(__STR_\d+__)\s*,\s*(__STR_\d+__)\s*,/gi)) {
       if (resolveVal(m[1]).trim().toLowerCase() === 'statement_timeout') {
         const val = resolveVal(m[2]);
         checkValue(`'${val}'`, val);
@@ -826,7 +1000,10 @@ export function extractRoutineAndViewDefinitions(sql) {
         );
       if (view) {
         const end = skipToStatementEnd(text, i);
-        const body = text.slice(i + view[0].length, end).replace(/;\s*$/, '').trim();
+        const body = text
+          .slice(i + view[0].length, end)
+          .replace(/;\s*$/, '')
+          .trim();
         defs.push({ kind: 'view', name: view[1].replace(/"/g, ''), body });
         i = end;
         continue;
@@ -944,6 +1121,404 @@ export function correlatedHotTableSubqueries(file, sql) {
     }
   }
   return findings;
+}
+
+const WATCHER_SWEEP_NAME_RE =
+  /(?:^|_)(?:watch|watcher|scan|scanner|sweep|sweeper|prune|pruner|reconcile|reconciler|digest|backfill)(?:$|_)/i;
+
+const LIVE_CLOCK_EXPR_RE =
+  /\b(?:now|clock_timestamp|transaction_timestamp|statement_timestamp)\s*\(\s*\)|\b(?:current_timestamp|current_date|localtimestamp|localtime)\b/i;
+
+/** Read balanced `(...)` starting at `openIdx` (skipping single-quoted strings). */
+function readBalancedParens(text, openIdx) {
+  let depth = 0;
+  let i = openIdx;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'") {
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === "'") {
+          if (text[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return { inner: text.slice(openIdx + 1, i), after: i + 1 };
+    }
+    i += 1;
+  }
+  return null;
+}
+
+/** Split comma-separated SQL call arguments at parenthesis depth 0. */
+function splitTopLevelArgs(argStr) {
+  const parts = [];
+  let depth = 0;
+  let cur = '';
+  let i = 0;
+  while (i < argStr.length) {
+    const ch = argStr[i];
+    if (ch === "'") {
+      cur += ch;
+      i += 1;
+      while (i < argStr.length) {
+        cur += argStr[i];
+        if (argStr[i] === "'") {
+          if (argStr[i + 1] === "'") {
+            cur += argStr[i + 1];
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      parts.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+    i += 1;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+/**
+ * Strip the body literal of a CREATE FUNCTION/PROCEDURE statement so only DDL
+ * configuration clauses (`SET statement_timeout TO ...`) are inspected.
+ */
+function routineHeaderAndTrailer(stmt) {
+  const dollarAs = /\bas\s+(\$[A-Za-z_0-9]*\$)/i.exec(stmt);
+  if (dollarAs) {
+    const tag = dollarAs[1];
+    const bodyStart = dollarAs.index + dollarAs[0].length;
+    const bodyEnd = stmt.indexOf(tag, bodyStart);
+    if (bodyEnd >= 0) {
+      return `${stmt.slice(0, dollarAs.index)} ${stmt.slice(bodyEnd + tag.length)}`;
+    }
+  }
+  const singleAs = /\bas\s+'/i.exec(stmt);
+  if (singleAs) {
+    let j = singleAs.index + singleAs[0].length;
+    while (j < stmt.length) {
+      if (stmt[j] === "'") {
+        if (stmt[j + 1] === "'") {
+          j += 2;
+          continue;
+        }
+        return `${stmt.slice(0, singleAs.index)} ${stmt.slice(j + 1)}`;
+      }
+      j += 1;
+    }
+  }
+  const atomicAt = stmt.search(/\bbegin\s+atomic\b/i);
+  return atomicAt >= 0 ? stmt.slice(0, atomicAt) : stmt;
+}
+
+/**
+ * Collect functions/procedures defined or altered in `sql` whose own DDL
+ * configuration sets `statement_timeout` above `budgetMs` (or disables it with 0).
+ */
+function routineDeclaredTimeouts(sql, budgetMs) {
+  const text = stripComments(sql);
+  const found = new Map();
+  const record = (schema, name, attrs) => {
+    const re = /\bset\s+statement_timeout\s*(?:=|\bto\b)\s*('(?:[^']|'')*'|[^\s;]+)/gi;
+    let m;
+    while ((m = re.exec(attrs))) {
+      const raw = m[1].trim();
+      const unquoted = raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1) : raw;
+      if (/^default$/i.test(unquoted.trim())) continue;
+      const ms = parseDurationMs(unquoted);
+      if (Number.isFinite(ms) && (ms === 0 || ms > budgetMs)) {
+        const key = `${(schema || 'public').toLowerCase()}.${name.toLowerCase()}`;
+        const prev = found.get(key);
+        if (!prev || ms === 0 || (prev.ms !== 0 && ms > prev.ms)) {
+          found.set(key, { raw: `'${unquoted}'`, ms });
+        }
+      }
+    }
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "'") {
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === "'") {
+          if (text[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (text[i] === '$') {
+      const m = /^\$[A-Za-z_0-9]*\$/.exec(text.slice(i));
+      if (m) {
+        const close = text.indexOf(m[0], i + m[0].length);
+        if (close >= 0) {
+          i = close + m[0].length;
+          continue;
+        }
+      }
+    }
+    if (/[A-Za-z_]/.test(text[i]) && (i === 0 || !/[A-Za-z_0-9$."]/.test(text[i - 1]))) {
+      const rest = text.slice(i);
+      const createMatch =
+        /^create\s+(?:or\s+replace\s+)?(?:function|procedure)\s+(?:("?)([a-z_][a-z0-9_]*)\1\s*\.\s*)?("?)([a-z_][a-z0-9_]*)\3\s*\(/i.exec(
+          rest
+        );
+      if (createMatch) {
+        const end = skipRoutineDefinition(text, i);
+        record(createMatch[2], createMatch[4], routineHeaderAndTrailer(text.slice(i, end)));
+        i = end;
+        continue;
+      }
+      const alterMatch =
+        /^alter\s+(?:function|procedure|routine)\s+(?:("?)([a-z_][a-z0-9_]*)\1\s*\.\s*)?("?)([a-z_][a-z0-9_]*)\3\b/i.exec(
+          rest
+        );
+      if (alterMatch) {
+        const end = skipToStatementEnd(text, i);
+        record(alterMatch[2], alterMatch[4], text.slice(i, end));
+        i = end;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return found;
+}
+
+/** True when `matchIndex` sits inside a DDL signature (GRANT/REVOKE/ALTER/DROP/COMMENT/TRIGGER). */
+function isDdlSignatureContext(text, matchIndex) {
+  const stmtStart = text.lastIndexOf(';', matchIndex) + 1;
+  const stmtBefore = text.slice(stmtStart, matchIndex);
+  if (
+    /^\s*(?:grant|revoke|alter|drop|comment\s+on|create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger)\b/i.test(
+      stmtBefore
+    )
+  ) {
+    return true;
+  }
+  if (/\b(?:function|procedure|routine)\s+(?:if\s+exists\s+)?$/i.test(stmtBefore)) return true;
+  return false;
+}
+
+/**
+ * True only when a live clock expression is shifted strictly into the future
+ * (e.g. `clock_timestamp() + interval '1 day'`, `current_date + 7`), never a
+ * negative lookback (`+ interval '-14 days'`, `+ (-1)`) or zero shift
+ * (`+ interval '0 seconds'`, `+ 0`).
+ */
+function isPositiveFutureClockShift(arg, strings) {
+  const m =
+    /\b(?:(?:now|clock_timestamp|transaction_timestamp|statement_timestamp)\s*\(\s*\)|current_timestamp|current_date|localtimestamp|localtime)\s*\+\s*([\s\S]+)/i.exec(
+      arg
+    );
+  if (!m) return false;
+  const rhs = m[1].trim();
+  // Reject any trailing subtraction or negative factor (e.g. `+ interval '1 day' * -14` or `- interval '30 days'`).
+  if (/(?:^|[\s(*])-\s*(?:\d|\(|interval\b|make_interval\b)/i.test(rhs)) return false;
+  const intervalTok =
+    /^(?:interval\s+)?__STR_(\d+)__(?:\s*::\s*[a-z0-9_.\s"]+)*(?:\s*\*\s*\(?\s*([+]?\d+(?:\.\d+)?)\s*\)?)?(?:\s*::\s*[a-z0-9_.\s"]+)*\s*$/i.exec(
+      rhs
+    );
+  if (intervalTok) {
+    if (intervalTok[2] !== undefined && Number(intervalTok[2]) <= 0) return false;
+    const val = (strings[Number(intervalTok[1])] ?? '').trim();
+    if (!val || /(?:^|[\s,])-\s*\d|\bago\b/i.test(val)) return false;
+    const nums = [...val.matchAll(/\d+(?:\.\d+)?/g)].map((n) => Number(n[0]));
+    return nums.length > 0 && nums.some((n) => n > 0);
+  }
+  const numMatch = /^\(?\s*([+-]?\d+(?:\.\d+)?)\s*\)?(?:\s*::\s*[a-z0-9_.\s"]+)*\s*$/i.exec(rhs);
+  if (numMatch) {
+    return Number(numMatch[1]) > 0;
+  }
+  const numInterval =
+    /^\(?\s*([+-]?\d+(?:\.\d+)?)\s*\)?\s*\*\s*(?:interval\s+)?__STR_(\d+)__(?:\s*::\s*[a-z0-9_.\s"]+)*\s*$/i.exec(
+      rhs
+    );
+  if (numInterval) {
+    if (Number(numInterval[1]) <= 0) return false;
+    const val = (strings[Number(numInterval[2])] ?? '').trim();
+    if (!val || /(?:^|[\s,])-\s*\d|\bago\b/i.test(val)) return false;
+    const nums = [...val.matchAll(/\d+(?:\.\d+)?/g)].map((n) => Number(n[0]));
+    return nums.length > 0 && nums.some((n) => n > 0);
+  }
+  const makeInterval = /^make_interval\s*\(([^)]+)\)(?:\s*::\s*[a-z0-9_.\s"]+)*\s*$/i.exec(rhs);
+  if (makeInterval) {
+    const body = makeInterval[1];
+    if (/-\s*\d/.test(body)) return false;
+    const nums = [...body.matchAll(/\d+(?:\.\d+)?/g)].map((n) => Number(n[0]));
+    return nums.length > 0 && nums.some((n) => n > 0);
+  }
+  return false;
+}
+
+const NULL_OR_DEFAULT_ARG_RE =
+  /^(?:[a-z_][a-z0-9_]*\s*(?:=>|:=)\s*)?(?:null|default)(?:\s*::\s*[a-z0-9_.\s[\]"]+)*$/i;
+
+/**
+ * Describe why an install-time call's arguments are unbounded against live
+ * production data, or return null when the call passes a bounded/empty fixture.
+ */
+function unboundedCallReason(rawArgs, strings = []) {
+  const trimmed = rawArgs.trim();
+  if (trimmed === '') return 'zero arguments () (runs full live default scope)';
+  const args = splitTopLevelArgs(trimmed);
+  if (args.length > 0 && args.every((a) => NULL_OR_DEFAULT_ARG_RE.test(a))) {
+    return 'NULL/DEFAULT-only arguments (falls back to full live default scope)';
+  }
+  for (const arg of args) {
+    if (LIVE_CLOCK_EXPR_RE.test(arg) && !isPositiveFutureClockShift(arg, strings)) {
+      return 'a live current/lookback clock argument (reads live production window)';
+    }
+  }
+  return null;
+}
+
+/**
+ * Refuse install-time calls (in DO $probe$, DO blocks, or top-level SQL) that
+ * execute an unbounded live pass of either:
+ *   1. any function/procedure whose own CREATE/ALTER in this file declares
+ *      `SET statement_timeout` above the migration's install budget (12 s
+ *      ordinary, or declared offline budget; '0' counts as over-budget), or
+ *   2. any background watcher/scan/sweep/prune/reconcile/digest/backfill
+ *      routine in `public` or `smarter_private` (even when defined in an
+ *      earlier migration or rewritten via anchored edit).
+ *
+ * Bounded empty-window probes (e.g. `clock_timestamp() + interval '1 day'`,
+ * `'1970-01-01'::timestamptz`, `0`, `36500`, `LIMIT 1`, or synthetic UUIDs)
+ * remain allowed. Unboundable zero-arg cron watchers should instead use
+ * `-- @probe-exempt: schema.fn <reason>` (scripts/ci/migration-function-probes.mjs).
+ */
+export function unboundedInstallTimeFunctionCalls(file, sql, alreadyReported = new Set()) {
+  let budgetMs = DEFAULT_INSTALL_BUDGET_MS;
+  try {
+    const declared = declaredInstallBudgetSeconds(sql);
+    if (declared !== null) budgetMs = declared * 1000;
+  } catch {
+    return [];
+  }
+
+  const highTimeouts = routineDeclaredTimeouts(sql, budgetMs);
+  const { withStrings } = extractInstallExecutable(sql);
+  // Preserve single-quoted literal values in placeholders so negative/zero
+  // interval shifts (`now() + interval '-14 days'`) are caught without
+  // matching SQL inside string literals like `cron.schedule('...', '...')`.
+  const strings = [];
+  const exec = withStrings.replace(/'((?:[^']|'')*)'/g, (_m, inner) => {
+    const idx = strings.length;
+    strings.push(inner.replace(/''/g, "'"));
+    return `__STR_${idx}__`;
+  });
+  const callRe = /(?:(?:"?([a-z_][a-z0-9_]*)"?\s*\.\s*)|(?<![.\w"]))"?([a-z_][a-z0-9_]*)"?\s*\(/gi;
+  const findings = [];
+  const seen = new Set(alreadyReported);
+  let m;
+  while ((m = callRe.exec(exec))) {
+    if (isDdlSignatureContext(exec, m.index)) continue;
+    const parenIdx = m.index + m[0].length - 1;
+    const balanced = readBalancedParens(exec, parenIdx);
+    if (!balanced) continue;
+
+    const explicitSchema = m[1] ? m[1].toLowerCase() : null;
+    const schema = explicitSchema || 'public';
+    const name = m[2].toLowerCase();
+    const qn = `${schema}.${name}`;
+
+    const timeoutSpec = highTimeouts.get(qn) ?? null;
+    const isWatcherSchema =
+      explicitSchema === 'public' ||
+      explicitSchema === 'smarter_private' ||
+      (explicitSchema === null && (name.startsWith('fn_') || name.startsWith('ca_')));
+    const isWatcherName = WATCHER_SWEEP_NAME_RE.test(name) && isWatcherSchema;
+    if (!timeoutSpec && !isWatcherName) continue;
+
+    const whyUnbounded = unboundedCallReason(balanced.inner, strings);
+    if (!whyUnbounded) continue;
+    if (seen.has(qn)) continue;
+    seen.add(qn);
+
+    if (timeoutSpec) {
+      const desc = timeoutSpec.ms === 0 ? 'disabled' : `${timeoutSpec.ms / 1000} s`;
+      findings.push(
+        `calls ${qn}(...) at install time with ${whyUnbounded}, while its own definition declares SET statement_timeout = ${timeoutSpec.raw} (${desc} > ${budgetMs / 1000} s install budget) - ` +
+          'executing an over-budget routine without an empty/bounded fixture risks killing the install transaction on production (PR #12217 / run 46054847104). ' +
+          `Pass a provably empty fixture argument (e.g. clock_timestamp() + interval '1 day', '1970-01-01'::timestamptz, 0, or LIMIT 1) or exempt it with -- @probe-exempt: ${qn} <reason >= 20 chars> (scripts/ci/migration-function-probes.mjs).`
+      );
+    } else {
+      findings.push(
+        `calls background watcher/sweep routine ${qn}(...) at install time with ${whyUnbounded} - ` +
+          `running a live multi-table cron watcher/sweep inside a ${budgetMs / 1000} s migration transaction risks timing out cold on production (PR #12217 / run 46054847104). ` +
+          `Pass a provably empty fixture argument or exempt it with -- @probe-exempt: ${qn} <reason >= 20 chars> (scripts/ci/migration-function-probes.mjs).`
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * Migrations at or after this version (and synthetic non-dated test files)
+ * must not insert into `public.operational_alert_events` AND directly call
+ * `reliability_ingest_alert(...)` in the same install-time block (PR #12325 /
+ * run 46134399527 / incident 37a45c05 alert 450013).
+ */
+export const ALERT_TRIGGER_DOUBLE_INGEST_CHECKED_FROM = '20261128170000';
+
+/**
+ * Refuse install-time SQL (DO $probe$ or top-level statements) that BOTH
+ * inserts into `public.operational_alert_events` AND directly invokes
+ * `reliability_ingest_alert(...)`. Production's AFTER INSERT trigger on
+ * `operational_alert_events` already ingests `(id, delivery_count, status)`
+ * into `smarter_private.reliability_observations`, so the subsequent direct
+ * `reliability_ingest_alert(...)` call hits `ON CONFLICT DO NOTHING` and
+ * returns NULL (PR #12325 / run 46134399527 / incident 37a45c05).
+ */
+export function operationalAlertTriggerDoubleIngest(file, sql) {
+  const version = versionOf(file);
+  if (version !== null && version < ALERT_TRIGGER_DOUBLE_INGEST_CHECKED_FROM) return [];
+  const text = installExecutedText(sql);
+  const insertsAlertEvent =
+    /\binsert\s+into\s+(?:(?:"?public"?\s*\.\s*)?"?operational_alert_events"?)\b/i.test(text);
+  if (!insertsAlertEvent) return [];
+
+  const ingestRe =
+    /(?:(?:"?smarter_private"?\s*\.\s*)|(?<![.\w"]))"?reliability_ingest_alert"?\s*\(/gi;
+  let m;
+  while ((m = ingestRe.exec(text))) {
+    if (isDdlSignatureContext(text, m.index)) continue;
+    return [
+      'install-time SQL both inserts into public.operational_alert_events and calls smarter_private.reliability_ingest_alert(...) - ' +
+        "production's AFTER INSERT trigger on operational_alert_events already ingests (id, delivery_count, status) into reliability_observations, " +
+        'causing the direct reliability_ingest_alert(...) call to hit ON CONFLICT DO NOTHING and return NULL (PR #12325 / run 46134399527 / incident 37a45c05). ' +
+        'Call smarter_private.reliability_ingest_alert(...) directly with a synthetic negative id and isolated context.scope_id instead.',
+    ];
+  }
+  return [];
 }
 
 /** True when this file is judged by migrationCostRisks. */

@@ -9,14 +9,17 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { lazy } from 'react';
+import { useState, type ReactNode } from 'react';
+import StatsLock from './StatsLock';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats, HandEvidenceFilter } from './types';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const PositionWinRates = lazy(() => import('../../components/stats/PositionWinRates'));
-const PositionalRadar = lazy(() => import('../../components/stats/PositionalRadar'));
+const PositionWinRates = lazyWithRetry(() => import('../../components/stats/PositionWinRates'));
+const PositionalRadar = lazyWithRetry(() => import('../../components/stats/PositionalRadar'));
 
 export interface PositionsTabProps {
+  moreStats?: ReactNode;
   full: FullStats | null;
   panelResetKey: string;
   targetUserId: string | undefined;
@@ -24,16 +27,80 @@ export interface PositionsTabProps {
   openHandEvidence: (filter?: HandEvidenceFilter) => void;
 }
 
+const seats: Record<string, string> = {
+  BTN: 'Button',
+  CO: 'Cutoff',
+  SB: 'Small Blind',
+  BB: 'Big Blind',
+  UTG: 'Under The Gun',
+  MP: 'Middle Position',
+  LJ: 'Lojack',
+  HJ: 'Hijack',
+  UNK: 'Unknown Seat',
+};
 export default function PositionsTab({
   full,
+  moreStats,
   panelResetKey,
   targetUserId,
   windowDays,
   openHandEvidence,
 }: PositionsTabProps) {
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const maxRate = (full?.positions ?? []).reduce(
+    (max, p) => Math.max(max, Math.abs(p.bb100 ?? 0)),
+    0
+  );
   return (
     <div className="stats-workbench stats-readouts">
-      {(full?.positions?.length ?? 0) > 0 && (
+      {full && full.positions.length > 0 && (
+        <>
+          <section className="arena-case stats-seat-review">
+            <h2>
+              Win Rate By Position<small>BB/100</small>
+            </h2>
+            {full.positions.map((p, index) => {
+              const measured = p.bb100 !== null && p.hands_played > 0;
+              const value = p.bb100 ?? 0;
+              return (
+                <button
+                  type="button"
+                  key={p.position}
+                  data-scene={['strip', 'lounge', 'fountains', 'suite'][index % 4]}
+                  onClick={() => openHandEvidence({ position: p.position })}
+                >
+                  <strong>
+                    <span className="stats-seat-name">{seats[p.position] ?? p.position}</span>
+                    <small>{p.hands_played.toLocaleString()} Hands</small>
+                  </strong>
+                  <span aria-hidden="true">
+                    <i
+                      data-loss={value < 0}
+                      style={{
+                        width: measured && maxRate ? (50 * Math.abs(value)) / maxRate + '%' : '0%',
+                      }}
+                    />
+                  </span>
+                  <b data-loss={value < 0}>
+                    {measured ? (value > 0 ? '+' : '') + value.toFixed(1) : 'Not Yet Measured'}
+                  </b>
+                </button>
+              );
+            })}
+          </section>
+          <div className="arena-switch stats-quick">
+            <button
+              type="button"
+              className="stats-seat-key"
+              aria-expanded={reviewOpen}
+              onClick={() => setReviewOpen((v) => !v)}
+            >
+              Review Hands By Position
+            </button>
+          </div>
+        </>
+      )}
+      {reviewOpen && (full?.positions?.length ?? 0) > 0 && (
         <section
           className="stats-workbench-surface stats-position-records"
           aria-label="Review Hands By Position"
@@ -53,20 +120,32 @@ export default function PositionsTab({
           </div>
         </section>
       )}
+      {moreStats && (
+        <section className="arena-case stats-seat-nav">
+          <h2>More Stats</h2>
+          <div className="arena-switch">{moreStats}</div>
+        </section>
+      )}
       {/* Positional shape first: a player reads the SHAPE of their game
           before they read any individual number, and a web that pinches
           at the button is a leak no table of rates makes obvious. Pure
           presentation over full.positions, which is already loaded. */}
-      <PanelBoundary name="Positional Shape" resetKey={panelResetKey}>
-        <PositionalRadar positions={full?.positions} />
-      </PanelBoundary>
-      <PanelBoundary name="Position Win Rates" resetKey={panelResetKey}>
-        <PositionWinRates
-          userId={targetUserId}
-          initialPositions={full?.positions}
-          days={windowDays}
-        />
-      </PanelBoundary>
+      {full?.overall.locked ? (
+        <StatsLock tab="positions" />
+      ) : (
+        <>
+          <PanelBoundary name="Positional Shape" resetKey={panelResetKey}>
+            <PositionalRadar positions={full?.positions} />
+          </PanelBoundary>
+          <PanelBoundary name="Position Win Rates" resetKey={panelResetKey}>
+            <PositionWinRates
+              userId={targetUserId}
+              initialPositions={full?.positions}
+              days={windowDays}
+            />
+          </PanelBoundary>
+        </>
+      )}
     </div>
   );
 }

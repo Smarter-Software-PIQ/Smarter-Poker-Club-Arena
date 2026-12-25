@@ -44,7 +44,10 @@
  * switch-off (fn_nit_sitting_since), so pool hands are judged by nothing.
  * When a pool judge is built, this file is replaced by a read of that judge,
  * as at a table, and the line must then follow the judge's mode (rolling or whole
- * sitting, fn_nit_policy.rolling).
+ * sitting, fn_nit_policy.rolling). The judge was built (LightningPoolVpipJudge,
+ * #11766, 2026-11-22: rolling 30 eligible hands); since 2026-12-18 the line
+ * follows its floor and window (lightningHorseVpipFloorInput `judged`,
+ * aLightningHorseIsSteeredByThePoolJudgesWindow.law.test.ts).
  *
  * RESTART AND NEW SITTINGS (review F3). A restart of the process empties the
  * count. A sitting this process saw from its first hand has its whole history
@@ -124,24 +127,25 @@ interface Sitting {
 
 export class LightningHorseVpipLedger {
   private readonly sittings = new Map<string, Sitting>();
-  private firstActivityAt: number | null = null;
+  private readonly startedAt: number;
 
   constructor(
     private readonly maxSittings = LIGHTNING_HORSE_VPIP_LEDGER_MAX_SITTINGS,
     private readonly now: () => number = Date.now,
     private readonly carryoverMs = LIGHTNING_HORSE_VPIP_CARRYOVER_MS
-  ) {}
+  ) {
+    this.startedAt = this.now();
+  }
 
   private touch(poolSessionId: string): Sitting {
     const at = this.now();
-    if (this.firstActivityAt === null) this.firstActivityAt = at;
     let row = this.sittings.get(poolSessionId);
     if (!row) {
       row = {
         hands: 0,
         vpipHands: 0,
         recent: [],
-        fromFirstHand: at - this.firstActivityAt > this.carryoverMs,
+        fromFirstHand: at - this.startedAt > this.carryoverMs,
       };
     }
     // Re-insert so the Map's order is least recently used first.
@@ -237,15 +241,30 @@ export const lightningHorseVpipLedger = new LightningHorseVpipLedger();
 export function lightningHorseVpipFloorInput(
   rules: Record<string, unknown> | null | undefined,
   /** The player's last `hands` hands this sitting (LightningHorseVpipLedger.readWindow). */
-  ownFor: (hands: number) => LightningHorseVpipWindow
+  ownFor: (hands: number) => LightningHorseVpipWindow,
+  /**
+   * THE POOL JUDGE'S OWN CONTRACT, when it judges this pool
+   * (LightningPoolVpipJudge, resolveLightningPoolVpipPolicy). 2026-12-18: this
+   * file said "when a pool judge is built, ... the line must then follow the
+   * judge's mode"; the judge (#11766, 2026-11-22: 25% over a rolling 30
+   * eligible hands) was built and this input kept the table's ten-hand window,
+   * so a Horse steered by ten hands was evicted by thirty. Given, its floor and
+   * window are the ones the Horse is held to; absent (judge switched off), the
+   * table's own figures as before.
+   */
+  judged?: { floorPct: number; windowHands: number } | null
 ): LightningHorseVpipFloorInput | null {
   if (!rules || rules.nit_game !== true) return null;
-  const floor = Number(rules.maintain_percent_min ?? 0);
+  const floor = Number(judged?.floorPct ?? rules.maintain_percent_min ?? 0);
   if (!Number.isFinite(floor) || !(floor > 0)) return null;
   const snapshot = rules.ruleset_snapshot as Record<string, unknown> | null | undefined;
   const fromGame = Number(rules.vpip_window ?? snapshot?.vpip_window);
   const fromTable = Number(rules.maintain_hands ?? 10);
-  const raw = Number.isInteger(fromGame) && fromGame > 0 ? fromGame : fromTable;
+  const raw = Number.isInteger(judged?.windowHands)
+    ? Number(judged?.windowHands)
+    : Number.isInteger(fromGame) && fromGame > 0
+      ? fromGame
+      : fromTable;
   const windowHands = Number.isInteger(raw) && raw > 0 ? raw : 10;
   const own = ownFor(windowHands - 1);
   return {

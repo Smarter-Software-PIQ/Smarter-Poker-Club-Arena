@@ -45,6 +45,34 @@
  *    each; scripts/hvh48-audit-nodes.py writes them for the six HVH48 sets).
  *    Scored verdict-only, and where the audit names the better action a change
  *    counts as fixed only when it is a change to that action.
+ *  - SIZE-AWARE placed nodes (2026-11-27): a placed line may carry sizeBand {min, max}, the amounts of the recorded
+ *    bet or raise the audit judges CORRECT (in the replay rows' amount unit). A resize (same kind, another amount) is
+ *    then judged in or out of the band and counted as a change (fixed, newly wrong, still wrong, ok to ok; also
+ *    resizeJudged). Without a band a resize stays unchanged, exactly as before. The band is the audit's model: the PLO
+ *    hand audit prices a postflop raise with one size-independent fold rate, so read it with that limit. A placed line
+ *    may also carry equivalent [kinds]: kinds the audit prices as the recorded action (a raise over an opponent who is
+ *    already all in is a call); a change to one keeps the recorded verdict (ok to ok or still wrong).
+ *  - PRICED placed nodes (2026-12-01): a placed line may carry prices {tol, oneStreet, twoStreet, bet, raise}, the
+ *    PLO hand audit's own EVs at the node (one-street and two-street; scripts/ops/horse-hand-audit-omaha-place-nodes.mjs
+ *    writes them). The verdict-only count is unchanged and stays the repo law's reading; beside it every arm gets a
+ *    priced judgement per model (PricedCounts): FIX when the audit prices the new action above the old one by more than
+ *    the node's tolerance, NEWLY WRONG when below by more than it, neutral otherwise. Why: the verdict-only rule counted a
+ *    change away from a check the audit judged CORRECT only by its tolerance as newly wrong even where the audit's own
+ *    price preferred the bet (26 of 29 LINE2 L2F newly-wrong nodes, Dec 1).
+ *  - EQUAL CLASS, OPT-IN (2026-12-11, proposal; docs/audits/2026-12-11-equal-class-proposal.md): with
+ *    ScoreOptions.equalWithinTol (CLI --equal-within-tol) a verdict-only change away from an action the audit marks
+ *    CORRECT, at a placed node that carries the audit's prices, whose NEW action the same prices put within the node's
+ *    own tolerance of the best action the node prices (under every price model the node carries) is counted "equal",
+ *    not newly wrong: by the audit's own verdict rule (CORRECT iff EV >= EV(best) - tol) the new action is itself
+ *    CORRECT. Nothing else moves: fixed, still wrong, resizes, audit2, unpriced nodes and packs without prices score
+ *    exactly as without the option, and with the option off (the default) every count, row and report is unchanged.
+ *    A report scored with it carries equalClass and refuses to print an authority Replay row (the switch-on law and
+ *    its DB rule are not amended by this code).
+ *  - HARNESS REFUSALS (2026-12-10): a replay line may carry the node and `refused: <reason>` and no arms (the
+ *    harness writes 'bounty_figures_missing' for a bounty-event node it cannot replay with the event's bounty
+ *    figures, #13069). parseReplayFile keeps it apart (ReplayFile.refused): it is not replayed, never scored, and
+ *    counted per reason (harnessRefusals). Before, any such line stopped the scorer ("needs ... arms"), so no
+ *    Hold'em tournament replay that touched a bounty event could be scored at all.
  *  - Every count is also split per rule receipt the replayed arm carried
  *    (the per-decision rule receipts of BrainTelemetry.noteDecisionRuleReceipt
  *    or the decision's fired receipt keys), so a reviewer sees which rule made
@@ -77,6 +105,7 @@ import {
   optionSwitchUnknownNames,
   optionSwitchStatesOf,
 } from '../engine/HorseOptionSwitch.js';
+import { REPLAY_MEMORY_ARMS, type ReplayMemoryArm } from './ReplayMemoryArm.js';
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export const STREETS: readonly Street[] = ['preflop', 'flop', 'turn', 'river'];
@@ -128,6 +157,131 @@ export interface AuditedDecision {
    * judged-bad action is fixed only when it is a change to one of these; any other change is still wrong.
    */
   better?: readonly string[];
+  /**
+   * placed only (2026-11-27): the amounts of the recorded action kind the audit judges CORRECT, in the replay rows'
+   * amount unit (the harness's: big blinds, the street total a raise goes to). With it a RESIZE (same kind, another
+   * amount) is judged: in the band ok, outside bad, so a resized raise can be fixed or newly wrong. Without it a resize
+   * is unchanged, as before (verdict-only reads action kinds only).
+   */
+  sizeBand?: { min: number; max: number };
+  /**
+   * placed only (2026-11-27): action kinds the audit prices as the SAME action as the recorded one, e.g. a raise over
+   * an opponent who is already all in, which the audit prices as a call (nobody can put another chip in). A change to
+   * one of them keeps the recorded action's verdict (ok to ok, or still wrong), never fixed or newly wrong.
+   */
+  equivalent?: readonly string[];
+  /**
+   * placed only (2026-12-01): the hand audit's own option prices at this node in bb, one-street and two-street
+   * (scripts/ops/horse-hand-audit-omaha-place-nodes.mjs carries them from the audit's gradeDecision). With them the
+   * scorer adds a PRICED judgement of every change BESIDE the verdict-only one (ArmReport.priced): the verdict-only rule
+   * counts any change away from an audited-correct action as newly wrong even where the audit prices the new action
+   * higher (the placer used to drop the prices). The verdict-only counts, the repo law and the bar rows are unchanged.
+   */
+  prices?: PlacedPrices;
+}
+
+/** The two prices a placed node may carry: the audit's one-street price and its two-street price (grade.mjs `two`). */
+export type PriceModel = 'oneStreet' | 'twoStreet';
+export const PRICE_MODELS: readonly PriceModel[] = ['oneStreet', 'twoStreet'];
+/** A grid point: [amount in the replay unit (bb; chips added for a bet, the street total for a raise), one-street EV, two-street EV]. */
+export type PriceGridPoint = readonly [number, number, number];
+export interface PlacedPrices {
+  /** The audit's tolerance at this node (bb): max(1 bb, 5% of the pot after a call). */
+  tol: number;
+  oneStreet: Readonly<Partial<Record<'fold' | 'check' | 'call', number>>>;
+  twoStreet: Readonly<Partial<Record<'fold' | 'check' | 'call', number>>>;
+  bet?: readonly PriceGridPoint[];
+  raise?: readonly PriceGridPoint[];
+}
+
+/**
+ * The audit's price (bb) of an action at a placed node under one model, or null when the node's prices do not cover
+ * it (no grid for that kind, or an amount outside the grid). Bets and raises are read on the audit's own EV grid by
+ * linear interpolation between neighbouring amounts; an all-in is the grid's last point (the stack), or the call when
+ * the call is all-in (no raise is legal then).
+ */
+export function placedPriceOf(
+  p: PlacedPrices,
+  model: PriceModel,
+  action: string,
+  amount: number | null | undefined
+): number | null {
+  const col = model === 'oneStreet' ? 1 : 2;
+  if (action === 'fold' || action === 'check' || action === 'call') {
+    const v = p[model][action];
+    return typeof v === 'number' ? v : null;
+  }
+  const read = (g: readonly PriceGridPoint[] | undefined): number | null => {
+    if (!g?.length || typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+    if (amount < g[0][0] - 1e-6 || amount > g[g.length - 1][0] + 1e-6) return null;
+    for (let i = 0; i < g.length; i++) {
+      if (amount <= g[i][0] + 1e-9) {
+        if (i === 0 || g[i][0] - g[i - 1][0] < 1e-12) return g[i][col];
+        const t = (amount - g[i - 1][0]) / (g[i][0] - g[i - 1][0]);
+        return g[i - 1][col] + t * (g[i][col] - g[i - 1][col]);
+      }
+    }
+    return g[g.length - 1][col];
+  };
+  if (action === 'bet') return read(p.bet);
+  if (action === 'raise') return read(p.raise);
+  if (action === 'all_in') {
+    const g = p.raise?.length ? p.raise : p.bet;
+    if (g?.length) return g[g.length - 1][col];
+    const v = p[model].call;
+    return typeof v === 'number' ? v : null;
+  }
+  return null;
+}
+
+/** A placed line's prices, or the reason they are refused. */
+export function parsePlacedPrices(x: unknown): PlacedPrices | string {
+  const o = x as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return 'prices must be an object';
+  if (typeof o.tol !== 'number' || !Number.isFinite(o.tol) || o.tol <= 0)
+    return 'prices.tol must be a positive number';
+  const flat = (v: unknown, name: string): Record<string, number> | string => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return `prices.${name} must be an object`;
+    const out: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+      if (k !== 'fold' && k !== 'check' && k !== 'call') return `prices.${name} names ${k}`;
+      if (typeof n !== 'number' || !Number.isFinite(n))
+        return `prices.${name}.${k} is not a number`;
+      out[k] = n;
+    }
+    return out;
+  };
+  const grid = (v: unknown, name: string): PriceGridPoint[] | string | undefined => {
+    if (v === undefined || v === null) return undefined;
+    if (!Array.isArray(v)) return `prices.${name} must be an array`;
+    const out: PriceGridPoint[] = [];
+    for (const pt of v) {
+      if (
+        !Array.isArray(pt) ||
+        pt.length !== 3 ||
+        !pt.every((n) => typeof n === 'number' && Number.isFinite(n))
+      )
+        return `prices.${name} points must be [amount, one-street EV, two-street EV]`;
+      if (out.length && pt[0] < out[out.length - 1][0]) return `prices.${name} amounts must ascend`;
+      out.push([pt[0], pt[1], pt[2]]);
+    }
+    return out;
+  };
+  const one = flat(o.oneStreet, 'oneStreet');
+  if (typeof one === 'string') return one;
+  const two = flat(o.twoStreet, 'twoStreet');
+  if (typeof two === 'string') return two;
+  const bet = grid(o.bet, 'bet');
+  if (typeof bet === 'string') return bet;
+  const raise = grid(o.raise, 'raise');
+  if (typeof raise === 'string') return raise;
+  return {
+    tol: o.tol,
+    oneStreet: one,
+    twoStreet: two,
+    ...(bet ? { bet } : {}),
+    ...(raise ? { raise } : {}),
+  };
 }
 
 export interface ReplayArm {
@@ -718,6 +872,30 @@ export function placedDecisions(nodesJsonl: string): AdapterResult {
     if (seen.has(nodeKey(node))) return refuse('the node is given twice');
     seen.add(nodeKey(node));
     const better = Array.isArray(o.better) ? o.better.map(String) : [];
+    let sizeBand: { min: number; max: number } | undefined;
+    if (o.sizeBand !== undefined && o.sizeBand !== null) {
+      const sb = o.sizeBand as { min?: unknown; max?: unknown };
+      if (
+        typeof sb.min !== 'number' ||
+        typeof sb.max !== 'number' ||
+        !Number.isFinite(sb.min) ||
+        !Number.isFinite(sb.max) ||
+        sb.min > sb.max
+      )
+        return refuse('sizeBand needs finite min <= max');
+      if (rec.action !== 'bet' && rec.action !== 'raise')
+        return refuse('sizeBand is for a recorded bet or raise only');
+      sizeBand = { min: sb.min, max: sb.max };
+    }
+    const equivalent = Array.isArray(o.equivalent) ? o.equivalent.map(String) : [];
+    if (equivalent.some((x) => !VOLUNTARY_ACTIONS.has(x)))
+      return refuse('equivalent names an action kind that is not a voluntary decision');
+    let prices: PlacedPrices | undefined;
+    if (o.prices !== undefined && o.prices !== null) {
+      const pr = parsePlacedPrices(o.prices);
+      if (typeof pr === 'string') return refuse(pr);
+      prices = pr;
+    }
     decisions.push({
       node,
       source: 'placed',
@@ -726,6 +904,9 @@ export function placedDecisions(nodesJsonl: string): AdapterResult {
       cls: o.cls,
       ...(typeof o.finding === 'string' ? { finding: o.finding } : {}),
       ...(better.length ? { better } : {}),
+      ...(sizeBand ? { sizeBand } : {}),
+      ...(equivalent.length ? { equivalent } : {}),
+      ...(prices ? { prices } : {}),
     });
   });
   return { decisions, unplaced };
@@ -741,23 +922,70 @@ export interface ReplayArmMeta {
 }
 export interface ReplayMeta {
   arms: Record<string, ReplayArmMeta>;
+  /** Which opponent memory every arm decided from, as the harness's own header states it (ReplayMemoryArm.ts, 2026-12-21);
+   *  'unrecorded' when it does not. Copied into the Replay row: a verdict says what it rests on. */
+  memoryArm: ReplayMemoryArm | 'unrecorded';
+}
+/**
+ * A node the harness REFUSED to replay, with its reason (2026-12-10): the line carries the node and `refused` and no
+ * arms. scripts/audited-node-option-replay.ts writes one for a node recorded in a PKO, bounty or mystery event whose
+ * bounty figures were neither recorded nor rebuilt as of the decision ('bounty_figures_missing'): replayed without
+ * them it would run as a regular event. Such a node is not replayed: it is counted (per reason) and never scored.
+ */
+export interface ReplayRefusedNode extends DecisionNode {
+  reason: string;
 }
 export interface ReplayFile {
   rows: ReplayRow[];
   meta: ReplayMeta;
+  /** Nodes the harness refused to replay (never scored; counted per reason). */
+  refused: ReplayRefusedNode[];
 }
 
 export function parseReplayFile(text: string): ReplayFile {
   const rows: ReplayRow[] = [];
-  const meta: ReplayMeta = { arms: {} };
+  const refused: ReplayRefusedNode[] = [];
+  const meta: ReplayMeta = { arms: {}, memoryArm: 'unrecorded' };
   text.split('\n').forEach((line, i) => {
     if (!line.trim()) return;
-    const o = JSON.parse(line) as Partial<ReplayRow> & { meta?: Partial<ReplayMeta> | null };
+    const o = JSON.parse(line) as Partial<ReplayRow> & {
+      meta?: Partial<ReplayMeta> | null;
+      refused?: unknown;
+    };
     if (o.meta !== undefined) {
       const arms = o.meta?.arms;
       if (!arms || typeof arms !== 'object' || Array.isArray(arms))
         throw new Error(`replay line ${i + 1}: a meta line needs arms`);
       for (const [arm, m] of Object.entries(arms)) meta.arms[arm] = { ...meta.arms[arm], ...m };
+      const stated =
+        (o.meta as { memory?: { arm?: unknown } | null }).memory?.arm ?? o.meta?.memoryArm;
+      if ((REPLAY_MEMORY_ARMS as readonly unknown[]).includes(stated))
+        meta.memoryArm = stated as ReplayMemoryArm;
+      return;
+    }
+    if (o.refused !== undefined) {
+      // A harness refusal: the node and a reason, no arms. A line that carries arms as well is malformed (a node is
+      // either replayed or refused), so is a refusal without a reason or without its node.
+      if (
+        typeof o.refused !== 'string' ||
+        !o.refused.trim() ||
+        o.arms !== undefined ||
+        o.hand === undefined ||
+        typeof o.seat !== 'number' ||
+        typeof o.street !== 'string' ||
+        !isStreet(o.street) ||
+        typeof o.k !== 'number'
+      )
+        throw new Error(
+          `replay line ${i + 1}: a refused node needs hand, seat, street, k and a refused reason, and no arms`
+        );
+      refused.push({
+        hand: String(o.hand),
+        seat: o.seat,
+        street: o.street,
+        k: o.k,
+        reason: o.refused,
+      });
       return;
     }
     if (
@@ -772,7 +1000,29 @@ export function parseReplayFile(text: string): ReplayFile {
       throw new Error(`replay line ${i + 1}: needs hand, seat, street, k and arms`);
     rows.push({ hand: String(o.hand), seat: o.seat, street: o.street, k: o.k, arms: o.arms });
   });
-  return { rows, meta };
+  return { rows, meta, refused };
+}
+
+/**
+ * The harness refusals of a replay file read against the audited decisions: per reason, how many refused nodes carry
+ * an audited decision, and the refused nodes that ALSO appear as a replayed row (a node is replayed or refused, never
+ * both; the CLI treats such a node as a duplicate). Refused nodes are never scored: they count as not replayed.
+ */
+export function harnessRefusals(
+  audits: { decisions: AuditedDecision[] }[],
+  file: Pick<ReplayFile, 'rows' | 'refused'>
+): { byReason: Record<string, { nodes: number; audited: number }>; alsoReplayed: string[] } {
+  const audited = new Set(audits.flatMap((a) => a.decisions.map((d) => nodeKey(d.node))));
+  const replayed = new Set(file.rows.map(nodeKey));
+  const byReason: Record<string, { nodes: number; audited: number }> = {};
+  const alsoReplayed: string[] = [];
+  for (const r of file.refused) {
+    const c = (byReason[r.reason] ??= { nodes: 0, audited: 0 });
+    c.nodes++;
+    if (audited.has(nodeKey(r))) c.audited++;
+    if (replayed.has(nodeKey(r))) alsoReplayed.push(nodeKey(r));
+  }
+  return { byReason, alsoReplayed };
 }
 export function parseReplayJsonl(text: string): ReplayRow[] {
   return parseReplayFile(text).rows;
@@ -786,11 +1036,18 @@ export interface OutcomeCounts {
   moreAggressive: number;
   morePassive: number;
   resized: number;
+  /** Resizes judged against the audit's size band (counted in changed and in fixed / newly wrong / still wrong / ok to ok). */
+  resizeJudged: number;
   illegal: number;
   refused: number;
   errors: number;
   fixed: number;
   newlyWrong: number;
+  /**
+   * Only with ScoreOptions.equalWithinTol (absent otherwise): changes away from an audited-CORRECT action to an action
+   * the node's own prices put within its tolerance of the best priced action (counted here instead of newlyWrong).
+   */
+  equal?: number;
   stillWrong: number;
   okToOk: number;
   changedUnjudged: number;
@@ -803,11 +1060,41 @@ export interface OutcomeCounts {
   evMeanBb: number;
   evSeBb: number | null;
 }
+/**
+ * The PRICED judgement of an arm's changes at nodes that carry the audit's prices (placed sources, 2026-12-01): a
+ * change (another action kind, or the same kind at another amount) is FIX when the audit prices the new action above
+ * the old one by more than the node's tolerance, NEWLY WRONG when below by more than it, neutral otherwise; unpriced
+ * when the prices do not cover one of the two actions. The base arm's action as replayed is the old action (the price
+ * depends on the public node and the deciding Horse's cards only, so a base that does not reproduce the recorded
+ * action is priced too). Information beside the verdict-only counts, never instead of them.
+ */
+export interface PricedCounts {
+  /** Every judged change: another action kind, or the same kind at another amount (a resize). */
+  changes: number;
+  /** Of the changes, resizes, and how many of those were FIX / NEWLY WRONG (the verdict-only reading skips resizes). */
+  resizes: number;
+  resizeFixed: number;
+  resizeNewlyWrong: number;
+  priced: number;
+  unpriced: number;
+  fixed: number;
+  newlyWrong: number;
+  neutral: number;
+  sumBb: number;
+  meanBb: number;
+  seBb: number | null;
+  fixedNodes: string[];
+  newlyWrongNodes: string[];
+}
 export interface ArmReport extends OutcomeCounts {
   arm: string;
   perReceipt: Record<string, OutcomeCounts>;
   fixedNodes: string[];
   newlyWrongNodes: string[];
+  /** Only with ScoreOptions.equalWithinTol: the nodes counted equal. */
+  equalNodes?: string[];
+  /** Placed sources whose nodes carry the audit's prices: the priced judgement per price model. */
+  priced?: Record<PriceModel, PricedCounts>;
 }
 export interface SourceReport {
   source: AuditSource;
@@ -820,10 +1107,14 @@ export interface SourceReport {
   baseDiffers: string[];
   /** audit2 only: the ported judge agrees with the audit's own verdict on this many recorded actions. */
   judgeAgreesWithAudit?: { agree: number; judged: number };
+  /** Audited decisions that carry the audit's prices (placed sources; the priced judgement reads only these). */
+  pricedDecisions?: number;
   arms: ArmReport[];
 }
 export interface ReplayReport {
   base: string;
+  /** Present only when scored with ScoreOptions.equalWithinTol: the report is the equal-class reading (a proposal). */
+  equalClass?: 'within-tol';
   replayRows: number;
   replayRowsWithoutAudit: number;
   /** Per arm: decisions it changed at nodes no audit judged (not scored; shown so no change goes unseen). */
@@ -837,6 +1128,7 @@ const emptyCounts = (): OutcomeCounts & { _ev: number[] } => ({
   moreAggressive: 0,
   morePassive: 0,
   resized: 0,
+  resizeJudged: 0,
   illegal: 0,
   refused: 0,
   errors: 0,
@@ -870,16 +1162,88 @@ const finish = (c: ReturnType<typeof emptyCounts>): OutcomeCounts => {
   };
 };
 
+const emptyPriced = () => ({
+  changes: 0,
+  resizes: 0,
+  resizeFixed: 0,
+  resizeNewlyWrong: 0,
+  unpriced: 0,
+  fixed: 0,
+  newlyWrong: 0,
+  neutral: 0,
+  fixedNodes: [] as string[],
+  newlyWrongNodes: [] as string[],
+  _d: [] as number[],
+});
+const finishPriced = (c: ReturnType<typeof emptyPriced>): PricedCounts => {
+  const { _d, ...rest } = c;
+  const n = _d.length;
+  const sum = _d.reduce((a, b) => a + b, 0);
+  const mean = n ? sum / n : 0;
+  const se = n > 1 ? Math.sqrt(_d.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1) / n) : null;
+  return {
+    ...rest,
+    priced: n,
+    sumBb: Math.round(sum * 100) / 100,
+    meanBb: Math.round(mean * 1000) / 1000,
+    seBb: se === null ? null : Math.round(se * 1000) / 1000,
+  };
+};
+
 const sameAmount = (a: number | null | undefined, b: number | null | undefined) =>
   a === b ||
   (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.005) ||
   (a == null && b == null);
 
+/** Scoring options. Every option is off by default; off, the scorer is exactly the committed one. */
+export interface ScoreOptions {
+  /**
+   * The equal class (2026-12-11, proposal): a verdict-only change away from an audited-CORRECT action at a node that
+   * carries the audit's prices is counted equal (not newly wrong) when placedEqualWithinTol holds for the new action.
+   */
+  equalWithinTol?: boolean;
+}
+
+/**
+ * Does the node's own price list put `action` (at `amount`) within the node's tolerance of the best action it prices,
+ * under EVERY price model? The best is the largest EV the node prices under that model: its fold / check / call
+ * values and every point of its bet and raise grids. Returns null when the action is not priced under some model
+ * (no claim can be made: the caller keeps the verdict-only count). By the audit's own verdict rule
+ * (CORRECT iff EV(action) >= EV(best) - tol) a true here means the action would itself be judged CORRECT.
+ */
+export function placedEqualWithinTol(
+  p: PlacedPrices,
+  action: string,
+  amount: number | null | undefined
+): boolean | null {
+  let all = true;
+  for (const m of PRICE_MODELS) {
+    const col = m === 'oneStreet' ? 1 : 2;
+    const v = placedPriceOf(p, m, action, amount);
+    if (v === null) return null;
+    const vals: number[] = Object.values(p[m]).filter(
+      (x): x is number => typeof x === 'number' && Number.isFinite(x)
+    );
+    for (const g of [p.bet, p.raise]) for (const pt of g ?? []) vals.push(pt[col]);
+    if (!vals.length) return null;
+    const best = Math.max(...vals);
+    if (v < best - p.tol - 1e-9) all = false;
+  }
+  return all;
+}
+
 export function scoreReplay(
   audits: { source: AuditSource; decisions: AuditedDecision[] }[],
   replay: ReplayRow[],
-  base = 'off'
+  base = 'off',
+  opts: ScoreOptions = {}
 ): ReplayReport {
+  const equalOn = opts.equalWithinTol === true;
+  const counts = () => {
+    const c = emptyCounts();
+    if (equalOn) c.equal = 0;
+    return c;
+  };
   const byNode = new Map<string, ReplayRow>();
   const duplicateReplayNodes: string[] = [];
   for (const r of replay) {
@@ -902,13 +1266,16 @@ export function scoreReplay(
       armNames.map((a) => [
         a,
         {
-          all: emptyCounts(),
+          all: counts(),
           per: new Map<string, ReturnType<typeof emptyCounts>>(),
           fixedNodes: [] as string[],
           newlyWrongNodes: [] as string[],
+          equalNodes: [] as string[],
+          priced: { oneStreet: emptyPriced(), twoStreet: emptyPriced() },
         },
       ])
     );
+    const pricedDecisions = decisions.filter((d) => d.prices).length;
     for (const d of decisions) {
       const key = nodeKey(d.node);
       auditedKeys.add(key);
@@ -939,12 +1306,38 @@ export function scoreReplay(
         const receipts = [...new Set(a.receipts ?? [])];
         const bucketFor = (r: string) => {
           let c = slot.per.get(r);
-          if (!c) slot.per.set(r, (c = emptyCounts()));
+          if (!c) slot.per.set(r, (c = counts()));
           return c;
         };
         if (a.error || b.error) {
           for (const c of buckets) c.errors++;
           continue;
+        }
+        // The priced judgement (placed nodes that carry the audit's prices), beside the verdict-only one below.
+        if (d.prices && (a.action !== b.action || !sameAmount(a.amount, b.amount))) {
+          for (const m of PRICE_MODELS) {
+            const acc = slot.priced[m];
+            const resize = a.action === b.action;
+            acc.changes++;
+            if (resize) acc.resizes++;
+            const o = placedPriceOf(d.prices, m, b.action, b.amount);
+            const n = placedPriceOf(d.prices, m, a.action, a.amount);
+            if (o === null || n === null) {
+              acc.unpriced++;
+              continue;
+            }
+            const diff = n - o;
+            acc._d.push(diff);
+            if (diff > d.prices.tol) {
+              acc.fixed++;
+              if (resize) acc.resizeFixed++;
+              acc.fixedNodes.push(key);
+            } else if (diff < -d.prices.tol) {
+              acc.newlyWrong++;
+              if (resize) acc.resizeNewlyWrong++;
+              acc.newlyWrongNodes.push(key);
+            } else acc.neutral++;
+          }
         }
         if (a.action !== b.action) {
           buckets.push(
@@ -955,6 +1348,52 @@ export function scoreReplay(
         }
         // Where the audit names the better action, only a change to it is a fix (placed sources).
         const toBetter = !d.better?.length || d.better.includes(a.action);
+        // The audit prices the arm's action as the recorded one (e.g. a raise over an all-in = a call).
+        const sameAsRecorded =
+          reproduced && !!d.equivalent?.includes(a.action) && b.action === d.recorded.action;
+        // A resize judged by the audit's size band: same kind as recorded, another amount (2026-11-27).
+        const band = d.sizeBand;
+        const inBand = (x: number | null | undefined) =>
+          band !== undefined &&
+          typeof x === 'number' &&
+          x >= band.min - 0.005 &&
+          x <= band.max + 0.005;
+        const sizeJudged =
+          band !== undefined &&
+          reproduced &&
+          a.action === b.action &&
+          !sameAmount(a.amount, b.amount) &&
+          typeof a.amount === 'number';
+        if (sizeJudged) {
+          // Both sides by the band: the band prices every size, the audit's verdict only its pot raise and the taken one.
+          const baseCls: VerdictClass = inBand(b.amount) ? 'ok' : 'bad';
+          const armCls: VerdictClass = inBand(a.amount) ? 'ok' : 'bad';
+          for (const c of buckets) {
+            if (a.legal === false) c.illegal++;
+            if (a.refusal) c.refused++;
+            c.resized++;
+            c.resizeJudged++;
+            c.changed++;
+            if (baseCls === 'bad' && armCls === 'ok') c.fixed++;
+            else if (baseCls === 'ok' && armCls === 'bad') c.newlyWrong++;
+            else if (baseCls === 'bad') c.stillWrong++;
+            else c.okToOk++;
+          }
+          if (baseCls === 'bad' && armCls === 'ok') slot.fixedNodes.push(key);
+          if (baseCls === 'ok' && armCls === 'bad') slot.newlyWrongNodes.push(key);
+          continue;
+        }
+        // The equal class (opt-in): a kind change away from an audited-CORRECT action to an action the node's own prices
+        // put within its tolerance of the best priced action. Never set with the option off.
+        const isEqual =
+          equalOn &&
+          verdictOnly &&
+          reproduced &&
+          !!d.prices &&
+          !sameAsRecorded &&
+          a.action !== b.action &&
+          baseJ.cls === 'ok' &&
+          placedEqualWithinTol(d.prices, a.action, a.amount) === true;
         const newJ = verdictOnly
           ? {
               cls: (a.action === b.action ? baseJ.cls : 'unjudged') as VerdictClass,
@@ -974,12 +1413,18 @@ export function scoreReplay(
           c.changed++;
           if ((RANK[a.action] ?? 0) > (RANK[b.action] ?? 0)) c.moreAggressive++;
           else c.morePassive++;
-          if (verdictOnly) {
+          if (verdictOnly && sameAsRecorded) {
+            if (baseJ.cls === 'bad') c.stillWrong++;
+            else if (baseJ.cls === 'ok') c.okToOk++;
+            else c.changedUnjudged++;
+          } else if (verdictOnly) {
             if (baseJ.cls === 'bad') {
               if (toBetter) c.fixed++;
               else c.stillWrong++;
-            } else if (baseJ.cls === 'ok') c.newlyWrong++;
-            else c.changedUnjudged++;
+            } else if (baseJ.cls === 'ok') {
+              if (isEqual) c.equal = (c.equal ?? 0) + 1;
+              else c.newlyWrong++;
+            } else c.changedUnjudged++;
           } else if (baseJ.cls === 'unjudged' || newJ.cls === 'unjudged') c.changedUnjudged++;
           else if (baseJ.cls === 'bad' && newJ.cls === 'ok') c.fixed++;
           else if (baseJ.cls === 'ok' && newJ.cls === 'bad') c.newlyWrong++;
@@ -989,11 +1434,14 @@ export function scoreReplay(
         }
         if (a.action !== b.action) {
           const fixed = verdictOnly
-            ? baseJ.cls === 'bad' && toBetter
+            ? baseJ.cls === 'bad' && toBetter && !sameAsRecorded
             : baseJ.cls === 'bad' && newJ.cls === 'ok';
-          const neww = verdictOnly ? baseJ.cls === 'ok' : baseJ.cls === 'ok' && newJ.cls === 'bad';
+          const neww = verdictOnly
+            ? baseJ.cls === 'ok' && !sameAsRecorded && !isEqual
+            : baseJ.cls === 'ok' && newJ.cls === 'bad';
           if (fixed) slot.fixedNodes.push(key);
           if (neww) slot.newlyWrongNodes.push(key);
+          if (isEqual) slot.equalNodes.push(key);
         }
       }
     }
@@ -1007,6 +1455,7 @@ export function scoreReplay(
       baseReproducesRecorded: reproduces,
       baseDiffers,
       ...(verdictOnly ? {} : { judgeAgreesWithAudit: { agree, judged } }),
+      ...(pricedDecisions ? { pricedDecisions } : {}),
       arms: armNames.map((arm) => {
         const s = acc.get(arm)!;
         return {
@@ -1017,6 +1466,15 @@ export function scoreReplay(
           ),
           fixedNodes: s.fixedNodes,
           newlyWrongNodes: s.newlyWrongNodes,
+          ...(equalOn ? { equalNodes: s.equalNodes } : {}),
+          ...(pricedDecisions
+            ? {
+                priced: {
+                  oneStreet: finishPriced(s.priced.oneStreet),
+                  twoStreet: finishPriced(s.priced.twoStreet),
+                },
+              }
+            : {}),
         };
       }),
     };
@@ -1039,7 +1497,27 @@ export function scoreReplay(
     changedWithoutAudit,
     duplicateReplayNodes,
     sources,
+    ...(equalOn ? { equalClass: 'within-tol' as const } : {}),
   };
+}
+
+const EQUAL_CLASS_REFUSAL =
+  'the equal class is a proposal (docs/audits/2026-12-11-equal-class-proposal.md), not the switch-on law: an authority replay line or Replay row is written only from a report scored without --equal-within-tol';
+
+/**
+ * The equal-class reading of one arm (information for the lead's review; never an authority row): per source, the
+ * verdict-only counts with the equal class beside them, and the nodes it moved out of newly wrong.
+ */
+export function equalClassLine(report: ReplayReport, arm: string): string {
+  if (report.equalClass !== 'within-tol')
+    throw new Error('equal-class line: the report was not scored with the equal class');
+  return report.sources
+    .map((s) => {
+      const a = s.arms.find((x) => x.arm === arm);
+      if (!a) return `${s.source}: arm ${arm} absent`;
+      return `${s.source} (${s.method}): arm ${arm} vs ${report.base}: fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; equal ${a.equal ?? 0}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; replayed ${s.replayed} of ${s.audited}${s.pricedDecisions ? `; priced decisions ${s.pricedDecisions}` : '; no priced decisions (the equal class cannot apply)'}`;
+    })
+    .join(' | ');
 }
 
 /**
@@ -1047,6 +1525,7 @@ export function scoreReplay(
  * source for one arm, every count the reviewer needs and nothing the scorer did not measure.
  */
 export function replayBarLine(report: ReplayReport, arm: string): string {
+  if (report.equalClass) throw new Error(`replay line: ${EQUAL_CLASS_REFUSAL}`);
   return report.sources
     .map((s) => {
       const a = s.arms.find((x) => x.arm === arm);
@@ -1064,7 +1543,7 @@ export function replayBarLine(report: ReplayReport, arm: string): string {
           ([r, c]) => `${r} ${c.changed} changed / ${c.fixed} fixed / ${c.newlyWrong} newly wrong`
         )
         .join('; ');
-      return `${head}: arm ${arm} changed ${a.changed} (${a.moreAggressive} more aggressive, ${a.morePassive} more passive), resized ${a.resized}, illegal ${a.illegal}, refused ${a.refused}, errors ${a.errors}; fixed ${a.fixed}, newly wrong ${a.newlyWrong}, still wrong ${a.stillWrong}, ok to ok ${a.okToOk}, unjudged ${a.changedUnjudged}; judged bad left unchanged ${a.unchangedBad}${ev}${receipts ? `; per receipt: ${receipts}` : ''}.`;
+      return `${head}: arm ${arm} changed ${a.changed} (${a.moreAggressive} more aggressive, ${a.morePassive} more passive${a.resizeJudged ? `, ${a.resizeJudged} resizes judged by the audit's size band` : ''}), resized ${a.resized}, illegal ${a.illegal}, refused ${a.refused}, errors ${a.errors}; fixed ${a.fixed}, newly wrong ${a.newlyWrong}, still wrong ${a.stillWrong}, ok to ok ${a.okToOk}, unjudged ${a.changedUnjudged}; judged bad left unchanged ${a.unchangedBad}${ev}${receipts ? `; per receipt: ${receipts}` : ''}.`;
     })
     .join(' ');
 }
@@ -1345,8 +1824,9 @@ export function parseReplayBarRows(markdown: string): {
 export function replayBarRows(
   report: ReplayReport,
   arm: string,
-  o: { set: string; scorer: string }
+  o: { set: string; scorer: string; memory?: ReplayMeta['memoryArm'] }
 ): string[] {
+  if (report.equalClass) throw new Error(`replay row: ${EQUAL_CLASS_REFUSAL}`);
   if (!o.set.trim() || /[;\n]/.test(o.set))
     throw new Error('replay row: the set name is one phrase without ";"');
   if (!/^[0-9a-f]{7,40}$/.test(o.scorer))
@@ -1354,7 +1834,7 @@ export function replayBarRows(
   const lines = report.sources.map((s) => {
     const a = s.arms.find((x) => x.arm === arm);
     if (!a) throw new Error(`replay row: arm ${arm} is absent from source ${s.source}`);
-    return `${REPLAY_BAR_ROW_PREFIX}fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; set ${o.set.trim()}; scorer ${o.scorer}; source ${s.source} ${s.method}; arm ${arm} vs ${report.base}; replayed ${s.replayed} of ${s.audited}`;
+    return `${REPLAY_BAR_ROW_PREFIX}fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; set ${o.set.trim()}; scorer ${o.scorer}; source ${s.source} ${s.method}${a.resizeJudged ? ` size-aware; resizeJudged ${a.resizeJudged}` : ''}; arm ${arm} vs ${report.base}; replayed ${s.replayed} of ${s.audited}${o.memory ? `; memory ${o.memory}` : ''}`;
   });
   for (const line of lines)
     if (parseReplayBarRows(line).rows.length !== 1)

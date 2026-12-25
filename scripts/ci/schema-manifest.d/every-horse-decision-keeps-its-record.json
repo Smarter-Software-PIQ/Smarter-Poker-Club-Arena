@@ -1,0 +1,18 @@
+{
+  "_owner": "agent/plo-lead20/evidence20 (migration 20261214035854)",
+  "_comment": "One row per committed hand with a Horse decision: per accepted Horse decision its ordinal, seat, action words, deciding route, option receipts and priced EVs; never a card or a person; service role only; pruned on the Horse-only retention policy. Names are declarations, not production installation evidence.",
+  "tables": ["ca_horse_decision_records"],
+  "functions": ["smarter_private.prune_horse_decision_records"],
+  "columns": {
+    "ca_horse_decision_records": [
+      "hand_id",
+      "played_at",
+      "has_human",
+      "tournament",
+      "game_variant",
+      "big_blind",
+      "decisions",
+      "recorded_at"
+    ]
+  }
+}

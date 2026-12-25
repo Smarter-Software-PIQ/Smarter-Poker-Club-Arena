@@ -216,7 +216,7 @@ describe('the rail carries the queue into every tool', () => {
 
   it('renders nothing at all for a viewer who is not club staff', async () => {
     access = makeAccess({ isClubStaff: false, canViewFinance: false, canControlClub: false });
-    const { container } = mountRail(`/clubs/${SLUG}/members`);
+    const { container } = mountRail(`/clubs/${SLUG}/reports`);
     await waitFor(() => expect(container.querySelector('nav')).toBeNull());
     expect(rpcMock).not.toHaveBeenCalled();
   });
@@ -243,6 +243,18 @@ describe('the rail carries the queue into every tool', () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
+  /* Dan 2026-11-29: "CLUB OPERATIONS, IS NOT SUPPOSED TO APPEAR ON TOP OF THE
+     PLAYER MANAGEMENT PAGE, ITS SUPPOSED TO BE INSIDE THE HAMBURGER MENU." */
+  it.each([
+    `/clubs/${SLUG}/members`,
+    `/clubs/${SLUG}/members/user-1`,
+    `/clubs/${SLUG}/members/user-1/statistics`,
+  ])('never mounts the operations rail on Player Management %s, even for staff', async (path) => {
+    const { container } = mountRail(path);
+    await waitFor(() => expect(container.querySelector('nav')).toBeNull());
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
   it('stays out of the way on a route outside the workspace', async () => {
     const { container } = mountRail(`/clubs/${SLUG}/lobby`);
     await waitFor(() => expect(container.querySelector('nav')).toBeNull());
@@ -261,6 +273,20 @@ function mountWorkspace(kind: 'finance' | 'control') {
 }
 
 describe('the finance sub-workspace reads its own group', () => {
+  it.each(['finance', 'control'] as const)(
+    'keeps all %s section links on the current workspace',
+    async (kind) => {
+      const { container } = mountWorkspace(kind);
+      await screen.findByRole('button', { name: 'Refresh Club Readings' });
+      const workspace = container.querySelector('[data-lobby-view="compact"]');
+      const jumpLinks = workspace?.querySelectorAll('nav a[href^="#"]');
+      expect(jumpLinks?.length).toBeGreaterThan(1);
+      for (const link of Array.from(jumpLinks ?? [])) {
+        expect(workspace?.querySelector(link.getAttribute('href')!)).toBeTruthy();
+      }
+    }
+  );
+
   it('keeps cached finance readings visibly stale after a failed refresh', async () => {
     rpcMock.mockResolvedValueOnce({ data: payload(), error: null });
     mountWorkspace('finance');

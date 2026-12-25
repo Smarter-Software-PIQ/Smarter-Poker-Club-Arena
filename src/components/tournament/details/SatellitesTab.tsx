@@ -3,9 +3,9 @@
  *  SATELLITES TAB — the events that feed this tournament
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * Everything that reads or maps a satellite row lives in `useSatellites`, which
- * this tab and Band 4 of the Detail tab now share. Before 2026-08-29 each had
- * its own copy of the fetch and a byte-identical copy of the mapper, so the
+ * Everything that reads or maps a satellite row lives in `useSatellites`,
+ * which runs when this tab is open. The original Details and Satellites tabs each had
+ * their own copy of the fetch and a byte-identical copy of the mapper, so the
  * mapper's three dead column reads were shipped twice. That file carries the
  * full account; the short version is that every satellite card in production
  * showed a prize pool of zero, no speed badge, a hardcoded "regular" structure
@@ -13,6 +13,9 @@
  *
  * This file is now presentation only: states, and a list.
  */
+import { linkedTournament } from './linkedTournament';
+import { mttTitle } from '../../../utils/mttTitle';
+import { FREE_BUY_LABEL } from '../../../utils/freeBuy';
 import { tournamentRowUnitCents, type TournamentTabProps } from './types';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import satelliteTicket from '../../lobby/console-art/ticket.webp';
@@ -20,11 +23,24 @@ import SatelliteCard from './SatelliteCard';
 import { useSatellites } from './useSatellites';
 import './SatellitesTab.css';
 
-export default function SatellitesTab({ tournament, currentUserId }: TournamentTabProps) {
+export default function SatellitesTab({
+  tournament,
+  currentUserId,
+  onOpenEvent,
+}: TournamentTabProps) {
   const { cards, registration, loading, error, retry } = useSatellites(
     tournament?.id,
     currentUserId
   );
+
+  const eventTitle = mttTitle(tournament, tournament.name);
+  const linked = linkedTournament(tournament, true);
+  const destination =
+    linked && onOpenEvent ? (
+      <button type="button" className="sat-state__retry" onClick={() => onOpenEvent(linked)}>
+        Destination Tournament
+      </button>
+    ) : null;
 
   if (loading) {
     return (
@@ -40,6 +56,7 @@ export default function SatellitesTab({ tournament, currentUserId }: TournamentT
          is not a dead end -- the previous version set an error string and left
          the player with no way out but a page reload. */
       <div className="tab-pane-content sat-state sat-state--error" role="alert">
+        {destination}
         <p className="sat-state__msg">{error}</p>
         <button type="button" className="sat-state__retry" onClick={retry}>
           Try Again
@@ -53,37 +70,42 @@ export default function SatellitesTab({ tournament, currentUserId }: TournamentT
       <div className="tab-pane-content sat-state sat-state--empty" role="status">
         <img src={satelliteTicket} alt="" width="88" height="70" />
         <h3>No Upcoming Satellites</h3>
-        <p>No Qualifiers Are Scheduled For {tournament.name}.</p>
+        <p>No Qualifiers Are Scheduled For {eventTitle}.</p>
+        {destination}
       </div>
     );
   }
 
   return (
     <div className="tab-pane-content sat-list">
+      {destination}
       {cards.map((sat) => (
         <article key={sat.id} className="approved-satellite">
           <div className="console-ticket" aria-label="Satellite Qualifier">
             <small>Satellite Into</small>
             <strong className="ticket-title" aria-label="Seat Into">
-              {tournament.name}
+              {eventTitle}
             </strong>
             <dl className="ticket-counts">
               <div>
                 <dt>Admission</dt>
                 <dd>
-                  {sat.buyIn}{' '}
-                  {tournamentRowUnitCents(sat) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'}
+                  {Number(sat.buyIn) === 0
+                    ? FREE_BUY_LABEL
+                    : `${sat.buyIn} ${
+                        tournamentRowUnitCents(sat) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'
+                      }`}
                 </dd>
               </div>
               <div>
                 <dt>Filled</dt>
                 <dd>
-                  {sat.registeredPlayers}
+                  {sat.fieldKnown ? sat.registeredPlayers : 'Unknown'}
                   {sat.maxPlayers ? ` / ${sat.maxPlayers}` : ''}
                 </dd>
               </div>
             </dl>
-            <span className="ticket-qualifier">Seat Into {tournament.name}</span>
+            <span className="ticket-qualifier">Seat Into {eventTitle}</span>
             <b className="ticket-start">
               {sat.startsWhenFull
                 ? '◷  Starts When Full'
@@ -94,6 +116,15 @@ export default function SatellitesTab({ tournament, currentUserId }: TournamentT
           </div>
           <details>
             <summary>Entry Details &amp; Registration</summary>
+            {sat.fieldKnown &&
+              sat.status === 'registering' &&
+              sat.maxPlayers !== null &&
+              sat.maxPlayers > 0 && (
+                <p className="sat-state__msg">
+                  Unfilled Seats:{' '}
+                  {Math.max(0, sat.maxPlayers - sat.registeredPlayers).toLocaleString()}
+                </p>
+              )}
             <SatelliteCard
               onRegistered={retry}
               tournament={sat}

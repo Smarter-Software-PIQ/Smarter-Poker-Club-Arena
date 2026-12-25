@@ -1,20 +1,10 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   LIVE TABLES BAR — resume affordance shown on the club lobby when the
-   signed-in player has active seats. Dark glass + cyan accent, floating just
-   above the fixed bottom nav (nav is flush to bottom:0; .club-home reserves
-   80px for it).
-   ═══════════════════════════════════════════════════════════════════════════ */
-
 .live-tables-bar {
-  position: fixed;
-  bottom: 84px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 90;
+  order: -2;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - 24px);
+  max-width: 100%;
   padding: 10px 18px;
   border-radius: 999px;
   border: 1px solid rgba(0, 212, 255, 0.4);
@@ -57,11 +47,12 @@
 }
 
 /* ── Urgent variant: a hidden table's action clock is running on the hero.
-   Amber matches the app's attention color (offline banner); faster pulse. ── */
+   Ice blue, the skin's emphasis ink (it was amber; the skin carries no
+   yellow, 2026-11-28); faster pulse. ── */
 
 .live-tables-bar--urgent {
-  border-color: rgba(251, 191, 36, 0.65);
-  box-shadow: 0 4px 24px rgba(251, 191, 36, 0.25);
+  border-color: rgba(116, 223, 255, 0.7);
+  box-shadow: 0 4px 24px rgba(116, 223, 255, 0.25);
 }
 
 .live-tables-bar__dot--urgent {
@@ -78,5 +69,5 @@
 }
 
 .live-tables-bar--urgent .live-tables-bar__cta {
-  color: rgba(251, 191, 36, 0.95);
+  color: #74dfff;
 }

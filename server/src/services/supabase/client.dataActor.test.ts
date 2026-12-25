@@ -73,6 +73,82 @@ describe('shared Supabase Data API actor transport', () => {
     expect(seen[1].has('x-smarter-tournament-lease-generation')).toBe(false);
   });
 
+  it('sends lazy between-hand reads through the reserved slots even inside a normal sweep', async () => {
+    const [
+      { supabase },
+      { runWithTournamentDataAuthority },
+      { readAutoTimeBankPreferences },
+      {
+        eventDatabaseBulkhead: pool,
+        runWithEventDbPriority,
+        getEventDbPriorityOverride,
+        EVENT_DB_MAX_IN_FLIGHT,
+        EVENT_DB_NON_HIGH_FRACTION,
+      },
+    ] = await Promise.all([
+      import('./client.js'),
+      import('./dataActorContext.js'),
+      import('./timeBankPreferences.js'),
+      import('./eventDatabaseBulkhead.js'),
+    ]);
+    const tournamentId = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const leaseGeneration = 'bbbbbbbb-0000-4000-8000-000000000001';
+    const seen: Array<[string, string | undefined]> = [];
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      seen.push([
+        new URL(input instanceof Request ? input.url : input).pathname,
+        getEventDbPriorityOverride(),
+      ]);
+      return response();
+    });
+
+    // Saturate normal slots but leave the between-hand reserve free. Release
+    // after observing admission, so a regression fails without a real timeout.
+    const busy = await Promise.all(
+      Array.from({ length: Math.floor(EVENT_DB_MAX_IN_FLIGHT * EVENT_DB_NON_HIGH_FRACTION) }, () =>
+        pool.acquire(tournamentId)
+      )
+    );
+    const acquire = pool.acquire.bind(pool);
+    let parked = false;
+    const admission = vi.spyOn(pool, 'acquire').mockImplementationOnce((...args) => {
+      const permit = acquire(...args);
+      parked = permit instanceof Promise;
+      for (const p of busy) pool.release(p, 'ok');
+      return permit;
+    });
+    try {
+      await runWithTournamentDataAuthority({ tournamentId, leaseGeneration }, () =>
+        runWithEventDbPriority('normal', async () => {
+          const preferences = await readAutoTimeBankPreferences(['seat']);
+          expect(preferences.get('seat')).toBe(true);
+          const receipt = runWithEventDbPriority('high', () =>
+            supabase.from('hand_atomic_commits').select('hand_id').limit(1)
+          );
+          await receipt;
+          await receipt;
+          await supabase.from('tables').select('id').limit(1);
+        })
+      );
+      expect(parked).toBe(false);
+      expect(admission.mock.calls.map(([id, , priority]) => [id, priority])).toEqual([
+        [tournamentId, 'high'],
+        [tournamentId, 'high'],
+        [tournamentId, 'normal'],
+      ]);
+      expect(seen).toEqual([
+        ['/rest/v1/user_table_settings', 'high'],
+        ['/rest/v1/hand_atomic_commits', 'high'],
+        ['/rest/v1/tables', 'normal'],
+      ]);
+      expect(getEventDbPriorityOverride()).toBeUndefined();
+      expect(pool.snapshot().totalInFlight).toBe(0);
+    } finally {
+      admission.mockRestore();
+      for (const p of busy) pool.release(p, 'ok');
+    }
+  });
+
   it('keeps external manager and child-engine callbacks out of service authority', async () => {
     const seen: Headers[] = [];
     vi.stubGlobal(

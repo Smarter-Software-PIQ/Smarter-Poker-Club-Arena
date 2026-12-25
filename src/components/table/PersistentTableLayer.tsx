@@ -23,13 +23,15 @@
  */
 
 import { Suspense, useEffect } from 'react';
-import { matchPath, useLocation } from 'react-router-dom';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import ErrorBoundary from '../common/ErrorBoundary';
 import PortraitLock from './PortraitLock';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const MultiTablePage = lazyWithRetry(() => import('../../pages/MultiTablePage'));
+/* The surface wraps MultiTablePage in the #SmarterDesign console skin; see
+   pages/MultiTableSurface.tsx for why the provider is not in this file. */
+const MultiTablePage = lazyWithRetry(() => import('../../pages/MultiTableSurface'));
 /* Lazy for the same reason MultiTablePage is: this layer is imported by
    App.tsx, so a static import here lands in the ENTRY chunk that every
    player downloads before first paint (the CI entry-chunk guard refused six
@@ -45,6 +47,7 @@ const TABLE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export default function PersistentTableLayer() {
   const { user } = useAuthUser();
   const location = useLocation();
+  const navigate = useNavigate();
   const tableRoute = matchPath('/table/:tableId', location.pathname);
   const onTableRoute = tableRoute !== null;
   const tableId = tableRoute?.params.tableId;
@@ -95,10 +98,93 @@ export default function PersistentTableLayer() {
         <BBJHitAnnouncer />
       </Suspense>
       <ErrorBoundary
+        resetKeys={[location.pathname, tableId ?? '', userId ?? '']}
         // A crash in the (hidden) table layer must never paint a full-screen
         // error over whatever page the player is actually browsing; on /table/*
-        // itself the default error UI is the right thing to show.
-        fallback={onTableRoute ? undefined : <span style={{ display: 'none' }} />}
+        // itself offer a one-tap Try Again, Reload or Return To Lobby recovery surface.
+        fallback={({ resetErrorBoundary }) =>
+          onTableRoute ? (
+            <div
+              role="alert"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 50,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '24px',
+                background: '#0a0c12',
+                color: '#f4f7fb',
+                textAlign: 'center',
+                gap: '16px',
+              }}
+            >
+              <h1 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0 }}>
+                Table View Interrupted
+              </h1>
+              <p style={{ maxWidth: '420px', color: 'rgba(244, 247, 251, 0.78)', margin: 0 }}>
+                Your Seat And Chips Remain Safe On The Server. Reload This Table Or Return To The
+                Lobby.
+              </p>
+              <div
+                style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}
+              >
+                <button
+                  type="button"
+                  onClick={resetErrorBoundary}
+                  style={{
+                    minHeight: '44px',
+                    padding: '0 20px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(96, 165, 250, 0.45)',
+                    background: 'rgba(37, 99, 235, 0.85)',
+                    color: '#fff',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Try Again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  style={{
+                    minHeight: '44px',
+                    padding: '0 20px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.25)',
+                    background: 'rgba(255, 255, 255, 0.12)',
+                    color: '#fff',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Reload
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  style={{
+                    minHeight: '44px',
+                    padding: '0 20px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    background: 'transparent',
+                    color: '#e4e6eb',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Return To Lobby
+                </button>
+              </div>
+            </div>
+          ) : (
+            <span style={{ display: 'none' }} />
+          )
+        }
       >
         <Suspense
           fallback={

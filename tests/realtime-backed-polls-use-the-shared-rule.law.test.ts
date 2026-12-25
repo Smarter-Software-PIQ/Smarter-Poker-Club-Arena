@@ -36,6 +36,10 @@ const SRC = join(ROOT, 'src');
    is not a realtime-backed poll. Keep the reasons honest: "the table is not
    published" is checked against pg_publication_tables, not assumed. */
 const INVENTORY: Record<string, { count: number; why: string }> = {
+  'src/components/admin/ArenaLedger.tsx': {
+    count: 1,
+    why: '30 s visibility-gated audit_trail poll beside messages realtime channel (audit_trail migrated off postgres_changes)',
+  },
   'src/components/table/RealTimeResultPanel.tsx': {
     count: 1,
     why: 'one-second display clock while the card is open; its channel is observer presence',
@@ -44,17 +48,21 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'break countdown display clock',
   },
-  'src/components/tournament/TournamentClock.tsx': {
-    count: 2,
-    why: 'level countdown clock, and a 30 s read because tournament_players is not published, so its channel delivers nothing',
-  },
   'src/core/MasterBus.ts': {
     count: 1,
     why: 'channel health monitor, not a data read',
   },
+  'src/hooks/useEntryFreeze.ts': {
+    count: 1,
+    why: 'one-second entry freeze countdown display clock while frozen; no network read',
+  },
   'src/lib/diamondJackpotFeed.ts': {
     count: 1,
     why: 'already a 60 s safety read beside its channel, no fast cadence to drop',
+  },
+  'src/pages/AdminDashboardPage.tsx': {
+    count: 1,
+    why: '30 s visibility-gated AuditLogTab audit_trail poll beside club_members/cashout_requests channel (audit_trail migrated off postgres_changes)',
   },
   'src/pages/CashierPage.tsx': { count: 1, why: 'three-second button cooldown display' },
   'src/pages/CashierTradePage.tsx': { count: 1, why: 'one-second display clock' },
@@ -63,8 +71,8 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     why: '20 s occupancy read and 90 s lobby net; tables and tournaments are not published (the waitlist count poll moved to src/lib/gameWaitlistWatch.ts, on the shared rule)',
   },
   'src/pages/MultiTablePage.tsx': {
-    count: 3,
-    why: 'two one-second clocks, and the quick-join spin read; tables and tournaments are not published',
+    count: 1,
+    why: 'one-second clock (the active-turn clock moved to src/lib/multiTableClock.ts)',
   },
   'src/pages/TablePage.tsx': {
     count: 14,

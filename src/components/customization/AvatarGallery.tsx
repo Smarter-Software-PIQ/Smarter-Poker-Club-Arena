@@ -41,7 +41,7 @@ import { avatarService, type Avatar } from '../../services/AvatarService';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { AvatarCustomizer } from './AvatarCustomizer';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
@@ -72,6 +72,8 @@ export interface AvatarGalleryProps {
   userId: string;
   currentAvatarUrl: string;
   isVip?: boolean;
+  /** Nobody could say yet whether this player is VIP: locked, and not sold. */
+  vipUnknown?: boolean;
   onAvatarChanged?: (newUrl: string) => void;
 }
 
@@ -85,6 +87,7 @@ export function AvatarGallery({
   userId,
   currentAvatarUrl,
   isVip = false,
+  vipUnknown = false,
   onAvatarChanged,
 }: AvatarGalleryProps) {
   const [activeTab, setActiveTab] = usePlayerPreference<GalleryTab>(
@@ -100,7 +103,7 @@ export function AvatarGallery({
   const [notice, setNotice] = useState<string | null>(null);
   /* The first-month price beside every "requires VIP" notice. Only an answer
      from the server prints one (src/hooks/useVipIntroEligibility.ts). */
-  const vipIntro = useVipIntroEligibility(!isVip);
+  const vipIntro = useVipIntroEligibility(!isVip && !vipUnknown);
   const vipPriceNote = vipIntro.priceLine ? `VIP ${vipIntro.priceLine}` : null;
   /* The Hub preset API did not answer. Distinct from "the library is empty",
      which is what this modal used to render for both. */
@@ -108,7 +111,14 @@ export function AvatarGallery({
   const [customFailed, setCustomFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [showQuickAvatar, setShowQuickAvatar] = useState(false);
-  const [search, setSearch] = usePlayerPreference('avatarGallery.search', '', 'global');
+  const [search, setSearch] = useState('');
+  const prevGalleryTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevGalleryTabRef.current !== activeTab) {
+      prevGalleryTabRef.current = activeTab;
+      setSearch('');
+    }
+  }, [activeTab]);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // ── Style tab: frames + auras ───────────────────────────────────────────
@@ -128,10 +138,26 @@ export function AvatarGallery({
   const pendingAvatarWritesRef = useRef(0);
   const mutationInstanceRef = useRef(`avatar-gallery-${Math.random().toString(36).slice(2)}`);
   const cosmeticRevisionRef = useRef(0);
+  const isBusy = saving || savingCosmetic;
+  const isBusyRef = useRef(isBusy);
+  isBusyRef.current = isBusy;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isBusyNow = useCallback(
+    () => isBusyRef.current || pendingAvatarWritesRef.current > 0 || cosmeticInFlightRef.current,
+    []
+  );
+  const safeClose = useCallback(() => {
+    if (!isBusyNow()) onCloseRef.current();
+  }, [isBusyNow]);
 
   // Keep the preview honest if the caller swaps the current avatar underneath us
   useEffect(() => {
-    if (isOpen && pendingAvatarWritesRef.current === 0) {
+    if (!isOpen) {
+      setSearch('');
+      return;
+    }
+    if (pendingAvatarWritesRef.current === 0) {
       selectedAvatarRef.current = currentAvatarUrl;
       confirmedAvatarRef.current = currentAvatarUrl;
       setSelectedAvatar(currentAvatarUrl);
@@ -152,7 +178,8 @@ export function AvatarGallery({
     window.requestAnimationFrame(() => focusable()[0]?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        if (isBusyNow()) return;
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -174,7 +201,7 @@ export function AvatarGallery({
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, isBusyNow]);
 
   // A shop redemption or VIP reward can land while this modal is already
   // open (and can originate in another tab). Re-read both the avatar library
@@ -212,7 +239,7 @@ export function AvatarGallery({
           // The old copy here offered "You can still upload a photo" as the
           // consolation. There is no longer a photo to fall back to, so say
           // what is actually true instead of pointing at a removed feature.
-          setNotice('No avatars available right now. Please try again shortly.');
+          setNotice('No Avatars Available Right Now. Please Try Again Shortly.');
         }
       })
       .catch((e) => {
@@ -220,7 +247,7 @@ export function AvatarGallery({
         reportError(e, 'AvatarGallery.load');
         setPresetsFailed(true);
         setCustomFailed(true);
-        setNotice('Could not load avatars. Please try again shortly.');
+        setNotice('Could Not Load Avatars. Please Try Again Shortly.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -527,6 +554,10 @@ export function AvatarGallery({
          stand in for. */
       if (avatar.category === 'vip' && !isVip && !avatar.isOwned) {
         haptic.light();
+        if (vipUnknown) {
+          setNotice('VIP Status Could Not Be Checked. Please Try Again.');
+          return;
+        }
         setNotice(
           withVipUpgradePrice(
             'This Premium Avatar Requires Active VIP, A Club-Shop Purchase, Or A Reward Unlock.',
@@ -542,7 +573,7 @@ export function AvatarGallery({
       setSelectedAvatar(avatar.imageUrl);
       void saveAvatar(avatar.imageUrl, previousUrl);
     },
-    [isVip, saveAvatar, vipPriceNote]
+    [isVip, saveAvatar, vipPriceNote, vipUnknown]
   );
 
   /** Applies immediately and toasts from inside AvatarCustomizer. */
@@ -559,7 +590,7 @@ export function AvatarGallery({
   const handleCreateVipAvatar = useCallback(() => {
     haptic.medium();
     avatarService.openAvatarSelector();
-    setNotice('Finish your new avatar in the Hub window, then reopen this to pick it.');
+    setNotice('Finish Your New Avatar In The Hub Window, Then Reopen This To Pick It.');
   }, []);
 
   /**
@@ -576,8 +607,8 @@ export function AvatarGallery({
    * It now says what it does. The save path is untouched.
    */
   const handleApply = useCallback(() => {
-    onClose();
-  }, [onClose]);
+    safeClose();
+  }, [safeClose]);
 
   const handleTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>, tab: GalleryTab) => {
@@ -604,7 +635,7 @@ export function AvatarGallery({
   const tabFailed = activeTab === 'custom' ? customFailed : presetsFailed;
 
   const content = (
-    <div className="avatar-gallery-overlay" onClick={onClose}>
+    <div className="avatar-gallery-overlay" onClick={safeClose}>
       <div
         ref={dialogRef}
         className="avatar-gallery"
@@ -622,7 +653,13 @@ export function AvatarGallery({
             </h3>
             <p className="ag-subtitle">Choose From Your 97-Avatar Library And Live Styles</p>
           </div>
-          <button className="ag-close" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="ag-close"
+            onClick={safeClose}
+            disabled={isBusy}
+            aria-label="Close"
+          >
             &times;
           </button>
         </div>
@@ -632,12 +669,10 @@ export function AvatarGallery({
           <div className="ag-preview__current">
             <img
               decoding="async"
-              src={currentAvatarUrl}
+              src={getAvatarWithFallback(currentAvatarUrl, userId, 'Current')}
               alt="Current Avatar"
               className="ag-preview__img ag-preview__img--current"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             {/* The equipped frame/aura is drawn on BOTH previews, not just the
                 pending one: a player changing only their frame leaves the two
@@ -652,12 +687,10 @@ export function AvatarGallery({
           <div className="ag-preview__selected">
             <img
               decoding="async"
-              src={selectedAvatar}
+              src={getAvatarWithFallback(selectedAvatar, userId, 'Selected')}
               alt="Selected Avatar"
               className="ag-preview__img ag-preview__img--selected"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
             <span className="ag-preview__label">{unchanged ? 'Unchanged' : 'New'}</span>
@@ -761,6 +794,8 @@ export function AvatarGallery({
             <span className="sr-only">Search Avatars</span>
             <input
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search This Collection"
@@ -995,12 +1030,14 @@ export function AvatarGallery({
                       /* Tiles render the lightweight derivative when one
                            exists; imageUrl stays the canonical asset that gets
                            saved to the profile. */
-                      src={avatar.thumbUrl || avatar.imageUrl}
+                      src={getAvatarWithFallback(
+                        avatar.thumbUrl || avatar.imageUrl,
+                        avatar.id,
+                        avatar.name
+                      )}
                       alt={avatar.name}
                       className="ag-item__img"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                      }}
+                      onError={handleAvatarImageError}
                     />
                     {isLocked && <div className="ag-item__lock">Premium</div>}
                     {isUnlockedByPurchase && <div className="ag-item__owned">Owned</div>}
@@ -1022,19 +1059,19 @@ export function AvatarGallery({
               button with no way to close but the X. */}
           {activeTab === 'style' ? (
             <button
-              className={`ag-apply ${savingCosmetic ? 'ag-apply--saving' : ''}`}
+              className={`ag-apply ${isBusy ? 'ag-apply--saving' : ''}`}
               onClick={handleApply}
-              disabled={savingCosmetic}
+              disabled={isBusy}
             >
-              {savingCosmetic ? 'Saving...' : 'Done'}
+              {isBusy ? 'Saving...' : 'Done'}
             </button>
           ) : (
             <button
-              className={`ag-apply ${saving ? 'ag-apply--saving' : ''}`}
+              className={`ag-apply ${isBusy ? 'ag-apply--saving' : ''}`}
               onClick={handleApply}
-              disabled={saving}
+              disabled={isBusy}
             >
-              {saving ? 'Saving...' : unchanged ? 'Done' : 'Done · Avatar Applied'}
+              {isBusy ? 'Saving...' : unchanged ? 'Done' : 'Done · Avatar Applied'}
             </button>
           )}
         </div>

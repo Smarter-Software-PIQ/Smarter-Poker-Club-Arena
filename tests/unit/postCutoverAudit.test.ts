@@ -11,6 +11,7 @@ import {
   evaluateCommitAncestry,
   evaluateExploitReport,
   evaluateConfigAlarms,
+  validateAlarmsSince,
   evaluateLiveHealth,
   evaluateResetTraps,
   evaluateServingRegistry,
@@ -366,6 +367,26 @@ describe('post-cutover-audit-lib', () => {
       expect(fired.details.alarmCount).toBe(1);
     });
 
+    it('Check 4 reports an alarm once: only fires after the previous receipt (2026-12-13)', () => {
+      // 16 fires at 04:29 Chicago (a database restart) failed the 07:00, 10:00 and 13:00 receipts alike.
+      const sql = buildConfigAlarmsSql(1, '2026-12-13T13:30:01Z');
+      expect(sql).toContain("updated_at > '2026-12-13T13:30:01.000Z'::timestamptz");
+      expect(sql).not.toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1)).toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1, null)).toContain('OR day >=');
+      const r = evaluateConfigAlarms(
+        [{ day: '2026-12-13', feature: 'option_switch_config_unreadable_seen', fires: 16 }],
+        1,
+        '2026-12-13T10:25:34Z'
+      );
+      expect(r.status).toBe('fail');
+      expect(r.failures[0]).toContain('after the previous receipt');
+      expect(r.details.alarmsSince).toBe('2026-12-13T10:25:34.000Z');
+      for (const bad of ["2026-12-13'; drop table x; --", '2026-12-13', 'yesterday'])
+        expect(() => validateAlarmsSince(bad), bad).toThrow(/ISO UTC instant/);
+      expect(validateAlarmsSince(null)).toBeNull();
+    });
+
     it('Check 5: commit_ancestry proves ancestry for all --expect-sha arguments', () => {
       expect(
         evaluateCommitAncestry([], HEALTHY_BODY.releaseSha, () => ({ ok: false })).status
@@ -592,6 +613,125 @@ describe('post-cutover-audit-lib', () => {
         { ...baseDeps, runExploitReport: vi.fn() }
       );
       expect(future.checks.find((c) => c.name === 'horse_exploit_report')?.status).toBe('fail');
+    });
+  });
+
+  describe('live /health nextHandGap and eventDbBulkhead SLO checks', () => {
+    it('passes cleanly and formats summary lines when nextHandGap and eventDbBulkhead are healthy', () => {
+      const check = evaluateLiveHealth(
+        {
+          ...HEALTHY_BODY,
+          nextHandGap: {
+            samples: 1000,
+            restMs: 1500,
+            slackMs: 500,
+            p50Ms: 1500,
+            p90Ms: 1508,
+            maxMs: 1950,
+            over: 2,
+          },
+          eventDbBulkhead: {
+            open: false,
+            totalInFlight: 8,
+            parkedTotal: 12,
+            parkTimeoutsTotal: 0,
+            refusedFullTotal: 0,
+            events: [{ key: 'ev-1', inFlight: 5, cooling: 0, limit: 24, parked: 0 }],
+          },
+        },
+        200,
+        { strictLatency: true }
+      );
+      expect(check.status).toBe('pass');
+      expect(check.warnings).toEqual([]);
+      expect(check.failures).toEqual([]);
+      expect(check.details?.nextHandGap).toMatchObject({
+        samples: 1000,
+        p90Ms: 1508,
+        budgetMs: 2000,
+        over: 2,
+        overPct: 0.2,
+      });
+      expect(check.details?.eventDbBulkhead).toMatchObject({
+        parkTimeoutsTotal: 0,
+        refusedFullTotal: 0,
+        throttledEvents: 0,
+        idleThrottledEvents: 0,
+      });
+      const text = formatAuditReportText({
+        auditedAt: '2026-11-27T19:00:00Z',
+        healthUrl: 'https://engine.smarter.poker/health',
+        releaseSha: HEALTHY_BODY.releaseSha,
+        overallStatus: 'PASS',
+        checks: [check],
+      });
+      expect(text).toContain('live /health nextHandGap: samples=1000 p50=1500ms p90=1508ms');
+      expect(text).toContain('live /health eventDbBulkhead: inFlight=8 parkedTotal=12');
+    });
+
+    it('reads throttling against the engine-reported full bound, not a fixed 24 (2026-12-13)', () => {
+      const bulkhead = (maxPerEvent?: number) =>
+        evaluateLiveHealth(
+          {
+            ...HEALTHY_BODY,
+            eventDbBulkhead: {
+              open: false,
+              totalInFlight: 5,
+              parkedTotal: 0,
+              parkTimeoutsTotal: 0,
+              refusedFullTotal: 0,
+              ...(maxPerEvent === undefined ? {} : { maxPerEvent, maxAllEvents: 24 }),
+              events: [
+                { key: 'full', inFlight: 5, cooling: 0, limit: 16, parked: 0 },
+                { key: 'halved', inFlight: 2, cooling: 0, limit: 8, parked: 0 },
+              ],
+            },
+          },
+          200,
+          { strictLatency: false }
+        ).details?.eventDbBulkhead;
+      expect(bulkhead(16)).toMatchObject({ throttledEvents: 1 });
+      // An engine that does not report its bound is read against the old fixed 24.
+      expect(bulkhead()).toMatchObject({ throttledEvents: 2 });
+    });
+
+    it('warns by default and fails under --strict-latency when nextHandGap or eventDbBulkhead breaches SLO', () => {
+      const degraded = {
+        ...HEALTHY_BODY,
+        nextHandGap: {
+          samples: 200,
+          restMs: 1500,
+          slackMs: 500,
+          p50Ms: 1524,
+          p90Ms: 2342,
+          maxMs: 5727,
+          over: 36,
+        },
+        eventDbBulkhead: {
+          open: false,
+          totalInFlight: 10,
+          parkedTotal: 4639,
+          parkTimeoutsTotal: 2,
+          refusedFullTotal: 1,
+          events: [
+            { key: 'stuck-idle', inFlight: 0, cooling: 0, limit: 12, parked: 0 },
+            { key: 'active-ok', inFlight: 5, cooling: 0, limit: 24, parked: 0 },
+          ],
+        },
+      };
+
+      const soft = evaluateLiveHealth(degraded, 200, { strictLatency: false });
+      expect(soft.status).toBe('pass');
+      expect(soft.warnings).toHaveLength(5);
+      expect(soft.warnings.join('\n')).toContain('nextHandGap p90=2342ms exceeds budget 2000ms');
+      expect(soft.warnings.join('\n')).toContain('nextHandGap over-budget rate 18% exceeds 5%');
+      expect(soft.warnings.join('\n')).toContain('parkTimeoutsTotal=2');
+      expect(soft.warnings.join('\n')).toContain('refusedFullTotal=1');
+      expect(soft.warnings.join('\n')).toContain('1 idle throttled event(s)');
+
+      const strict = evaluateLiveHealth(degraded, 200, { strictLatency: true });
+      expect(strict.status).toBe('fail');
+      expect(strict.failures).toHaveLength(5);
     });
   });
 });

@@ -27,7 +27,7 @@ import {
   WHEEL_V4_UPGRADE_ORD_BY_GAME,
   WHEEL_V4_UPGRADE_WEIGHTS,
   WHEEL_V4_WEIGHTS,
-} from '../../src/utils/wheelV4Model';
+} from '../helpers/wheelDraw/wheelV4Model';
 import { diamondBonusFloor } from '../../src/utils/diamondBonusPayout';
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -161,10 +161,18 @@ describe('the wheel v4 law the client holds is the law production runs', () => {
       return Math.min(boost === 2 ? Math.max(half, own) : half, Math.ceil((betCents * 8) / 10) - 1);
     };
     const disagreed: string[] = [];
-    for (const rate of [100, 96, 125]) {
-      for (let betCents = 25; betCents <= 12000; betCents += 37) {
-        for (const boost of [1, 2] as const) {
-          for (const paid of [0, 25, 100, 2500, 5000, 7500]) {
+    // Every stake a game can be dealt: what was paid is the stake, half of a Super
+    // stake, or two thirds of one with the retired add-on. The page does not hold the
+    // server's cap, because it says something of the return (owner ruling 2026-12-24).
+    for (const rate of [100, 50, 25]) {
+      for (let paid = 1; paid <= 5000; paid += paid < 200 ? 1 : 37) {
+        for (const [boost, stake] of [
+          [1, paid],
+          [2, 2 * paid],
+          ...(paid % 2 === 0 ? [[2, (3 * paid) / 2]] : []),
+        ] as [1 | 2, number][]) {
+          const betCents = (stake * 100) / rate;
+          {
             const mine = Math.round(diamondBonusFloor(betCents / 100, boost, paid, rate) * 100);
             const theirs = server(betCents, boost, paid, rate);
             if (mine !== theirs)
@@ -213,7 +221,8 @@ describe('the wheel v4 law the client holds is the law production runs', () => {
       contract_version: 4,
     });
     rpc.mockReset();
-    rpc.mockResolvedValueOnce(answered(6));
+    // Contract 7 is supported from 2026-12-23; the first unknown one is 8.
+    rpc.mockResolvedValueOnce(answered(8));
     await expect(service.getStateV2('club', 100)).rejects.toThrow(
       'Diamond Spins Availability Could Not Be Confirmed'
     );

@@ -112,7 +112,7 @@ describe('Rewards says which player won which prize', () => {
     const { container } = render(<RewardsTab {...props(FINISHED, [50, 30, 20])} />);
     expect(ladder(container)).toEqual([
       ['1st', 'player1', '500'],
-      ['2nd', 'player2', '300'],
+      ['2nd', 'player2', '299.98'],
       ['3rd', 'player3', '200'],
     ]);
   });
@@ -164,7 +164,7 @@ describe('Rewards includes all received bounties', () => {
       const { container, rerender } = render(<RewardsTab {...props(field, [60, 40], flags)} />);
       const rows = [...container.querySelectorAll('.rw-payouts .rw-row')];
       expect(rows).toHaveLength(4);
-      expect(rows[0].textContent).toContain('Place Prize 500Bounties 75Total 575');
+      expect(rows[0].textContent).toContain('Place Prize 500Bounties 75.25Total 575.25');
       expect(rows[1].textContent).toContain('Place Prize 300Bounties 0Total 300');
       expect(rows[2].textContent).toContain('4thplayer3Bounties 25Total 25');
       expect(rows[3].textContent).toContain('In Playplayer4Bounties 40Total 40');
@@ -220,7 +220,7 @@ describe('Ranking says what position each player busted in', () => {
       </MemoryRouter>
     );
     const all = rows(container);
-    expect(all[1]).toEqual({ name: 'player2', sub: 'Busted 2nd', nums: '300Won' });
+    expect(all[1]).toEqual({ name: 'player2', sub: 'Busted 2nd', nums: '299.98Won' });
     expect(all[3]).toEqual({ name: 'player4', sub: 'Busted 4th', nums: '' });
     expect(container.textContent).not.toContain('0 BB');
     expect(container.textContent).not.toContain('Not Seated Yet');

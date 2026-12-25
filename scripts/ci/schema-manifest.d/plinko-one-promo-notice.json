@@ -1,0 +1,8 @@
+{
+  "_owner": "20261223012628_a_plinko_game_sends_one_promo_notice_at_the_end.sql",
+  "functions": [
+    "fn_ca_promo_plinko_award",
+    "fn_ca_promo_plinko_grants",
+    "fn_ca_promo_plinko_notice"
+  ]
+}

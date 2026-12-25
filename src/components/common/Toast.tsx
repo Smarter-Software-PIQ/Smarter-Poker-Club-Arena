@@ -23,7 +23,8 @@ import {
   extractRawErrorText,
 } from '../../utils/safeErrorMessage';
 import { captureClientError, reportError } from '../../utils/errorReporter';
-import './Toast.css';
+import { TopNoticeHost } from './TopNotice';
+import { isRetiredNotice } from './noticePolicy';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -38,19 +39,29 @@ export type ToastType = 'success' | 'error' | 'warning' | 'info' | 'clock';
  */
 const TOAST_COOLDOWN_MS = 60_000;
 
+// A passive success/info must opt in for live play (e.g. an actual payout).
+type ToastTiming = number | { vital: true; duration?: number };
+
+export interface ToastAction {
+  label: string;
+  onAction: () => void;
+}
+
 export interface Toast {
   id: string;
   type: ToastType;
   message: string;
   duration?: number;
+  vital?: boolean;
   onClick?: () => void;
   receiptId?: string;
+  action?: ToastAction;
 }
 
 export interface ToastContextValue {
   /**
    * 2026-08-22 review: a stable GETTER, not a snapshot array. Nothing in the
-   * app reads this (ToastContainer receives the live array via props); it is
+   * app reads this outside callbacks. The getter is
    * kept for API compatibility. Making it a getter lets the context value be
    * memoized with a permanently stable identity, so `toast` in a dependency
    * array never re-fires an effect when toasts come and go.
@@ -59,14 +70,20 @@ export interface ToastContextValue {
   showToast: (
     message: string,
     type?: ToastType,
-    duration?: number,
+    duration?: ToastTiming,
+    onClick?: () => void,
+    receiptId?: string,
+    action?: ToastAction
+  ) => void;
+  success: (
+    message: string,
+    duration?: ToastTiming,
     onClick?: () => void,
     receiptId?: string
   ) => void;
-  success: (message: string, duration?: number, onClick?: () => void, receiptId?: string) => void;
   error: (message: string, duration?: number, onClick?: () => void) => void;
-  warning: (message: string, duration?: number, onClick?: () => void) => void;
-  info: (message: string, duration?: number, onClick?: () => void) => void;
+  warning: (message: string, duration?: number, onClick?: () => void, receiptId?: string) => void;
+  info: (message: string, duration?: ToastTiming, onClick?: () => void) => void;
   clock: (message: string, duration?: number, onClick?: () => void) => void;
   removeToast: (id: string) => void;
 }
@@ -105,7 +122,7 @@ export function useOptionalToast(): ToastContextValue | null {
 
 interface ToastItemProps {
   toast: Toast;
-  onRemove: () => void;
+  removeToast: (id: string) => void;
 }
 
 function ToastInstrumentIcon({ type }: { type: ToastType }) {
@@ -167,7 +184,9 @@ function ToastInstrumentIcon({ type }: { type: ToastType }) {
   );
 }
 
-function ToastItem({ toast, onRemove }: ToastItemProps) {
+function ToastItem({ toast, removeToast }: ToastItemProps) {
+  // Adding a second notice or re-rendering the shell must never reset expiry.
+  const onRemove = useCallback(() => removeToast(toast.id), [removeToast, toast.id]);
   const [isExiting, setIsExiting] = useState(false);
 
   useEffect(() => {
@@ -210,6 +229,34 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
       >
         {toast.message}
       </span>
+      {toast.action && (
+        <button
+          type="button"
+          className="toast__action"
+          data-testid="toast-action-button"
+          style={{
+            background: 'rgba(0, 212, 255, 0.16)',
+            border: '1px solid rgba(0, 212, 255, 0.45)',
+            borderRadius: 8,
+            color: '#e6f7ff',
+            fontSize: '0.72rem',
+            fontWeight: 700,
+            padding: '5px 10px',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (isExiting) return;
+            toast.action?.onAction();
+            setIsExiting(true);
+            setTimeout(onRemove, 300);
+          }}
+        >
+          {formatPopupText(toast.action.label)}
+        </button>
+      )}
       <button
         type="button"
         className="toast__close"
@@ -230,72 +277,25 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// TOAST CONTAINER COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function ToastContainer({
-  toasts,
-  removeToast,
-}: {
-  toasts: Toast[];
-  removeToast: (id: string) => void;
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const messenger = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '.table-page[data-lightning-hud="true"] .chat-collapsed'
-      )
-    ).find((node) => node.getClientRects().length > 0);
-    if (!messenger) return;
-    const place = () => {
-      const anchor = messenger.getBoundingClientRect();
-      const below = anchor.bottom + 8;
-      const height = Math.min(container.scrollHeight, window.innerHeight * 0.3);
-      // A short viewport can put Messenger at the bottom edge. Keep the
-      // notification visible above it when its contents cannot fit below.
-      const top =
-        window.innerHeight - below - 16 >= height ? below : Math.max(16, anchor.top - 8 - height);
-      container.style.top = `${top}px`;
-      container.style.maxHeight = `min(30dvh, max(0px, calc(100dvh - ${top + 16}px)))`;
-    };
-    place();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-    observer?.observe(messenger);
-    window.addEventListener('resize', place);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', place);
-      container.style.removeProperty('top');
-      container.style.removeProperty('max-height');
-    };
-  }, [toasts.length]);
-  if (toasts.length === 0) return null;
-
-  return (
-    <div
-      ref={containerRef}
-      className="toast-container"
-      role="region"
-      aria-live="polite"
-      aria-label="Notifications"
-    >
-      {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} onRemove={() => removeToast(toast.id)} />
-      ))}
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // PROVIDER
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+export function ToastProvider({
+  children,
+  playing = false,
+}: {
+  children: React.ReactNode;
+  playing?: boolean;
+}) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastIdRef = useRef(0);
+  // Keep the context stable across route changes (table heartbeat depends on it).
+  const playingRef = useRef(playing);
+  useLayoutEffect(() => {
+    playingRef.current = playing;
+    if (playing)
+      setToasts((prev) => (prev.every((t) => t.vital) ? prev : prev.filter((t) => t.vital)));
+  }, [playing]);
   // Originals already sent to error reporting, with the time they were sent. A retrying
   // caller (heartbeat, poll loop) throws the same error every few seconds; the
   // toast dedupes on screen, so the error reporting report dedupes here to match.
@@ -323,9 +323,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (
       message: string,
       type: ToastType = 'info',
-      duration = 4000,
+      timing: ToastTiming = 4000,
       onClick?: () => void,
-      receiptId?: string
+      receiptId?: string,
+      action?: ToastAction
     ) => {
       // Dan's house rule (2026-08-20), enforced at the ONLY door every toast
       // walks through: Title Case every word, no em dashes. See popupStyle.ts.
@@ -336,6 +337,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       // `toast.error(e?.message || '...')`. Sanitising HERE makes every one of
       // them safe without editing any of them, and no caller can opt out by
       // passing `e.message` straight through. See utils/safeErrorMessage.ts.
+      if (isRetiredNotice(message)) return;
+      const vital =
+        type === 'error' ||
+        type === 'warning' ||
+        type === 'clock' ||
+        (typeof timing === 'object' && timing.vital) ||
+        !!receiptId ||
+        !!action;
+      if (playingRef.current && !vital) return;
+      const duration = typeof timing === 'number' ? timing : (timing.duration ?? 4000);
       let text = message;
       if (type === 'error') {
         const original = typeof message === 'string' ? message : String(message ?? '');
@@ -383,6 +394,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         }
       }
       const styled = formatPopupText(text);
+      if (!styled || isRetiredNotice(styled)) return;
 
       /* COOLDOWN. See lastShownRef: the on-screen dedupe below cannot stop a
        message that returns after its predecessor expired, which is how one
@@ -410,7 +422,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           )
         )
           return prev;
-        const next = [...prev, { id, type, message: styled, duration, onClick, receiptId }];
+        const next = [
+          ...prev,
+          { id, type, message: styled, duration, vital, onClick, receiptId, action },
+        ];
         // Cap at 5 visible toasts; dismiss oldest if overflow
         return next.length > 5 ? next.slice(-5) : next;
       });
@@ -419,7 +434,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   const success = useCallback(
-    (message: string, duration?: number, onClick?: () => void, receiptId?: string) =>
+    (message: string, duration?: ToastTiming, onClick?: () => void, receiptId?: string) =>
       showToast(message, 'success', duration, onClick, receiptId),
     [showToast]
   );
@@ -429,12 +444,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
   const warning = useCallback(
-    (message: string, duration?: number, onClick?: () => void) =>
-      showToast(message, 'warning', duration, onClick),
+    (message: string, duration?: number, onClick?: () => void, receiptId?: string) =>
+      showToast(message, 'warning', duration, onClick, receiptId),
     [showToast]
   );
   const info = useCallback(
-    (message: string, duration?: number, onClick?: () => void) =>
+    (message: string, duration?: ToastTiming, onClick?: () => void) =>
       showToast(message, 'info', duration, onClick),
     [showToast]
   );
@@ -473,8 +488,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      <ToastContainer toasts={toasts} removeToast={removeToast} />
+      <TopNoticeHost
+        notices={toasts
+          .slice()
+          .reverse()
+          .map((toast) => (
+            <ToastItem key={toast.id} toast={toast} removeToast={removeToast} />
+          ))}
+      >
+        {children}
+      </TopNoticeHost>
     </ToastContext.Provider>
   );
 }

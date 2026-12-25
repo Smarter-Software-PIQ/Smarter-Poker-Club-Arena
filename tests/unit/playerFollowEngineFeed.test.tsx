@@ -4,6 +4,10 @@ const fx = vi.hoisted(() => ({
   events: new Map<string, () => void>(),
   statuses: new Set<(status: string) => void>(),
   destination: 'source',
+  warmed: [] as string[],
+}));
+vi.mock('../../src/services/tableWarmup', () => ({
+  warmTable: (id: string) => fx.warmed.push(id),
 }));
 vi.mock('../../src/services/RealtimeChannelService', () => ({
   realtimeChannelService: {
@@ -66,6 +70,7 @@ it('connects real follow logic to tournament engine rebalances and reconnect, wi
   act(() => fx.events.get('event')?.());
   await waitFor(() => expect(onMove).toHaveBeenCalledOnce());
   expect(onMove.mock.calls[0][2].id).toBe('destination');
+  expect(fx.warmed).toContain('destination');
   onMove.mockClear();
   fx.destination = 'reconnected-destination';
   act(() => {
@@ -73,6 +78,7 @@ it('connects real follow logic to tournament engine rebalances and reconnect, wi
   });
   await waitFor(() => expect(onMove).toHaveBeenCalledOnce());
   expect(onMove.mock.calls[0][2].id).toBe('reconnected-destination');
+  expect(fx.warmed).toContain('reconnected-destination');
   view.unmount();
   expect(fx.events.size).toBe(0);
   expect(fx.statuses.size).toBe(0);

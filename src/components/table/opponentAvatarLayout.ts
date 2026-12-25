@@ -17,6 +17,7 @@ type Alpha = {
   bottom: number;
   bands?: Alpha[];
   spans?: Alpha[];
+  boundsOnly?: boolean;
 };
 type Box = { left: number; top: number; width: number; height: number };
 export type OpponentAvatarState = {
@@ -424,12 +425,24 @@ export function jointOpponentShifts(
   /** 'own-seat' (opponentSeatsKept) unless the caller has already learned that
    * no own-seat layout exists for this ring (opponentSeatsCompact). */
   seatRule: 'own-seat' | 'compact' = 'own-seat',
-  incompatibleGeometries?: Set<string>
+  incompatibleGeometries?: Set<string>,
+  /** The expanded native tournament fallback has less permanent rail room.
+   * Prune impossible existing options before spending its unchanged budget. */
+  pruneUnsupported = false
 ): Array<[number, number]> | null {
   // Both seating rules traverse exactly the same search until a complete geometric
   // assignment is reached. Reuse a failure only when the rule was never consulted.
   const geometryKey = incompatibleGeometries
-    ? JSON.stringify([items, fixed, bounds, gap, closeVerticalChains, topLaneBottom, lowerLane])
+    ? JSON.stringify([
+        items,
+        fixed,
+        bounds,
+        gap,
+        closeVerticalChains,
+        topLaneBottom,
+        lowerLane,
+        pruneUnsupported,
+      ])
     : undefined;
   if (geometryKey && incompatibleGeometries?.has(geometryKey)) return null;
   if (
@@ -801,6 +814,25 @@ export function jointOpponentShifts(
       ? opponentSeatsCompact(before, after, ringCentre)
       : opponentSeatsKept(before, after, ringCentre);
   };
+  const supported = options.map((list) => list.map((_, index) => index));
+  if (pruneUnsupported) {
+    // An option cannot belong to a complete fit if any other chair has no
+    // compatible option left. Keep original indices, order and table strides;
+    // this only removes dead branches from the existing finite search. Each
+    // changed pass deletes an option, so the original domains bound the work.
+    let removed = true;
+    while (removed) {
+      removed = false;
+      for (let i = 0; i < items.length; i++)
+        for (let j = 0; j < items.length; j++) {
+          if (i === j) continue;
+          const next = supported[i].filter((a) => supported[j].some((b) => compatible(i, a, j, b)));
+          if (next.length === supported[i].length) continue;
+          supported[i] = next;
+          removed = true;
+        }
+    }
+  }
   const chosen = Array<number>(items.length).fill(-1);
   let best: Array<[number, number]> | null = null;
   let bestCost = Infinity;
@@ -824,7 +856,7 @@ export function jointOpponentShifts(
     for (let i = 0; i < items.length; i++) {
       if (chosen[i] >= 0) continue;
       const clear: number[] = [];
-      for (let a = 0; a < options[i].length; a++) {
+      for (const a of supported[i]) {
         if (total + costs[i][a] >= bestCost) continue;
         if (chosen.every((b, j) => b < 0 || compatible(i, a, j, b))) clear.push(a);
       }
@@ -1076,7 +1108,18 @@ function alpha(image: HTMLImageElement): Promise<Alpha | null> {
         }
       : null;
   };
-  const recordResolved = (result: Alpha | null) => {
+  // A decoded, visible portrait can deny canvas reads. That is final for
+  // this source, not an image still loading. Reserve the entire image
+  // footprint (including every transparent gap) so one blocked outline
+  // cannot leave every other chair waiting for metadata forever.
+  const wholeImage = { left: 0, top: 0, right: 1, bottom: 1 };
+  const recordResolved = (outline: Alpha | null) => {
+    const result = outline ?? {
+      ...wholeImage,
+      boundsOnly: true,
+      bands: [wholeImage],
+      spans: [wholeImage],
+    };
     if (resolvedMetadata.size >= 256)
       resolvedMetadata.delete(resolvedMetadata.keys().next().value!);
     resolvedMetadata.set(source, result);
@@ -1196,13 +1239,69 @@ export function createOpponentAvatarLayout(
     images().find((image) => image.closest('.seat--hero')) ??
     images().find((image) => image.closest('.seat-wrapper--hero'));
   const anchorSeat = () => anchorImage()?.closest<HTMLElement>('.seat');
+  const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
   const fixedPhoneRail = () =>
+    !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  // SeatSlot.css compacts non-hero side seats to 52px on portrait phones for
+  // 7-, 8-, 9-, and 10-seat rings alike (:where([data-seats='7']..['10'])).
+  const densePhoneSideRing = () =>
+    !isDesktopStage() &&
+    ['7', '8', '9', '10'].includes(page.dataset.seats ?? '') &&
+    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
+  /* EVERY UPRIGHT DESKTOP RING STANDS ON ITS RAIL (2026-12-17). The desktop
+     ring is placed whole by fitTableSeats, which reserves each pod. The
+     per-character search below was written for phones: on a heads-up desktop
+     table it found no room under the tab bar for the top chair's crown and
+     moved that chair 806px across the window, off the table. Every seat
+     count is now held on its rail here, as seven to nine seats already were,
+     so no measurement can carry a chair away from its own seat. */
+  const fixedDesktopRail = () =>
+    page.classList.contains('table-page--desktop-ui') &&
+    !page.classList.contains('table-page--desktop-landscape');
+  /** The first pixel a chair may paint on: below the table tab bar when the
+   * table sits in a multi-table window, otherwise the table page's own top. */
+  const desktopStageTop = (): number => {
+    const header = page
+      .closest('.multi-table-page')
+      ?.querySelector('.multi-table-page__tab-bar-wrapper');
+    const headerBottom = header ? box(header).top + box(header).height : -Infinity;
+    return Math.max(box(page).top, headerBottom);
+  };
+  /* A desktop top chair whose crown would start above the stage steps
+     straight down by exactly that much, and by nothing else. The crown is the
+     seat box's resting top less `--sp-art-rise`, which SeatSlot.tsx computes
+     from layout offsets and the art's DECLARED scale (never a transformed
+     box, never painted pixels, never an action pill that comes and goes), so
+     every pass during a hand computes the same answer and the chair is placed
+     once. Side and bottom chairs never step. */
+  // The last crown drop the rail chose for each chair (see space()).
+  const railDrops = new WeakMap<HTMLElement, number>();
+  const desktopCrownDrop = (seat: HTMLElement, stageTop: number, ratio: number): number => {
+    if (!seat.closest('.seat-wrapper--cap,.seat-wrapper--top') || !(ratio > 0)) return 0;
+    // One owner per chair. Full rings (7 to 10) have their caps reserved by
+    // fitTableSeats' desktop rail and are measured by painted crown in the
+    // Cobalt suite; six-max's top pod is raised by useProtectedCardLayout to
+    // the tab bar with only the crown clipped (Dan 2026-10-26). This step is
+    // for the short rings (2 to 5 seats) that nothing else places.
+    const seats = Number(page.dataset.seats);
+    if (!(seats >= 2 && seats <= 5)) return 0;
+    const current = (parseFloat(seat.style.getPropertyValue('--sp-opponent-y')) || 0) * ratio;
+    const seatBox = box(seat);
+    if (!(seatBox.height > 0)) return 0;
+    const rise = parseFloat(getComputedStyle(seat).getPropertyValue('--sp-art-rise')) || 0;
+    const crown = seatBox.top - current - Math.max(0, rise) * ratio;
+    // Two pixels of rounding are tolerated so a ring that already clears the
+    // header is never nudged by a sub-pixel difference.
+    const deficit = stageTop - crown;
+    return deficit > 2 ? Math.ceil(deficit) / ratio : 0;
+  };
   // The two lower opponents share a rail row. Reserve their vertical position
   // before allocating space for wagers and captions around them.
   const fixedLowerRow = (seat: HTMLElement) => {
     if (
+      isDesktopStage() ||
       page.dataset.seats !== '6' ||
       page.dataset.hero !== 'true' ||
       !matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
@@ -1221,6 +1320,7 @@ export function createOpponentAvatarLayout(
      clear of it exactly as they keep clear of the board, and it keeps its
      place in the ring order. */
   const railCapSeat = (seat: HTMLElement) =>
+    !isDesktopStage() &&
     topChairRailViewport(window.innerWidth, window.innerHeight) &&
     seat !== anchorSeat() &&
     !!seat.closest('.seat-wrapper--cap,.seat-wrapper--top');
@@ -1305,6 +1405,7 @@ export function createOpponentAvatarLayout(
   };
   const futureCaption = (seat: HTMLElement | null | undefined): Box[] => {
     if (
+      isDesktopStage() ||
       !seat ||
       seat.classList.contains('seat--empty') ||
       !['6', '9'].includes(page.dataset.seats || '') ||
@@ -1340,6 +1441,7 @@ export function createOpponentAvatarLayout(
   const fixedHeroCards = () => {
     const seat = anchorSeat();
     if (
+      isDesktopStage() ||
       !seat?.classList.contains('seat--hero') ||
       !['6', '9'].includes(page.dataset.seats || '') ||
       !matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
@@ -1542,8 +1644,11 @@ export function createOpponentAvatarLayout(
     // ring, cancelling the hero's gain on the actual painted character.
     // An empty bottom chair still has the seated table's full-size slot.
     // A side chair supplies the decoded artwork, never its compact diameter.
-    const observerReference =
-      !anchor && fixedPhoneRail() && page.classList.contains('table-page--tournament');
+    // Cash and tournament alike, across every dense portrait phone ring
+    // (7/8/9/10 seats, matching SeatSlot.css:5168): when the bottom chair is
+    // open, a 52px side chair supplies the decoded artwork, never its compact
+    // diameter.
+    const observerReference = !anchor && densePhoneSideRing();
     const referenceGain = observerReference
       ? Math.min(124, Math.max(50, scaler.clientWidth * 0.158)) /
         parseFloat(getComputedStyle(hero.closest('.seat__avatar')!).height)
@@ -1602,7 +1707,12 @@ export function createOpponentAvatarLayout(
       if (!own) continue;
       const ownSlot = slotHeight(avatar);
       const ceiling = heroSlot > 0 && ownSlot > 0 ? heroSlot / ownSlot : Infinity;
-      const factor = Math.min(target / subject(image, own, false).height, ceiling);
+      // A conservative collision rectangle includes transparent padding.
+      // It cannot measure the character. Match the declared seat diameter.
+      const factor =
+        own.boundsOnly && Number.isFinite(ceiling)
+          ? ceiling
+          : Math.min(target / subject(image, own, false).height, ceiling);
       const value = factor.toFixed(6);
       if (avatar.style.getPropertyValue('--sp-opponent-art-scale') !== value) {
         avatar.style.setProperty('--sp-opponent-art-scale', value);
@@ -1712,7 +1822,7 @@ export function createOpponentAvatarLayout(
         state.lowerLaneKey = stillClear && lowerSeats.length ? signature : undefined;
       }
     }
-    const key = `${scaler.clientWidth}:${scaler.clientHeight}:${page.clientWidth}:${page.clientHeight}:${hero.closest<HTMLElement>('.seat')?.dataset.playerId}:${source(hero)}:${anchor ? 'anchor' : 'native'}:${baseTarget.toFixed(2)}:${scales.join('|')}`;
+    const key = `${scaler.clientWidth}:${scaler.clientHeight}:${page.clientWidth}:${page.clientHeight}:${Math.round(tableRenderScale(scaler) * 1000)}:${page.classList.contains('table-page--desktop-stage') ? 'stage' : 'native'}:${hero.closest<HTMLElement>('.seat')?.dataset.playerId}:${source(hero)}:${anchor ? 'anchor' : 'native'}:${baseTarget.toFixed(2)}:${scales.join('|')}`;
     const replacedChair =
       state.locked &&
       all.some((image) => {
@@ -1799,9 +1909,12 @@ export function createOpponentAvatarLayout(
       .closest('.multi-table-page')
       ?.querySelector('.multi-table-page__tab-bar-wrapper');
     const top = header ? box(header).top + box(header).height + 0.5 : pageBox.top + 0.5;
+    // The control rows are fixed outside the wrapper's flow. Protect their
+    // actual painted boxes too: a tall tournament dock can leave the wrapper
+    // below the buttons, and that occupied lane must never receive a player.
     const fixed = Array.from(
       page.querySelectorAll(
-        '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.tournament-hud'
+        '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.pre-action-bar,.action-panel:not(.action-panel--raise),.tournament-dock,.tournament-hud,.hud-bl-row .prev-hand-card,.hud-bl-row .tbc-widget,.hud-bl-row .rabbit-hunt__button,.hud-bl-row .lth--hud'
       )
     )
       .concat(anchorFacts())
@@ -1953,7 +2066,7 @@ export function createOpponentAvatarLayout(
       };
       const fixed = Array.from(
         page.querySelectorAll(
-          '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.tournament-hud,.dealer-button,.seat__cards--revealed .seat__card'
+          '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.pre-action-bar,.action-panel:not(.action-panel--raise),.tournament-dock,.tournament-hud,.hud-bl-row .prev-hand-card,.hud-bl-row .tbc-widget,.hud-bl-row .rabbit-hunt__button,.hud-bl-row .lth--hud,.dealer-button,.seat__cards--revealed .seat__card'
         )
       )
         .concat(anchorFacts().filter((fact) => fact.matches('.seat__card')))
@@ -2100,11 +2213,24 @@ export function createOpponentAvatarLayout(
     }
     // The nine phone chairs belong to the mirrored rail. A player joining,
     // an action caption or a wager must not send a chair across the felt.
-    if (fixedPhoneRail()) {
+    // The upright desktop ring already reserves the entire pod in
+    // fitSeatToViewport. A second per-character search here made opposite
+    // chairs land at different distances from the same rail.
+    if (fixedPhoneRail() || fixedDesktopRail()) {
+      const stageTop = desktopStageTop();
       for (const seat of movableSeats()) {
+        const drop = fixedPhoneRail() ? 0 : desktopCrownDrop(seat, stageTop, ratio);
+        // Only the rail's own decision counts as a change. A wager owner
+        // shift (tryShiftOwnerForWager) is overwritten here exactly as it
+        // always was, without asking for another pass: reporting that reset
+        // as a change re-ran the wager allocator, which shifted the chair
+        // again, so a nine-seat all-in scene never settled (WebKit CI,
+        // 2026-12-17). The crown drop is stable, so it reports once.
+        if ((railDrops.get(seat) ?? 0) !== drop) changed = true;
+        railDrops.set(seat, drop);
         seat.style.setProperty('--sp-opponent-x', '0px');
-        seat.style.setProperty('--sp-opponent-y', '0px');
-        state.shifts.set(seat, [0, 0]);
+        seat.style.setProperty('--sp-opponent-y', `${drop}px`);
+        state.shifts.set(seat, [0, drop]);
       }
       return changed;
     }
@@ -2121,7 +2247,7 @@ export function createOpponentAvatarLayout(
     };
     const fixed = Array.from(
       page.querySelectorAll(
-        '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.tournament-hud'
+        '.community-area,.bbj-widget,.bbj-mini-plate,.mtp-lobby-btn,.chat-collapsed,.action-panel-wrapper,.pre-action-bar,.action-panel:not(.action-panel--raise),.tournament-dock,.tournament-hud,.hud-bl-row .prev-hand-card,.hud-bl-row .tbc-widget,.hud-bl-row .rabbit-hunt__button,.hud-bl-row .lth--hud'
       )
     )
       .concat(anchorFacts())
@@ -2245,6 +2371,13 @@ export function createOpponentAvatarLayout(
     const topLaneBottom = board ? box(board).top : top;
     let lowerLane: { top: number; bottom: number } | undefined;
     const incompatibleGeometries = new Set<string>();
+    const pruneCompactTournament =
+      !isDesktopStage() &&
+      page.classList.contains('table-page--tournament') &&
+      page.dataset.hero === 'true' &&
+      page.dataset.seats === '9' &&
+      page.dataset.tdock === 'expanded' &&
+      matchMedia('(max-width: 480px) and (orientation: portrait)').matches;
     const solve = (rule: 'own-seat' | 'compact') => {
       let shifts: Array<[number, number]> | null = jointOpponentShifts(
         describe(),
@@ -2294,7 +2427,8 @@ export function createOpponentAvatarLayout(
           undefined,
           otherChairs(),
           rule,
-          incompatibleGeometries
+          incompatibleGeometries,
+          pruneCompactTournament
         );
       }
       if (!shifts) {
@@ -2310,7 +2444,8 @@ export function createOpponentAvatarLayout(
           undefined,
           otherChairs(),
           rule,
-          incompatibleGeometries
+          incompatibleGeometries,
+          pruneCompactTournament
         );
       }
       if (!shifts) {
@@ -2329,7 +2464,8 @@ export function createOpponentAvatarLayout(
             lowerLane,
             otherChairs(),
             rule,
-            incompatibleGeometries
+            incompatibleGeometries,
+            pruneCompactTournament
           );
       }
       return shifts;

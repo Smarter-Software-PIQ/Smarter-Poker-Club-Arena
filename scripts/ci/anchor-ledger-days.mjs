@@ -41,6 +41,13 @@ if (!url || !key) {
   process.exit(2);
 }
 
+// Exit 1 means one thing: a recorded day changed. A dropped connection left
+// uncaught also exits 1, and the alert store would be told the ledger changed.
+function unreadable(error) {
+  console.error(`[anchor] the database could not be read: ${error.message}`);
+  process.exit(2);
+}
+
 async function rest(path) {
   const res = await fetch(`${url}/rest/v1/${path}`, {
     headers: supabaseServerHeaders(key, {
@@ -48,13 +55,13 @@ async function rest(path) {
       // Ask for the exact total so a truncated page cannot pass as the whole.
       Prefer: 'count=exact',
     }),
-  });
+  }).catch(unreadable);
   // Never coerce an unreadable answer into an empty one (CLAUDE.md 10.86).
   if (!res.ok) {
     console.error(`[anchor] ${path} returned HTTP ${res.status} - refusing to treat that as "no rows".`);
     process.exit(2);
   }
-  const rows = await res.json();
+  const rows = await res.json().catch(unreadable);
   // PostgREST caps one response at max-rows (1,000 here). One line a day,
   // that is under three years - after which every later day would silently
   // never be anchored while this script kept reporting "up to date". Found by

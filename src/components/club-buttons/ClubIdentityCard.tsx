@@ -1,3 +1,4 @@
+import { useLobbyHeaderDesign } from '../lobby/useLobbyDesign';
 import type { ReactNode } from 'react';
 import {
   COUNT_UNKNOWN,
@@ -8,6 +9,7 @@ import {
 } from '../../lib/countFigure';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './ClubIdentityCard.css';
+import '../lobby/ClubMembershipCard.css';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -117,6 +119,8 @@ function zoneStyleWithin(zone: Zone, frame: Zone) {
 }
 
 export interface ClubIdentityCardProps {
+  /** Chip club lobbies integrate the live wallet directly into their masthead. */
+  wallet?: ReactNode;
   clubName: string;
   /** Accepted for callers; the 2026-09-04 master carries no club logo. */
   logoUrl?: string | null;
@@ -204,7 +208,126 @@ function IdentityLine({
   );
 }
 
-export function ClubIdentityCard({
+export function ClubIdentityCard(props: ClubIdentityCardProps) {
+  return props.wallet && !props.arenaStats ? (
+    <MembershipCard {...props} />
+  ) : (
+    <IdentityPlate {...props} />
+  );
+}
+
+function MembershipId({
+  label,
+  value,
+  copy,
+}: {
+  label: string;
+  value: string | number;
+  copy?: () => void;
+}) {
+  const ref = useFitText<HTMLSpanElement>(String(value), 1, 0.45);
+  const text = <span ref={ref}>ID: {value}</span>;
+  return copy ? (
+    <button
+      className="club-identity__line"
+      type="button"
+      onClick={copy}
+      aria-label={`Copy ${label} ID ${value}`}
+    >
+      {text}
+    </button>
+  ) : (
+    <span className="club-identity__line" aria-label={`${label} ID ${value}`}>
+      {text}
+    </span>
+  );
+}
+
+function MembershipCard({
+  clubName,
+  pokerAlias,
+  clubId,
+  playerId,
+  playersPlaying,
+  onCopyClubId,
+  onCopyPlayerId,
+  onShare,
+  wallet,
+  className,
+}: ClubIdentityCardProps) {
+  const headerAttributes = useLobbyHeaderDesign();
+  const titleRef = useFitText<HTMLHeadingElement>(clubName, 1, 0.3, {
+    wrapBelow: 0.58,
+    maxLines: 2,
+  });
+  const aliasRef = useFitText<HTMLElement>(pokerAlias, 1, 0.35);
+  const count = countText(playersPlaying);
+  const countRef = useFitText<HTMLSpanElement>(count, 1, 0.55);
+  return (
+    <section
+      {...headerAttributes}
+      className={`club-membership ${className ?? ''}`}
+      aria-label={clubName}
+    >
+      <div className="club-membership__title">
+        <span>Welcome To The</span>
+        <div>
+          <h1 ref={titleRef} title={clubName}>
+            {clubName}
+          </h1>
+        </div>
+      </div>
+      <div className="club-membership__playing" aria-live="polite">
+        <span ref={countRef}>
+          <strong>{count}</strong> Playing Now
+        </span>
+      </div>
+      <div className="club-membership__member">
+        <div className="club-membership__alias">
+          <span>
+            <strong ref={aliasRef} title={pokerAlias}>
+              {pokerAlias}
+            </strong>
+          </span>
+          {onCopyPlayerId && playerId != null && (
+            <button type="button" aria-label="Copy Player ID" onClick={onCopyPlayerId}>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <rect x="8" y="8" width="14" height="14" rx="1" />
+                <path d="M5 16H2V2h14v3" />
+              </svg>
+            </button>
+          )}
+        </div>
+        <MembershipId label="Club" value={clubId} copy={onCopyClubId} />
+        <MembershipId
+          label="Player"
+          value={playerId ?? '-'}
+          copy={playerId == null ? undefined : onCopyPlayerId}
+        />
+      </div>
+      {onShare && (
+        <button className="club-membership__share" type="button" onClick={onShare}>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="m6 12 12-7M6 12l12 7" stroke="currentColor" strokeWidth="2.5" />
+            <circle cx="5" cy="12" r="4" />
+            <circle cx="18" cy="5" r="4" />
+            <circle cx="18" cy="19" r="4" />
+          </svg>
+          {SHARE_AND_INVITE}
+        </button>
+      )}
+      {wallet}
+    </section>
+  );
+}
+
+function IdentityPlate({
   clubName,
   pokerAlias,
   clubId,

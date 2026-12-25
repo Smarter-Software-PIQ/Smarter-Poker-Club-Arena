@@ -111,8 +111,12 @@ describe('a link back into Club Arena converts the tab, it never boots a second 
 });
 
 describe('the "+" lobby has the Hub button, and it opens in the tab', () => {
-  it('GlobalHeader renders at the top of BOTH lobby-tab branches', () => {
-    expect(MULTI.split('<GlobalHeader inTab={inTabLobbyNav} />').length - 1).toBe(2);
+  it('GlobalHeader is hoisted ONCE above the action bar for every page tab (Lobby and Hub)', () => {
+    expect(MULTI.split('<GlobalHeader inTab={inTabLobbyNav} />').length - 1).toBe(1);
+    const shell = MULTI.slice(MULTI.indexOf('<div className="multi-table-page"'));
+    expect(shell.indexOf('<GlobalHeader inTab={inTabLobbyNav} />')).toBeLessThan(
+      shell.indexOf('multi-table-page__tab-bar-wrapper')
+    );
     // A type-only import: the header is in the entry chunk, the context is not.
     expect(HEADER).toContain(
       "import type { InTabLobbyNav } from '../../context/InTabLobbyContext';"
@@ -127,15 +131,22 @@ describe('the "+" lobby has the Hub button, and it opens in the tab', () => {
     expect(MULTI).toContain('openHub: openHubTab');
   });
 
-  it('the in-tab header does not impersonate the real one', () => {
-    // The ticker anchors to #global-header and the pinned strip reads the
-    // root height variable; a copy inside a scroll container must not set
-    // either (see topChrome.ts and MultiTablePage.css).
-    expect(HEADER).toContain("id={inTab ? undefined : 'global-header'}");
-    expect(HEADER).toContain("tabHost.style.setProperty('--ca-in-tab-header-height', height);");
-    expect(HEADER).toMatch(/if \(tabHost\) \{\s*tabHost\.style\.setProperty/);
+  it('the hoisted tab header owns #global-header and root height while keeping tab swipe isolated', () => {
+    // Dan 2026-12-15: nothing ever appears above the global header. Hoisted to
+    // viewport y = 0 above the ticker and action bar, GlobalHeader ALWAYS owns
+    // #global-header and --ca-global-header-height so the ticker and overlays
+    // start below it. Window-level hamburger/swipe listeners stay disabled in
+    // tab mode so left-edge swipe remains the strip gesture.
+    expect(HEADER).toContain('id="global-header"');
+    expect(HEADER).toContain("root.style.setProperty('--ca-global-header-height', height);");
     // One header answers the hamburger gestures, not two.
     expect(HEADER.split('if (inTab) return;').length - 1).toBeGreaterThanOrEqual(3);
+  });
+
+  it('HubFrame hides the duplicate World Hub header inside the iframe so only the y=0 header shows', () => {
+    expect(FRAME).toContain('ca-hub-frame-suppress-header');
+    expect(FRAME).toContain('approved-global-header');
+    expect(FRAME).toContain("setProperty('--sp-header-height', '0px')");
   });
 
   it('only a lobby tab becomes a hub tab, and only for a /hub page', () => {

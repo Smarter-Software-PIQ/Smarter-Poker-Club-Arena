@@ -1,0 +1,3 @@
+# server/src/engine/aTournamentPhase13ClockNeverDecides.law.test.ts
+
+A tournament Phase 13 receipt is never candidate live (`horsePhase13AdmittedMode` gives shadow for every joint variant, non-cash game mode, caller mode and board count under a usable authority; the cash control gives candidate), and the Phase 13 tournament 4 ms wall clock is reached by a shadow receipt only: with a clock that jumps 10 ms per read a shadow receipt stops on the budget and the action does not move, a candidate (offline) receipt is evaluated to completion, and `horseDecisionWallClockUses.json` lists both clock lines as `measure` with the source keeping the mode guard.

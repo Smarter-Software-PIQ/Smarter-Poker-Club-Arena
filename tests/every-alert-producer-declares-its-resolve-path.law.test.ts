@@ -21,6 +21,9 @@ import { describe, expect, it } from 'vitest';
  */
 const ROOT = join(__dirname, '..');
 const DIR = join(ROOT, 'supabase', 'migrations');
+const SIBLING_DIR = join(ROOT, 'docs', 'reliability-controller', 'sibling-migrations');
+const WORKFLOWS_DIR = join(ROOT, '.github', 'workflows');
+const OPS_MAC_DIR = join(ROOT, 'operations', 'ops-mac');
 const REGISTRY = join(ROOT, 'docs', 'reliability-controller', 'alert-producer-resolution.json');
 const KINDS = new Set(['in-function', 'twin-event', 'mirror', 'informational', 'pending']);
 
@@ -29,7 +32,11 @@ const registry: Record<string, Entry> = JSON.parse(readFileSync(REGISTRY, 'utf8'
 const files = readdirSync(DIR)
   .filter((f) => f.endsWith('.sql'))
   .sort();
+const siblingFiles = readdirSync(SIBLING_DIR)
+  .filter((f) => f.endsWith('.sql'))
+  .sort();
 const read = (f: string) => readFileSync(join(DIR, f), 'utf8');
+const readSibling = (f: string) => readFileSync(join(SIBLING_DIR, f), 'utf8');
 
 const SOURCE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/;
 export function literalSources(sql: string): string[] {
@@ -40,6 +47,39 @@ export function literalSources(sql: string): string[] {
   ))
     out.add(m[1]);
   return [...out].filter((s) => SOURCE.test(s));
+}
+
+export function workflowAndOpsAlertSources(): string[] {
+  const out = new Set<string>();
+  for (const wf of readdirSync(WORKFLOWS_DIR).filter(
+    (f) => f.endsWith('.yml') || f.endsWith('.yaml')
+  )) {
+    const txt = readFileSync(join(WORKFLOWS_DIR, wf), 'utf8');
+    for (const m of txt.matchAll(/\bALERT_SOURCE\s*:\s*['"]?([a-z0-9.-]+)['"]?/g)) {
+      if (SOURCE.test(m[1])) out.add(m[1]);
+    }
+  }
+  const walkOps = (dir: string) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walkOps(full);
+      } else if (
+        /\.(?:sh|py|mjs|js|ts)$/.test(ent.name) &&
+        !ent.name.startsWith('test-') &&
+        !ent.name.includes('.test.')
+      ) {
+        const txt = readFileSync(full, 'utf8');
+        for (const m of txt.matchAll(
+          /(?:p_source\s*[:=]\s*|fn_record_operational_alerts?\s*\(\s*)['"]([a-z0-9.-]+)['"]/g
+        )) {
+          if (SOURCE.test(m[1])) out.add(m[1]);
+        }
+      }
+    }
+  };
+  walkOps(OPS_MAC_DIR);
+  return [...out].sort();
 }
 
 /** The resolver is proved when one migration names it, the source and a resolved status. */
@@ -53,11 +93,12 @@ export function resolverProved(source: string, resolver: string, corpus: string[
 }
 
 describe('every alert producer declares its resolve path', () => {
-  const corpus = files.map(read);
+  const corpus = [...files.map(read), ...siblingFiles.map(readSibling)];
 
-  it('declares every source the migrations record', () => {
+  it('declares every source the migrations, GitHub workflows, and Ops Mac producers record', () => {
     const missing = new Set<string>();
     corpus.forEach((sql) => literalSources(sql).forEach((s) => registry[s] || missing.add(s)));
+    workflowAndOpsAlertSources().forEach((s) => registry[s] || missing.add(s));
     expect(
       [...missing],
       'add each to alert-producer-resolution.json with its resolve path'
@@ -91,8 +132,23 @@ describe('every alert producer declares its resolve path', () => {
   });
 
   it('would have failed on the shape that stranded the stuck-tournament pager (before #11197)', () => {
-    const before = files.filter((f) => f < '20261117173255').map(read);
+    const cutoffIdx = files.findIndex((f) => f >= '20261117173255');
+    const before = cutoffIdx === -1 ? corpus.slice(0, files.length) : corpus.slice(0, cutoffIdx);
     expect(resolverProved('sp-critical-pager', 'fn_sp_critical_scan', before)).toBe(false);
     expect(resolverProved('sp-critical-pager', 'fn_sp_critical_scan', corpus)).toBe(true);
+  });
+
+  it('requires every :resolved twin-event producer in migrations to be proved and excluded from digest double-counting', () => {
+    const joined = corpus.join('\n');
+    for (const [source, e] of Object.entries(registry)) {
+      if (e.kind !== 'twin-event') continue;
+      if (source === 'engine-crash-alarm' || source.startsWith('local.')) {
+        const matchExpr = source.startsWith('local.') ? 'local.%-runtime' : source;
+        expect(joined, `${source}: proved in fn_sp_original_alert_proof`).toContain(matchExpr);
+        expect(joined, `${source}: excluded from digest failure double-counting`).toMatch(
+          new RegExp(`source\\s*(?:LIKE|=)\\s*'${matchExpr.replace('.', '\\.')}'`)
+        );
+      }
+    }
   });
 });

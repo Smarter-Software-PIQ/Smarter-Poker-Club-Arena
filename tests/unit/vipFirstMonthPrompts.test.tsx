@@ -1,3 +1,4 @@
+import { arenaDisplayText } from '../../src/lib/arenaDisplay/text';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -58,21 +59,27 @@ afterEach(() => {
 });
 
 describe('the first-month price line', () => {
-  it('words the amounts in USD with no currency symbol, Title Case, no em dash', () => {
-    expect(VIP_INTRO_PRICE_LINE).toBe('First Month 1 USD, Then 20 USD Per Month. Cancel Anytime.');
-    expect(VIP_REGULAR_PRICE_LINE).toBe('20 USD Per Month. Cancel Anytime.');
+  it('prints the VIP prices as $1 and $20 (Dan, 2026-12-17), Title Case, no em dash', () => {
+    /* The "$" is written by vipUsd, behind an invisible WORD JOINER, the only
+       dollar sign the display layer keeps. Displayed, the lines read "$1". */
+    expect(VIP_INTRO_PRICE_LINE).toBe(
+      'First Month \u2060$1 With 500 Diamonds And 25 Chips, Then \u2060$20 Per Month With 20 Promo Chips, 500 Diamonds And VIP. Cancel Anytime.'
+    );
+    expect(VIP_REGULAR_PRICE_LINE).toBe('\u2060$20 Per Month. Cancel Anytime.');
     for (const line of [
       VIP_INTRO_PRICE_LINE,
       VIP_REGULAR_PRICE_LINE,
       VIP_INTRO_VERIFY_CONTACT_LINE,
     ]) {
-      expect(line).not.toContain('$');
+      expect(line).not.toContain('USD');
       expect(line).not.toContain('—');
+      // Every displayed form keeps the price: popups and plain display text.
       expect(formatPopupText(line)).toBe(line);
+      expect(arenaDisplayText(line)).toBe(line);
     }
   });
 
-  it('prints the 1 USD line only for eligible, 20 USD for ineligible, nothing for unknown', () => {
+  it('prints the $1 line only for eligible, $20 for ineligible, nothing for unknown', () => {
     expect(vipUpgradePriceLine(true, false)).toBe(VIP_INTRO_PRICE_LINE);
     expect(vipUpgradePriceLine(false, false)).toBe(VIP_REGULAR_PRICE_LINE);
     expect(vipUpgradePriceLine(null, false)).toBeNull();
@@ -86,7 +93,7 @@ describe('the first-month price line', () => {
 
   it('passes a server reason through, and an absent reason changes nothing', () => {
     expect(vipUpgradeReasonLine({ eligible: false, reason: 'verify_contact' }, false)).toBe(
-      'Verify Your Email Or Phone To Unlock The 1 USD First Month'
+      'Verify Your Email To Unlock The \u2060$1 First Month'
     );
     expect(vipUpgradeReasonLine({ eligible: false, reason: null }, false)).toBeNull();
     expect(vipUpgradeReasonLine({ eligible: false, reason: 'something_else' }, false)).toBeNull();
@@ -105,7 +112,7 @@ describe('the first-month price line', () => {
 });
 
 describe('useVipIntroEligibility', () => {
-  it('eligible: shows the 1 USD first month', async () => {
+  it('eligible: shows the $1 first month', async () => {
     fetchStatus.mockResolvedValue({ eligible: true, reason: null });
     signIn(ALICE);
     const { result } = renderHook(() => useVipIntroEligibility());
@@ -292,7 +299,7 @@ describe('the surfaces that ask a non-member to go VIP', () => {
 
   it('the All In Squeeze upsell carries the price only when one is known', () => {
     const panel = read('src/components/table/TableSettingsPanel.tsx');
-    expect(panel).toContain('useVipIntroEligibility(!isVIP && !vipLoading)');
+    expect(panel).toContain('useVipIntroEligibility(!isVIP && vipKnown)');
     expect(panel).toContain('withVipUpgradePrice(ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE, priceLine)');
     expect(panel).toContain('announceVipRequired(vipIntro.priceLine);');
   });
@@ -302,10 +309,12 @@ describe('the surfaces that ask a non-member to go VIP', () => {
     expect(hand).toContain('useVipIntroEligibility(vipNoteInsteadOfButton && !hidden)');
     expect(hand).toContain('VIP {vipIntro.priceLine}');
     const gallery = read('src/components/customization/AvatarGallery.tsx');
-    expect(gallery).toContain('useVipIntroEligibility(!isVip)');
+    expect(gallery).toContain('useVipIntroEligibility(!isVip && !vipUnknown)');
     expect(gallery.match(/withVipUpgradePrice\(/g)?.length).toBe(3);
     const studio = read('src/components/table/ThemeSettingsModal.tsx');
-    expect(studio).toContain('useVipIntroEligibility(!isVip && pendingAssetPurchase !== null)');
+    expect(studio).toMatch(
+      /useVipIntroEligibility\(\s*!isVip && !vipUnknown && pendingAssetPurchase !== null\s*\)/
+    );
     expect(studio).toContain('VIP Members Use Every Premium Design. VIP ${vipIntro.priceLine}');
   });
 

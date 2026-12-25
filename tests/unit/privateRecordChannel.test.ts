@@ -19,14 +19,16 @@ describe('private record intent uses the existing engine socket', () => {
     expect(b).toHaveBeenCalled();
     leaveA();
     wire.mockClear();
-    (client as any).replayDesiredState({ send: wire });
+    // 2026-12-21: the replay is paced and goes only to the client's own current socket
+    // (channelReplayPacing.ts), so the test hands it that socket and not a second object.
+    (client as any).replayDesiredState((client as any).ws);
     expect(wire).toHaveBeenCalledWith(JSON.stringify({ type: 'JOIN_PRIVATE_RECORD', topic }));
     (client as any).handleMessage({ type: 'PRIVATE_RECORD_CHANGED', topic });
     expect(b).toHaveBeenLastCalledWith({ type: 'PRIVATE_RECORD_CHANGED', topic });
     leaveB();
     expect(wire).toHaveBeenLastCalledWith(JSON.stringify({ type: 'LEAVE_PRIVATE_RECORD', topic }));
     wire.mockClear();
-    (client as any).replayDesiredState({ send: wire });
+    (client as any).replayDesiredState((client as any).ws);
     expect(wire).not.toHaveBeenCalled();
   });
   it('clears old account intent and callbacks on session reset', () => {

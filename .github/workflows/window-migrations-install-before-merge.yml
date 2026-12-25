@@ -25,6 +25,11 @@
 #             sends only to that throwaway database.
 # The archive lives one day as a private artifact of this run.
 #
+#   ordinary  no environment, no secret: the same restore, main's queued
+#             ordinary migrations then this branch's, each file's DO probes
+#             and `-- @live-proof:` asked on the copy, then a Lightning
+#             prime-time evening for every production row (2026-12-18).
+#
 #   guards    no environment, no secret: the same restore with production's
 #             event triggers and the rows they read put back, then every
 #             migration the branch adds or changes through them and the
@@ -33,44 +38,119 @@
 #
 # NOT A SCHEDULE, NOT A WATCHER: one answer per pull-request event. It repairs
 # and installs nothing in production.
+#
+# A DRAFT MIGRATION HAS SOMEWHERE TO RUN (2026-12-03): workflow_dispatch is the
+# manual door for a branch with no pull request yet, sent from main by
+# scripts/dev/rehearse-migration.sh. The same jobs run: both captures still
+# check out only the default branch and are the only jobs with an environment
+# or a secret (ci-main admits main alone, so a run dispatched from any other
+# ref gets no secret at all); the branch's added or changed migrations, and an
+# optional verify query, are DATA fetched by name at the branch's commit and
+# sent only to the throwaway copy, which is schema-only and holds no rows.
 # ─────────────────────────────────────────────────────────────────────────────
 name: Window Migrations Install Before Merge
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Draft rehearsal {0}', inputs.ref) || github.event.pull_request.title }}
 
 on:
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: A branch of this repository; its migrations added or changed against main are rehearsed as data
+        required: true
+        type: string
+      verify_sql_path:
+        description: Optional repository path (at that branch) of a .sql file to run against the rehearsed schema-only copy
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: window-rehearsal-${{ github.event.pull_request.number }}
+  group: window-rehearsal-${{ github.event.pull_request.number || format('dispatch-{0}', inputs.ref) }}
   cancel-in-progress: true
 
 jobs:
   scope:
     name: Which migrations this pull request changes
-    if: github.event.pull_request.head.repo.full_name == github.repository && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       rehearse: ${{ steps.files.outputs.rehearse }}
+      head_sha: ${{ steps.files.outputs.head_sha }}
+      verify: ${{ steps.files.outputs.verify }}
     steps:
+      # The manual door's input checks run the default branch's code, never the
+      # dispatched branch's.
+      - name: Checkout the default branch (dispatch input checks only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/dev/draft-migration-rehearsal.mjs
+          sparse-checkout-cone-mode: false
       - name: List the migration files this pull request adds or modifies
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          RUN_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DRAFT_REF: ${{ inputs.ref }}
+          VERIFY: ${{ inputs.verify_sql_path }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' \
-            | grep -E '^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$' > changed.txt || true
-          if [ -s changed.txt ]; then echo "rehearse=true" >> "$GITHUB_OUTPUT"; else echo "rehearse=false" >> "$GITHUB_OUTPUT"; fi
+          # A LIST THAT COULD NOT BE READ IS NOT A LIST WITHOUT MIGRATIONS (2026-12-24).
+          # The list was piped into `grep ... || true`, which also swallowed a GitHub
+          # refusal: the pull request was called migration-free and the three required
+          # checks passed without a rehearsal. The list is now read first, on its own
+          # line, so a failure stops this job and the required checks with it. sed
+          # answers an empty selection with success, so nothing has to be forgiven.
+          migrations_of() { sed -nE '/^supabase\/migrations\/[0-9]{14}_[a-z0-9_]+\.sql$/p'; }
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # Sent from main only: ci-main admits no other ref, so a run from a
+            # branch would rehearse without production's schema (UNKNOWN).
+            if [ "$RUN_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+              echo "::error::Dispatch this workflow from $DEFAULT_BRANCH (--ref $DEFAULT_BRANCH) and name the draft branch in the ref input; this run is from $RUN_REF."
+              exit 1
+            fi
+            node scripts/dev/draft-migration-rehearsal.mjs check-inputs "$DRAFT_REF" "$VERIFY"
+            HEAD_SHA=$(gh api "repos/$REPO/git/ref/heads/$DRAFT_REF" --jq .object.sha)
+            [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Branch $DRAFT_REF was not found in $REPO."; exit 1; }
+            gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$HEAD_SHA" > compare.json
+            # The compare API lists at most 300 files: a longer list could hide a
+            # migration, so it is UNKNOWN rather than a smaller rehearsal.
+            [ "$(jq '.files | length' compare.json)" -lt 300 ] || { echo "::error::$DRAFT_REF changes 300 or more files against $DEFAULT_BRANCH; the changed migrations cannot be listed completely."; exit 1; }
+            jq -r '.files[] | select(.status != "removed") | .filename' compare.json > files.txt
+            migrations_of < files.txt > changed.txt
+            if [ ! -s changed.txt ] && [ -z "$VERIFY" ]; then
+              echo "::error::$DRAFT_REF adds or changes no migration against $DEFAULT_BRANCH and names no verify query; there is nothing to rehearse."
+              exit 1
+            fi
+            {
+              echo "rehearse=true"
+              echo "head_sha=$HEAD_SHA"
+              echo "verify=$VERIFY"
+            } >> "$GITHUB_OUTPUT"
+            echo "Draft $DRAFT_REF at $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' > files.txt
+            [ -s files.txt ] || [ "$(gh api "repos/$REPO/pulls/$PR/files" --jq length)" -gt 0 ] || { echo "::error::GitHub listed no file for pull request $PR; that is not an answer."; exit 1; }
+            migrations_of < files.txt > changed.txt
+            if [ -s changed.txt ]; then echo "rehearse=true" >> "$GITHUB_OUTPUT"; else echo "rehearse=false" >> "$GITHUB_OUTPUT"; fi
+          fi
           cat changed.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: window-rehearsal-changed
           path: changed.txt
@@ -80,13 +160,13 @@ jobs:
   capture:
     name: Capture production's schema (read-only)
     needs: scope
-    if: needs.scope.outputs.rehearse == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 25
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -99,6 +179,9 @@ jobs:
             scripts/ci/ubuntu-apt-mirror.py
             scripts/ci/ubuntu-apt-mirrors.txt
             scripts/verification-harness/leaderboard-native-function-batch.mjs
+            scripts/ci/rehearsal-reference-rows.json
+            scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/lightning-prime-time-rows.sql
           sparse-checkout-cone-mode: false
       - name: Build the Backup engine's batched read-only export client
         run: |
@@ -120,17 +203,46 @@ jobs:
             /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
             -c 'select version from supabase_migrations.schema_migrations order by 1' > "$RUNNER_TEMP/out/installed.txt"
           [ "$(grep -cE '^[0-9]{14}$' "$RUNNER_TEMP/out/installed.txt")" -gt 100 ]
+          # The same rows with their names (2026-12-18): a version production
+          # holds for ANOTHER migration is not free for this pull request's file
+          # (scripts/ci/check-migration-version-free-in-production.mjs).
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c "select version || '|' || coalesce(name, '') from supabase_migrations.schema_migrations order by 1" > "$RUNNER_TEMP/out/installed-rows.txt"
+          [ "$(grep -cE '^[0-9]{14}[|]' "$RUNNER_TEMP/out/installed-rows.txt")" -gt 100 ]
+          # Non-sensitive table cardinality metadata (zero player data) so the
+          # throwaway rehearsal planner sees production row scale.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.schemaname, t.relname), '[]'::json) FROM (SELECT s.schemaname, s.relname, GREATEST(COALESCE(c.reltuples, 0)::bigint, s.n_live_tup)::bigint AS est_rows, pg_relation_size(s.relid)::bigint AS rel_bytes, GREATEST(COALESCE(c.relpages, 0), 0)::bigint AS rel_pages FROM pg_stat_user_tables s JOIN pg_catalog.pg_class c ON c.oid = s.relid WHERE s.schemaname IN ('public', 'smarter_private')) t" \
+            > "$RUNNER_TEMP/out/table-stats.json"
+          [ -s "$RUNNER_TEMP/out/table-stats.json" ]
+          # The few code-pinning rows a migration's own guard reads (function
+          # signatures and md5s only; scripts/ci/rehearsal-reference-rows.json).
+          PSQL=/usr/lib/postgresql/17/bin/psql python3 scripts/ci/rehearsal_reference_rows.py capture "$RUNNER_TEMP/out/reference-rows.json"
+          # The Lightning prime-time rows and their games' configuration (no
+          # creator, no player, no balance) the ordinary job's evening plays.
+          # Unreadable is an empty list: the evening reports it UNKNOWN; the
+          # window rehearsal does not depend on it.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq -v ON_ERROR_STOP=1 \
+            -f scripts/ci/sql/lightning-prime-time-rows.sql > "$RUNNER_TEMP/out/lightning-prime-time-rows.json" \
+            || { echo '::warning::the Lightning prime-time rows could not be read'; echo '{"prime_time":[],"games":[]}' > "$RUNNER_TEMP/out/lightning-prime-time-rows.json"; }
           # Same flags and bound as the Backup engine's nightly export.
           PGOPTIONS='-c default_transaction_read_only=on' LD_LIBRARY_PATH="$PG_LIB" timeout 270 "$PG_DUMP" "$DATABASE_URL" \
             --schema-only --no-owner --lock-wait-timeout=2000 -Fc \
             -n public -n ca_archive -n discovery_private -n operational_source_intake -n ops -n ops_rollback -n smarter_private -n zz_archive \
             -f "$RUNNER_TEMP/out/schema.dump"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: window-rehearsal-schema
           path: |
             ${{ runner.temp }}/out/schema.dump
             ${{ runner.temp }}/out/installed.txt
+            ${{ runner.temp }}/out/installed-rows.txt
+            ${{ runner.temp }}/out/table-stats.json
+            ${{ runner.temp }}/out/reference-rows.json
+            ${{ runner.temp }}/out/lightning-prime-time-rows.json
           if-no-files-found: error
           retention-days: 1
 
@@ -144,13 +256,13 @@ jobs:
   capture-guards:
     name: Capture what production's DDL guards read (read-only)
     needs: scope
-    if: needs.scope.outputs.rehearse == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -172,7 +284,7 @@ jobs:
           [ "$(wc -l < "$RUNNER_TEMP/guards/guards-catalog.tsv")" -gt 100 ]
           [ -s "$RUNNER_TEMP/guards/guards-event-triggers.tsv" ]
           [ "$(grep -cE '^[0-9]{14}' "$RUNNER_TEMP/guards/installed-names.tsv")" -gt 100 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ddl-guards-capture
           path: ${{ runner.temp }}/guards
@@ -182,12 +294,19 @@ jobs:
   rehearse:
     name: Window migrations install against production's schema
     needs: [scope, capture]
-    if: always() && needs.scope.result == 'success'
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
       - name: Nothing to rehearse
         if: needs.scope.outputs.rehearse != 'true'
         run: echo "This pull request adds or changes no migration; nothing to rehearse."
@@ -198,18 +317,18 @@ jobs:
           exit 1
       - name: Checkout the default branch (rehearsal tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
@@ -219,7 +338,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || needs.scope.outputs.head_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mig"
@@ -228,40 +347,226 @@ jobs:
             [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
             gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
           done < "$RUNNER_TEMP/in/changed.txt"
-      # Which uninstalled files are pending rather than history: the git half
-      # of window-queue-rehearsal.mjs isPending (a late merge with an old stamp
-      # is pending however old the stamp).
       - name: Which migrations reached main recently
         if: needs.scope.outputs.rehearse == 'true'
         run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
       - name: Restore production's schema into a throwaway database
         if: needs.scope.outputs.rehearse == 'true'
-        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" window-rehearsal-db
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" window-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
+      # What the PL/pgSQL bodies that read a table this pull request changes
+      # already got wrong BEFORE the queue installs, so the check after it
+      # charges the pull request only with what its column change broke
+      # (2026-12-22: the diamond journal's column swap left the gift guard
+      # calling a cap that no longer resolved, and nothing here looked).
+      - name: Take plpgsql_check's baseline of the tables this pull request changes
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          BASELINE_OUT: ${{ runner.temp }}/plpgsql-baseline.txt
+        run: bash scripts/ci/plpgsql-check-changed.sh
+      # A migration keeps the union law before it merges (2026-12-22): the copy's
+      # own fn_union_law_selftest is asked before and after the install, and a
+      # breach the install adds refuses the pull request
+      # (scripts/ci/union-law-selftest-on-copy.mjs; UNKNOWN warns and does not block).
+      - name: The union law self-test's answer before the install
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs capture "$RUNNER_TEMP/union-law-before.json"
       - name: Install the queue in the installer's order
         if: needs.scope.outputs.rehearse == 'true'
         env:
           REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+          # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only window-rehearsal-db psql -U supabase_admin -d postgres
           MIG_DIR: ${{ runner.temp }}/mig
           INSTALLED: ${{ runner.temp }}/in/installed.txt
           CHANGED: ${{ runner.temp }}/in/changed.txt
+          TABLE_STATS: ${{ runner.temp }}/in/table-stats.json
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/evidence
         run: bash scripts/ci/rehearse-window-queue.sh
+      - name: The migrations add no union law breach
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs compare "$RUNNER_TEMP/union-law-before.json"
       # Every PL/pgSQL function the pull request's migrations define, checked
       # statically against the copy it just installed into (incident d2d79c4f:
-      # a body that installs is not a body that runs).
-      - name: plpgsql_check passes every function this pull request defines
+      # a body that installs is not a body that runs), and every body that reads
+      # a table whose columns they change (2026-12-22, diamond gifts).
+      - name: plpgsql_check passes every function this pull request defines or whose table it changes
         if: needs.scope.outputs.rehearse == 'true'
         env:
           REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
           MIG_DIR: ${{ runner.temp }}/mig
           CHANGED: ${{ runner.temp }}/in/changed.txt
+          # Findings the bodies of a changed table already had before the install.
+          BASELINE: ${{ runner.temp }}/plpgsql-baseline.txt
+          # Production's own installed versions: a file production already holds
+          # is never applied again and defines nothing new (#12438).
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
         run: bash scripts/ci/plpgsql-check-changed.sh
-      - uses: actions/upload-artifact@v4
+      # The manual door only: the draft's own verify query, fetched as data at
+      # the branch's commit and run in the throwaway copy it just installed.
+      # scripts/ci/run-rehearsal-verify.sh (main's copy) prints everything
+      # psql wrote and writes the summary BEFORE it decides, then fails this
+      # step when the query's verdict is not a pass. It was inline here, where
+      # the step's own `bash -e` ended it at a non-zero psql before one line of
+      # output was printed (2026-12-05).
+      - name: Run the draft's verify query against the schema-only copy
+        if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.verify != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.scope.outputs.head_sha }}
+          VERIFY_NAME: ${{ needs.scope.outputs.verify }}
+          VERIFY_SQL: ${{ runner.temp }}/verify.sql
+          REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$VERIFY_NAME?ref=$HEAD_SHA" > "$VERIFY_SQL" || { echo "::error::$VERIFY_NAME could not be read at $HEAD_SHA."; exit 1; }
+          bash scripts/ci/run-rehearsal-verify.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-evidence
           path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # AN ORDINARY MIGRATION APPLIES, PROBES AND PROVES ON PRODUCTION'S SCHEMA
+  # BEFORE IT MERGES (2026-12-18). #13646 (20261218031113) was proven while
+  # the ruled Lightning games converted at five; #13648 (reissued as
+  # 20261218102917) moved the line to eighteen thirteen minutes after it
+  # installed, so Lightning prime time could not be met; #13672's three fixes
+  # each failed only after push. Own copy of production's schema; main's
+  # queued ordinary migrations first, then this pull request's in version
+  # order, each file's `-- @live-proof:` asked right after it installs and at
+  # the end (scripts/ci/rehearse-ordinary-migrations.sh), then a Lightning
+  # prime-time evening for every production row of cash_lightning_prime_time
+  # (scripts/ci/rehearse-lightning-prime-time-evening.sh), which fails a pull
+  # request whose migrations touch what it reads. Same trust shape as
+  # `rehearse`: no environment, no secret; the branch's files are data sent
+  # only to the throwaway database.
+  # ───────────────────────────────────────────────────────────────────────────
+  ordinary:
+    name: Ordinary migrations apply, probe and prove on production's schema
+    needs: [scope, capture]
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
+      - name: Nothing to prove
+        if: needs.scope.outputs.rehearse != 'true'
+        run: echo "This pull request adds or changes no migration; nothing to apply or prove."
+      - name: The capture must have succeeded
+        if: needs.scope.outputs.rehearse == 'true' && needs.capture.result != 'success'
+        run: |
+          echo "::error::Production's schema could not be captured (${{ needs.capture.result }}); the proof is UNKNOWN, not passed. Re-run this workflow."
+          exit 1
+      - name: Checkout the default branch (rehearsal tooling only)
+        if: needs.scope.outputs.rehearse == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # By exact name: window-rehearsal-* also matches the evidence artifact,
+      # which holds SQL from the pull request.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.scope.outputs.rehearse == 'true'
+        with:
+          name: window-rehearsal-schema
+          path: ${{ runner.temp }}/in
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.scope.outputs.rehearse == 'true'
+        with:
+          name: window-rehearsal-changed
+          path: ${{ runner.temp }}/in
+      - name: Overlay the pull request's migration files (data only)
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || needs.scope.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mig"
+          cp supabase/migrations/*.sql "$RUNNER_TEMP/mig/"
+          while IFS= read -r path; do
+            [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
+          done < "$RUNNER_TEMP/in/changed.txt"
+      # 2026-12-18: production recorded 20261219002107 "scheduled_job_watch"
+      # (installed outside the repo) in the same second PR #13716 reserved
+      # 20261219002107 for its fix. The installer answers by version, so that
+      # file would have merged and been skipped as ALREADY-APPLIED. A version
+      # production holds for another migration is refused here, before merge.
+      - name: No migration here takes a version production holds for another
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          INSTALLED_ROWS: ${{ runner.temp }}/in/installed-rows.txt
+        run: node scripts/ci/check-migration-version-free-in-production.mjs
+      - name: Which migrations reached main recently
+        if: needs.scope.outputs.rehearse == 'true'
+        run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
+      - name: Restore production's schema into a throwaway database
+        if: needs.scope.outputs.rehearse == 'true'
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" ordinary-rehearsal-db "$RUNNER_TEMP/in/reference-rows.json"
+      # A migration keeps the union law before it merges (2026-12-22): the copy's
+      # own fn_union_law_selftest is asked before and after the install, and a
+      # breach the install adds refuses the pull request
+      # (scripts/ci/union-law-selftest-on-copy.mjs; UNKNOWN warns and does not block).
+      - name: The union law self-test's answer before the install
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs capture "$RUNNER_TEMP/union-law-before.json"
+      - name: Main's queue, then this pull request's ordinary migrations, each proven
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+          # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only ordinary-rehearsal-db psql -U supabase_admin -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
+          INSTALL_WINDOW_QUEUE_FOR_EVENING: '1'
+          EVIDENCE: ${{ runner.temp }}/ordinary-evidence
+        run: bash scripts/ci/rehearse-ordinary-migrations.sh
+      - name: The migrations add no union law breach
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_PSQL: docker exec -i ordinary-rehearsal-db psql -U postgres -d postgres
+        run: node scripts/ci/union-law-selftest-on-copy.mjs compare "$RUNNER_TEMP/union-law-before.json"
+      - name: A Lightning prime-time evening, for every ruled game
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only ordinary-rehearsal-db psql -U supabase_admin -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          ROWS: ${{ runner.temp }}/in/lightning-prime-time-rows.json
+          EVIDENCE: ${{ runner.temp }}/ordinary-evidence/prime-time-evening
+        run: bash scripts/ci/rehearse-lightning-prime-time-evening.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && needs.scope.outputs.rehearse == 'true'
+        with:
+          name: ordinary-migration-evidence
+          path: ${{ runner.temp }}/ordinary-evidence
           if-no-files-found: ignore
           retention-days: 7
 
@@ -284,12 +589,19 @@ jobs:
   guards:
     name: Production's DDL guards pass before merge
     needs: [scope, capture, capture-guards]
-    if: always() && needs.scope.result == 'success'
+    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
+    # that failed or never ran must turn this red (its first step).
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: This pull request's migrations could be listed
+        if: needs.scope.result != 'success'
+        run: |
+          echo "::error::The files of this pull request could not be listed (${{ needs.scope.result }}), so nothing here was checked. Re-run this workflow."
+          exit 1
       - name: Nothing to check
         if: needs.scope.outputs.rehearse != 'true'
         run: echo "This pull request adds or changes no migration; nothing for production's DDL guards to judge."
@@ -300,23 +612,23 @@ jobs:
           exit 1
       - name: Checkout the default branch (check tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: ddl-guards-capture
@@ -326,7 +638,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || needs.scope.outputs.head_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mig"
@@ -335,6 +647,15 @@ jobs:
             [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
             gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
           done < "$RUNNER_TEMP/in/changed.txt"
+      - name: Changed migrations preserve N-1 serving-engine compatibility
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          # Production's own installed versions (the capture job's read): a
+          # recording of SQL production already ran is not judged (2026-12-17).
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+        run: node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir "$MIG_DIR" --changed "$CHANGED" --repo . --installed "$INSTALLED"
       # Which uninstalled files are pending rather than history: the git half
       # of window-queue-rehearsal.mjs isPending (a late merge with an old stamp
       # is pending however old the stamp).
@@ -358,7 +679,7 @@ jobs:
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/guard-evidence
         run: node scripts/ci/migration-guards-before-merge.mjs rehearse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: migration-guards-evidence

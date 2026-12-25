@@ -33,14 +33,71 @@
  *  the middle : bottom split.
  * Identity never enters: the same arithmetic for every bettor; only the data is people-only.
  */
-import { OMAHA_FACING_BET_PEOPLE_PRIOR_DATA } from './HorseOmahaFacingBetPeoplePrior.data.js';
+// omahaPeopleTablesArePerPlayer: the table comes through the one door (the per-player one inside the option's frame)
+import { omahaFacingBetPeopleTable } from './HorseOmahaPeopleTables.js';
+import { noteFire } from './BrainTelemetry.js';
+import { opponentWagerFrequencyPriorMeans, type OwfBridge } from './HorseOpponentWagerFrequency.js';
+import { omahaRiverPotCell, type OmahaRiverPotKey } from './HorseOmahaRiverPotPrior.js';
+import {
+  noteRecordComparison,
+  ownReferenceOf,
+  potFraction,
+  priceBandOf,
+  recordKeyOf,
+  type KeyedReference,
+  type RecordComparisonSite,
+  type RecordKey,
+  type RecordStreet,
+} from './HorseRecordKey.js';
+import {
+  omahaTurnPotCell,
+  omahaTurnPotRecordReferenceKeyed,
+  type OmahaTurnPotKey,
+} from './HorseOmahaTurnPotPrior.js';
 import { omahaBetSizeBucket } from './HorseOmahaFacingBetEv.js';
 import { omahaEquilibriumAnchor } from './HorseOmahaEquilibriumAnchor.js';
+import {
+  omahaRiverFrequencyPrior,
+  omahaRiverFrequencyPriorTwoWay,
+} from './HorseOmahaRiverFrequencyPrior.js';
+import { omahaRiverLinePrior } from './HorseOmahaRiverLineFrequencyPrior.js';
+import {
+  omahaPeoplePriorHiddenCell,
+  omahaPeoplePriorHiddenFraction,
+  type OmahaPeoplePriorHiddenKey,
+} from './HorseOmahaPeoplePriorHidden.js';
 
 /** Pseudo-bets of the balanced share behind a people cell (a cell of 150 people bets is 83% people). */
 export const OMAHA_PEOPLE_PRIOR_ANCHOR_BETS = 30;
 /** Pseudo-bets of the people share behind his own shown bets (OMAHA_EV_SIZE_READ_PRIOR). */
 export const OMAHA_PEOPLE_PRIOR_RECORD_BETS = 8;
+
+/**
+ * opponentWagerFrequencyPricesTheCall (default off): the prior means of his record's not-value rate (mean, and the
+ * edges least and most favourable to a call) that his wager-frequency bridge gives. The weight of the prior mean
+ * behind his shown record is read from THE ONE RATIO (omahaPeoplePriorRecordRatio is linear in the prior mean), so
+ * the record-versus-people arithmetic stays in that function (law aRecordReadOrWriteUsesTheSharedKey).
+ */
+export function omahaPeoplePriorFrequencyMeans(
+  br: OwfBridge,
+  record: { shown: number; value: number } | null | undefined,
+  ref: KeyedReference
+): { mean: number; lo: number; hi: number } | null {
+  const pNT = ref.value;
+  if (pNT === null || !(pNT > 0)) return null;
+  const rec = record ?? null;
+  const shown = rec && Number.isFinite(rec.shown) && rec.shown > 0 ? rec.shown : 0;
+  const nonValue = shown > 0 ? Math.max(0, shown - Math.max(0, Number(rec!.value) || 0)) : 0;
+  // w = weight of the prior mean in his record's rate: ratio(1) - ratio(0) = w / pNT
+  const w =
+    (omahaPeoplePriorRecordRatio(rec, ref, 1, 'peoplePrior').ratio -
+      omahaPeoplePriorRecordRatio(rec, ref, 0, 'peoplePrior').ratio) *
+    pNT;
+  if (!(w > 0) || w > 1 + 1e-9) return null;
+  // the pseudo-bets that weight implies (any value when nothing is shown: w is then 1)
+  const k = shown > 0 && w < 1 ? (w * shown) / (1 - w) : 1;
+  return opponentWagerFrequencyPriorMeans(br, shown, nonValue, k);
+}
 export const OMAHA_PEOPLE_PRIOR_MIN = 0.02;
 export const OMAHA_PEOPLE_PRIOR_MAX = 0.65;
 
@@ -58,6 +115,43 @@ export interface OmahaPeoplePriorInput {
   twoStreet: boolean;
   /** his own shown bets of this street, size and line, or null (always null for a raise) */
   record: { shown: number; value: number } | null;
+  /** omahaFacingBetOwnRecordPricesBothWays: the count record's ratio is multiplied by this (one edge of his
+   *  recent-record band over his whole-record ratio, HorseOmahaOwnRecordBothWays), for a bet; absent: unchanged */
+  ratioScale?: number;
+  /** omahaPeoplePriorCountsHiddenBets: the game and split whose hidden-corrected cell replaces the pooled one (turn
+   *  only; null / absent: today's cells, unchanged). The caller then passes a record that counts his hidden bets. */
+  hidden?: OmahaPeoplePriorHiddenKey | null;
+  /** omahaRiverBetPriorIsPotTypeSplit: the pot type whose river cell (HorseOmahaRiverPotPrior) replaces the pooled
+   *  heads-up river cell for a bet (null / absent: today's cell, unchanged) */
+  riverPot?: OmahaRiverPotKey | null;
+  /** omahaTurnBetPriorIsPotTypeSplit: a turn BET in a re-raised pot: the pot type's line cell (HorseOmahaTurnPotPrior)
+   *  replaces the pooled cell, heads-up or multiway, and his record (the caller passes the learner cell the key names:
+   *  his barrels when he made the first bet of the flop) is read against people's share in that record's own unit
+   *  (null / absent: unchanged) */
+  turnPot?: OmahaTurnPotKey | null;
+  /** omahaHiddenBetsArePricedAsGiveUps (with `hidden`, a turn bet): also return the give-up share (giveUp) */
+  giveUps?: boolean;
+  /** omahaRiverBetPriorReadsHisFrequency (river bet only): his public heads-up unopened river first-bet record; the
+   *  non-value share it implies replaces people's as the prior mean of his shown record (absent / null: unchanged) */
+  frequency?: { bets: number; opps: number } | null;
+  /** omahaRiverFreqIsRecencyBlended: allow two-way frequency pricing (tight recent river bettors lower non-value share
+   *  too, rather than only turning folds into calls). Default false (unchanged). */
+  frequencyTwoWay?: boolean;
+  /** omahaRiverCheckedTurnBetReadsHisLineFrequency (river bet after a checked-through turn only): his public record on
+   *  that line (HorseMind.omahaCheckedLineRecordOf); the non-value share it allows replaces people's as the prior mean
+   *  of his shown record. Read only when `frequency` is absent (the caller prices the two separately). */
+  lineFrequency?: { bets: number; opps: number } | null;
+  /** opponentWagerFrequencyPricesTheCall (default off): the prior mean of his record's not-value rate, in the record's
+   *  unit, set by his wager frequency (HorseOpponentWagerFrequency); replaces `frequency` / `lineFrequency` and is read
+   *  for a bet or a raise, turn or river, both directions (absent / null: unchanged). */
+  owfPriorMean?: number | null;
+  /** Emit `omaha_record_own_cell_read` telemetry only when explicitly opted in (`telemetry === true`). Default false. */
+  telemetry?: boolean;
+  /** omahaBettorRecordCoversRaisesAndEveryHand (default off): `record` is his first-RAISE cell of the street (the
+   *  learner's raise cell, HorseOmahaBetRead omahaOwnRecordKeyOf with raise) and a raise reads it exactly as a bet reads
+   *  his bet cell: over people's raise cell in the same not-value unit, through the one ratio. Absent / false: a raise
+   *  reads no record (step 2 only), as before. */
+  raiseRecord?: boolean;
 }
 export interface OmahaPeoplePriorShare {
   /** the non-value share priced */
@@ -73,6 +167,12 @@ export interface OmahaPeoplePriorShare {
   shown: number;
   /** river only: the weights on the verdict's three regions (sum 1), null when not measured or on the turn */
   regions: { core: number; middle: number; bottom: number } | null;
+  /** omahaHiddenBetsArePricedAsGiveUps, turn only: the part of `share` that is the give-up class (people's hidden
+   *  bets of the cell, the balanced share behind a thin cell as the river's bottom region takes it, moved by his own
+   *  record with the rest of the share); absent when not asked or not measured */
+  giveUp?: number;
+  /** true when his record was read against its own-cell population reference (omahaRecordReadsItsOwnCell) */
+  ownCellRead?: boolean;
 }
 
 type Cell = { n: number; share: number | null };
@@ -84,9 +184,19 @@ export function omahaPeoplePriorCell(
   street: 'turn' | 'river',
   potFrac: number,
   isRaise: boolean,
-  multiway: boolean
+  multiway: boolean,
+  hidden?: OmahaPeoplePriorHiddenKey | null
 ): Cell {
-  const table = OMAHA_FACING_BET_PEOPLE_PRIOR_DATA.bluff[street][multiway ? 'mw' : 'hu'] as Record<
+  if (hidden) {
+    const h = omahaPeoplePriorHiddenCell(
+      street,
+      multiway,
+      isRaise ? 'raise' : omahaBetSizeBucket(potFrac),
+      hidden
+    );
+    if (h) return h.share === null ? { n: 0, share: null } : { n: h.n, share: h.share };
+  }
+  const table = omahaFacingBetPeopleTable().bluff[street][multiway ? 'mw' : 'hu'] as Record<
     string,
     Cell
   >;
@@ -105,7 +215,7 @@ export function omahaPeopleRiverRegionCell(
   isRaise: boolean,
   multiway: boolean
 ): { n: number; core: number; middle: number; bottom: number } | null {
-  const table = OMAHA_FACING_BET_PEOPLE_PRIOR_DATA.riverRegions[multiway ? 'mw' : 'hu'] as Record<
+  const table = omahaFacingBetPeopleTable().riverRegions[multiway ? 'mw' : 'hu'] as Record<
     string,
     RegCell
   >;
@@ -120,11 +230,22 @@ export function omahaPeopleNonTop20(
   street: 'turn' | 'river',
   potFrac: number,
   isRaise: boolean,
-  multiway: boolean
+  multiway: boolean,
+  hidden?: OmahaPeoplePriorHiddenKey | null
 ): number | null {
-  const table = OMAHA_FACING_BET_PEOPLE_PRIOR_DATA.nonTop20[street][
-    multiway ? 'mw' : 'hu'
-  ] as Record<string, Cell>;
+  if (hidden) {
+    const h = omahaPeoplePriorHiddenCell(
+      street,
+      multiway,
+      isRaise ? 'raise' : omahaBetSizeBucket(potFrac),
+      hidden
+    );
+    if (h) return h.nonTop20;
+  }
+  const table = omahaFacingBetPeopleTable().nonTop20[street][multiway ? 'mw' : 'hu'] as Record<
+    string,
+    Cell
+  >;
   const b = isRaise ? 'raise' : omahaBetSizeBucket(potFrac);
   const c = table[b === 'over' ? 'big' : b];
   if (!c || !(c.n > 0) || c.share === null || !(c.share > 0) || !(c.share < 1)) return null;
@@ -133,7 +254,7 @@ export function omahaPeopleNonTop20(
 
 /** Step 3 behind step 2: the people cell blended toward the balanced share by its n (the balanced share alone
  *  with no measurement). One function for the turn, the river and the flop. */
-function omahaPeoplePriorBlend(cell: Cell, balanced: number): number {
+export function omahaPeoplePriorBlend(cell: Cell, balanced: number): number {
   return cell.share === null
     ? balanced
     : clamp(
@@ -142,20 +263,92 @@ function omahaPeoplePriorBlend(cell: Cell, balanced: number): number {
       );
 }
 
-/** Step 1: his not-value rate in the record's own unit over people's rate in that unit (1 with no record). */
-function omahaPeoplePriorRecordRatio(
+/**
+ * THE KEY OF A PEOPLE CELL of the facing-bet price (HorseRecordKey): street, the price's size band, heads-up or
+ * multiway; the hidden-corrected split cell of omahaPeoplePriorCountsHiddenBets (its game, the flop pot type or the
+ * turn line, hidden bets counted outside re-raised pots) when the key reads one; otherwise every game, line and pot type
+ * pooled, shown only. Not-value = the holding does not beat 80% of holdings (the learner's unit).
+ */
+export function omahaPeopleCellKeyOf(
+  street: RecordStreet,
+  potFrac: number,
+  isRaise: boolean,
+  multiway: boolean,
+  hidden?: OmahaPeoplePriorHiddenKey | null
+): RecordKey {
+  const h = hidden && (street === 'flop' || street === 'turn') ? hidden : null;
+  return recordKeyOf({
+    store: 'people',
+    game: h ? h.game : 'any',
+    street,
+    line:
+      h && street === 'turn'
+        ? h.split === 'x'
+          ? 'checked'
+          : h.split === 'b'
+            ? 'agg'
+            : 'other'
+        : 'any',
+    bands: 'price',
+    band: priceBandOf(potFraction(potFrac), isRaise),
+    pot: h
+      ? street === 'flop'
+        ? (h.split as 'limped' | 'single' | 'reraised')
+        : 'notReraised'
+      : 'any',
+    field: multiway ? 'mw' : 'hu',
+    counts: h && h.split !== 'reraised' ? 'shownAndHidden' : 'shown',
+    value: 'beats80',
+  });
+}
+
+/** People's not-value share in the record's unit for this cell, with the key it was measured in. */
+export function omahaPeopleNonTop20Reference(
+  street: 'turn' | 'river',
+  potFrac: number,
+  isRaise: boolean,
+  multiway: boolean,
+  hidden?: OmahaPeoplePriorHiddenKey | null
+): KeyedReference {
+  return {
+    value: omahaPeopleNonTop20(street, potFrac, isRaise, multiway, hidden),
+    key: omahaPeopleCellKeyOf(street, potFrac, isRaise, multiway, hidden),
+  };
+}
+
+/**
+ * Step 1, THE ONE RATIO of a bettor's record against people (every price reads his record through it; law
+ * aRecordReadOrWriteUsesTheSharedKey): his not-value rate in the record's own unit over people's rate in the
+ * reference's unit (1 with no record). The record carries the key it was read with and the reference the key it was
+ * measured with; a law's census sees both (HorseRecordKey.noteRecordComparison; production: one null check).
+ */
+export function omahaPeoplePriorRecordRatio(
   rec: { shown: number; value: number } | null,
-  pNT: number | null
-): { ratio: number; shown: number } {
+  ref: KeyedReference,
+  priorMean?: number,
+  site: RecordComparisonSite = 'peoplePrior',
+  telemetry = false
+): { ratio: number; shown: number; ownCellRead: boolean } {
+  // omahaRecordReadsItsOwnCell: a record that carries people's share in its own cell is read against that share
+  const own = ownReferenceOf(rec);
+  const r = own ?? ref;
+  const pNT = r.value;
+  if (rec && pNT !== null) noteRecordComparison(site, rec, r.key);
   const shown = rec && pNT !== null && Number.isFinite(rec.shown) && rec.shown > 0 ? rec.shown : 0;
-  if (!(shown > 0)) return { ratio: 1, shown: 0 };
+  const ownCellRead = Boolean(own && pNT !== null && (shown > 0 || priorMean !== undefined));
+  if (ownCellRead && telemetry === true) noteFire('omaha_record_own_cell_read');
+  // omahaRiverBetPriorReadsHisFrequency: the prior mean of his record is his frequency's share, not people's
+  const m = priorMean !== undefined && pNT !== null ? priorMean : pNT;
+  if (!(shown > 0))
+    return { ratio: m !== null && pNT !== null ? m / pNT : 1, shown: 0, ownCellRead };
   const value = Math.max(0, Math.min(shown, Number.isFinite(rec!.value) ? rec!.value : 0));
   return {
     ratio:
-      (OMAHA_PEOPLE_PRIOR_RECORD_BETS * pNT! + (shown - value)) /
+      (OMAHA_PEOPLE_PRIOR_RECORD_BETS * m! + (shown - value)) /
       (OMAHA_PEOPLE_PRIOR_RECORD_BETS + shown) /
       pNT!,
     shown,
+    ownCellRead,
   };
 }
 
@@ -165,12 +358,37 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
   if (!Number.isFinite(input.potFrac)) return null;
   const balanced = omahaEquilibriumAnchor(input.paid, input.winnable, input.rake, input.twoStreet);
   if (balanced === null) return null;
-  const cell = omahaPeoplePriorCell(input.street, input.potFrac, input.isRaise, input.multiway);
+  let cell = omahaPeoplePriorCell(
+    input.street,
+    input.potFrac,
+    input.isRaise,
+    input.multiway,
+    input.hidden
+  );
+  // omahaRiverBetPriorIsPotTypeSplit: the pot type's river cell (shrunk toward the pooled cell) for a heads-up bet
+  const pot =
+    input.riverPot && input.street === 'river' && !input.isRaise && !input.multiway
+      ? omahaRiverPotCell(
+          omahaBetSizeBucket(input.potFrac),
+          input.riverPot,
+          omahaPeopleRiverRegionCell(input.potFrac, false, false),
+          omahaPeopleNonTop20('river', input.potFrac, false, false)
+        )
+      : null;
+  if (pot) cell = { n: pot.regions.n, share: pot.regions.bottom };
+  // omahaTurnBetPriorIsPotTypeSplit: the re-raised pot's turn cell of this flop line and size
+  const turnPot =
+    input.turnPot && input.street === 'turn' && !input.isRaise
+      ? omahaTurnPotCell(omahaBetSizeBucket(input.potFrac), input.multiway, input.turnPot)
+      : null;
+  if (turnPot && turnPot.n > 0 && turnPot.share !== null) cell = turnPot;
   const prior = omahaPeoplePriorBlend(cell, balanced);
   // river: the blended region weights (core, middle, bottom) before his record
   let base: { core: number; middle: number; bottom: number } | null = null;
   if (input.street === 'river') {
-    const rc = omahaPeopleRiverRegionCell(input.potFrac, input.isRaise, input.multiway);
+    const rc = pot
+      ? pot.regions
+      : omahaPeopleRiverRegionCell(input.potFrac, input.isRaise, input.multiway);
     if (rc) {
       const K = OMAHA_PEOPLE_PRIOR_ANCHOR_BETS;
       const core = (rc.n * rc.core + K * (1 - balanced)) / (rc.n + K);
@@ -180,9 +398,63 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
       base = { core: core / t, middle: middle / t, bottom: bottom / t };
     }
   }
-  const rec = input.isRaise ? null : input.record;
-  const pNT = omahaPeopleNonTop20(input.street, input.potFrac, input.isRaise, input.multiway);
-  const { ratio, shown } = omahaPeoplePriorRecordRatio(rec, pNT);
+  const readsRecord = !input.isRaise || input.raiseRecord === true;
+  const rec = readsRecord ? input.record : null;
+  // His record (HorseOmahaBetRead's cell: street x size x line) does not split by pot type, so it is read against
+  // people's share in that SAME pot-blind cell; the ratio then moves the pot-type cell (omahaRiverBetPriorIsPotTypeSplit).
+  // Reading it against the re-raised cell's own share (larger) made an average person's record cancel the pot split
+  // (ratio -> pooled / re-raised = .417 / .551 on a big bet as his record grows; l10-rmem/BUILD.md).
+  // omahaTurnBetPriorIsPotTypeSplit: his record (pot-blind, shown only, the learner's own cell and size bucket) is read
+  // against people's share in that same unit, never against the price's line-blind heads-up cell
+  const turnPotRef = !!input.turnPot && input.street === 'turn' && !input.isRaise;
+  // omahaRecordReadsItsOwnCell: his record's own-cell reference, when it carries one, is the reference for his shown
+  // record. When his own cell is thin (< 12 population shown, own.value === null), keep the shown-record ratio gated
+  // off (never comparing his shown record against a mismatched people cell), while falling back `freqPnt` to the
+  // people cell so river frequency and line-frequency priors are never silently killed by thin own cells.
+  const peopleRef: KeyedReference = turnPotRef
+    ? omahaTurnPotRecordReferenceKeyed(input.potFrac, input.turnPot!.barrel)
+    : omahaPeopleNonTop20Reference(
+        input.street,
+        input.potFrac,
+        input.isRaise,
+        input.multiway,
+        input.hidden
+      );
+  const own = readsRecord ? ownReferenceOf(input.record) : null;
+  const ownThin = own !== null && own.value === null;
+  const ref: KeyedReference = own ?? peopleRef;
+  const freqPnt = ownThin ? peopleRef.value : ref.value;
+  const freq =
+    input.frequency && input.street === 'river' && !input.isRaise
+      ? input.frequencyTwoWay === true
+        ? omahaRiverFrequencyPriorTwoWay(input.frequency, freqPnt)
+        : omahaRiverFrequencyPrior(input.frequency, freqPnt)
+      : null;
+  const line =
+    !freq && input.lineFrequency && input.street === 'river' && !input.isRaise
+      ? omahaRiverLinePrior(input.lineFrequency, freqPnt)
+      : null;
+  const owf =
+    typeof input.owfPriorMean === 'number' && Number.isFinite(input.owfPriorMean)
+      ? input.owfPriorMean
+      : undefined;
+  const priorMean =
+    owf !== undefined ? owf : freq ? freq.nonValue : line ? line.nonValue : undefined;
+  const {
+    ratio: recordRatio,
+    shown,
+    ownCellRead,
+  } = omahaPeoplePriorRecordRatio(
+    ownThin ? null : rec,
+    ownThin ? peopleRef : ref,
+    priorMean,
+    turnPotRef ? 'peoplePriorTurnPot' : 'peoplePrior',
+    input.telemetry === true
+  );
+  const ratio =
+    input.ratioScale !== undefined && Number.isFinite(input.ratioScale) && !input.isRaise
+      ? recordRatio * Math.max(0, input.ratioScale)
+      : recordRatio;
   const share = clamp(prior * ratio);
   let regions: { core: number; middle: number; bottom: number } | null = null;
   if (base) {
@@ -191,7 +463,36 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
     const mShare = nonCore0 > 0 ? base.middle / nonCore0 : 0;
     regions = { core: 1 - nonCore, middle: nonCore * mShare, bottom: nonCore * (1 - mShare) };
   }
-  return { share, people: cell.share, peopleN: cell.n, balanced, prior, shown, regions };
+  // omahaHiddenBetsArePricedAsGiveUps: the hidden bets of the cell are the give-up class. The balanced pseudo-bets
+  // behind a thin cell give up at the ONE-street balanced share b (a balanced two-street bettor is (1-b)^2 value,
+  // b(1-b) bluffs that bet the river again, b bluffs that stop: only the last are give-ups). His record moves it
+  // with the rest of the share.
+  let giveUp: number | undefined;
+  if (input.giveUps === true && input.hidden && input.street === 'turn' && !input.isRaise) {
+    const hf = omahaPeoplePriorHiddenFraction(
+      'turn',
+      input.multiway,
+      omahaBetSizeBucket(input.potFrac),
+      input.hidden
+    );
+    const one = omahaEquilibriumAnchor(input.paid, input.winnable, input.rake, false);
+    if (hf && one !== null && prior > 0) {
+      const K = OMAHA_PEOPLE_PRIOR_ANCHOR_BETS;
+      const g0 = (hf.n * hf.hidden + K * one) / (hf.n + K);
+      giveUp = Math.min(share, (g0 / prior) * share);
+    }
+  }
+  return {
+    share,
+    people: cell.share,
+    peopleN: cell.n,
+    balanced,
+    prior,
+    shown,
+    regions,
+    ...(giveUp !== undefined ? { giveUp } : {}),
+    ...(ownCellRead ? { ownCellRead: true } : {}),
+  };
 }
 
 // ───────────── the flop (omahaFlopPressureCapIsPriced; PLO-OWNER lead-7 2026-11-26) ─────────────
@@ -209,9 +510,19 @@ type FlopCell = { n: number; share: number | null; nonTop20: number | null };
 export function omahaPeopleFlopCell(
   potFrac: number,
   isRaise: boolean,
-  multiway: boolean
+  multiway: boolean,
+  hidden?: OmahaPeoplePriorHiddenKey | null
 ): { n: number; share: number | null; nonTop20: number | null } {
-  const table = OMAHA_FACING_BET_PEOPLE_PRIOR_DATA.flop[multiway ? 'mw' : 'hu'] as Record<
+  if (hidden) {
+    const h = omahaPeoplePriorHiddenCell(
+      'flop',
+      multiway,
+      isRaise ? 'raise' : omahaBetSizeBucket(potFrac),
+      hidden
+    );
+    if (h) return h;
+  }
+  const table = omahaFacingBetPeopleTable().flop[multiway ? 'mw' : 'hu'] as Record<
     string,
     FlopCell
   >;
@@ -234,6 +545,10 @@ export interface OmahaFlopPeoplePriorInput {
   final: boolean;
   /** his own shown flop bets of this size, or null (always null for a raise) */
   record: { shown: number; value: number } | null;
+  /** omahaPeoplePriorCountsHiddenBets: the game and pot type whose hidden-corrected flop cell replaces the pooled one */
+  hidden?: OmahaPeoplePriorHiddenKey | null;
+  /** Emit `omaha_record_own_cell_read` telemetry only when explicitly opted in (`telemetry === true`). Default false. */
+  telemetry?: boolean;
 }
 
 /** The balanced non-value share of a flop bet: one street on a final call, three otherwise. */
@@ -255,11 +570,17 @@ export function omahaFlopPeoplePriorShare(
   if (!Number.isFinite(input.potFrac)) return null;
   const balanced = omahaFlopBalancedShare(input.paid, input.winnable, input.rake, input.final);
   if (balanced === null) return null;
-  const cell = omahaPeopleFlopCell(input.potFrac, input.isRaise, input.multiway);
+  const cell = omahaPeopleFlopCell(input.potFrac, input.isRaise, input.multiway, input.hidden);
   const prior = omahaPeoplePriorBlend({ n: cell.n, share: cell.share }, balanced);
-  const { ratio, shown } = omahaPeoplePriorRecordRatio(
+  const { ratio, shown, ownCellRead } = omahaPeoplePriorRecordRatio(
     input.isRaise ? null : input.record,
-    cell.nonTop20
+    {
+      value: cell.nonTop20,
+      key: omahaPeopleCellKeyOf('flop', input.potFrac, input.isRaise, input.multiway, input.hidden),
+    },
+    undefined,
+    'flopPeoplePrior',
+    input.telemetry === true
   );
   return {
     share: clamp(prior * ratio),
@@ -269,5 +590,105 @@ export function omahaFlopPeoplePriorShare(
     prior,
     shown,
     regions: null,
+    ...(ownCellRead ? { ownCellRead: true } : {}),
   };
+}
+
+/**
+ * THE RIVER-ONLY GATE (omahaRiverFacingBetPriorIsPeopleMeasured, default OFF; PLO lead-17 worker river-restore
+ * 2026-12-09; docs/horse-option-authority.d/omahaRiverFacingBetPriorIsPeopleMeasured.md).
+ *
+ * WHY. omahaFacingBetPriorIsPeopleMeasured was switched off on 2026-12-08: its added TURN calls lost once the most
+ * frequent person's turn bets turned value-heavy. With it off the Horses fold two thirds of people's river bets
+ * against a break-even near 41%. This gate lets the same price act on the RIVER only.
+ *
+ * THE LINE IT LEAVES ALONE. People's river bets that a Horse called and saw, Oct 27 to Dec 8 (PLO4/PLO5 cash): when
+ * the bettor had NOT raised an earlier postflop street, 14% were one pair or less (96 of 684); when he HAD raised the
+ * flop or the turn (a check-raise included) 11% were (9 of 82), and among every person but the most frequent one 4%
+ * (1 of 26) with 81% a straight or better against 57%. A cell of that line would be one person's (68% of it), so it
+ * is refused and the line keeps today's price: the gate is closed when the river bettor raised the flop or the turn.
+ *
+ * Public action log only: the seat of the last river wager, and whether that seat made a wager over a standing wager
+ * (a raise) on the flop or the turn. No identity, no draw, no clock.
+ */
+export function omahaRiverBettorRaisedEarlier(
+  history:
+    | ReadonlyArray<{ stage?: unknown; seat?: number; action?: string; amount?: number }>
+    | null
+    | undefined
+): boolean {
+  if (!Array.isArray(history)) return false;
+  const lifts = (a: { action?: string; amount?: number }): boolean =>
+    (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && Number(a.amount) > 0;
+  let bettor: number | undefined;
+  let riverLevel = 0;
+  for (const a of history) {
+    if (String(a?.stage) !== 'river' || a.seat === undefined || !lifts(a)) continue;
+    const to = Number(a.amount);
+    if (to > riverLevel + 0.005) {
+      riverLevel = to;
+      bettor = a.seat;
+    }
+  }
+  if (bettor === undefined) return false;
+  for (const street of ['flop', 'turn']) {
+    let level = 0;
+    for (const a of history) {
+      if (String(a?.stage) !== street || a.seat === undefined || !lifts(a)) continue;
+      const to = Number(a.amount);
+      if (!(to > level + 0.005)) continue;
+      if (level > 0 && a.seat === bettor) return true;
+      level = to;
+    }
+  }
+  return false;
+}
+
+/** Whether omahaRiverFacingBetPriorIsPeopleMeasured opens the people price for this decision: the river, and a river
+ *  bettor who raised neither the flop nor the turn. */
+export function omahaRiverOnlyPeoplePriorActs(
+  stage: unknown,
+  history:
+    | ReadonlyArray<{ stage?: unknown; seat?: number; action?: string; amount?: number }>
+    | null
+    | undefined
+): boolean {
+  return String(stage) === 'river' && !omahaRiverBettorRaisedEarlier(history);
+}
+
+/**
+ * omahaPeoplePriorTurnCallIsPricedOverTwoStreets (default OFF; PLO lead-25 worker plo28, 2026-12-24): the one spot
+ * its two-street price reads. A heads-up TURN decision facing a bet or a raise whose call leaves chips behind (not
+ * final): there is a river bet to face, so the call's showdown equity is not what it earns. Measured on the live
+ * record of the people-measured share (Dec 14-24 2026, hands with a person): the 34 turn calls that share added
+ * realised -29.5 +/- 10.6 bb each with all-in luck removed while the call itself priced break-even on known cards
+ * (equity .342 against a price of .303); 14 of the 34 folded the river. The river, a final call and a pot with a
+ * caller, an all-in player or a player still to act are not this spot. Public shape only: no card, no identity.
+ */
+export function omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot: {
+  street: string;
+  final: boolean;
+  callers: number;
+  allIns: number;
+  behind: number;
+}): boolean {
+  return (
+    spot.street === 'turn' &&
+    spot.final !== true &&
+    spot.callers === 0 &&
+    spot.allIns === 0 &&
+    spot.behind === 0
+  );
+}
+
+/**
+ * omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default OFF; PLO lead-25 worker plo28, 2026-12-24): whether the
+ * bettor's OWN record carries a turn call the people-measured share adds. The share blends the pooled people cell with
+ * his shown bets of this street, size and line at OMAHA_PEOPLE_PRIOR_RECORD_BETS pseudo-bets; from that many shown bets
+ * on, his own bets outweigh the pool. Under it the added call rests on the pool alone, and on the known-card control
+ * (Horse-only hands, Dec 16-22 2026) such added turn calls held equity .294 against a price of .311 and realised
+ * -23.4 +/- 8.0 bb each (n 105). A count of his own public shown bets: the same for every bettor, no identity.
+ */
+export function omahaPeoplePriorTurnAddIsCarriedByHisRecord(shown: number): boolean {
+  return Number.isFinite(shown) && shown >= OMAHA_PEOPLE_PRIOR_RECORD_BETS;
 }

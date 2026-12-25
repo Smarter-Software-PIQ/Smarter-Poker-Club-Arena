@@ -1,0 +1,5 @@
+{
+  "_owner": "feat/a-game-horses-start-seats-fifteen-at-once",
+  "_comment": "Migration 20261218170931: a game Horses start takes its first fifteen with no arrival clock.",
+  "functions": ["fn_cash_horse_start_unpaced", "fn_cash_horse_start_limit"]
+}

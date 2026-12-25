@@ -11,7 +11,8 @@ import {
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyChangedPaths } from '../../scripts/ci/classify-ci-changes.mjs';
+import { parse } from 'yaml';
+import { classifyChangedPaths, engineSuiteChanged } from '../../scripts/ci/classify-ci-changes.mjs';
 import {
   engineRelatedVerdict,
   relatedServerTests,
@@ -99,10 +100,10 @@ const HUB = 'server/src/engine/Hub.ts';
 describe('a wide engine change is crawled by the hosted engine check', () => {
   it('the hosted shards run the whole server project and nothing narrower', () => {
     const shards = job('server_shards');
-    expect(shards).toContain('shard: [1, 2, 3, 4]');
+    expect(shards).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
     expect(shards).toContain('working-directory: server');
     expect(shards).toContain(
-      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/4"'
+      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8"'
     );
     // The one excluded file runs by name on shard 1, so no file is left out.
     expect(shards).toContain(
@@ -114,23 +115,40 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
     expect(config).toContain(
       "include: ['src/**/*.test.ts', 'src/testing/horseRegression/**/*.test.mjs']"
     );
-    expect(config).not.toMatch(/\bexclude\s*:/);
+    // The one exclusion is the timing laws, and only in the half of a gate that follows their own solo run
+    // (2026-12-11, tests/a-timing-law-is-measured-alone.law.test.ts proves the two halves are the whole project).
+    expect(config.match(/\bexclude\s*:/g) ?? []).toHaveLength(1);
+    expect(config).toContain(
+      "...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {})"
+    );
+    expect(shards).toContain(
+      'export SERVER_TIMING_LAWS=alone\n          npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+        '          export SERVER_TIMING_LAWS=apart\n          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8"'
+    );
   });
 
   it('the shards are admitted for a server path and feed a required aggregate that fails closed', () => {
     const shards = job('server_shards');
     expect(shards).toContain("needs.changes.result != 'success' ||");
-    expect(shards).toContain("needs.changes.outputs.server == 'true'");
+    expect(shards).toContain("needs.changes.outputs.engine == 'true'");
     for (const path of [
       'server/src/engine/HorseLogic.ts',
       'server/src/engine/HorseOptionSwitch.ts',
       'server/src/services/anything/new.ts',
     ]) {
       expect(classifyChangedPaths([path]).server, path).toBe(true);
+      expect(engineSuiteChanged([path]), path).toBe(true);
     }
     const aggregate = job('server');
     expect(aggregate).toContain('name: Server Engine (typecheck + tests)');
-    expect(aggregate).toMatch(/needs: \[changes, server_shards, /);
+    expect(parse(ci).jobs.server.needs).toEqual([
+      'changes',
+      'server_shards',
+      'server_repository_readers',
+      'accounting_postgres',
+      'native_qualification_image',
+      'server_dockerfile_smoke',
+    ]);
     expect(aggregate).toContain('if: always()');
     expect(aggregate).toContain('Required $suite checks were unexpectedly skipped.');
     expect(readFileSync('scripts/ci/apply-main-ruleset.mjs', 'utf8')).toContain(
@@ -227,5 +245,23 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
         rmSync(root, { recursive: true, force: true });
       }
     }
+  });
+});
+
+describe('a setup file is imported by every test (2026-12-07)', () => {
+  it('a changed server setup file, or anything it imports, counts every server test', async () => {
+    const all = await engineRelatedVerdict('.', ['server/src/testing/theHorseMoodHourIsPinned.ts']);
+    const plain = await engineRelatedVerdict('.', ['server/vitest.config.ts']);
+    expect(all.count).toBeGreaterThan(LIMIT);
+    expect(plain.count).toBe(all.count);
+    expect(all.tests).toContain('src/engine/BombPotPersistenceSkipsNoopWrites.test.ts');
+  });
+
+  it('reads the setup files from the config itself', async () => {
+    const { serverSetupFiles } = await import('../../scripts/ci/prepush-engine-related-count.mjs');
+    const config = readFileSync('server/vitest.config.ts', 'utf8');
+    const named = serverSetupFiles('server');
+    expect(named.length).toBeGreaterThan(0);
+    for (const file of named) expect(config).toContain(`'./${file}'`);
   });
 });

@@ -29,6 +29,7 @@
 
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { allocateWeightedShareCents } from './rakeAllocation.js';
 import { accumulatePlayStats, freshPlay, type HandRow, type PlayStats } from './HorsePlayStats.js';
@@ -269,6 +270,42 @@ export function boardHasPair(board: Card[]): boolean {
     seen.add(c.rank);
   }
   return false;
+}
+
+/** Cards showing on each street; a commitment preflop saw no board. */
+const BOARD_CARDS_BY_STAGE: Record<string, number> = {
+  preflop: 0,
+  flop: 3,
+  turn: 4,
+  river: 5,
+};
+
+/**
+ * The board as it stood when hero last put chips in voluntarily (a call,
+ * bet, raise or all-in). A tag that judges the board's texture is judging a
+ * decision, and a card dealt after the last chip went in was not part of it.
+ * Null when hero never committed voluntarily (blinds only) or the street is
+ * unknown, so callers keep their final-board behaviour.
+ */
+export function boardAtLastCommitment(
+  heroActions: Array<{ action: string; stage: string }>,
+  board: Card[]
+): Card[] | null {
+  let cardsShown: number | null = null;
+  for (const a of heroActions) {
+    if (
+      a.action !== 'call' &&
+      a.action !== 'bet' &&
+      a.action !== 'raise' &&
+      a.action !== 'all_in'
+    ) {
+      continue;
+    }
+    const n = BOARD_CARDS_BY_STAGE[a.stage];
+    if (n === undefined) continue;
+    cardsShown = cardsShown === null ? n : Math.max(cardsShown, n);
+  }
+  return cardsShown === null ? null : board.slice(0, cardsShown);
 }
 
 /**
@@ -1115,7 +1152,7 @@ export function detectLeaks(row: {
       } else if (
         ((st.category === 6 && st.higherFlushRanks === 0) ||
           (st.category === 5 && st.straightIsNut && !st.flushPossible)) &&
-        boardHasPair(row.board)
+        boardHasPair(boardAtLastCommitment(row.heroActions, row.board) ?? row.board)
       ) {
         // ── A PAIRED BOARD DEMOTES THE NUTS (2026-09-28) ──
         // V15 demotes a nut flush or nut straight on a paired board: every
@@ -1124,6 +1161,15 @@ export function detectLeaks(row: {
         // sweep: 756309 (nut flush on 4d-Qd-Th-5d-5c, -489bb) and 755841
         // (broadway on Kh-As-Qc-Ad-4s, -534bb). MEASUREMENT ONLY: not in
         // PLO_STACKOFF_TAGS, so no dial reads it.
+        //
+        // ── THE PAIR MUST BE THERE WHEN THE MONEY GOES IN (2026-11-25) ──
+        // The demotion is a fact about the decision, so the pair is read on
+        // the board hero faced at his last voluntary chip, not the final
+        // board. Hand fc9b3b3d (2026-11-24, PLO5) jammed the turn with the
+        // K-high straight and the nut flush draw on 5d-Th-9s-Ks and was
+        // tagged because the river Ts paired the board after the all-in.
+        // Over the seven days to 2026-11-25, 234 of 505 rows carrying this
+        // tag had an unpaired board at hero's last commitment.
         flag('plo_paired_board_nut_stackoff');
       }
     } catch {
@@ -1775,8 +1821,8 @@ export function accumulateHorseNets(input: HorseReviewInput): void {
       // carries that tournament's authority (see bindToProcessRoot).
       netFlushTimer = setInterval(
         bindToProcessRoot(() => {
-          void flushHorseNets().catch((err: unknown) =>
-            reportError(err, 'HorseHandReview.netFlush')
+          void runInBackgroundDbLane('horse_daily_nets_flush', () => flushHorseNets()).catch(
+            (err: unknown) => reportError(err, 'HorseHandReview.netFlush')
           );
         }),
         NET_FLUSH_MS
@@ -2114,7 +2160,10 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
       const payload = rows.map(toAtomicPayloadRow);
       let reply: unknown;
       try {
-        const { data, error } = await supabase.rpc('fn_hhr_record_atomic', { p_rows: payload });
+        const { data, error } = await runInBackgroundDbLane(
+          'horse_hand_review',
+          async () => await supabase.rpc('fn_hhr_record_atomic', { p_rows: payload })
+        );
         if (error) {
           reportError(new Error(error.message), 'HorseHandReview.record_atomic');
           return;
@@ -2149,10 +2198,10 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
           bindToProcessRoot(() => {
             // supabase-js builders are PromiseLike without .catch — wrap in a
             // real Promise so the rejection handler exists and is typed.
-            void (async () => {
+            void runInBackgroundDbLane('horse_hand_review_prune', async () => {
               const { error: perr } = await supabase.rpc('sp_prune_horse_hand_reviews');
               if (perr) reportError(new Error(perr.message), 'HorseHandReview.prune');
-            })()
+            })
               .catch((err: unknown) => reportError(err, 'HorseHandReview.prune'))
               // RECEIPT RETENTION (20261008041150). The replay receipts are
               // pruned after the reviews, in their own statement: the review
@@ -2161,10 +2210,12 @@ export const recordHorseHandReviews: (input: HorseReviewInput) => Promise<void> 
               // The receipt prune removes at most 25,000 receipts whose review
               // row is gone and whose hand is past the 30-day publication
               // horizon, so it runs whether or not the review prune succeeded.
-              .then(async () => {
-                const { error: rerr } = await supabase.rpc('sp_prune_horse_hand_review_receipts');
-                if (rerr) reportError(new Error(rerr.message), 'HorseHandReview.prune_receipts');
-              })
+              .then(() =>
+                runInBackgroundDbLane('horse_hand_review_prune', async () => {
+                  const { error: rerr } = await supabase.rpc('sp_prune_horse_hand_review_receipts');
+                  if (rerr) reportError(new Error(rerr.message), 'HorseHandReview.prune_receipts');
+                })
+              )
               .catch((err: unknown) => reportError(err, 'HorseHandReview.prune_receipts'));
           }),
           10 * 60 * 1000

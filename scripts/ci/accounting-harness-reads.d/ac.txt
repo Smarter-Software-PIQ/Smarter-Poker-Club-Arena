@@ -1,0 +1,14 @@
+scripts/ci/probes/horse-commitment-audit/roster-basis-setup.sql
+scripts/ci/qualification-input-projections.py
+scripts/ci/test-tournament-abort.py
+scripts/qualification/fixtures/spin-history-retention/provider-closure-authority.json
+scripts/qualification/plo-lightning-lifecycle/demand-integration.py
+supabase/accounting/weekly-v3/components/20260914163000_canonical_cron_wakes_on_the_hour.sql
+supabase/migrations/20260911161027_the_supply_meter_counts_the_tickets_it_issued.sql
+supabase/migrations/20261029093051_attest_frozen_original_hand_continuation_custody.sql
+tests/fixtures/correction-document-authority/captured-preimages.sql
+tests/fixtures/full-weekly-accounting/source-binding.json
+tests/fixtures/ledger-invariant/setup.sql
+tests/fixtures/satellite-value-awards/postimages.json
+tests/fixtures/signup-chips-20261224/before.sql
+tests/sql/diamond-wheel-quarter-legacy-seed.sql

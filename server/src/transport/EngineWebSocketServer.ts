@@ -1,5 +1,14 @@
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
-import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import * as PlayerSessionAccess from '../services/PlayerSessionAccess.js';
+import { playerExperienceTelemetry } from '../observability/PlayerExperienceTelemetry.js';
+
+const playerSessionVerdict = (userId: string, token: string) =>
+  PlayerSessionAccess.playerSessionVerdict(userId, token);
+function evictSessionVerdictCache(userId: string): void {
+  if ('invalidatePlayerSessionVerdictCache' in PlayerSessionAccess) {
+    PlayerSessionAccess.invalidatePlayerSessionVerdictCache(userId);
+  }
+}
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * EngineWebSocketServer — native WebSocket transport for authoritative state
@@ -36,6 +45,22 @@ import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import { refuseForeignOrigin } from './upgradeOrigin.js';
+import {
+  type UpgradeSocket,
+  guardUpgradeSocket,
+  upgradeSocketOpen,
+  refuseUpgradeWithStatus,
+  handOffUpgrade,
+} from './upgradeSocketGuard.js';
+import {
+  connectionFloodGuard,
+  isLoopbackAddress,
+  refuseFlood,
+  type ConnectionFloodGuard,
+} from './connectionFloodGuard.js';
+import { isTrustedProxyPeer } from './trustedProxyPeer.js';
+import { admitTableFrame } from './inboundFrameRate.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -53,6 +78,9 @@ import {
   parseTableIdFromPath,
   extractBearerToken,
   verifySupabaseToken,
+  invalidateTokenCacheForUser,
+  invalidateCachedSupabaseToken,
+  clearTokenCache,
   authRejectionReason,
   tokenDenial,
   recordWsAuthRefusal,
@@ -60,18 +88,29 @@ import {
   recordWsReauthClose,
   recordWsSocketCapRefusal,
   runReauthSweep,
+  renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
+  scaledReauthMaxPerSweep,
+  UserSocketMap,
+  WS_PER_MESSAGE_DEFLATE,
   type TokenVerdict,
   type TokenDenial,
 } from './wsHelpers.js';
+import { invalidateHttpAuthCacheForUser } from '../http/auth.js';
+import { EngineTelemetry } from '../engine/EngineTelemetry.js';
+import { noteRefusedCredential } from '../security/decoyCredentials.js';
+import {
+  extractDeviceFingerprint,
+  RealtimeCollusionGuard,
+} from '../security/realtimeIntegrityGuard.js';
 
 /** Grace for peers to answer the shutdown close frame before termination. */
 export const SHUTDOWN_CLOSE_GRACE_MS = 3_000;
 
 // Re-export helpers so existing imports keep working. Tests pull them from
 // wsHelpers.js directly to avoid the Supabase-at-import-time side effect.
-export { parseTableIdFromPath, extractBearerToken };
+export { parseTableIdFromPath, extractBearerToken, invalidateTokenCacheForUser, clearTokenCache };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -89,8 +128,8 @@ const HEARTBEAT_SCHEDULER_LATE_MS = 5_000;
  * the peer only ever sees 1006, so the reason never reaches a single client.
  */
 const TERMINATE_GRACE_MS = 250;
-const INBOUND_RATE_LIMIT = 30; // messages per second per connection
-const INBOUND_RATE_WINDOW_MS = 1_000;
+// The inbound frame rate lives in inboundFrameRate.ts (2026-12-21): past the steady rate a frame is dropped,
+// and only a flood closes the socket, because one close here darkens every table the socket carries.
 const MAX_INBOUND_MESSAGE_BYTES = 4 * 1024;
 /* The library's own ceiling, enforced while a message is still being received.
    The MAX_INBOUND_MESSAGE_BYTES check runs on the `message` event, which
@@ -171,8 +210,15 @@ export const CLOSE_UPGRADE_REQUIRED = 4426;
  */
 export const REAUTH_INTERVAL_MS = 5 * 60_000;
 
-/** At most this many sockets are re-checked in any one heartbeat sweep. */
+/** At most this many sockets are re-checked in any one heartbeat sweep at baseline scale. */
 export const REAUTH_MAX_PER_SWEEP = 20;
+
+/**
+ * Only emit synchronous `[EngineWS] mux subscription timing` console.info logs
+ * on slow subscribes (>= 500ms) or non-`subscribed` outcomes (errors,
+ * interruptions, refusals) so healthy fast subscribes pay zero stdout I/O.
+ */
+export const MUX_SLOW_SUBSCRIBE_LOG_MS = 500;
 
 /**
  * How many sockets one account may hold at once.
@@ -219,30 +265,54 @@ export function framePlatformOf(raw: unknown): ClientDevicePlatform | null {
   return raw === 'desktop' || raw === 'tablet' || raw === 'mobile' ? raw : null;
 }
 
-// Round 70 + 67/190: extract real client IP from x-forwarded-for chain.
-// Caddy sits in front of the engine, so socket.remoteAddress is always
-// 127.0.0.1. The forwarded header carries the real chain.
-function extractClientIp(req: IncomingMessage): string | null {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0]?.trim() ?? null;
+// Round 70 + 67/190 + Wave Q hardening: extract real client IP.
+// Only trust x-forwarded-for when the direct TCP peer is the host's own proxy
+// (loopback, or the container's Docker gateway: see trustedProxyPeer.ts), and
+// read the RIGHTMOST hop added by the trusted proxy rather than the
+// attacker-controllable leftmost hop. On any other connection, ignore
+// x-forwarded-for completely and return socket.remoteAddress.
+//
+// A trusted proxy that named no client returns null, never its own address:
+// the proxy's address is everybody's address, and handing it out is what made
+// every player look like one person from 2026-12-12 to 2026-12-18.
+export function extractClientIp(
+  req: IncomingMessage,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): string | null {
+  const sockAddr =
+    (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress?.trim() ||
+    null;
+  if (sockAddr && isTrustedPeer(sockAddr)) {
+    const fwd = req.headers['x-forwarded-for'];
+    const rawChain = typeof fwd === 'string' ? fwd : Array.isArray(fwd) ? fwd.join(',') : '';
+    if (rawChain.length > 0) {
+      const parts = rawChain
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (parts.length > 0) {
+        return parts[parts.length - 1]!;
+      }
+    }
+    return null;
   }
-  if (Array.isArray(fwd) && fwd.length > 0) {
-    return String(fwd[0]).split(',')[0]?.trim() ?? null;
-  }
-  const sockAddr = (req.socket as unknown as { remoteAddress?: string }).remoteAddress;
-  return sockAddr ?? null;
+  return sockAddr;
 }
 
 /**
- * Loopback and the 'unknown' placeholder are what we see when the proxy did not
- * forward a real client address. Two players must never be treated as sharing a
- * connection just because we failed to learn either of their addresses.
+ * Loopback, the trusted proxy gateway itself, and the 'unknown' placeholder
+ * are what we see when the proxy did not forward a real client address. Two
+ * players must never be treated as sharing a connection just because we failed
+ * to learn either of their addresses.
  */
-const UNUSABLE_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'unknown', '']);
-
-export function isUsableClientIp(ip: string | null | undefined): ip is string {
-  return typeof ip === 'string' && !UNUSABLE_IPS.has(ip.trim().toLowerCase());
+export function isUsableClientIp(
+  ip: string | null | undefined,
+  isTrustedPeer: (peer: string) => boolean = isTrustedProxyPeer
+): ip is string {
+  if (typeof ip !== 'string') return false;
+  const trimmed = ip.trim().toLowerCase();
+  if (!trimmed || trimmed === 'unknown') return false;
+  return !isLoopbackAddress(trimmed) && !isTrustedPeer(trimmed);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -257,6 +327,11 @@ export type EnsureTableCheck = (tableId: string) => Promise<boolean>;
 
 export interface EngineWebSocketServerOptions {
   hub: TableStateHub;
+  /**
+   * The connection flood guard (connectionFloodGuard.ts). Production shares the
+   * one module instance with the channel server; tests may pass their own.
+   */
+  floodGuard?: ConnectionFloodGuard;
   tableExists: TableExistsCheck;
   /**
    * Starts a valid cash-table engine on demand when the table exists in the
@@ -283,6 +358,13 @@ export interface EngineWebSocketServerOptions {
    */
   onResync?: (tableId: string, userId: string) => void;
   /**
+   * Explicit foreground-resume callback on WS `RESYNC` frames carrying optional
+   * `visibilitySeq`. Runs even when durable session re-check is transiently
+   * `'unknown'` (never on `'revoked'`), so `info.away` never stays stuck true
+   * while the admitted socket already received a public `SNAPSHOT`.
+   */
+  onRoomResumed?: (tableId: string, userId: string, visibilitySeq?: number) => void;
+  /**
    * CONNECTIVITY UPGRADE (2026-08-22): transport-level presence wiring.
    * Before this, the engine's DisconnectEngine learned about a dropped player
    * ONLY from the HTTP heartbeat going stale (30s of dead air) even though the
@@ -292,7 +374,12 @@ export interface EngineWebSocketServerOptions {
    * disconnect countdown instantly instead of waiting for the next HTTP
    * heartbeat.
    */
-  onConnect?: (tableId: string, userId: string, platform?: ClientDevicePlatform | null) => void;
+  onConnect?: (
+    tableId: string,
+    userId: string,
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
+  ) => void;
   onDisconnect?: (tableId: string, userId: string) => void;
   /**
    * PROOF OF LIFE FROM THE SOCKET (2026-10-05). A PONG or a RESYNC on an
@@ -304,6 +391,22 @@ export interface EngineWebSocketServerOptions {
    * is proof of a socket, not of a player; DisconnectEngine.heartbeat).
    */
   onAlive?: (tableId: string, userId: string) => void;
+  /**
+   * A SLOW CONNECTION GETS ITS LAG BACK AS TIME (2026-12-06). One round trip
+   * the SERVER measured: its own arrival time of a PONG minus its own send
+   * time of the PING that PONG answers. Only the exact ts the server is still
+   * waiting on counts, so a client cannot report a lag it does not have; it
+   * can only answer late. See server/src/engine/seatLatency.ts.
+   */
+  onLatency?: (tableId: string, userId: string, rttMs: number) => void;
+  /**
+   * Optional real-time seating collusion guard (defaults to module singleton).
+   * Flags same-IP / same-device-fingerprint matches among non-Horse human accounts
+   * into anti_cheat_flags, and blocks when ipRestricted or mode='block'.
+   */
+  collusionGuard?: RealtimeCollusionGuard;
+  /** Optional predicate identifying in-process Horse accounts (never flagged/blocked). */
+  isHorseUser?: (userId: string, tableId?: string) => boolean;
   /**
    * LIGHTNING PHASE 12: a RENDER_ACK on an admitted socket - the client
    * painted the hand `handId` in room `tableId`. Telemetry only: it changes
@@ -322,14 +425,20 @@ interface ConnectionState {
    * session revoked AFTER the upgrade.
    */
   token: string;
+  /** AUTH_RENEW bookkeeping (wsHelpers.renewConnectionToken). */
+  lastRenewAt?: number;
+  renewing?: boolean;
   privateSend?: AuthorizedPrivateSend;
   sessionRead?: Promise<boolean>;
+  sessionRevoked?: boolean;
   /** Epoch ms of the next re-auth. Staggered at connect, see REAUTH_INTERVAL_MS. */
   nextReauthAt: number;
   /** Single-table path: the table from the upgrade URL. Mux path: ''. */
   tableId: string;
   ws: WebSocket;
   lastPongAt: number;
+  /** The server-clock ts of the PING this socket has not answered yet. */
+  pendingPingTs?: number;
   /**
    * A late heartbeat sweep is server debt, not client silence. This adjusted
    * liveness anchor subtracts only time the server lost to scheduler stalls,
@@ -338,8 +447,12 @@ interface ConnectionState {
   heartbeatGraceAt: number;
   inboundCount: number;
   inboundWindowStart: number;
+  /** First dropped frame of the current run of over-rate seconds (inboundFrameRate.ts); 0 when none. */
+  inboundOverSince?: number;
   /** Client address from the x-forwarded-for chain; null when unknown. */
   clientIp: string | null;
+  /** Normalized device fingerprint from header or `?dfp=`; null when absent. */
+  deviceFingerprint?: string | null;
   /** The device class from `?p=` (Lightning Phase 8); null when not reported. */
   platform?: ClientDevicePlatform | null;
   /**
@@ -351,10 +464,13 @@ interface ConnectionState {
    */
   isMux?: boolean;
   subs?: Map<string, HubSubscriber | symbol>;
+  /** Bounded per-table focus preferences (`SET_TABLE_FOCUS`) on this mux connection. */
+  focusPrefs?: Map<string, boolean>;
 }
 
 /** Mux cap — matches the client's 4-table device cap. */
 const MUX_MAX_TABLES = 4;
+const TABLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── Default JWT verification (Supabase) ──────────────────────────────────────
 
@@ -373,45 +489,36 @@ const MUX_MAX_TABLES = 4;
  * reconnects to a single call. The JWT's own expiry still applies underneath.
  */
 const TOKEN_CACHE_TTL_MS = 30_000;
-const TOKEN_CACHE_MAX = 5_000;
-const tokenCache = new Map<string, { userId: string; verifiedAt: number }>();
+const TOKEN_CACHE_MAX = 20_000;
 
-function cacheToken(token: string, userId: string): void {
-  // Bounded: drop the oldest insertion when full. Map preserves insertion order,
-  // so the first key is the coldest. Without this a long-lived process with
-  // rotating tokens grows this map without limit.
-  if (tokenCache.size >= TOKEN_CACHE_MAX) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest !== undefined) tokenCache.delete(oldest);
-  }
-  tokenCache.set(token, { userId, verifiedAt: Date.now() });
-}
-
-async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
+async function defaultVerifyToken(
+  token: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenVerdict> {
   if (!token) return { denied: 'invalid', code: 'missing' };
-  const hit = tokenCache.get(token);
-  if (hit && Date.now() - hit.verifiedAt < TOKEN_CACHE_TTL_MS) {
-    const session = await playerSessionVerdict(hit.userId, token);
-    return session === 'alive'
-      ? { userId: hit.userId }
-      : {
-          denied: session === 'revoked' ? 'invalid' : 'unavailable',
-          code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
-        };
-  }
-  if (hit) tokenCache.delete(token);
-  // 2026-09-04: the verdict says WHY (see wsHelpers). Only successes are
-  // cached, as before - a 30s cache of "invalid" would lock a player out for
-  // 30s after they sign back in.
-  const verdict = await verifySupabaseToken(supabase.auth, token);
+  const verdict = await verifySupabaseToken(supabase.auth, token, {
+    bypassCache: options?.bypassCache,
+    ttlMs: TOKEN_CACHE_TTL_MS,
+    maxEntries: TOKEN_CACHE_MAX,
+    onCacheLookup: (hit) => {
+      if (hit) EngineTelemetry.recordCacheHit();
+      else EngineTelemetry.recordCacheMiss();
+    },
+    onInvalidatedPreviousUser: (previousUserId) => {
+      evictSessionVerdictCache(previousUserId);
+    },
+  });
   if (verdict.userId) {
     const session = await playerSessionVerdict(verdict.userId, token);
-    if (session !== 'alive')
+    if (session !== 'alive') {
+      if (session === 'revoked') {
+        invalidateCachedSupabaseToken(supabase.auth, token);
+      }
       return {
         denied: session === 'revoked' ? 'invalid' : 'unavailable',
         code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
       };
-    cacheToken(token, verdict.userId);
+    }
   }
   return verdict;
 }
@@ -431,27 +538,43 @@ async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
 function refuseUpgrade(
   wss: WebSocketServer,
   req: IncomingMessage,
-  socket: import('stream').Duplex,
+  socket: UpgradeSocket,
   head: Buffer,
   verdict: TokenDenial,
-  path: 'table' | 'multi'
+  path: 'table' | 'multi',
+  release?: () => void
 ): void {
   recordWsAuthRefusal(path, verdict.denied);
   if (verdict.denied === 'unavailable') {
-    socket.write(
+    refuseUpgradeWithStatus(
+      socket,
       'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
     );
-    socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    try {
-      ws.close(CLOSE_AUTH_FAILED, authRejectionReason(verdict.code));
-    } catch {
-      ws.terminate();
-    }
-  });
+  handOffUpgrade(
+    wss,
+    req,
+    socket,
+    head,
+    (ws) => {
+      try {
+        ws.close(CLOSE_AUTH_FAILED, authRejectionReason(verdict.code));
+      } catch {
+        ws.terminate();
+      }
+    },
+    release
+  );
 }
+
+export {
+  type UpgradeSocket,
+  guardUpgradeSocket,
+  upgradeSocketOpen,
+  refuseUpgradeWithStatus,
+  handOffUpgrade,
+};
 
 /**
  * Refuse a bundle older than this engine serves (Phase 4, 2026-09-05).
@@ -473,13 +596,18 @@ function refuseUpgrade(
 export function refuseProtocol(
   wss: WebSocketServer,
   req: IncomingMessage,
-  socket: import('stream').Duplex,
+  socket: UpgradeSocket,
   head: Buffer,
   saw: number,
-  path: 'table' | 'multi' | 'channel'
+  path: 'table' | 'multi' | 'channel',
+  release?: () => void
 ): void {
   recordWsProtocolRefusal(path);
+  // Synchronous from the upgrade listener, so the socket cannot have been
+  // abandoned during an await; `ws` listens for its errors from the first line
+  // of handleUpgrade and destroys a socket that is no longer open.
   wss.handleUpgrade(req, socket, head, (ws) => {
+    release?.();
     try {
       ws.close(CLOSE_UPGRADE_REQUIRED, `upgrade_required:${saw}<${MIN_CLIENT_PROTOCOL}`);
     } catch {
@@ -493,6 +621,7 @@ export function refuseProtocol(
 export class EngineWebSocketServer {
   /** Close only the target's definitively revoked sessions; active hands retain normal disconnect handling. */
   public async revokePlayerSessions(userId: string, isCurrent = () => true): Promise<void> {
+    invalidateTokenCacheForUser(userId);
     for (const [ws, connection] of Array.from(this.connections)) {
       if (this.closing || !isCurrent()) return;
       if (connection.userId !== userId) continue;
@@ -505,6 +634,7 @@ export class EngineWebSocketServer {
         connection.token !== token
       )
         continue;
+      connection.sessionRevoked = true;
       try {
         ws.close(4401, 'auth:session_not_found');
       } catch {
@@ -512,12 +642,34 @@ export class EngineWebSocketServer {
       }
     }
   }
+  /**
+   * Promptly re-verify durable table access for a user after a club kick, ban
+   * or account suspension instead of waiting up to REAUTH_INTERVAL_MS (5 min).
+   */
+  public recheckUserTableAccess(userId: string): number {
+    invalidateTokenCacheForUser(userId);
+    let checked = 0;
+    for (const conn of Array.from(this.connections.values())) {
+      if (this.closing || conn.userId !== userId) continue;
+      checked++;
+      this.recheckTableAccess(conn);
+    }
+    return checked;
+  }
   /** Reconcile missed revocations only on the original subscription recovery event. */
   public async revalidatePlayerSessions(isCurrent = () => true): Promise<void> {
     const users = new Set(Array.from(this.connections.values(), (connection) => connection.userId));
     for (const userId of users) {
       if (this.closing || !isCurrent()) return;
       await this.revokePlayerSessions(userId, isCurrent);
+    }
+  }
+  /** Re-verify table access for every connected user after a club_members Realtime recovery. */
+  public revalidateTableAccess(isCurrent = () => true): void {
+    const users = new Set(Array.from(this.connections.values(), (connection) => connection.userId));
+    for (const userId of users) {
+      if (this.closing || !isCurrent()) return;
+      this.recheckUserTableAccess(userId);
     }
   }
   private async sessionCanReceive(conn: ConnectionState): Promise<boolean> {
@@ -529,6 +681,7 @@ export class EngineWebSocketServer {
       if (this.closing || this.connections.get(conn.ws) !== conn || conn.token !== token)
         return false;
       if (verdict === 'revoked') {
+        conn.sessionRevoked = true;
         try {
           conn.ws.close(4401, 'auth:session_not_found');
         } catch {
@@ -546,7 +699,7 @@ export class EngineWebSocketServer {
   }
 
   private wss: WebSocketServer;
-  private connections: Map<WebSocket, ConnectionState> = new Map();
+  private connections: Map<WebSocket, ConnectionState> = new UserSocketMap();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private closing = false;
   /** Last time the heartbeat interval actually got CPU time. */
@@ -556,17 +709,27 @@ export class EngineWebSocketServer {
   private readonly ensureTable?: EnsureTableCheck;
   private readonly tablePaused?: (tableId: string) => boolean;
   private readonly verifyToken: (token: string) => Promise<TokenVerdict | null>;
+  private readonly floodGuard: ConnectionFloodGuard;
+  private readonly collusionGuard: RealtimeCollusionGuard;
+  private readonly isHorseUser?: (userId: string, tableId?: string) => boolean;
   private readonly authorizeConnection: (
     tableId: string,
     userId: string
   ) => Promise<TableConnectionAccess>;
   private readonly onResync?: (tableId: string, userId: string) => void;
+  private readonly onRoomResumed?: (
+    tableId: string,
+    userId: string,
+    visibilitySeq?: number
+  ) => void;
   private readonly onConnect?: (
     tableId: string,
     userId: string,
-    platform?: ClientDevicePlatform | null
+    platform?: ClientDevicePlatform | null,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ) => void;
   private readonly onAlive?: (tableId: string, userId: string) => void;
+  private readonly onLatency?: (tableId: string, userId: string, rttMs: number) => void;
   private readonly onRenderAck?: (
     tableId: string,
     userId: string,
@@ -587,6 +750,9 @@ export class EngineWebSocketServer {
     this.ensureTable = opts.ensureTable;
     this.tablePaused = opts.tablePaused;
     this.verifyToken = opts.verifyToken ?? defaultVerifyToken;
+    this.floodGuard = opts.floodGuard ?? connectionFloodGuard;
+    this.collusionGuard = opts.collusionGuard ?? new RealtimeCollusionGuard();
+    this.isHorseUser = opts.isHorseUser;
     const authority = opts.authorizeConnection ?? authorizeTableConnection;
     this.authorizeConnection = async (tableId, userId) => {
       const request = Symbol('connection-authority');
@@ -608,11 +774,17 @@ export class EngineWebSocketServer {
       }
     };
     this.onResync = opts.onResync;
+    this.onRoomResumed = opts.onRoomResumed;
     this.onConnect = opts.onConnect;
     this.onAlive = opts.onAlive;
+    this.onLatency = opts.onLatency;
     this.onRenderAck = opts.onRenderAck;
     this.onDisconnect = opts.onDisconnect;
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_PAYLOAD_BYTES });
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: MAX_FRAME_PAYLOAD_BYTES,
+      perMessageDeflate: WS_PER_MESSAGE_DEFLATE,
+    });
   }
 
   /**
@@ -622,14 +794,52 @@ export class EngineWebSocketServer {
    */
   attach(httpServer: HttpServer): void {
     httpServer.on('upgrade', (req, socket, head) => {
+      // First thing, before any write or await: Node removed the http
+      // server's own 'error' listener before emitting 'upgrade', and an
+      // unheard socket error restarts the engine (see guardUpgradeSocket).
+      // A socket that is not ours keeps this guard too - the channel server
+      // adds and releases its own, and a path nobody serves must not be
+      // fatal either; ws destroys on error exactly as this listener does.
+      const release = guardUpgradeSocket(socket);
+
       // A target that cannot be parsed is refused here, for both WebSocket
       // servers: this listener is attached first, and an exception thrown in
       // an upgrade listener restarts the whole engine (see upgradeTarget.ts).
       const url = parseUpgradeTarget(req.url);
       if (!url) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(
+          socket,
+          'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+        );
         return;
+      }
+
+      // A browser page that is not ours may not open a table or multi socket,
+      // whatever token it carries (upgradeOrigin.ts). Other paths belong to
+      // the channel server, which applies the same rule to its own.
+      if (
+        (url.pathname === '/ws/multi' || url.pathname.startsWith('/ws/table/')) &&
+        refuseForeignOrigin(req, socket)
+      ) {
+        return;
+      }
+
+      /* CONNECTION FLOOD GUARD (2026-12-11, connectionFloodGuard.ts). Before
+         the protocol gate and before any token is verified: an address past
+         its attempt or open-socket limit is refused here, so a flood costs us
+         a handshake at most and never a GoTrue call or a database read. */
+      const floodPath =
+        url.pathname === '/ws/multi'
+          ? 'multi'
+          : url.pathname.startsWith('/ws/table/')
+            ? 'table'
+            : null;
+      if (floodPath) {
+        const floodVerdict = this.floodGuard.admitAddress(extractClientIp(req), socket, floodPath);
+        if (!floodVerdict.admitted) {
+          refuseFlood(this.wss, req, socket, head, floodVerdict, release);
+          return;
+        }
       }
 
       /* ═══ PROTOCOL GATE (Phase 4, 2026-09-05) ═══════════════════════════
@@ -656,7 +866,8 @@ export class EngineWebSocketServer {
           socket,
           head,
           clientProtocolVersion(url),
-          url.pathname === '/ws/multi' ? 'multi' : 'table'
+          url.pathname === '/ws/multi' ? 'multi' : 'table',
+          release
         );
         return;
       }
@@ -666,15 +877,17 @@ export class EngineWebSocketServer {
       // Additive and OFF by default client-side (ca_ws_mux flag), so this
       // path carries zero traffic until a client opts in.
       if (url.pathname === '/ws/multi') {
+        const upgradeStartedAt = performance.now();
         const muxToken = extractBearerToken(req.headers['sec-websocket-protocol']);
         if (!muxToken) {
-          socket.write(
+          refuseUpgradeWithStatus(
+            socket,
             'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
           );
-          socket.destroy();
           return;
         }
         const muxClientIp = extractClientIp(req);
+        const muxDeviceFingerprint = extractDeviceFingerprint(req, url);
         this.verifyToken(muxToken)
           .then((auth) => {
             const muxDenial = tokenDenial(auth);
@@ -686,51 +899,84 @@ export class EngineWebSocketServer {
                 socket,
                 head,
                 muxDenial ?? { denied: 'invalid', code: 'invalid' },
-                'multi'
+                'multi',
+                release
               );
               return;
             }
+            if (!upgradeSocketOpen(socket)) {
+              socket.destroy();
+              return;
+            }
             const userId = auth.userId;
-            this.wss.handleUpgrade(req, socket, head, (ws) => {
-              this.onUpgradedMux(ws, userId, muxClientIp, muxToken, clientDevicePlatform(url));
-            });
+            const muxAccountVerdict = this.floodGuard.admitAccount(userId, 'multi');
+            if (!muxAccountVerdict.admitted) {
+              refuseFlood(this.wss, req, socket, head, muxAccountVerdict, release);
+              return;
+            }
+            handOffUpgrade(
+              this.wss,
+              req,
+              socket,
+              head,
+              (ws) => {
+                const muxPlat = clientDevicePlatform(url);
+                const muxFp = muxDeviceFingerprint;
+                this.onUpgradedMux(ws, userId, muxClientIp, muxToken, muxPlat, muxFp);
+                if (this.connections.has(ws)) {
+                  playerExperienceTelemetry.recordReconnectLatency(
+                    Math.max(0, performance.now() - upgradeStartedAt)
+                  );
+                }
+              },
+              release
+            );
           })
           .catch(() => {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
           });
         return;
       }
 
       if (!url.pathname.startsWith('/ws/table/')) return; // not ours
+      const upgradeStartedAt = performance.now();
 
       const tableId = parseTableIdFromPath(url.pathname);
       if (!tableId) {
         // Always write a proper HTTP status before destroying so the client
         // sees 400 instead of Caddy's 502 upstream-down response.
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(socket, 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n');
         return;
       }
 
       const token = extractBearerToken(req.headers['sec-websocket-protocol']);
       if (!token) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(
+          socket,
+          'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+        );
         return;
       }
 
-      // Round 67/190: capture client IP from x-forwarded-for chain (Caddy
-      // proxies upstream so socket.remoteAddress is always 127.0.0.1).
+      // Round 67/190: capture client IP from x-forwarded-for chain (the TCP
+      // peer is always the host's proxy, never the player).
       const clientIp = extractClientIp(req);
+      const deviceFingerprint = extractDeviceFingerprint(req, url);
 
       // Finish the handshake asynchronously after auth + table check pass.
       this.verifyToken(token)
         .then(async (auth) => {
           const denial = tokenDenial(auth);
           if (denial || !auth?.userId) {
+            // A refused token may be a planted decoy (security/decoyCredentials.ts).
+            noteRefusedCredential(token, {
+              route: 'ws:table',
+              address: clientIp,
+              userAgent: req.headers['user-agent'],
+            });
             // 2026-09-04: this used to be a bare pre-handshake 401, which a
             // browser reports as 1006 - a network blip - so a revoked session
             // was retried with the same dead token for 22 hours. An invalid
@@ -742,8 +988,21 @@ export class EngineWebSocketServer {
               socket,
               head,
               denial ?? { denied: 'invalid', code: 'invalid' },
-              'table'
+              'table',
+              release
             );
+            return;
+          }
+          // The peer may have left while the token was checked: spend no
+          // database read on a socket nobody is holding.
+          if (!upgradeSocketOpen(socket)) {
+            socket.destroy();
+            return;
+          }
+          // One account past its attempt limit spends no table access read.
+          const tableAccountVerdict = this.floodGuard.admitAccount(auth.userId, 'table');
+          if (!tableAccountVerdict.admitted) {
+            refuseFlood(this.wss, req, socket, head, tableAccountVerdict, release);
             return;
           }
           const viewerAccess = await this.authorizeConnection(tableId, auth.userId);
@@ -755,8 +1014,10 @@ export class EngineWebSocketServer {
                 : viewerAccess.reason === 'check_failed'
                   ? '503 Service Unavailable'
                   : '403 Forbidden';
-            socket.write(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
-            socket.destroy();
+            refuseUpgradeWithStatus(
+              socket,
+              `HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`
+            );
             return;
           }
 
@@ -765,10 +1026,10 @@ export class EngineWebSocketServer {
           // players' actions / chat / etc. Belt-and-suspenders relative to
           // the buyin gate at /api/club-arena/buyin.
           if (banned) {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
             return;
           }
 
@@ -786,10 +1047,15 @@ export class EngineWebSocketServer {
             !this.tableExists(tableId) &&
             !(this.ensureTable && (await this.ensureTable(tableId)))
           ) {
-            socket.write(
+            // Viewer is authenticated and authorized for this table; rejection
+            // is solely because the table (e.g. a tournament table still
+            // resuming after cutover) is not loaded yet. Refund the account
+            // attempt so waiting for resume does not trip account flood limits.
+            this.floodGuard.refundAccountAttempt(auth.userId);
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
             return;
           }
 
@@ -805,10 +1071,27 @@ export class EngineWebSocketServer {
           //     counts, or a proxy misconfiguration would lock out the room;
           //   • whoever is already connected keeps their seat. This refuses
           //     the arriving connection, it never drops a seated player.
-          if (this.isIpConflict(tableId, auth.userId, clientIp, viewerAccess.ipRestricted)) {
-            socket.write(
+          const ipRestricted = viewerAccess.ipRestricted;
+          const collusionVerdict = this.collusionGuard?.checkArrival({
+            userId: auth.userId,
+            tableId,
+            clubId: viewerAccess.clubId,
+            clientIp,
+            deviceFingerprint,
+            isHorse: this.isHorseUser?.(auth.userId, tableId) === true,
+            ipRestricted,
+          });
+          if (
+            this.isIpConflict(tableId, auth.userId, clientIp, ipRestricted) ||
+            collusionVerdict?.blocked === true
+          ) {
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
+            return;
+          }
+          if (!upgradeSocketOpen(socket)) {
             socket.destroy();
             return;
           }
@@ -819,23 +1102,37 @@ export class EngineWebSocketServer {
           // blind. Fire-and-forget — never blocks the upgrade.
           this.logConnectionAudit(auth.userId, tableId, clientIp);
 
-          this.wss.handleUpgrade(req, socket, head, (ws) => {
-            this.onUpgraded(
-              ws,
-              req,
-              auth.userId,
-              tableId,
-              clientIp,
-              token,
-              clientDevicePlatform(url)
-            );
-          });
+          handOffUpgrade(
+            this.wss,
+            req,
+            socket,
+            head,
+            (ws) => {
+              this.onUpgraded(
+                ws,
+                req,
+                auth.userId,
+                tableId,
+                clientIp,
+                token,
+                clientDevicePlatform(url),
+                deviceFingerprint,
+                viewerAccess.clubId
+              );
+              if (this.connections.has(ws)) {
+                playerExperienceTelemetry.recordReconnectLatency(
+                  Math.max(0, performance.now() - upgradeStartedAt)
+                );
+              }
+            },
+            release
+          );
         })
         .catch(() => {
-          socket.write(
+          refuseUpgradeWithStatus(
+            socket,
             'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
           );
-          socket.destroy();
         });
     });
 
@@ -892,6 +1189,7 @@ export class EngineWebSocketServer {
     let touched = 0;
     for (const conn of [...this.connections.values()]) {
       if (conn.isMux) {
+        conn.focusPrefs?.delete(tableId);
         if (!conn.subs?.has(tableId)) continue;
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
@@ -904,6 +1202,10 @@ export class EngineWebSocketServer {
         touched++;
       }
     }
+    // Reclaim hub room snapshot/eventSeqs/aliasBook and collusion seat map for
+    // ended Lightning pool sessions once all sockets on `tableId` are retired.
+    this.collusionGuard?.releaseTable?.(tableId);
+    this.hub.dropTable?.(tableId);
     return touched;
   }
 
@@ -958,6 +1260,20 @@ export class EngineWebSocketServer {
       oldestPendingMs,
       maxDurationMs: this.accessMaxMs,
       over1200Ms: this.accessOverGrace,
+    };
+  }
+
+  private inboundFramesDropped = 0;
+  private inboundFloodCloses = 0;
+  /**
+   * Frames dropped past the steady inbound rate and sockets closed as floods since boot
+   * (inboundFrameRate.ts). Counts only; read on /ws-metrics so a burst that used to close a socket in
+   * silence is now a number somebody can see.
+   */
+  inboundRateStats(): { inboundFramesDropped: number; inboundFloodCloses: number } {
+    return {
+      inboundFramesDropped: this.inboundFramesDropped,
+      inboundFloodCloses: this.inboundFloodCloses,
     };
   }
 
@@ -1050,9 +1366,12 @@ export class EngineWebSocketServer {
     tableId: string,
     clientIp: string | null = null,
     token = '',
-    platform: ClientDevicePlatform | null = null
+    platform: ClientDevicePlatform | null = null,
+    deviceFingerprint: string | null = null,
+    clubId: string | null = null
   ): void {
     if (this.refuseIfOverSocketCap(ws, userId)) return;
+    playerExperienceTelemetry.recordWsConnected();
     const conn: ConnectionState = {
       platform,
       id: randomUUID(),
@@ -1066,6 +1385,7 @@ export class EngineWebSocketServer {
       inboundCount: 0,
       inboundWindowStart: Date.now(),
       clientIp,
+      deviceFingerprint,
     };
     this.connections.set(ws, conn);
     const privateSend = new AuthorizedPrivateSend({
@@ -1110,15 +1430,29 @@ export class EngineWebSocketServer {
     if (!this.connectionCanWrite(conn)) return;
     // Wire lifecycle handlers before asynchronous admission or private delivery.
     ws.on('message', (raw) => this.onMessage(conn, raw));
-    ws.on('close', () => this.onClose(ws));
-    ws.on('error', () => this.onClose(ws));
+    ws.on('close', (code) => this.onClose(ws, code));
+    ws.on('error', () => this.onClose(ws, 1006));
+    // Commit seat presence only after the socket is registered with its close handler.
+    this.collusionGuard?.commitSeat({
+      userId,
+      tableId,
+      clubId,
+      clientIp,
+      deviceFingerprint,
+      isHorse: this.isHorseUser?.(userId, tableId) === true,
+    });
     // The upgrade's earlier verdict can expire during authorization/table wake.
     // Recheck the registered connection before any initial private replay.
     void this.sessionCanReceive(conn)
       .then((allowed) => {
         if (!allowed || !this.connectionCanWrite(conn)) return;
         this.resyncPlayer(tableId, userId);
-        if (this.connectionCanWrite(conn)) this.notifyConnect(tableId, userId, conn.platform);
+        if (this.connectionCanWrite(conn)) {
+          this.notifyConnect(tableId, userId, conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       })
       .catch((error) => reportError(error, 'EngineWS.initial_private_replay', { tableId }));
   }
@@ -1130,9 +1464,11 @@ export class EngineWebSocketServer {
     userId: string,
     clientIp: string | null,
     token = '',
-    platform: ClientDevicePlatform | null = null
+    platform: ClientDevicePlatform | null = null,
+    deviceFingerprint: string | null = null
   ): void {
     if (this.refuseIfOverSocketCap(ws, userId)) return;
+    playerExperienceTelemetry.recordWsConnected();
     const conn: ConnectionState = {
       platform,
       id: randomUUID(),
@@ -1146,8 +1482,10 @@ export class EngineWebSocketServer {
       inboundCount: 0,
       inboundWindowStart: Date.now(),
       clientIp,
+      deviceFingerprint,
       isMux: true,
       subs: new Map(),
+      focusPrefs: new Map(),
     };
     this.connections.set(ws, conn);
     const privateSend = new AuthorizedPrivateSend({
@@ -1161,8 +1499,8 @@ export class EngineWebSocketServer {
     });
     conn.privateSend = privateSend;
     ws.on('message', (raw) => this.onMessage(conn, raw));
-    ws.on('close', () => this.onClose(ws));
-    ws.on('error', () => this.onClose(ws));
+    ws.on('close', (code) => this.onClose(ws, code));
+    ws.on('error', () => this.onClose(ws, 1006));
   }
 
   /**
@@ -1173,10 +1511,33 @@ export class EngineWebSocketServer {
   private notifyConnect(
     tableId: string,
     userId: string,
-    platform: ClientDevicePlatform | null | undefined
+    platform: ClientDevicePlatform | null | undefined,
+    meta?: { clientIp?: string | null; deviceFingerprint?: string | null }
   ): void {
-    if (platform) this.onConnect?.(tableId, userId, platform);
+    const hasMeta = meta && (meta.clientIp || meta.deviceFingerprint);
+    if (hasMeta) this.onConnect?.(tableId, userId, platform ?? null, meta);
+    else if (platform) this.onConnect?.(tableId, userId, platform);
     else this.onConnect?.(tableId, userId);
+  }
+
+  /**
+   * The round trip of the PING this PONG answers, measured on the server's own
+   * clock, or null when the PONG does not answer the outstanding PING.
+   */
+  private takeMeasuredRtt(conn: ConnectionState, echoedTs: unknown): number | null {
+    const sent = conn.pendingPingTs;
+    if (typeof sent !== 'number' || echoedTs !== sent) return null;
+    conn.pendingPingTs = undefined;
+    return Math.max(0, Date.now() - sent);
+  }
+
+  private notifyLatency(tableId: string, userId: string, rttMs: number | null): void {
+    if (rttMs === null || !tableId || !userId) return;
+    try {
+      this.onLatency?.(tableId, userId, rttMs);
+    } catch (error) {
+      reportError(error, 'EngineWS.latency_sample');
+    }
   }
 
   /** A private-state replay failure must not abort transport recovery or presence. */
@@ -1207,11 +1568,25 @@ export class EngineWebSocketServer {
     }
   }
 
+  private notifyRoomResumed(tableId: string, userId: string, visibilitySeq?: number): void {
+    if (!tableId || !userId) return;
+    try {
+      this.onRoomResumed?.(tableId, userId, visibilitySeq);
+    } catch (error) {
+      reportError(error, 'EngineWS.room_resumed');
+    }
+  }
+
   /** Retire a physical connection before any callback can revive its adapters. */
-  private retireConnection(conn: ConnectionState, code: number, reason: string): void {
+  private retireConnection(
+    conn: ConnectionState,
+    code: number,
+    reason: string,
+    opts?: { abnormal?: boolean }
+  ): void {
     const ws = conn.ws;
     if (this.connections.get(ws) !== conn) return;
-    this.onClose(ws);
+    this.onClose(ws, code, opts?.abnormal);
     try {
       ws.close(code, reason);
     } catch {
@@ -1243,7 +1618,7 @@ export class EngineWebSocketServer {
       // Preserve the bounded physical reaper before removing registry ownership.
       if (conn.ws.readyState === WebSocket.CLOSING)
         this.retireConnection(conn, 1001, 'connection closing');
-      else this.onClose(conn.ws);
+      else this.onClose(conn.ws, 1006);
       return false;
     }
     if (conn.ws.bufferedAmount > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
@@ -1260,7 +1635,7 @@ export class EngineWebSocketServer {
       conn.ws.send(JSON.stringify(message));
       return true;
     } catch {
-      this.retireConnection(conn, 1001, 'transport send failed');
+      this.retireConnection(conn, 1001, 'transport send failed', { abnormal: true });
       return false;
     }
   }
@@ -1305,13 +1680,15 @@ export class EngineWebSocketServer {
       // and 39073463654). Private state still waits for a definite Alive.
       if (!this.sendControl(conn, { type: 'SUBSCRIBED', tableId })) return;
       this.hub.resync(tableId, existing);
-      if (
-        !(await this.sessionCanReceive(conn)) ||
-        !this.connectionCanWrite(conn) ||
-        conn.subs.get(tableId) !== existing
-      )
-        return;
-      this.resyncPlayer(tableId, conn.userId);
+      this.notifyAlive(tableId, conn.userId);
+      const allowed = await this.sessionCanReceive(conn);
+      if (!this.connectionCanWrite(conn) || conn.subs.get(tableId) !== existing) return;
+      if (allowed) {
+        this.resyncPlayer(tableId, conn.userId);
+        this.notifyRoomResumed(tableId, conn.userId);
+      } else if (!conn.sessionRevoked) {
+        this.notifyRoomResumed(tableId, conn.userId);
+      }
       return;
     }
     // Audit round 4: counting only SETTLED subscriptions let a client that
@@ -1404,7 +1781,24 @@ export class EngineWebSocketServer {
         );
         return;
       }
-      if (this.isIpConflict(tableId, conn.userId, conn.clientIp, viewerAccess.ipRestricted)) {
+      // The socket may have closed while the async gates ran.
+      if (!isCurrent()) return;
+      // Table wake may outlive the durable grant checked before that await.
+      if (!isCurrent() || !(await this.sessionCanReceive(conn)) || !isCurrent()) return;
+      const ipRestricted = viewerAccess.ipRestricted;
+      const muxCollusion = this.collusionGuard?.checkArrival({
+        userId: conn.userId,
+        tableId,
+        clubId: viewerAccess.clubId,
+        clientIp: conn.clientIp,
+        deviceFingerprint: conn.deviceFingerprint ?? null,
+        isHorse: this.isHorseUser?.(conn.userId, tableId) === true,
+        ipRestricted,
+      });
+      if (
+        this.isIpConflict(tableId, conn.userId, conn.clientIp, ipRestricted) ||
+        muxCollusion?.blocked === true
+      ) {
         timing.outcome = 'ip_restricted';
         conn.subs.delete(tableId);
         this.sendMuxError(
@@ -1415,10 +1809,6 @@ export class EngineWebSocketServer {
         );
         return;
       }
-      // The socket may have closed while the async gates ran.
-      if (!isCurrent()) return;
-      // Table wake may outlive the durable grant checked before that await.
-      if (!isCurrent() || !(await this.sessionCanReceive(conn)) || !isCurrent()) return;
       this.logConnectionAudit(conn.userId, tableId, conn.clientIp);
       const ws = conn.ws;
       // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -1426,6 +1816,7 @@ export class EngineWebSocketServer {
       const subscriber: HubSubscriber = {
         id: `${conn.id}:${tableId}`,
         userId: conn.userId,
+        focused: conn.focusPrefs?.get(tableId) ?? true,
         get readyState() {
           return ws.readyState;
         },
@@ -1454,6 +1845,14 @@ export class EngineWebSocketServer {
       this.hub.subscribe(tableId, subscriber);
       timing.hubSubscribedAtMs = elapsed();
       if (!isCurrent()) return;
+      this.collusionGuard?.commitSeat({
+        userId: conn.userId,
+        tableId,
+        clubId: viewerAccess.clubId,
+        clientIp: conn.clientIp,
+        deviceFingerprint: conn.deviceFingerprint ?? null,
+        isHorse: this.isHorseUser?.(conn.userId, tableId) === true,
+      });
       timing.outcome = 'subscribed';
       // 2026-08-22 review: guarded separately — after hub.subscribe() has
       // succeeded, a throw from these engine callbacks must not fall into the
@@ -1462,7 +1861,12 @@ export class EngineWebSocketServer {
       try {
         this.resyncPlayer(tableId, conn.userId);
         // Presence belongs only to an adapter that survived the private replay.
-        if (isCurrent()) this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform);
+        if (isCurrent()) {
+          this.notifyConnect(tableId, conn.userId, framePlatform ?? conn.platform, {
+            clientIp: conn.clientIp,
+            deviceFingerprint: conn.deviceFingerprint ?? null,
+          });
+        }
       } catch {
         /* engine wiring must never take down the transport */
       }
@@ -1487,48 +1891,103 @@ export class EngineWebSocketServer {
       ) {
         timing.outcome = 'interrupted';
       }
-      try {
-        console.info(
-          '[EngineWS] mux subscription timing',
-          JSON.stringify({ ...timing, totalMs: elapsed() })
-        );
-      } catch {
-        // Observing a connection must never change its admission or ownership.
+      const totalMs = elapsed();
+      if (timing.outcome !== 'subscribed' || totalMs >= MUX_SLOW_SUBSCRIBE_LOG_MS) {
+        try {
+          console.info(
+            '[EngineWS] mux subscription timing',
+            JSON.stringify({ ...timing, totalMs })
+          );
+        } catch {
+          // Observing a connection must never change its admission or ownership.
+        }
       }
     }
   }
 
   private handleMuxMessage(
     conn: ConnectionState,
-    msg: { type?: string; tableId?: unknown; platform?: unknown; hand_id?: unknown; r?: unknown }
+    msg: {
+      type?: string;
+      tableId?: unknown;
+      platform?: unknown;
+      hand_id?: unknown;
+      r?: unknown;
+      ts?: unknown;
+      token?: unknown;
+      visibilitySeq?: unknown;
+      focused?: unknown;
+    }
   ): void {
-    const tableId = typeof msg.tableId === 'string' ? msg.tableId : '';
+    const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
+    const tableId = TABLE_UUID_RE.test(rawTableId) ? rawTableId.toLowerCase() : rawTableId;
     switch (msg.type) {
-      case 'PONG':
+      case 'PONG': {
         conn.lastPongAt = Date.now();
         conn.heartbeatGraceAt = 0;
+        const rttMs = this.takeMeasuredRtt(conn, msg.ts);
         if (conn.subs && this.connectionCanWrite(conn)) {
           for (const [subTableId, sub] of conn.subs) {
-            if (typeof sub !== 'symbol') this.notifyAlive(subTableId, conn.userId);
+            if (typeof sub !== 'symbol') {
+              this.notifyAlive(subTableId, conn.userId);
+              this.notifyLatency(subTableId, conn.userId, rttMs);
+            }
           }
         }
         return;
+      }
       case 'SUBSCRIBE':
-        if (!tableId) return;
+        if (!rawTableId || !TABLE_UUID_RE.test(rawTableId)) {
+          this.sendMuxError(
+            conn,
+            rawTableId.slice(0, 64),
+            'INVALID_TABLE_ID',
+            'Invalid table identifier'
+          );
+          return;
+        }
         // Lightning Phase 8: a Lightning room's SUBSCRIBE names the device class.
         void this.handleMuxSubscribe(conn, tableId, framePlatformOf(msg.platform));
         return;
       case 'UNSUBSCRIBE': {
         if (!tableId || !conn.subs) return;
+        conn.focusPrefs?.delete(tableId);
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
-        if (sub && typeof sub !== 'symbol') this.hub.unsubscribe(tableId, sub);
+        if (sub && typeof sub !== 'symbol') {
+          this.hub.unsubscribe(tableId, sub);
+          this.notifyDisconnectIfLast(tableId, conn.userId);
+        }
+        return;
+      }
+      case 'SET_TABLE_FOCUS': {
+        if (!tableId || !TABLE_UUID_RE.test(rawTableId) || !conn.subs) return;
+        if (typeof msg.focused !== 'boolean') return;
+        const sub = conn.subs.get(tableId);
+        if (!sub) return;
+        if (
+          conn.focusPrefs &&
+          (conn.focusPrefs.has(tableId) || conn.focusPrefs.size < MUX_MAX_TABLES)
+        ) {
+          if (msg.focused) conn.focusPrefs.delete(tableId);
+          else conn.focusPrefs.set(tableId, false);
+        }
+        if (typeof sub !== 'symbol') {
+          sub.focused = msg.focused;
+          this.hub.setSubscriberFocus?.(tableId, sub, msg.focused);
+          if (msg.focused) this.notifyAlive(tableId, conn.userId);
+        }
         return;
       }
       case 'RESYNC': {
         if (!tableId || !conn.subs) return;
         const sub = conn.subs.get(tableId);
         if (sub && typeof sub !== 'symbol') {
+          const rawSeq = msg.visibilitySeq;
+          const visibilitySeq =
+            typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq >= 0
+              ? rawSeq
+              : undefined;
           // Public state answers now; private state waits for a definite
           // Alive (see the idempotent SUBSCRIBE note in handleMuxSubscribe).
           try {
@@ -1540,9 +1999,16 @@ export class EngineWebSocketServer {
           }
           void this.sessionCanReceive(conn)
             .then((allowed) => {
-              if (!allowed || !this.connectionCanWrite(conn) || conn.subs?.get(tableId) !== sub)
-                return;
-              this.resyncPlayer(tableId, conn.userId);
+              if (!this.connectionCanWrite(conn) || conn.subs?.get(tableId) !== sub) return;
+              if (allowed) {
+                this.resyncPlayer(tableId, conn.userId);
+                this.notifyRoomResumed(tableId, conn.userId, visibilitySeq);
+              } else if (!conn.sessionRevoked) {
+                // Transient auth/session read outage ('unknown'): private hole cards
+                // remain withheld, but foreground room presence still clears `away`
+                // so the player is never reaped while staring at the live public snapshot.
+                this.notifyRoomResumed(tableId, conn.userId, visibilitySeq);
+              }
             })
             .catch((error) => reportError(error, 'EngineWS.authorized_resync', { tableId }));
         }
@@ -1556,6 +2022,11 @@ export class EngineWebSocketServer {
           this.renderAck(tableId, conn.userId, msg.hand_id, msg.r === 1);
         return;
       }
+      case 'AUTH_RENEW':
+        // A refreshed session token renews this socket's re-check token
+        // (wsHelpers.renewConnectionToken: same user only, throttled).
+        void renewConnectionToken(conn, msg.token, (t) => this.verifyToken(t));
+        return;
       default:
         return; // action ingress stays REST-only, same as the single path
     }
@@ -1563,19 +2034,15 @@ export class EngineWebSocketServer {
 
   private onMessage(conn: ConnectionState, raw: RawData): void {
     if (!this.connectionCanWrite(conn)) return;
-    // Rate limit by sliding-window count.
-    const now = Date.now();
-    if (now - conn.inboundWindowStart >= INBOUND_RATE_WINDOW_MS) {
-      conn.inboundWindowStart = now;
-      conn.inboundCount = 0;
+    // Past the steady rate a frame is dropped unread; a sustained or outsized flood closes the socket.
+    const verdict = admitTableFrame(conn, Date.now());
+    if (verdict === 'close') {
+      this.inboundFloodCloses++;
+      this.retireConnection(conn, CLOSE_RATE_LIMITED, 'rate-limited');
+      return;
     }
-    conn.inboundCount++;
-    if (conn.inboundCount > INBOUND_RATE_LIMIT) {
-      try {
-        conn.ws.close(CLOSE_RATE_LIMITED, 'rate-limited');
-      } catch {
-        /* ignore */
-      }
+    if (verdict === 'drop') {
+      this.inboundFramesDropped++;
       return;
     }
 
@@ -1586,11 +2053,7 @@ export class EngineWebSocketServer {
         ? raw.byteLength
         : (raw as Buffer).length;
     if (size > MAX_INBOUND_MESSAGE_BYTES) {
-      try {
-        conn.ws.close(CLOSE_BAD_REQUEST, 'payload too large');
-      } catch {
-        /* ignore */
-      }
+      this.retireConnection(conn, CLOSE_BAD_REQUEST, 'payload too large');
       return;
     }
 
@@ -1605,7 +2068,14 @@ export class EngineWebSocketServer {
     if (conn.isMux) {
       this.handleMuxMessage(
         conn,
-        msg as { type?: string; tableId?: unknown; platform?: unknown; hand_id?: unknown }
+        msg as {
+          type?: string;
+          tableId?: unknown;
+          platform?: unknown;
+          hand_id?: unknown;
+          visibilitySeq?: unknown;
+          focused?: unknown;
+        }
       );
       return;
     }
@@ -1615,9 +2085,19 @@ export class EngineWebSocketServer {
         conn.lastPongAt = Date.now();
         conn.heartbeatGraceAt = 0;
         this.notifyAlive(conn.tableId, conn.userId);
+        this.notifyLatency(
+          conn.tableId,
+          conn.userId,
+          this.takeMeasuredRtt(conn, (msg as { ts?: unknown }).ts)
+        );
         return;
       case 'RESYNC': {
         const sub = (conn.ws as unknown as { __sub: HubSubscriber }).__sub;
+        const rawSeq = (msg as { visibilitySeq?: unknown }).visibilitySeq;
+        const visibilitySeq =
+          typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq >= 0
+            ? rawSeq
+            : undefined;
         // FIX 2 (2026-07-24): re-deliver hole cards alongside the public
         // snapshot — the RESYNC snapshot only carries scrubbed public state.
         // Public state answers now; private state waits for a definite Alive
@@ -1631,8 +2111,13 @@ export class EngineWebSocketServer {
         }
         void this.sessionCanReceive(conn)
           .then((allowed) => {
-            if (!allowed || !this.connectionCanWrite(conn)) return;
-            this.resyncPlayer(conn.tableId, conn.userId);
+            if (!this.connectionCanWrite(conn)) return;
+            if (allowed) {
+              this.resyncPlayer(conn.tableId, conn.userId);
+              this.notifyRoomResumed(conn.tableId, conn.userId, visibilitySeq);
+            } else if (!conn.sessionRevoked) {
+              this.notifyRoomResumed(conn.tableId, conn.userId, visibilitySeq);
+            }
           })
           .catch((error) =>
             reportError(error, 'EngineWS.authorized_resync', { tableId: conn.tableId })
@@ -1647,6 +2132,11 @@ export class EngineWebSocketServer {
           (msg as { r?: unknown }).r === 1
         );
         return;
+      case 'AUTH_RENEW':
+        void renewConnectionToken(conn, (msg as { token?: unknown }).token, (t) =>
+          this.verifyToken(t)
+        );
+        return;
       default:
         // Client→server messages other than PONG / RESYNC are ignored. We
         // deliberately do NOT accept action submissions over WS — the REST
@@ -1655,18 +2145,27 @@ export class EngineWebSocketServer {
     }
   }
 
-  private onClose(ws: WebSocket): void {
+  private onClose(ws: WebSocket, code?: number, abnormal?: boolean): void {
     const conn = this.connections.get(ws);
     if (!conn) return;
+    playerExperienceTelemetry.recordWsClosed({
+      code,
+      abnormal,
+      gracefulShutdown: this.closing,
+    });
     if (conn.isMux) {
       this.connections.delete(ws);
+      conn.focusPrefs?.clear();
       if (conn.subs) {
+        const settledTableIds: string[] = [];
         for (const [tableId, sub] of conn.subs) {
-          if (typeof sub !== 'symbol') this.hub.unsubscribe(tableId, sub);
+          if (typeof sub !== 'symbol') {
+            this.hub.unsubscribe(tableId, sub);
+            settledTableIds.push(tableId);
+          }
         }
-        const tableIds = [...conn.subs.keys()];
         conn.subs.clear();
-        for (const tableId of tableIds) {
+        for (const tableId of settledTableIds) {
           this.notifyDisconnectIfLast(tableId, conn.userId);
         }
       }
@@ -1686,13 +2185,30 @@ export class EngineWebSocketServer {
    * socket's close would mark a freshly reconnected player as disconnected.
    */
   private notifyDisconnectIfLast(tableId: string, userId: string): void {
-    if (!this.onDisconnect || !tableId) return;
-    for (const [otherWs, other] of this.connections) {
-      if (other.userId !== userId) continue;
-      if (otherWs.readyState !== WebSocket.OPEN) continue;
-      if (other.tableId === tableId) return; // still connected on another socket
-      if (other.isMux && other.subs?.has(tableId)) return;
+    if (!tableId) return;
+    if (this.connections instanceof UserSocketMap) {
+      const held = this.connections.socketsForUser(userId);
+      if (held) {
+        for (const otherWs of held) {
+          if (otherWs.readyState !== WebSocket.OPEN) continue;
+          const other = this.connections.get(otherWs);
+          if (!other) continue;
+          if (other.tableId === tableId) return; // still connected on another socket
+          const otherSub = other.subs?.get(tableId);
+          if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
+        }
+      }
+    } else {
+      for (const [otherWs, other] of this.connections) {
+        if (other.userId !== userId) continue;
+        if (otherWs.readyState !== WebSocket.OPEN) continue;
+        if (other.tableId === tableId) return; // still connected on another socket
+        const otherSub = other.subs?.get(tableId);
+        if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
+      }
     }
+    this.collusionGuard?.releaseSeat(tableId, userId);
+    if (!this.onDisconnect) return;
     try {
       this.onDisconnect(tableId, userId);
     } catch {
@@ -1751,8 +2267,17 @@ export class EngineWebSocketServer {
       now,
       connections: this.connections,
       path: (conn) => (conn.isMux ? 'multi' : 'table'),
-      verify: (token) => this.verifyToken(token),
+      verify: (token) =>
+        this.verifyToken === defaultVerifyToken
+          ? defaultVerifyToken(token, { bypassCache: true })
+          : this.verifyToken(token),
       close: (ws, code, reason) => {
+        const conn = this.connections.get(ws);
+        if (conn?.userId) {
+          invalidateTokenCacheForUser(conn.userId);
+          invalidateHttpAuthCacheForUser(conn.userId);
+          evictSessionVerdictCache(conn.userId);
+        }
         try {
           ws.close(code, reason);
         } catch {
@@ -1764,9 +2289,83 @@ export class EngineWebSocketServer {
         }
       },
       intervalMs: REAUTH_INTERVAL_MS,
-      maxPerSweep: REAUTH_MAX_PER_SWEEP,
+      maxPerSweep: scaledReauthMaxPerSweep(
+        this.connections.size,
+        REAUTH_INTERVAL_MS,
+        HEARTBEAT_INTERVAL_MS,
+        REAUTH_MAX_PER_SWEEP
+      ),
       closeCode: CLOSE_AUTH_FAILED,
+      stillValid: (_ws, conn) => this.recheckTableAccess(conn),
     });
+  }
+
+  /**
+   * AN OPEN SUBSCRIPTION IS RE-CHECKED WHEN ACCESS IS WITHDRAWN (review F4.8,
+   * 2026-12-08). The viewer gate ran at upgrade and at SUBSCRIBE and never
+   * again, so someone removed from a club, banned from it, or watching a table
+   * that was since closed to observers kept the stream until their socket
+   * dropped. The periodic re-auth now asks the same gate again for every table
+   * the socket holds.
+   *
+   * A seated player is always allowed by that gate, so a seat is never
+   * dropped here. Only a definitive refusal ends a subscription:
+   * `check_failed` and `table_not_found` are "could not tell" and leave it
+   * alone, because an access outage must never close a live table.
+   */
+  private recheckTableAccess(conn: ConnectionState): void {
+    const tables = conn.isMux
+      ? Array.from(conn.subs ?? [])
+          .filter(([, sub]) => typeof sub !== 'symbol')
+          .map(([tableId]) => tableId)
+      : conn.tableId
+        ? [conn.tableId]
+        : [];
+    for (const tableId of tables) {
+      void this.authorizeConnection(tableId, conn.userId)
+        .then((access) => {
+          if (this.closing || this.connections.get(conn.ws) !== conn) return;
+          const withdrawn =
+            access.banned ||
+            (!access.allowed &&
+              (access.reason === 'membership_required' ||
+                access.reason === 'observers_restricted'));
+          if (!withdrawn) return;
+          if (!conn.isMux) {
+            // The client reconnects, and the upgrade gives it the refusal it
+            // already knows how to show (403, or 4403 for a ban).
+            this.retireConnection(
+              conn,
+              access.banned ? CLOSE_BANNED : 1008,
+              access.banned ? 'banned' : `access:${access.reason}`
+            );
+            return;
+          }
+          const sub = conn.subs?.get(tableId);
+          if (!sub || typeof sub === 'symbol') return;
+          conn.subs?.delete(tableId);
+          this.hub.unsubscribe(tableId, sub);
+          this.notifyDisconnectIfLast(tableId, conn.userId);
+          const code = access.banned
+            ? 'BANNED'
+            : access.reason === 'observers_restricted'
+              ? 'OBSERVERS_RESTRICTED'
+              : 'CLUB_MEMBERSHIP_REQUIRED';
+          this.sendMuxError(
+            conn,
+            tableId,
+            code,
+            access.banned
+              ? 'You are not permitted at this table'
+              : access.reason === 'observers_restricted'
+                ? 'This table is open to seated players only'
+                : 'Join this club before watching its live games'
+          );
+        })
+        .catch(() => {
+          /* could not ask: the subscription stays */
+        });
+    }
   }
 
   private heartbeatSweep(): void {
@@ -1793,9 +2392,10 @@ export class EngineWebSocketServer {
       }
       const lastFairLivenessAt = Math.max(conn.lastPongAt, conn.heartbeatGraceAt);
       if (now - lastFairLivenessAt > HEARTBEAT_TIMEOUT_MS) {
-        this.retireConnection(conn, 1001, 'heartbeat timeout');
+        this.retireConnection(conn, 1001, 'heartbeat timeout', { abnormal: true });
         continue;
       }
+      conn.pendingPingTs = now;
       this.sendControl(conn, { type: 'PING', ts: now });
     }
   }

@@ -14,8 +14,12 @@
 //                                  prior, people's own folds or minimum defence; says if the cell's fix is ON)
 //   horse-overfold-fix-validation.mjs (one run per owner-map option whose switch is ON: BEFORE vs AFTER its ON
 //                                  instant on the cells it owns; VALIDATED / NOT YET / REGRESSED per cell)
+//   horse-overfold-scoreboard.mjs  (the live board: every PLO4/PLO5 Horse fold facing a bet, raise or check-raise,
+//                                  table and Lightning apart, facing a person or a Horse, against break-even and
+//                                  the people ceiling; gates only person cells the alarm does not already own)
 // and writes one dated folder with every tool's own output and a one-page SUMMARY.md.
 import { cellTable, foldThroughTable } from './horse-plo-overfold-gate-lib.mjs';
+import { boardTable } from './horse-overfold-scoreboard-lib.mjs';
 
 export const RANGE_HOURS = 24;
 /** Two boundaries closer than this are one (a cutover starts the engine and its standby minutes apart). */
@@ -120,7 +124,13 @@ export function splitGroups(sinceMs, untilMs, splits, max) {
 }
 
 /** The tool runs of one daily audit: name, script, argv, output files. */
-export function planRuns(sinceMs, untilMs, splits, onOptions = []) {
+export function planRuns(
+  sinceMs,
+  untilMs,
+  splits,
+  onOptions = [],
+  { includeRegimeTell = false } = {}
+) {
   const range = ['--since', iso(sinceMs), '--until', iso(untilMs)];
   const runs = [
     {
@@ -140,6 +150,12 @@ export function planRuns(sinceMs, untilMs, splits, onOptions = []) {
       script: 'horse-plo-overfold-gate.mjs',
       args: [...range, '--json'],
       out: 'plo-overfold.json',
+    },
+    {
+      name: 'overfold-scoreboard',
+      script: 'horse-overfold-scoreboard.mjs',
+      args: [...range, '--json'],
+      out: 'overfold-scoreboard.json',
     },
     ...onOptions.map((option) => ({
       name: `overfold-fix-validation-${option}`,
@@ -170,6 +186,14 @@ export function planRuns(sinceMs, untilMs, splits, onOptions = []) {
       out: `person-vs-horse-${i + 1}.json`,
     });
   });
+  if (includeRegimeTell) {
+    runs.push({
+      name: 'regime-and-tell',
+      script: 'horse-regime-and-tell-report.mjs',
+      args: ['--until', iso(untilMs), '--json'],
+      out: 'regime-and-tell.json',
+    });
+  }
   return runs;
 }
 
@@ -202,6 +226,14 @@ export function exitMeaning(name, code) {
         'not ON (nothing to validate)',
       ][code] ?? `exit ${code}`
     );
+  if (name === 'overfold-scoreboard')
+    return (
+      [
+        'clean facing people',
+        'FINDING (Horses fold above break-even or the people ceiling facing a person)',
+        'no person cell has 20 decisions (Horse-only board: information)',
+      ][code] ?? `exit ${code}`
+    );
   if (name === 'plo-overfold')
     return (
       [
@@ -210,11 +242,15 @@ export function exitMeaning(name, code) {
         'too few decisions',
       ][code] ?? `exit ${code}`
     );
+  if (name === 'regime-and-tell')
+    return code === 0 ? 'observation complete (non-gating)' : `exit ${code}`;
   return `exit ${code}`;
 }
 
 export const OVERFOLD_HEADING =
   "## Over-Fold Gate (PLO4, PLO5, Hold'em cash and tournaments; flop, turn, river; facing a person's first bet)";
+export const SCOREBOARD_HEADING =
+  '## Over-Fold Scoreboard (PLO4, PLO5 cash; table and Lightning; facing a bet, raise or check-raise; people and Horses)';
 const n1 = (x) => (typeof x === 'number' && Number.isFinite(x) ? x.toFixed(1) : '-');
 const arr = (x) => (Array.isArray(x) ? x : []);
 const pc1 = (x) => (typeof x === 'number' && Number.isFinite(x) ? `${(100 * x).toFixed(1)}%` : '-');
@@ -293,6 +329,19 @@ export function regressionRows(results) {
             c.fixClass === 'fix-on'
               ? `BREACH-CLASS (over-fold with the fix ON): ${c.line}`
               : c.line,
+        });
+    // the scoreboard: a person cell over at its corrected bar, only where the alarm does not already gate the same
+    // decisions (the alarm owns first bets with table and Lightning pooled): raises, check-raises and Lightning cells
+    if (name === 'overfold-scoreboard')
+      for (const c of arr(j?.cells).filter(
+        (x) => x.gating && (x.kind !== 'bet' || x.venue === 'lightning')
+      ))
+        out.push({
+          id: c.breachClass ? `${c.key}|fix-on` : c.key,
+          breachClass: c.breachClass === true,
+          text: c.breachClass
+            ? `BREACH-CLASS (over-fold with the fix ON, scoreboard): ${c.line}`
+            : `scoreboard: ${c.line}`,
         });
     // the fix validation: a cell its fix owns that REGRESSED after the fix went ON is breach-class
     if (name.startsWith('overfold-fix-validation'))
@@ -489,6 +538,28 @@ export function formatSummary({ sinceMs, untilMs, plan, runs, results, folder, p
     }
   }
   L.push('');
+  L.push(SCOREBOARD_HEADING);
+  L.push('');
+  const sb = results['overfold-scoreboard']?.json;
+  if (!sb || !Array.isArray(sb.cells))
+    L.push('Not measured (the tool failed or did not run: see Tools).');
+  else {
+    for (const l of arr(sb.lines)) L.push(`- ${l}`);
+    L.push(
+      '',
+      `Horse decisions facing aggression: ${sb.spots ?? '-'} (facing a person ${sb.personSpots ?? '-'}, facing a Horse ${sb.horseSpots ?? '-'}); hands ${sb.hands ?? '-'}.`
+    );
+    const flagged = sb.cells.filter((c) => c.venue !== 'all' && c.flag === 'OVER');
+    const person = flagged.filter((c) => c.bettor === 'person');
+    const horse = flagged.filter((c) => c.bettor === 'horse');
+    L.push(
+      `Cells flagged OVER at 2 SE (per venue): facing a person ${person.length}, facing a Horse ${horse.length} (information).`,
+      ''
+    );
+    if (person.length) L.push(...boardTable(person, { bettor: 'person' }), '');
+    if (horse.length) L.push(...boardTable(horse, { bettor: 'horse' }), '');
+  }
+  L.push('');
   const ofv = Object.entries(results).filter(([n]) => n.startsWith('overfold-fix-validation'));
   section(
     'Over-Fold Fix Validation',
@@ -505,6 +576,29 @@ export function formatSummary({ sinceMs, untilMs, plan, runs, results, folder, p
     topLeaks(results),
     'None listed (too few hands, or a tool failed: see Tools).'
   );
+  const rt = results['regime-and-tell']?.json;
+  if (rt && typeof rt === 'object') {
+    const lines = [];
+    for (const c of arr(rt.cohort)) {
+      lines.push(
+        `48h human ${c.playerTag} (${c.game}): ${c.netBbWindow >= 0 ? '+' : ''}${Number(c.netBbWindow).toFixed(1)} bb in ${c.handsWindow}h; shifts: ${arr(c.shiftedMetrics).join(', ') || 'none'}`
+      );
+    }
+    for (const [game, t] of Object.entries(rt.tells ?? {})) {
+      const gap = t?.horseSizeTellGap;
+      const gapStr = typeof gap === 'number' ? `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}pp` : '-';
+      const air = t?.potRiverBluffAir?.horse?.rate;
+      const airStr = typeof air === 'number' ? `${(air * 100).toFixed(1)}%` : '-';
+      lines.push(
+        `Horse tells (${game}): small-vs-big strong gap ${gapStr}, pot-river air ${airStr}`
+      );
+    }
+    section(
+      'Regime Shifts & Horse Tells (48h, observation-only)',
+      lines,
+      'No 48h human crossed |net| threshold and no tell rows found.'
+    );
+  }
   const failed = runs.filter((r) => [64, 70, null, undefined].includes(results[r.name]?.code));
   if (failed.length)
     section(

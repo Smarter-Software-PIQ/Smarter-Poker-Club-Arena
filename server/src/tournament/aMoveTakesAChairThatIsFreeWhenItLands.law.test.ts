@@ -157,20 +157,42 @@ describe('a move takes a chair that is free when it lands', () => {
     expect(manager.requestUrgentEliminationSweepAfter).toHaveBeenCalled();
   });
 
-  it('keeps the planned chair when the read fails, and the door decides', async () => {
+  it('falls back to the planned chair when the door read fails so the DB door stays the authority', async () => {
     const { manager } = harness([new Error('read failed')]);
     moveRpc.mockImplementation(async (input: any) => receipt(input));
     await expect(manager.executePlayerMoves([move(3)])).resolves.toBe(1);
+    expect(moveRpc).toHaveBeenCalledTimes(1);
     expect(moveRpc.mock.calls[0][0].destinationSeatNumber).toBe(3);
+    expect(reportError).not.toHaveBeenCalled();
   });
 
-  it('reports a second refusal of a chair the fresh read called free', async () => {
+  it('allows up to 2 fresh chair re-picks during late-reg seating bursts without noisy reportError (Wave 4B)', async () => {
+    const { manager } = harness([
+      [destination([1, 2])],
+      [destination([1, 2, 3])],
+      [destination([1, 2, 3, 4])],
+    ]);
+    moveRpc
+      .mockImplementationOnce(async () => {
+        throw occupied();
+      })
+      .mockImplementationOnce(async () => {
+        throw occupied();
+      })
+      .mockImplementation(async (input: any) => receipt(input));
+    await expect(manager.executePlayerMoves([move(3)])).resolves.toBe(1);
+    expect(moveRpc).toHaveBeenCalledTimes(3);
+    expect(moveRpc.mock.calls.map((c) => c[0].destinationSeatNumber)).toEqual([3, 4, 5]);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('reports only after exhausting both fresh chair re-picks (3rd consecutive occupied refusal)', async () => {
     const { manager } = harness([[destination([1, 2])]]);
     moveRpc.mockImplementation(async () => {
       throw occupied();
     });
     await expect(manager.executePlayerMoves([move(3)])).resolves.toBe(0);
-    expect(moveRpc).toHaveBeenCalledTimes(2);
+    expect(moveRpc).toHaveBeenCalledTimes(3);
     expect(reportError).toHaveBeenCalledTimes(1);
   });
 

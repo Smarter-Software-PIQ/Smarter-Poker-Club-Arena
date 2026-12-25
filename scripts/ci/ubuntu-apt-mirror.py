@@ -23,10 +23,31 @@ SHARED_MARK = "ca-shared: scripts/ci/ubuntu-apt-mirrors.txt"
 SHARED_LIST = Path(__file__).resolve().with_name("ubuntu-apt-mirrors.txt")
 SHARED_URI = re.compile(r"https?://[a-z0-9.-]+/ubuntu/?")
 HOST = re.compile(r"https?://([^/\s]+)")
+# GitHub hosted Ubuntu images pre-install Microsoft's third-party APT repo
+# (packages.microsoft.com). No CI job here installs packages from it, yet when
+# Microsoft's CDN returns 403 Forbidden (observed 2026-12-11 run 48899117444,
+# Diamond playfield shard 3/3, exit code 100 on all 3 attempts even while every
+# Ubuntu mirror returned Hit), `apt-get update` inside `playwright install
+# --with-deps` aborts. Disabling only that unrelated pre-installed source keeps
+# Ubuntu and PGDG repositories intact and immune to packages.microsoft.com 403s.
+UNRELATED_THIRD_PARTY_URI = re.compile(
+    r"https?://packages\.microsoft\.com(?::443)?(?:/|\s|$)",
+    re.IGNORECASE,
+)
+DISABLED_THIRD_PARTY_MARK = "ca-disabled: unrelated runner repo (packages.microsoft.com)"
+DEB822_FIELD = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*)\s*:(.*)$")
+ENABLED_FIELD = re.compile(r"^Enabled\s*:\s*(\S+)\s*$", re.IGNORECASE)
 # An idle connection fails over to the next mirror instead of holding the
 # install until its job bound (apt's default idle timeout is 120 s per fetch
 # and a stalled mirror can hold a whole install for tens of minutes).
-BOUNDED_FETCH = 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n'
+# DPkg::Lock::Timeout waits up to 60 s for transient lock contention instead of
+# failing immediately if an unattended background lock is releasing.
+BOUNDED_FETCH = (
+    'Acquire::http::Timeout "30";\n'
+    'Acquire::https::Timeout "30";\n'
+    'Acquire::Retries "3";\n'
+    'DPkg::Lock::Timeout "60";\n'
+)
 
 
 def bound_fetches(root: Path) -> bool:
@@ -182,6 +203,134 @@ def rewrite_sources(root: Path, shared: list = ()) -> int:
     return changed
 
 
+def _disable_deb822_stanza(chunk: str, filename: str) -> str:
+    """Parse one DEB822 .sources stanza with column-0 fields and folded continuations.
+
+    Fail closed on mixed-URI stanzas (containing both packages.microsoft.com and
+    unrelated URIs like Ubuntu) or unrecognized layouts that mention
+    packages.microsoft.com outside a valid URIs: field.
+    """
+    lines = chunk.splitlines(keepends=True)
+    fields: list[dict] = []
+    non_comment_text_parts: list[str] = []
+    unrecognized_line = False
+    for idx, line in enumerate(lines):
+        stripped_eol = line.rstrip("\r\n")
+        if not stripped_eol.strip() or stripped_eol.startswith("#"):
+            continue
+        if stripped_eol[0] in (" ", "\t"):
+            # Indented continuation line folds into the immediately preceding field.
+            if not fields:
+                unrecognized_line = True
+                non_comment_text_parts.append(stripped_eol)
+                continue
+            fields[-1]["indices"].append(idx)
+            fields[-1]["values"].append(stripped_eol.strip())
+            non_comment_text_parts.append(stripped_eol)
+            continue
+        field_match = DEB822_FIELD.match(stripped_eol)
+        if not field_match:
+            unrecognized_line = True
+            non_comment_text_parts.append(stripped_eol)
+            continue
+        fields.append(
+            {
+                "name": field_match.group(1).lower(),
+                "indices": [idx],
+                "values": [field_match.group(2).strip()],
+            }
+        )
+        non_comment_text_parts.append(stripped_eol)
+
+    full_active = "\n".join(non_comment_text_parts)
+    mentions_ms = bool(UNRELATED_THIRD_PARTY_URI.search(full_active))
+
+    uri_tokens: list[str] = []
+    for field in fields:
+        if field["name"] == "uris":
+            folded = " ".join(v for v in field["values"] if v)
+            uri_tokens.extend(folded.split())
+
+    ms_uris = [u for u in uri_tokens if UNRELATED_THIRD_PARTY_URI.search(u)]
+    other_uris = [u for u in uri_tokens if not UNRELATED_THIRD_PARTY_URI.search(u)]
+
+    if mentions_ms and (unrecognized_line or not ms_uris):
+        raise RuntimeError(
+            f"unrecognized packages.microsoft.com DEB822 stanza layout in {filename}"
+        )
+    if not ms_uris:
+        return chunk
+    if other_uris:
+        raise RuntimeError(
+            f"refusing to disable mixed-URI stanza in {filename}: contains both "
+            f"packages.microsoft.com and unrelated URIs ({', '.join(other_uris)})"
+        )
+
+    enabled_fields = [f for f in fields if f["name"] == "enabled"]
+    if enabled_fields:
+        out_lines = list(lines)
+        changed = False
+        drop_indices: set[int] = set()
+        for ef in enabled_fields:
+            val = " ".join(v for v in ef["values"] if v).strip().lower()
+            if val == "no":
+                continue
+            first_idx = ef["indices"][0]
+            first_line = out_lines[first_idx]
+            eol = "\r\n" if first_line.endswith("\r\n") else ("\n" if first_line.endswith("\n") else "")
+            out_lines[first_idx] = f"Enabled: no{eol}"
+            for cont_idx in ef["indices"][1:]:
+                drop_indices.add(cont_idx)
+            changed = True
+        if not changed:
+            return chunk
+        return "".join(l for i, l in enumerate(out_lines) if i not in drop_indices)
+
+    out_lines = list(lines)
+    if out_lines and not out_lines[-1].endswith("\n"):
+        out_lines[-1] += "\n"
+    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}\nEnabled: no\n")
+    return "".join(out_lines)
+
+
+def disable_unrelated_third_party_sources(root: Path) -> list:
+    """Disable unrelated pre-installed packages.microsoft.com APT sources so
+    403/5xx CDN outages there never break Ubuntu or Playwright package installs.
+    Idempotent; leaves Ubuntu, PGDG, and all other repositories untouched."""
+    paths = [root / "sources.list"]
+    parts = root / "sources.list.d"
+    paths += sorted(parts.glob("*.list")) + sorted(parts.glob("*.sources"))
+    disabled_files = []
+    for path in (p for p in paths if p.is_file()):
+        before = path.read_text()
+        if path.suffix == ".sources":
+            stanzas = re.split(r"(\r?\n[ \t]*\r?\n)", before)
+            rebuilt = []
+            for chunk in stanzas:
+                if not chunk or re.fullmatch(r"\r?\n[ \t]*\r?\n", chunk):
+                    rebuilt.append(chunk)
+                    continue
+                rebuilt.append(_disable_deb822_stanza(chunk, path.name))
+            after = "".join(rebuilt)
+        else:
+            out_lines = []
+            for line in before.splitlines(keepends=True):
+                active, _marker, comment = line.partition("#")
+                if (
+                    DISABLED_THIRD_PARTY_MARK not in comment
+                    and active.strip()
+                    and UNRELATED_THIRD_PARTY_URI.search(active)
+                ):
+                    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}: {line.lstrip()}")
+                else:
+                    out_lines.append(line)
+            after = "".join(out_lines)
+        if after != before:
+            path.write_text(after)
+            disabled_files.append(path.name)
+    return disabled_files
+
+
 REWRITTEN_HOSTS: set = set()
 
 
@@ -198,7 +347,9 @@ if __name__ == "__main__":
         print("Ubuntu mirror rotated; now first: " + (", ".join(rotated) or "no multi-host mirrorlist"))
         raise SystemExit(0)
     count = rewrite_sources(args.root, shared_mirrors(args.mirrors))
+    disabled = disable_unrelated_third_party_sources(args.root)
     bounded = bound_fetches(args.root)
     hosts = ", ".join(sorted(REWRITTEN_HOSTS)) or "none (already primary)"
+    disabled_note = f"; disabled third-party sources: {', '.join(disabled)}" if disabled else ""
     print(f"Ubuntu primary HTTPS mirror: updated {count} source files; cloud mirrors replaced: {hosts}; "
-          f"bounded fetches {'set' if bounded else 'already set'}")
+          f"bounded fetches {'set' if bounded else 'already set'}{disabled_note}")

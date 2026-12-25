@@ -9,7 +9,8 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import './PlayerSearch.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import './PlayerSearchArena.css';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 interface Player {
@@ -191,10 +192,18 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
         // club_members.chip_balance is the live pool - it is what
         // fn_club_chip_circulation() counts - and it is already being read here
         // for the club count, so this costs no extra round trip.
-        const { data: memberships } = await supabase
+        const { data: memberships, error: membershipsError } = await supabase
           .from('club_members')
           .select('user_id, club_id, chip_balance')
           .in('user_id', playerIds);
+
+        if (membershipsError) {
+          reportError(membershipsError, 'PlayerSearch.memberships_fetch_error');
+          if (isMounted.current) {
+            setSearchError('Could Not Load Player Club Balances. Please Try Again.');
+          }
+          return;
+        }
 
         if (memberships) {
           memberships.forEach((m) => {
@@ -260,14 +269,14 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
   };
 
   return (
-    <div className="player-search">
+    <div className="player-search arena-case arena-ops-case">
       <div className="search-header">
-        <h2>Player Search</h2>
+        <h2 className="arena-section-title">Player Search</h2>
       </div>
 
       {/* Search Bar */}
       <div className="search-controls">
-        <div className="search-type">
+        <div className="search-type arena-switch">
           {(['username', 'id'] as const).map((type) => (
             <button
               key={type}
@@ -278,9 +287,10 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
             </button>
           ))}
         </div>
-        <div className="search-input">
+        <div className="search-input arena-switch">
           <input
             type="text"
+            className="arena-ops-well"
             placeholder={`Search By ${searchType}...`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -318,7 +328,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
           results.map((player, i) => (
             <div
               key={player.id}
-              className="player-row"
+              className="player-row arena-ledger-row"
               onClick={() => onPlayerSelect?.(player)}
               style={{
                 opacity: visibleItems.has(i) ? 1 : 0,
@@ -327,19 +337,13 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
               }}
             >
               <div className="player-avatar">
-                {player.avatar ? (
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    src={player.avatar}
-                    alt={player.username}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
-                  />
-                ) : (
-                  <span>{player.username[0]?.toUpperCase() || '?'}</span>
-                )}
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={getAvatarWithFallback(player.avatar, player.id, player.username, 40)}
+                  alt={player.username}
+                  onError={handleAvatarImageError}
+                />
               </div>
               <div className="player-info">
                 <div className="player-header">
@@ -353,7 +357,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
                   <span>Balance: {formatWalletChips(player.balance)}</span>
                 </div>
               </div>
-              <div className="player-actions">
+              <div className="player-actions arena-switch">
                 <button
                   className="action-btn view"
                   onClick={(e) => {

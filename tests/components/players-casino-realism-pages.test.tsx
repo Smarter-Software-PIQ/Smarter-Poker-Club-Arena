@@ -88,6 +88,7 @@ vi.mock('../../src/services/ClubRosterService', async () => {
 import MemberManagementPage from '../../src/pages/MemberManagementPage';
 import PlayerStatisticsPage from '../../src/pages/PlayerStatisticsPage';
 import { supabase } from '../../src/lib/supabase';
+import { playerRecordRefreshPolicy } from '../../src/lib/flooredRefresh';
 
 const memberDetail = {
   identity: {
@@ -312,9 +313,10 @@ describe('Players detail surfaces', () => {
     await waitFor(() => expect(state.getMemberDetail).toHaveBeenCalledTimes(1));
     const oldSignal = state.getMemberDetail.mock.calls[0][3] as AbortSignal;
     state.params = { ...state.params, userId: '33333333-3333-4333-8333-333333333333' };
+    // The new member's own record (a record answer about anyone else is refused).
     state.getMemberDetail.mockResolvedValue({
       ...memberDetail,
-      identity: { ...memberDetail.identity, alias: 'New Player' },
+      identity: { ...memberDetail.identity, user_id: state.params.userId, alias: 'New Player' },
     });
     view.rerender(<MemberManagementPage />);
     expect(await screen.findByRole('heading', { name: 'New Player' })).toBeVisible();
@@ -424,7 +426,7 @@ describe('Players detail surfaces', () => {
     expect(portrait).toHaveAttribute('src', url);
     expect(identity.querySelectorAll('img')).toHaveLength(1);
     fireEvent.error(portrait);
-    expect(portrait.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(portrait.getAttribute('src')).toContain('free_ninja@2x.webp');
     expect(within(identity).getByRole('heading', { name: 'River Shark' })).toBeVisible();
   });
 
@@ -437,8 +439,11 @@ describe('Players detail surfaces', () => {
     expect(screen.getByText('ID: 1042')).toBeVisible();
     const identity = screen.getByRole('region', { name: 'River Shark' });
     expect(identity.querySelector('.mm-credential__art, .mm-credential__shade')).toBeNull();
-    expect(identity.querySelector('img')).toBeNull();
-    expect(identity.querySelector('.mm-avatar')).toHaveTextContent(/^R$/);
+    expect(identity.querySelector('.mm-avatar img')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_fox@2x.webp')
+    );
+    expect(identity.querySelector('.mm-avatar')).toHaveTextContent('');
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Cyan Rail, Player' }));
     expect(state.navigate).toHaveBeenCalledWith(
@@ -625,6 +630,14 @@ it('keeps a local draft and original note receipt through a failed range read an
 });
 
 describe('the member record survives a failed background refresh', () => {
+  // These cases pin what a background refresh does when it fails. When one
+  // may run is pinned by tests/player-record-automatic-refreshes-wait-for-the-floor.law.test.tsx.
+  const floor = { ...playerRecordRefreshPolicy };
+  beforeEach(() => {
+    playerRecordRefreshPolicy.minIntervalMs = 0;
+    playerRecordRefreshPolicy.settleMs = 0;
+  });
+  afterEach(() => Object.assign(playerRecordRefreshPolicy, floor));
   const authorityEvent = async () => {
     const { useMasterBusBroadcastChannel } =
       await import('../../src/hooks/useMasterBusBroadcastChannel');
@@ -728,18 +741,18 @@ describe('the member record survives a failed background refresh', () => {
     const downlineRead = new Promise<never>((_, reject) => {
       failDownline = reject;
     });
-    // The committed event first validates this record's authority. Own both
-    // reads so only its subsequent downline refresh can consume the failure.
+    // The committed event's refresh reads the record and its downline
+    // together (2026-11-29: one floored read, not an authority read first).
+    // Own both so only the downline can consume the failure.
     state.getMemberDetail.mockReturnValueOnce(authorityRead);
     state.getDownline.mockReturnValueOnce(downlineRead);
     await authorityEvent();
     await waitFor(() => expect(state.getMemberDetail).toHaveBeenCalledTimes(detailReads + 1));
     expect(state.getMemberDetail.mock.calls.at(-1)![2]).toEqual(activeRange);
-    expect(state.getDownline).toHaveBeenCalledTimes(downlineReads);
+    expect(state.getDownline).toHaveBeenCalledTimes(downlineReads + 1);
+    expect(state.getDownline.mock.calls.at(-1)![3]).toEqual(activeRange);
     expect(screen.getByText('Cyan Rail')).toBeVisible();
     await act(async () => resolveAuthority(memberDetail));
-    await waitFor(() => expect(state.getDownline).toHaveBeenCalledTimes(downlineReads + 1));
-    expect(state.getDownline.mock.calls.at(-1)![3]).toEqual(activeRange);
     expect(screen.getByText('Cyan Rail')).toBeVisible();
     expect(screen.queryByText('Member Connection Interrupted')).not.toBeInTheDocument();
     await act(async () => failDownline(new Error('downline down')));

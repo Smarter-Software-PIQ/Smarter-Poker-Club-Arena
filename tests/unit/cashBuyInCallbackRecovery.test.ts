@@ -101,6 +101,9 @@ function fixture() {
     isDeadSessionRefusal,
     isCashBuyInStorageFailure,
     clearLightningEntryIntent: vi.fn(),
+    // Seat-wait receipts (20261207180428): measurement only, never part of the buy-in outcome.
+    cashSeatReceipts: { liveOfferFor: vi.fn(() => null), record: vi.fn() },
+    cashSeatRefusalKind: vi.fn(() => 'other'),
     cashoutMinBuyIn: 0,
     askToSignInAgain: vi.fn(),
     applyBalanceDelta: vi.fn(),
@@ -442,7 +445,9 @@ it.each([
     await Promise.resolve();
     if (reserved) {
       expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
-      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'));
+      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'), {
+        vital: true,
+      });
       expect(f.d.toast.error).not.toHaveBeenCalled();
     } else expect(f.d.toast.error).toHaveBeenCalledWith(message);
     expect(f.d.cashBuyInJournal.read(f.d.userId, f.d.tableId)).toBeNull();
@@ -593,7 +598,8 @@ it('shows Feeder Join Game copy on must-move SEAT_RESERVED and opens the game lo
   expect(f.d.setShowBuyInModal).toHaveBeenCalledWith(false);
   expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
   expect(f.d.toast.info).toHaveBeenCalledWith(
-    'This Seat Goes To The Next Player On The Must Move List. Tap Join Game To Sit At The Feeder Table.'
+    'This Seat Goes To The Next Player On The Must Move List. Tap Join Game To Sit At The Feeder Table.',
+    { vital: true }
   );
   expect(f.d.toast.error).not.toHaveBeenCalled();
 });

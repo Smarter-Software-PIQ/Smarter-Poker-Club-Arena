@@ -16,6 +16,7 @@ import {
   type VIPFeature,
   type VIPMonthlyLimits,
 } from '../services/VIPService';
+import { loadFeaturePricing } from '../services/featurePricingLoader';
 import type { VipStatus } from '../utils/vipStatus';
 import { reportError } from '../utils/errorReporter';
 import { VIPCardsModal } from '../components/vip/VIPCardsModal';
@@ -27,10 +28,13 @@ import { readBalanceAfter } from '../utils/readBalanceAfter';
 import { useToast } from '../components/common/Toast';
 import DiamondWalletModal, { diamondTxLabel } from '../components/wallet/DiamondWalletModal';
 import './VIPPage.css';
+import '../components/ops/ArenaOps.css';
+import './VIPPageArena.css';
 import PageSkeleton from '../components/common/PageSkeleton';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import RewardsOverlayPortal from '../components/rewards/RewardsOverlayPortal';
-import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import PageBar from '../components/help/PageBar';
 import { formatPopupText } from '../utils/popupStyle';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { appNavigate } from '../lib/routerBridge';
@@ -47,7 +51,7 @@ const FEATURE_ACRONYMS: Record<string, string> = {
   vip: 'VIP',
 };
 
-const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1.png`;
+const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp`;
 
 const formatFeatureName = (feature: string) =>
   feature
@@ -85,6 +89,17 @@ export default function VIPPage() {
   const purchaseInFlightRef = useRef(false);
   const purchaseRequestRef = useRef(0);
   const activeUserIdRef = useRef(user?.id);
+  /** Bumped once the server's prices are read, so the shop prints those. */
+  const [, setPricingRevision] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void loadFeaturePricing().then(() => {
+      if (alive) setPricingRevision((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [vipEntranceComplete, setVIPEntranceComplete] = useState(false);
 
   // Promise continuations can run before an account-change effect. Update the
@@ -130,8 +145,8 @@ export default function VIPPage() {
         title: 'Time Bank',
         description: isLifetime
           ? 'Unlimited Standard 20-Second Time Bank Activations'
-          : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s Free Per Month`,
-        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s`,
+          : `${VIP_MONTHLY_ALLOWANCES.timeBanks} Free Per Month, 20 Seconds Each`,
+        value: isLifetime ? 'Unlimited' : `${VIP_MONTHLY_ALLOWANCES.timeBanks} / Month`,
       },
       {
         id: 'emojis',
@@ -165,21 +180,21 @@ export default function VIPPage() {
         id: 'stack',
         icon: 'stats',
         title: 'Show Stack In Big Blinds',
-        description: 'Otherwise 5 Diamonds Per Session',
+        description: 'Included For Every Player',
         value: 'Included',
       },
       {
         id: 'offline',
         icon: 'settings',
         title: 'Offline Protection',
-        description: 'Otherwise 10 Diamonds Per Session',
+        description: 'Included For Every Player',
         value: 'Included',
       },
       {
         id: 'autobank',
         icon: 'timer',
         title: 'Auto Time Bank',
-        description: 'Otherwise 5 Diamonds Per Activation',
+        description: 'Included For Every Player',
         value: 'Included',
       },
     ];
@@ -430,9 +445,11 @@ export default function VIPPage() {
             ? 'emote_pack'
             : feature === 'throwable'
               ? 'throwable'
-              : feature === 'time_bank_seconds' || feature === 'auto_time_bank'
+              : feature === 'time_bank_seconds'
                 ? 'time_bank'
-                : null;
+                : feature === 'all_in_squeeze'
+                  ? 'table_feature'
+                  : null;
         if (category) {
           masterBus.emit('ENTITLEMENTS_CHANGED', {
             userId: requestedUserId,
@@ -473,11 +490,18 @@ export default function VIPPage() {
 
   if (!pageReady) {
     return (
-      <div className="vip-page">
-        <RewardsSurfaceHeader
+      <div className="vip-page arena-workspace">
+        <ArenaWorkspaceHeader
+          area="finance"
           title="VIP Membership"
-          description="Manage Your Membership And Included Benefits."
-          status="VIP TELEMETRY // SYNCING"
+          summary="Manage Your Membership And Included Benefits."
+        />
+        <PageBar
+          titleAs={false}
+          showHelp={false}
+          title="VIP Membership"
+          status="SYNCING"
+          statusTone="attention"
         />
         <div className="loading-state">
           <PageSkeleton variant="stats" />
@@ -486,19 +510,32 @@ export default function VIPPage() {
     );
   }
 
+  /* #SmarterDesign (player pages batch P6, 2026-11-28): Dan's order "THE SAME
+     #SMARTERDESIGN UPGRADE TO EVERY SINGLE PAGE" moves /vip off the Rewards
+     Circuit page bar and the painted shark panels onto the arena workspace:
+     the chrome mast, the membership, the card, the activity, the balance and
+     the features each an arena case, figures on chrome tiles, keys on chrome
+     with the one primary lit, every record a chrome row. The dress is
+     VIPPageArena.css, scoped under this page's arena root; every figure, word
+     and Buy key is unchanged (tests/components/vipPageIsPinned.test.tsx). */
   return (
-    <div className="vip-page">
-      <RewardsSurfaceHeader
+    <div className="vip-page arena-workspace">
+      <ArenaWorkspaceHeader
+        area="finance"
         title="VIP Membership"
-        description="Manage Your Membership And Included Benefits."
-        status="VIP TELEMETRY // LIVE"
+        summary="Manage Your Membership And Included Benefits."
       />
       {/* MEMBERSHIP AND ALLOWANCES.
           Replaces VIPStatsHeader + TierProgressionCard + VIPBenefitsGrid, all
           three deleted with src/constants/vipTiers.ts on 2026-09-05. See the
           header of VIPMembershipPlate for what those three were promising. */}
       {vipEntranceComplete && (
-        <VIPMembershipPlate status={vipGrade} expiresAt={vipExpiresAt} limits={monthlyLimits} />
+        <VIPMembershipPlate
+          arena
+          status={vipGrade}
+          expiresAt={vipExpiresAt}
+          limits={monthlyLimits}
+        />
       )}
 
       {/* THE CARD, AND ONLY WHAT IT ACTUALLY BUYS.
@@ -517,10 +554,9 @@ export default function VIPPage() {
 
           A FOURTH WAS TRUE AND I CUT IT ANYWAY. "500 Free Throws Per Month" is
           real: fn_use_throwable counts this calendar month's rows in
-          `throw_usage` and charges the 1-diamond price only from the 501st. I
-          removed it on the strength of `feature_pricing.throwable
-          .vip_tiers_included` being empty - a column that is read by NOTHING.
-          Restored the same day, and metered on the plate above rather than
+          `throw_usage` and charges only from the 501st. I removed it on the
+          strength of an empty pricing column that nothing read (dropped
+          2026-12-23). Restored the same day, and metered on the plate above rather than
           asserted here. The lesson is in the law: an empty column is not an
           absent feature, and the enforcement is whatever the function does.
 
@@ -529,14 +565,14 @@ export default function VIPPage() {
           gameplay and cataloged digital-cosmetic contract. */}
       {isVIP && (
         <section
-          className="vip-section vip-card-section"
+          className="vip-section vip-card-section arena-case arena-ops-case"
           style={{
             opacity: vipEntranceComplete ? 1 : 0,
             transform: vipEntranceComplete ? 'translateY(0)' : 'translateY(12px)',
             transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
           }}
         >
-          <h3>Your Card</h3>
+          <h3 className="arena-section-title">Your Card</h3>
           <div className="vip-card-active">
             <div className="vip-card-art">
               <img
@@ -577,6 +613,7 @@ export default function VIPPage() {
       {/* Activity History */}
       {vipEntranceComplete && (
         <VIPActivityHistory
+          arena
           activities={recentDiamondActivities}
           state={diamondActivityState}
           onRetry={() => void loadVIPStatus()}
@@ -584,7 +621,7 @@ export default function VIPPage() {
       )}
 
       {/* Diamond Balance */}
-      <section className="vip-section">
+      <section className="vip-section vip-balance-section arena-case arena-ops-case">
         <div className="diamond-balance">
           <div className="diamond-balance__identity">
             <img
@@ -593,7 +630,7 @@ export default function VIPPage() {
               alt=""
               aria-hidden="true"
             />
-            <div className="diamond-balance__copy">
+            <div className="diamond-balance__copy arena-meter">
               {/* An unreadable balance reads "Unavailable", never "0". A player
                   who is told they hold zero diamonds stops trying to spend
                   them, and this figure was a discarded read away from saying
@@ -608,7 +645,7 @@ export default function VIPPage() {
               <span className="diamond-label">Diamonds</span>
             </div>
           </div>
-          <div className="diamond-balance__actions">
+          <div className="diamond-balance__actions arena-switch arena-ops-primary">
             <button
               className="diamond-buy-btn diamond-buy-btn--primary"
               onClick={() => setShowTopUpModal(true)}
@@ -627,8 +664,8 @@ export default function VIPPage() {
 
       {/* A-la-Carte Purchases */}
       {!isVIP && (
-        <section className="vip-section">
-          <h3>Buy Features</h3>
+        <section className="vip-section vip-buy-section arena-case arena-ops-case">
+          <h3 className="arena-section-title">Buy Features</h3>
           <p className="section-desc">
             Not A Member? Purchase Features Individually With Diamonds, Or{' '}
             <a
@@ -656,20 +693,22 @@ export default function VIPPage() {
               // "club_creation" sells nothing: see docs/handoffs/club-arena-product-completion/.
               .filter(
                 ([feature, pricing]) =>
-                  feature !== 'theme_unlock' && feature !== 'club_creation' && pricing.cost > 0
+                  feature !== 'theme_unlock' &&
+                  feature !== 'club_creation' &&
+                  pricing.costWithoutVip > 0
               )
               .map(([feature, pricing]) => (
-                <div key={feature} className="purchase-card">
+                <div key={feature} className="purchase-card arena-ledger-row">
                   <div className="purchase-info">
                     <span className="purchase-name">{formatFeatureName(feature)}</span>
                     <span className="purchase-desc">{formatPopupText(pricing.description)}</span>
                   </div>
                   <div className="purchase-action">
-                    <span className="purchase-cost">{pricing.cost} Diamonds</span>
+                    <span className="purchase-cost">{pricing.costWithoutVip} Diamonds</span>
                     <button
                       className="purchase-btn"
                       onClick={() => handlePurchase(feature as VIPFeature)}
-                      disabled={purchasing === feature || diamonds < pricing.cost}
+                      disabled={purchasing === feature || diamonds < pricing.costWithoutVip}
                     >
                       {purchasing === feature ? 'Processing' : 'Buy'}
                     </button>

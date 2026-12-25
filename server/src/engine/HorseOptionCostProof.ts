@@ -32,9 +32,15 @@
  * Pure data and pure checks: nothing here is read by a decision.
  */
 import { createHash } from 'node:crypto';
+import { DECLARED_OPTIONS, withDeclaredEntries } from './horseOptions/HorseOptionDeclarations.js';
+
+/** Declared options' cost laws (their declaration's "costLaw"), in name order. */
+const DECLARED_COST_LAWS: readonly (readonly [string, string])[] = DECLARED_OPTIONS.flatMap((d) =>
+  d.costLaw ? [[d.name, d.costLaw] as const] : []
+);
 
 /** Option -> its relative-cost law, a path under server/src (e.g. engine/anXIsFast.law.test.ts). */
-export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze({
+export const OPTION_COST_LAWS: Readonly<Record<string, string>> = withDeclaredEntries('OPTION_COST_LAWS', {
   // #12034 (2026-11-26): the id samplers behind its three equities, and the applicable decision on against off
   omahaOopReraiseRangeHoldsVsReraise: 'engine/anOopReraiseRangePriceIsFast.law.test.ts',
   // the opener's own record read inside that rule (and its Hold'em twin): the parent with the read against the parent
@@ -51,30 +57,232 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the people-measured bettor prior inside the facing-bet price (#12116, 2026-11-26): its cell lookup and, with
   // telemetry on, the second verdict that names omaha_people_prior_changed; on against off where it prices
   omahaFacingBetPriorIsPeopleMeasured: 'engine/anOmahaPeoplePriorIsFast.law.test.ts',
+  // the defended facing-bet price (2026-12-10): one cell lookup, one packet read, three verdicts on counts the
+  // decision already holds and one range-row lookup, only heads-up facing a person's turn or river wager
+  omahaFacingBetIsDefendedAtIndifference: 'engine/anOmahaDefendedFacingBetIsFast.law.test.ts',
+  // the shown-strength facing-bet defence (2026-12-10): one cell lookup, one packet read, the per-bin shares (river:
+  // from the counts the decision already holds; turn: the exact per-bin counts) and one row lookup, only heads-up
+  // facing a turn or river wager
+  omahaFacingBetDefenceIsShownStrengthPriced: 'engine/anOmahaShownDefenceIsFast.law.test.ts',
+  // the people-measured multiway field inside the facing-bet price (2026-11-27): two cell lookups, one more top-share
+  // count and, with telemetry on, the second verdict that names omaha_mw_people_field_changed
+  omahaMultiwayFieldIsPeopleMeasured: 'engine/anOmahaMultiwayPeopleFieldIsFast.law.test.ts',
+  // the hidden-bet people cells (2026-11-27): one keyed lookup and one preflop / flop history scan where it prices
+  omahaPeoplePriorCountsHiddenBets: 'engine/anOmahaPeoplePriorHiddenIsFast.law.test.ts',
+  // the river record's mucked bets (2026-11-27): one preflop history scan on the river (no extra record read)
+  omahaRiverRecordCountsMuckedBets: 'engine/anOmahaRiverRecordMuckedBetsIsFast.law.test.ts',
+  // the give-up pricing inside the turn facing-bet price (2026-11-27): one more threshold and three more exact
+  // counts per river card (the weakest pool), only where the hidden-bets prior prices a heads-up turn bet
+  omahaHiddenBetsArePricedAsGiveUps: 'engine/anOmahaHiddenGiveUpPriceIsFast.law.test.ts',
+  // the pot-type river cell (2026-11-27): one preflop history scan and one keyed lookup where the people prior prices a river bet
+  omahaRiverBetPriorIsPotTypeSplit: 'engine/anOmahaRiverPotPriorIsFast.law.test.ts',
+  // the river frequency prior (2026-11-27): one lifetime-record lookup, one preflop history scan and a second people-prior price where the people prior prices a heads-up river bet
+  omahaRiverBetPriorReadsHisFrequency: 'engine/anOmahaRiverFrequencyPriorIsFast.law.test.ts',
+  // 2026-12-06 horse-recency: O(1) two-window blend on cached EvCore counts, 7d recency two-way river frequency,
+  // and single-bin-enumeration recency/session fold + raise-back pricing
+  omahaOwnRecordIsRecencyWeighted: 'engine/anOmahaRecencyAdaptationIsFast.law.test.ts',
+  omahaRiverFreqIsRecencyBlended: 'engine/anOmahaRecencyAdaptationIsFast.law.test.ts',
+  omahaRiverOpeningIsRecencyAndRaisePriced: 'engine/anOmahaRecencyAdaptationIsFast.law.test.ts',
+  // 2026-12-06 horse-recency-wave2: pure arithmetic (zero extra Monte Carlo) across all five wave 2 options
+  omahaSmallBetRangeIsProtected: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  omahaHudReadsAreRecencyBlended: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  omahaDeepTurnRealizationIsDynamic: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // the final turn call against all-ins (2026-12-10): one pass over the seats when the spot is built; on the rare spot
+  // it acts, a final verdict skips the realization work, plus one telemetry-only verdict for the receipt
+  omahaTurnCallAgainstAnAllInIsFinal: 'engine/aTurnCallAgainstAnAllInIsFinalIsFast.law.test.ts',
+  omahaBetSizeReadsFoldElasticity: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  omahaSeatRelativeAggressionIsPriced: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // 2026-12-06 Mandate #1: removes random/hash/clock mixing draws (strictly cheaper or equal work)
+  horseCoreEvIsDeterministic: 'engine/aHorseCoreEvIsDeterministicIsFast.law.test.ts',
+  // the checked-turn river line prior (2026-11-29): one lifetime-record lookup, one history scan and a second people-prior price where the people prior prices a heads-up river bet after a checked turn
+  omahaRiverCheckedTurnBetReadsHisLineFrequency:
+    'engine/anOmahaRiverLineFrequencyPriorIsFast.law.test.ts',
+  // the recent own record both ways (2026-12-08): six cells read, one band, one people-prior share and at most ONE
+  // re-run of the served price, only where the band excludes his whole-record ratio
+  omahaFacingBetOwnRecordPricesBothWays: 'engine/anOmahaOwnRecordBothWaysIsFast.law.test.ts',
+  // his last shown bets' posterior (2026-12-08, version 2): six cells and at most 40 ring bets read, two fixed-step
+  // Gamma quantiles, one people-prior share and at most ONE re-run of the served price, only where an edge is past 1
+  omahaFacingBetOwnRecordPosteriorPrices: 'engine/anOmahaOwnRecordPosteriorIsFast.law.test.ts',
   // the priced flop pressure cap: one sampled flop count where the V40 cap prices a weak made hand (2026-11-26)
   omahaFlopPressureCapIsPriced: 'engine/anOmahaFlopPressureCapPriceIsFast.law.test.ts',
-  // the priced multiway value bet (M3): its joint sample keeps the hand's pool by card ids (2026-11-26)
-  omahaMultiwayValueBetIsPriced: 'engine/anOmahaMultiwayValueBetIsFast.law.test.ts',
+  // the people-priced bare-overpair continuation (2026-11-27): one sampled flop count (the flop pressure cap's own,
+  // 6 rivers per turn card) in place of up to four sampler equities, only in the continuation's heads-up spot
+  omahaBareOverpairContinuationIsPeoplePriced:
+    'engine/anOmahaBareOverpairPeoplePriceIsFast.law.test.ts',
+  // the indifference call inside the give-up price (2026-11-27): one comparison on the verdict already computed
+  omahaGiveUpPricedTurnCallIsAtIndifference:
+    'engine/anOmahaGiveUpIndifferenceCallIsFast.law.test.ts',
+  // the checked-flop turn record (2026-11-29): one flop-pot scan and one record cell read in place of another
+  omahaTurnCheckedFlopRecordIsLineCell: 'engine/anOmahaTurnCheckedFlopRecordIsFast.law.test.ts',
+  // the re-raised pot's turn cell (2026-12-01): one preflop scan, one cell and one record read, and one more verdict
+  // count only where the served verdict folds a re-raised pot's turn bet
+  omahaTurnBetPriorIsPotTypeSplit: 'engine/anOmahaTurnPotPriorIsFast.law.test.ts',
+  // the per-player people tables (2026-12-08): the same reads through one door, one frame per decision; with telemetry
+  // armed, one counterfactual decide with the option off for the per-hand receipt
+  omahaPeopleTablesArePerPlayer: 'engine/theOmahaPeopleTablesPerPlayerAreFast.law.test.ts',
+  // the river-only people price (2026-12-09): one scan of the public action log for the gate, then the people price
+  // omahaFacingBetPriorIsPeopleMeasured already costs, on river decisions only
+  omahaRiverFacingBetPriorIsPeopleMeasured: 'engine/theRiverOnlyPeoplePriorIsFast.law.test.ts',
+  // the per-player call-pricing tables (2026-12-08): the same reads through one door, one frame per facing decision;
+  // with telemetry armed, one counterfactual decide with the option off for the per-hand receipt
+  omahaFacingBetTablesArePerPlayer: 'engine/theFacingBetTablesPerPlayerAreFast.law.test.ts',
+  // 2026-12-05 lead-15 FIND15: the token-price equity at 3x budget on a node-keyed stream
+  omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
+  // 2026-12-08 plo6-bluff: the PLO6 postflop decision at the measured equity depth 2.5x (on against off, same node)
+  plo6EquityBudgetIsMeasured: 'engine/aPlo6EquityBudgetIsMeasured.law.test.ts',
+  // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverFacingBetIsCompositionPriced, its law measures on/off relative cost (< 3x)
+  plo6RiverFacingBetIsCompositionPriced:
+    'engine/aPlo6RiverFacingBetIsPricedOnAMeasuredComposition.law.test.ts',
+  // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverBluffIsPricedOnPeopleFoldsV2, its law measures on/off relative cost (< 3x)
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: 'engine/aPlo6RiverBluffV2PricesWhatItBets.law.test.ts',
+  // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read
+  omahaRecordReadsItsOwnCell: 'engine/anOmahaRecordOwnCellIsFast.law.test.ts',
+  // 2026-12-08 plo6-facing (Evidence NOT MET, cost bar H failed): a regression guard on the five changed real nodes
+  plo6FacingBetIsLinePriced: 'engine/aPlo6FacingBetIsPricedAgainstTheLine.law.test.ts',
+  // the people-priced flop facing-bet equity (2026-11-28): one scope check and a scan of the flop actions on the
+  // number the priced flop pressure cap has already computed
+  omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
+  // 2026-12-08 plo6-bluff: the PLO6 heads-up river bluff price (six-card bins on the board scorer), on against off
+  plo6RiverBluffIsPricedOnPeopleFolds: 'engine/aPlo6RiverBluffIsPricedOnPeopleFolds.law.test.ts',
+  // the re-raised flop fold price (2026-12-01): one flop verdict, only on a re-raised-pot flop fold
+  omahaReraisedFlopFoldIsPriced: 'engine/anOmahaReraisedFlopFoldPriceIsFast.law.test.ts',
+  // the bomb-pot facing-bet price (2026-12-03; v2 2026-12-04): ONE joint two-board equity read per node (cached), only on a PLO5 two-board
+  // bomb-pot decision facing a wager
+  omahaBombPotFacingBetIsPriced: 'engine/anOmahaBombPotFacingBetPriceIsFast.law.test.ts',
+  // the re-raised flop fold at its realised price (2026-12-03): one class key and one table lookup, only on a
+  // re-raised-pot flop fold
+  omahaReraisedFlopFoldIsRealisedPrice: 'engine/anOmahaReraisedFlopRealisedPriceIsFast.law.test.ts',
+  // the presumption on his record (2026-12-08): one packet lookup, three counter rows and one Beta tail per presumed read
+  omahaPresumptionReadsHisRecord: 'engine/anOmahaPresumptionReadsHisRecordIsFast.law.test.ts',
+  // the turn range protection (2026-11-29, lane l11-river): one card-impact turn read with two amounts' worth of
+  // closed-form river terms, only where the final turn answer is a heads-up single-raised bet with nothing to call
+  omahaStrongHandCheckIsPriced: 'engine/anOmahaStrongHandCheckRangeIsFast.law.test.ts',
+  // the line-split turn prior inside the facing-bet price (2026-11-27): one line scan, one cell lookup and, with
+  // telemetry on, the second verdict that names omaha_turn_line_prior_changed
+  omahaTurnFacingBetPriorIsLineSplit: 'engine/anOmahaTurnLinePriorIsFast.law.test.ts',
+  // the multiway river people cell and own record inside the facing-bet price (2026-11-27): one preflop history scan, two cell lookups and one record read where it prices a multiway river bet
+  omahaMultiwayRiverBetPriorIsPeopleMeasured:
+    'engine/anOmahaMultiwayRiverPeoplePriorIsFast.law.test.ts',
+  // the priced multiway value bet (M3) is held OFF-ONLY since 2026-12-11 (its own pricing reads tail 2.04-2.08 on CI
+  // against the staged-option tail bar of 2; coordinator ruling on #13153): an off-only option needs no cost law. Its
+  // law engine/anOmahaMultiwayValueBetIsFast.law.test.ts still runs; restore this line when the hold is lifted.
   // the PLO re-raised pot price (id samplers, #12081)
   omahaReraisedPotCallIsPriced: 'engine/anOmahaReraisedPotPriceIsFast.law.test.ts',
   omahaReraisedPotReraiseIsPriced: 'engine/anOmahaReraisedPotPriceIsFast.law.test.ts',
   omahaReraisedPotFoldReraiseIsPriced: 'engine/anOmahaReraisedPotFoldReraiseIsPriced.law.test.ts',
+  omahaLimpReraiseVsIsoRaiser: 'engine/anOmahaLimpReraiseVsIsoRaiser.law.test.ts',
+  // PLO-OWNER lead-11 lane aces 2026-11-29: one public spot read and one comparison where it applies
+  omahaAcesReraiseWhenCommitted: 'engine/anOmahaAcesReraiseWhenCommitted.law.test.ts',
+  omahaAcesFoldReraisesWhenCommitted: 'engine/anOmahaAcesFoldReraisesWhenCommitted.law.test.ts',
+  omahaOpenerFacingThreeBetRealisedPrice:
+    'engine/anOmahaOpenerFacingThreeBetRealisedPrice.law.test.ts',
   omahaReraisedPositionVsEveryoneToAct: 'engine/HorseOmahaReraisedPositionVsEveryone.law.test.ts',
   omahaFlopRaiseIsPriced: 'engine/anOmahaFlopRaiseIsPricedIsFast.law.test.ts',
   // the PLO river opening bet (value in position, bluff on blockers) and the trips-board full house
   omahaRiverValueBetInPositionIsPriced: 'engine/anOmahaRiverOpeningBetIsFast.law.test.ts',
   omahaRiverBluffIsPricedOnBlockers: 'engine/anOmahaRiverOpeningBetIsFast.law.test.ts',
   omahaRiverBluffIsPricedOnRangeAdvantage: 'engine/anOmahaRiverOpeningBetIsFast.law.test.ts',
-  omahaTurnBluffIsPricedOnBlockers: 'engine/anOmahaTurnBluffPriceIsFast.law.test.ts',
-  omahaTurnBluffIsPricedOnRangeAdvantage: 'engine/anOmahaTurnBluffPriceIsFast.law.test.ts',
+  omahaMultiwayRiverBluffIsPricedOnBlockers: 'engine/anOmahaMultiwayRiverBluffIsFast.law.test.ts',
+  // the bluff rolls that yield to the price (2026-11-29): one scope check where a roll would have been drawn; the
+  // priced decision downstream already runs
+  omahaRiverBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
+  omahaFlopTurnBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
+  // 2026-12-01 lane random: the same scope check at the persona and plan sites
+  omahaBarrelPlanRollIsPriced: 'engine/anOmahaBarrelPlanRollIsPricedIsFast.law.test.ts',
+  // 2026-12-04 lane PREFLOPROLL: one node hash and the replaced draws, inside the preflop decision that already runs
+  preflopDecisionIsDeterministic: 'engine/aPreflopDecisionIsDeterministicIsFast.law.test.ts',
+  // 2026-12-04 lane MCSEED: one node hash per decision, one input hash and a stream save / seed / restore per estimate
+  horseEstimatesAreSeededPerNode: 'engine/horseEstimatesAreSeededPerNodeIsFast.law.test.ts',
+  omahaRaisedOwnBetReadsRaiserRecord: 'engine/anOmahaRaisedOwnBetRecordIsFast.law.test.ts',
+  // 2026-12-01 lane INFRA: a read adds one row of the long layer (a few dozen additions); nothing else runs
+  omahaOwnRecordReadsLongWindow: 'engine/anOwnRecordLongWindowReadIsFast.law.test.ts',
+  holdemOwnRecordReadsLongWindow: 'engine/anOwnRecordLongWindowReadIsFast.law.test.ts',
+  // 2026-12-01 lead-12 VALUE2: one pool of 160 holdings x 16 runouts per priced V7 thin-value decision
+  omahaThinValueBetIsPricedOnContinuingRange:
+    'engine/anOmahaThinValueBetIsPricedIsFast.law.test.ts',
+  // 2026-12-03 lead-13 RANDVAL: one price per decision where a value-class roll was drawn (pool, river bins or raise rows)
+  omahaValueRollIsPriced: 'engine/anOmahaValueRollIsPricedIsFast.law.test.ts',
+  // the river math leg (2026-11-29): one more pass over the size rows the river opening price already computed
+  omahaRiverBluffIsPricedOnPeopleFolds: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
+  // V38's people-measured fold model (2026-11-29): one cell lookup and one product per priced bet size
+  omahaFlopTurnBluffIsLinePriced: 'engine/anOmahaV38PeopleFoldIsFast.law.test.ts',
+  // 2026-12-01 lane value: one people cell lookup (six levels) per priced raise size
+  omahaRaiseFoldIsPeopleMeasured: 'engine/anOmahaRaiseFoldIsPeopleMeasuredIsFast.law.test.ts',
+  omahaFourWayPlusRiverBluffIsPricedOnBlockers:
+    'engine/anOmahaMultiwayRiverBluffIsFast.law.test.ts',
+  // his check read inside the two river bet rules (river-station, 2026-11-26): on against the river rules alone
+  omahaRiverBetCheckIsHisRecord: 'engine/HorseOmahaRiverBetCheckRecord.law.test.ts',
   omahaRiverTripsBoardBoatIsNotNutClass: 'engine/anOmahaTripsBoardBoatIsFast.law.test.ts',
   // Hold'em: the opening side (cash, heads-up) and the tournament bluff
   holdemOpeningValueBetIsPriced: 'engine/aHoldemOpeningPriceIsFast.law.test.ts',
   holdemOpeningBluffIsPriced: 'engine/aHoldemOpeningPriceIsFast.law.test.ts',
   holdemRiverBluffIsPricedOnPeople: 'engine/aHoldemRiverBluffIsPricedOnPeople.law.test.ts',
+  holdemRiverFacingBetPriorIsPeopleMeasured:
+    'engine/aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts',
+  holdemRiverFacingBetMarginIsPeopleMeanError:
+    'engine/aHoldemRiverFacingBetMarginIsPeopleMeanError.law.test.ts',
+  holdemTurnBluffIsPricedOnPeople: 'engine/aHoldemTurnBluffIsPricedOnPeople.law.test.ts',
+  // 2026-12-03 lead-14 VALUE-RANDVAL: a few people-table lookups per decision where a bluff roll was reached
+  holdemBluffRollIsPricedOnPeople: 'engine/aHoldemBluffRollIsPricedOnPeopleIsFast.law.test.ts',
+  // 2026-12-03 lead-14 NLHFLOP: table lookups and one 47-card outs count where a flop coin flip was reached
+  holdemFlopFirstBetIsPriced: 'engine/aHoldemFlopFirstBetIsPricedIsFast.law.test.ts',
+  holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced:
+    'engine/aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts',
+  opponentWagerFrequencyPricesTheCall: 'engine/anOpponentWagerFrequencyPricesTheCall.law.test.ts',
   holdemTournamentRiverBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
+  // 2026-12-04 lead-14 MTTBET: a few table lookups per heads-up tournament check (the brain's equity is reused)
+  holdemTournamentFirstBetIsPricedOnPeople:
+    'engine/aHoldemTournamentFirstBetIsPricedOnPeopleIsFast.law.test.ts',
+  // 2026-12-06 registration: closed-form EV(check) vs EV(bet) comparison on flop/turn monsters (reuses brain equity)
+  horseSlowplayIsPriced: 'engine/AHorseSlowplayIsPriced.law.test.ts',
   holdemTournamentTurnBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
-});
+  // 2026-12-05 lead-15 FIND15: one size computed instead of a draw (no extra estimate)
+  holdemPremiumFourBetIsOneSize: 'engine/aPremiumFourBetIsOneSize.law.test.ts',
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
+  holdemTournamentPostflopParityIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  holdemTournamentShortStackAndBountyIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-phase2: one seat scan per gated style consumer; the reads it keeps are the ones regular events run
+  holdemStyleReadsStayInBountyEvents:
+    'engine/aHoldemStyleReadsStayInBountyEventsIsFast.law.test.ts',
+  // 2026-12-10 nlh-rejam: the re-jam call on the measured range against the same call on the solved range
+  holdemTournamentRejamCallReadsMeasuredRange:
+    'engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts',
+  // 2026-12-10 nlh-rejam2: the successor against the same call on the solved range, and against its predecessor
+  holdemTournamentRejamCallReadsPrecomputedRange:
+    'engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts',
+  // 2026-12-10 nlh-bd2: the robust blind defence against the decision with the option off
+  holdemTournamentBlindDefenceIsRobustlyPriced:
+    'engine/aHoldemTournamentBlindDefenceIsRobustlyPriced.law.test.ts',
+  // 2026-12-10 nlh-hu: the short-handed blind price (one fixed point per spot, memoised; the off path never calls it)
+  holdemTournamentShortHandedBlindsArePriced:
+    'engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts',
+  // 2026-12-10 nlh-hu2: the successor (the same memoised fixed point; the structure crossing memoised by ante)
+  holdemTournamentShortHandedBlindsReadTheOpener:
+    'engine/aHoldemTournamentShortHandedBlindsReadTheOpener.law.test.ts',
+  holdemTournamentIcmCacheIsTableShared: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-sat2: the all-in call scenarios with settled estimates and a few seat-equity estimates, only on a
+  // satellite seat holder's decision, decided once (satelliteSeatEquityDecidesBeforeChips, which failed its law at
+  // 2.25, is held OFF-ONLY: an off-only option needs no cost law)
+  // 2026-12-10 nlh-sat3: its successor, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce, whose
+  // replay grade failed p99 speed, is held OFF-ONLY)
+  satelliteSeatEquityDecidesExactly: 'engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts',
+  holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-phase2: three prize-equity estimates on one shared sample, only on a satellite all-in decision
+  satelliteAllInIsPricedOnSeatEquity:
+    'engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts',
+  satelliteSeatHolderAllInIsPricedOnSeatEquity:
+    'engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts',
+  holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
+  holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & raise defence + cash adaptation parity
+  holdemFacingBetIsTwoSidedAndRecencyPriced: 'engine/aHoldemCashBurlsParityIsFast.law.test.ts',
+  holdemCashAdaptationParityIsPriced: 'engine/aHoldemCashBurlsParityIsFast.law.test.ts',
+  // 2026-12-08 holdem-honest-v2: the class-table turn plan and the river price, timed per node on the real tail nodes
+  holdemFacingBetIsPlannedOnOwnEvidence: 'engine/aHoldemOwnEvidencePlanIsFast.law.test.ts',
+  opponentRecordIsOnePerPlayer:
+    'engine/opponentRecord/anOpponentIsReadFromHisOneRecordOnHandOne.law.test.ts',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_COST_LAWS);
 
 /** Option -> why it cannot add a decision cost worth a law. */
 export const OPTION_COST_EXEMPT: Readonly<Record<string, string>> = Object.freeze({
@@ -97,7 +305,6 @@ export const OPTION_COST_GRANDFATHERED: ReadonlySet<string> = new Set([
   '07f32864f5ff',
   '0bbef92f8ca9',
   '0c983d466938',
-  '177eee89e796',
   '1909d77a005a',
   '1a578e010d7a',
   '23b54b25600b',

@@ -22,7 +22,12 @@
  * table's own recovery and the page sends the player there.
  */
 import { supabase } from '../lib/supabase';
-import { cashBuyInRange, cashBuyInRefusalText, cashBuyInSeatConflictText } from '../lib/cashBuyIn';
+import {
+  cashBuyInRange,
+  cashBuyInRefusalText,
+  cashBuyInSeatConflictText,
+  parseRejoinFloorExpiresAt,
+} from '../lib/cashBuyIn';
 import {
   joinCashGame,
   joinGameRefusalText,
@@ -52,6 +57,8 @@ export interface LightningBuyInContext {
   maxBuyIn: number;
   bigBlind: number;
   balance: number | null;
+  cashoutRestriction?: number;
+  rejoinFloorExpiresAt?: number | null;
 }
 
 /** `code`: a reason code for join timing (lightningJoinReasonCode), never shown. */
@@ -148,13 +155,16 @@ export async function readLightningBuyInContext(
     floorRead,
     readTableFundingBalance(userId, { tableId: row.id }),
   ]);
-  if (f?.floor_applied === true && Number(f.min) > min) min = Number(f.min);
+  const floorApplied = f?.floor_applied === true && Number(f.min) > min;
+  if (floorApplied) min = Number(f.min);
   return {
     tableId: row.id,
     minBuyIn: min,
     maxBuyIn: range.unlimited ? Math.max(min, balance ?? min) : Math.max(min, range.max),
     bigBlind: Number(row.big_blind) || 0,
     balance: balance ?? null,
+    cashoutRestriction: floorApplied ? min : undefined,
+    rejoinFloorExpiresAt: floorApplied ? parseRejoinFloorExpiresAt(f) : null,
   };
 }
 
@@ -284,11 +294,24 @@ export async function buyIntoLightning(
         /table_seats_table_id_seat_number_key/.test(errorText(outcome.error))
       )
         continue;
+      const errMsg = errorText(outcome.error);
+      if (
+        /lightning_pool_slot_one_open_per_player|lightning_reservation_one_active_per_player|idx_unique_active_user_per_table|idx_table_seats_one_active_per_user_per_table|Player already seated at this table|already.*active.*pool|ALREADY_IN_POOL/i.test(
+          errMsg
+        )
+      ) {
+        return {
+          kind: 'rejected',
+          message:
+            'You Already Have An Active Seat In This Lightning Game On Another Tab Or Device.',
+          code: 'ALREADY_SEATED_ELSEWHERE',
+        };
+      }
       return {
         kind: 'rejected',
         message:
           cashBuyInRefusalText(outcome.error) ??
-          (/^SEAT_RESERVED:/.test(errorText(outcome.error))
+          (/^SEAT_RESERVED:/.test(errMsg)
             ? 'That Seat Was Just Taken. Try Again.'
             : 'The Server Refused This Buy-In.'),
         code: lightningJoinReasonCode(outcome.error, 'BUYIN_REFUSED'),

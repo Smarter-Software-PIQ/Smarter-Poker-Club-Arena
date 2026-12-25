@@ -63,6 +63,19 @@ const PRERENDER_OUT = path.resolve(ROOT, 'dist-prerender');
 const WEB_BASE = '/hub/club-arena';
 const SESSION_STORAGE_KEY = 'smarter-poker-auth';
 
+/**
+ * The one inline executable script the published HTML carries (2026-12-10).
+ * It has to run inline, at its place in <body>, before first paint (see the
+ * landing comment in prerender below), so it cannot become a file without a
+ * blocking request. Its text is constant, so the World Hub's
+ * Content-Security-Policy names it by its sha256 hash rather than allowing
+ * every inline script. tests/the-boot-check-is-a-file-not-an-inline-script
+ * .law.test.ts pins the hash; if you change this text, change the hash there
+ * and in the World Hub's next.config.js (CLUB_ARENA_INLINE_SCRIPT_HASHES) in
+ * the same change, or the policy reports (and, once enforced, blocks) it.
+ */
+export const PRERENDER_LANDING_SCRIPT = `try{var t=document.getElementById("prerender-landing-template");var l=location.pathname.replace(/\\/+$/,"");var s=null;try{s=window.localStorage.getItem(${JSON.stringify(SESSION_STORAGE_KEY)})}catch(e){}if(!s&&(l===${JSON.stringify(WEB_BASE)}||l==="")){var p=document.createElement("div");p.id="prerender-landing";p.setAttribute("data-prerender","landing");p.appendChild(t.content);t.parentNode.insertBefore(p,t)}t.remove()}catch(e){}`;
+
 function escapeAttr(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -108,8 +121,17 @@ export function jsonLdDocument(jsonLd) {
  * files of the two families the public pages use are preloaded. One
  * declaration per face, present before first paint, no second request.
  * Best effort: no fonts stylesheet in dist/fonts, no change.
+ *
+ * ROBOTO CONDENSED IS PRELOADED TOO (2026-11-27). dist/index.html is the
+ * shell for every route, and the arena workspace titles (Player Management,
+ * the Cashier, Stats) now name the self-hosted Roboto Condensed first instead
+ * of 'Arial Narrow', which Android and Linux do not have: a phone fell back
+ * to wide Arial, and only on a Mac did the lettering come out narrow. Its
+ * latin face is one variable file covering every weight the stylesheet
+ * declares, so one preload has the narrow face in hand before the first
+ * workspace paints and the titles do not swap widths under the player.
  */
-const PRERENDER_FONT_FAMILIES = ['Cinzel', 'Inter'];
+const PRERENDER_FONT_FAMILIES = ['Cinzel', 'Inter', 'Roboto Condensed'];
 
 /** The woff2 URLs of the latin faces of the families the public pages use. */
 export function latinFontUrls(fontsCss) {
@@ -252,10 +274,14 @@ export function composeDocument({ shell, page, css, fonts = null }) {
     // late: a stylesheet can hold that script while the browser fetches the
     // landing's console artwork. Keep it inert until this route opts in.
     // Crawlers without JavaScript still receive the exact rendered content.
+    // A SIBLING RULE, NEVER `body:has()` (2026-12-18). This shell is served to
+    // every route, tables included, and a `:has()` on body makes the browser
+    // restyle the whole page for changes on the felt: 110 times in eight turns,
+    // 2 without it. The block is always placed before #root, so `~` is exact.
     const landing =
-      `<style data-prerender="landing">body:has(#prerender-landing) #root{display:none}</style>` +
+      `<style data-prerender="landing">#prerender-landing ~ #root{display:none}</style>` +
       `<template id="prerender-landing-template">${body}</template>` +
-      `<script>try{var t=document.getElementById("prerender-landing-template");var l=location.pathname.replace(/\\/+$/,"");var s=null;try{s=window.localStorage.getItem(${JSON.stringify(SESSION_STORAGE_KEY)})}catch(e){}if(!s&&(l===${JSON.stringify(WEB_BASE)}||l==="")){var p=document.createElement("div");p.id="prerender-landing";p.setAttribute("data-prerender","landing");p.appendChild(t.content);t.parentNode.insertBefore(p,t)}t.remove()}catch(e){}</script>` +
+      `<script>${PRERENDER_LANDING_SCRIPT}</script>` +
       `<noscript><div id="prerender-landing" data-prerender="landing">${body}</div></noscript>` +
       `<div id="root"></div>`;
     doc = doc.replace(rootPattern, landing);
@@ -284,14 +310,70 @@ function buildPrerenderBundle() {
   );
 }
 
+const PRERENDER_MIME_BY_EXT = {
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+/**
+ * Rewrite unhashed `/hub/club-arena/assets/<name><ext>` URLs emitted by
+ * `vite.prerender.config.ts` (`assetFileNames: 'assets/[name][extname]'`) so
+ * every inlined prerender CSS URL resolves against the published `dist/assets/`
+ * hashed filename (or a base64 data URI when the client build inlined it).
+ * Fails the build if any asset URL referenced by prerendered CSS would 404.
+ */
+export function resolvePrerenderCssAssets(css, distDir = DIST, prerenderOutDir = PRERENDER_OUT) {
+  if (!css) return '';
+  const distAssetsDir = path.join(distDir, 'assets');
+  const prerenderAssetsDir = path.join(prerenderOutDir, 'assets');
+  const distFiles = existsSync(distAssetsDir) ? readdirSync(distAssetsDir) : [];
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const assetUrlRe = /url\(\s*(['"]?)(\/hub\/club-arena\/assets\/([^'")\s]+))\1\s*\)/g;
+
+  return css.replace(assetUrlRe, (full, quote, _urlPath, fileName) => {
+    // 1. Exact path already exists in dist/assets/
+    if (existsSync(path.join(distAssetsDir, fileName))) {
+      return full;
+    }
+
+    // 2. Look for the matching Vite-hashed client asset (e.g. chrome-readout-<hash>-v6.webp)
+    const ext = path.extname(fileName);
+    const stem = fileName.slice(0, fileName.length - ext.length);
+    const hashedRe = new RegExp(`^${escapeRe(stem)}-[A-Za-z0-9_-]+${escapeRe(ext)}$`);
+    const matched = distFiles.find((f) => hashedRe.test(f));
+    if (matched) {
+      return `url(${quote}${WEB_BASE}/assets/${matched}${quote})`;
+    }
+
+    // 3. Client build inlined the asset (not emitted as a separate file): inline as data URI from prerender output
+    const prerenderFile = path.join(prerenderAssetsDir, fileName);
+    const mime = PRERENDER_MIME_BY_EXT[ext.toLowerCase()];
+    if (mime && existsSync(prerenderFile)) {
+      const b64 = readFileSync(prerenderFile).toString('base64');
+      return `url(${quote}data:${mime};base64,${b64}${quote})`;
+    }
+
+    throw new Error(
+      `prerender: CSS references ${WEB_BASE}assets/${fileName} which does not exist in ${distAssetsDir} (would 404 in production)`
+    );
+  });
+}
+
 function readPrerenderCss() {
   const assets = path.join(PRERENDER_OUT, 'assets');
   if (!existsSync(assets)) return '';
-  return readdirSync(assets)
+  const raw = readdirSync(assets)
     .filter((f) => f.endsWith('.css'))
     .sort()
     .map((f) => readFileSync(path.join(assets, f), 'utf8'))
     .join('\n');
+  return resolvePrerenderCssAssets(raw, DIST, PRERENDER_OUT);
 }
 
 function outputPathFor(route) {

@@ -19,6 +19,9 @@
 #   trial regression-replay <sha>    the day's incidents replayed against the
 #                                    candidate's source and the copy (below);
 #                                    also run by every certification.
+#   trial lightning-invariants [sha] read-only check for stranded Lightning
+#                                    anchor seats (>5m) and stalled blind-off
+#                                    sessions (>15m); also run by certify.
 
 engine_key() { docker exec "$CONTAINER" printenv INTERNAL_API_KEY; }
 fault_token() { docker exec "$CONTAINER" printenv FAULT_INJECTION_TOKEN; }
@@ -111,6 +114,17 @@ try:
             else:
                 require(instant(active_release) == release, 'foreign_release_boundary')
         else:
+            # fn_platform_frozen() turns true two minutes after the announcement
+            # by the clock; the engine writes counting_down a moment later. A
+            # first capture that lands between the two waits for the engine.
+            # Only the trial's own break waits: the routine one is refused.
+            if (sys.argv[3] == 'poll' and original is None
+                    and current['evidenceKind'] == 'active' and current['phase'] == 'last_hand'
+                    and current['startedAt'] is None and current['releaseAt'] is None
+                    and current['reason'] == 'Deployment Recovery'):
+                uuid.UUID(current['token'])
+                print('starting')
+                sys.exit(0)
             require(current['evidenceKind'] == 'active' and current['phase'] == 'counting_down', 'active_freeze_row_unavailable')
             require(isinstance(current['reason'], str), 'break_reason_invalid')
         require(isinstance(current['declaredBy'], str), 'declared_owner_invalid')
@@ -175,12 +189,13 @@ capture_frozen_seats() { # absolute bounded deadline [drained]; result in FROZEN
   while [ "$(date +%s)" -lt "$1" ]; do
     # Drain is read first: a parked engine deals nothing, so the frozen sample
     # that follows cannot be moved by a hand settling behind it.
-    if [ "${2:-}" = drained ] && ! serving_drained; then waiting=serving_engine_not_drained; sleep 3; continue; fi
+    if [ "${2:-}" = drained ] && ! serving_drained; then waiting=serving_engine_not_drained; sleep 1; continue; fi
     waiting=capture_deadline_expired
     snapshot=$(frozen_seat_snapshot 2>&1) || { record_seat_rejection "$snapshot" snapshot_read_failed; return 1; }
     state=$(frozen_seat_state "$snapshot" '' poll 2>&1) || { record_seat_rejection "$snapshot" "$state"; return 1; }
     if [ "$state" = frozen ]; then FROZEN_SEATS=$snapshot; return 0; fi
-    sleep 3
+    [ "$state" != starting ] || waiting=freeze_never_started_counting_down
+    sleep 1
   done
   record_seat_rejection '{}' "$waiting"
   return 1
@@ -194,7 +209,7 @@ wait_frozen_seats() { # original, deadline; keep checking until real thaw
     state=$(frozen_seat_state "$current" "$1" poll 2>&1) || { record_seat_rejection "$current" "$state"; return 1; }
     if [ "$state" = thawed ]; then THAW_OBSERVED_AT=$(date +%s); return 0; fi
     FROZEN_SEATS_LAST=$current
-    sleep 3
+    sleep 1
   done
   record_seat_rejection "$FROZEN_SEATS_LAST" thaw_deadline_expired
   return 1
@@ -233,22 +248,31 @@ SQL_SEAT_RECEIPT
 # Only the controlled candidate replacement can admit one owner rotation.
 # Subsequent observations stay pinned to that admitted successor token.
 swap_target_identity() {
-  local binding id sha running restarts h instance liveness
+  local binding id sha running restarts h
   binding=$(docker inspect -f '{{.Id}} {{index .Config.Labels "com.smarterpoker.standby.sha"}} {{.State.Running}} {{.RestartCount}}' "$CONTAINER") || return 1
   read -r id sha running restarts <<< "$binding"
   [[ "$id" =~ ^[0-9a-f]{64}$ ]] && [ "$sha" = "$1" ] && [ "$running" = true ] || return 1
-  h=$(health) || return 1
-  [ "$(printf '%s' "$h" | health_field releaseSha)" = "$1" ] \
-    && [ "$(printf '%s' "$h" | health_field version)" = "${1:0:8}" ] || return 1
   [[ "$restarts" =~ ^[0-9]+$ ]] || return 1
-  instance=$(printf '%s' "$h" | health_field instanceId) || return 1
-  liveness=$(printf '%s' "$h" | health_field liveness) || return 1
-  [ -n "$instance" ] && [ "$instance" != null ] || return 1
-  [ "$liveness" = ok ] || [ "$liveness" = standby ] || return 1
-  python3 - "$id" "$instance" "$restarts" "$1" <<'PY_IDENTITY'
+  h=$(health) || return 1
+  printf '%s' "$h" | python3 -c '
 import json, sys
-print(json.dumps(dict(containerId=sys.argv[1], instanceId=sys.argv[2], restartCount=int(sys.argv[3]), releaseSha=sys.argv[4])))
-PY_IDENTITY
+cid, restarts, expected_sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+try:
+    h = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    sys.exit(1)
+if not isinstance(h, dict):
+    sys.exit(1)
+if h.get("releaseSha") != expected_sha or h.get("version") != expected_sha[:8]:
+    sys.exit(1)
+instance = h.get("instanceId")
+liveness = h.get("liveness")
+if not isinstance(instance, str) or not instance or instance == "null":
+    sys.exit(1)
+if liveness not in ("ok", "standby"):
+    sys.exit(1)
+print(json.dumps(dict(containerId=cid, instanceId=instance, restartCount=restarts, releaseSha=expected_sha)))
+' "$id" "$restarts" "$1"
 }
 
 trial_elapsed() { # Missing observations are unknown, never negative durations.
@@ -266,7 +290,7 @@ wait_dealing() {  # wait until the engine reports hands dealt in its window
   local deadline=$(( $(date +%s) + $1 )) n
   while [ "$(date +%s)" -lt "$deadline" ]; do
     n=$(hands_in_window); [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] && return 0
-    sleep 5
+    sleep 1
   done
   return 1
 }
@@ -275,7 +299,7 @@ wait_pretrial_dealing() {
   # The old sequential waits allowed 300 seconds for play plus 900 for maintenance.
   local baseline current sha="$1"
   baseline=$(swap_target_identity "$sha") || return 1
-  local start now previous eligible=0 was_playing=0 since h phase live db
+  local start now previous eligible=0 was_playing=0 since h parsed phase live db
   start=$(date +%s); previous=$start; since=$((start + 1))
   while :; do
     now=$(date +%s)
@@ -284,8 +308,14 @@ wait_pretrial_dealing() {
     (( eligible < 300 )) || return 1
     previous=$now
     h=$(health) || return 1
-    phase=$(printf '%s' "$h" | health_field maintenance.phase) || return 1
-    live=$(printf '%s' "$h" | health_field liveness) || return 1
+    parsed=$(printf '%s' "$h" | python3 -c 'import json,sys
+try: d=json.loads(sys.stdin.read() or "{}")
+except Exception: d={}
+m=d.get("maintenance") if isinstance(d,dict) else None
+phase=m.get("phase") if isinstance(m,dict) else None
+live=d.get("liveness") if isinstance(d,dict) else None
+print((phase or "") + "\t" + (live or ""))') || return 1
+    IFS=$'\t' read -r phase live <<< "$parsed"
     case "$live" in ok|standby) ;; *) return 1 ;; esac
     case "$phase" in last_hand|counting_down|pausing|idle) ;; *) return 1 ;; esac
     # A single database snapshot also catches an announcement between health and SQL.
@@ -324,7 +354,7 @@ SQL_PRETRIAL
         return
       fi
     fi
-    sleep 5
+    sleep 1
   done
 }
 
@@ -335,6 +365,60 @@ request_break() {  # a real recovery-window break, requested from inside the con
       body: JSON.stringify({announcedAt: Date.now(), cause: "urgent"})})
     .then(async r => { console.log(r.status, (await r.text()).slice(0, 300)); process.exit(r.ok ? 0 : 1); })
     .catch(e => { console.log("error", String(e)); process.exit(1); })'
+}
+
+# A REHEARSAL NEVER RUNS INTO THE ENGINE'S OWN ROUTINE BREAK (2026-12-18,
+# run 50415063175). The rehearsal engine runs on the Backup host with the real
+# clock, so it keeps production's routine schedule (three-hourly: last hand at
+# :58, break :00-:05 America/Chicago at 01, 04, ... 22). The forward swap of
+# 75d6c3a9eaf asked for its break at 01:00:00Z, exactly when the rehearsal
+# engine (7f6294f9) had called its own 7 PM CST last hand at 00:58Z: the seat
+# capture read that routine row (reason "Scheduled Engine Maintenance", phase
+# last_hand, no startedAt) instead of the trial's own "Deployment Recovery"
+# break and refused a healthy build with active_freeze_row_unavailable.
+# It was never production's row: the Backup host holds no production
+# credential. Before a trial asks for its break it now reads the engine's own
+# /health schedule; while a break is running, or the next routine announcement
+# falls inside the trial's budget, it waits until that break is over (bounded
+# by an absolute deadline). An unreadable schedule waits for nothing, exactly
+# as before. Nothing in the seat boundary is relaxed.
+ROUTINE_BREAK_SPAN_SECONDS=${ROUTINE_BREAK_SPAN_SECONDS:-600}  # 2 min last hand + 5 min break + resume
+routine_break_wait_seconds() { # health json, now (epoch s), budget s -> seconds to wait (0: go) or unknown
+  python3 - "$1" "$2" "$3" "$ROUTINE_BREAK_SPAN_SECONDS" <<'PY_ROUTINE_BREAK'
+import json, sys
+try: h = json.loads(sys.argv[1] or '{}')
+except ValueError: h = None
+now, budget, span = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+m = h.get('maintenance') if isinstance(h, dict) else None
+if not isinstance(m, dict) or type(m.get('active')) is not bool:
+    print('unknown'); sys.exit(0)
+if m['active']:
+    print(30); sys.exit(0)  # a break is running now: let it finish
+s = m.get('schedule')
+nxt = s.get('nextAnnouncementAt') if isinstance(s, dict) else None
+if type(nxt) is not int or nxt <= 0:
+    print('unknown'); sys.exit(0)
+start = nxt // 1000
+print(0 if start - now >= budget else max(1, start + span - now))
+PY_ROUTINE_BREAK
+}
+
+wait_clear_of_routine_break() { # budget seconds, absolute deadline; sets ROUTINE_BREAK_WAITED
+  local t0 w step; t0=$(date +%s)
+  ROUTINE_BREAK_WAITED=0
+  while :; do
+    w=$(routine_break_wait_seconds "$(health)" "$(date +%s)" "$1" 2>/dev/null) || w=unknown
+    [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -gt 0 ] || break
+    if [ "$(date +%s)" -ge "$2" ]; then
+      log "trial: the engine's routine break is still due inside this trial's budget at the wait deadline; going ahead"
+      break
+    fi
+    step=$(( w < 60 ? w : 60 ))
+    log "trial: the engine's own routine break is running or due within ${1}s; waiting ${step}s of ${w}s before asking for the trial's break"
+    sleep "$step"
+  done
+  ROUTINE_BREAK_WAITED=$(( $(date +%s) - t0 ))
+  return 0
 }
 
 trial_verdict() {  # name verdict json-fields...
@@ -351,6 +435,10 @@ trial_break() {
   wait_live 600 >/dev/null || { trial_verdict break fail ',"reason":"never_live"'; return 1; }
   wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
   local seats_before
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$sha" || { trial_verdict break fail ',"reason":"never_dealt_before_break"'; return 1; }
+  fi
   t0=$(date +%s)
   request_break >/dev/null || { trial_verdict break fail ',"reason":"break_request_refused"'; return 1; }
   # announcement, last hand, park, freeze
@@ -366,55 +454,593 @@ trial_break() {
   trial_verdict break "$v" ",\"sha\":\"$sha\",\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"secondsFrozen\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"unparkedAtFreeze\":\"${unparked}\",\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"reasons\":\"${reasons#,}\""
 }
 
-start_player_witness() {
-  local from=$1 to=$2 row table user seat script=/usr/local/share/club-arena-standby/player-reconnect.mjs
-  row=$(psql_db -Atc "select s.table_id,s.user_id,s.seat_number from public.table_seats s join public.profiles p on p.id=s.user_id where p.is_horse and s.left_at is null and exists (select from public.hand_history h where h.table_id=s.table_id and h.created_at > now()-interval '5 minutes') order by s.table_id,s.seat_number limit 1") || return 1
-  IFS='|' read -r table user seat <<< "$row"
-  [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || return 1
-  # The signer stays inside the current isolated engine. Its client's only
-  # credential is the normal player session passed over stdin.
-  (
-    set -o pipefail
-    docker exec -i "$CONTAINER" node --input-type=module - session "$table" "$user" < "$script" |
-      docker run --rm -i --name "$witness_name" --network "$NETWORK" --read-only --cap-drop ALL \
-        --user "$(id -u):$(id -g)" --mount "type=bind,source=$script,target=/probe.mjs,readonly" \
-        --mount "type=bind,source=$witness_dir,target=/proof" --entrypoint node "$IMAGE_REPO:$from" \
-        /probe.mjs witness "$table" "$user" "$seat" "$from" "$to"
-  ) > "$witness_dir/verdict" &
-  witness_pid=$!
-  local end=$((SECONDS + 45))
-  until [ -f "$witness_dir/connected" ]; do
-    kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || return 1
-    sleep 1
+# Connection-pool spike & post-swap leak telemetry thresholds (well below
+# Supabase's pool ceiling). Overridable via environment for calibration/tests.
+SWAP_WARN_DB_CONNECTIONS=${SWAP_WARN_DB_CONNECTIONS:-80}
+SWAP_MAX_DB_CONNECTIONS=${SWAP_MAX_DB_CONNECTIONS:-120}
+SWAP_MAX_DB_CONNECTION_LEAK=${SWAP_MAX_DB_CONNECTION_LEAK:-25}
+SWAP_DB_CONN_SAMPLE_SECONDS=${SWAP_DB_CONN_SAMPLE_SECONDS:-2}
+
+sample_db_connections() {
+  psql_db -XqAt <<'SQL_DB_CONNS'
+\set QUIET on
+SET statement_timeout = '3s';
+SELECT json_build_object(
+  'total', count(*)::int,
+  'active', count(*) FILTER (WHERE state = 'active')::int,
+  'idle', count(*) FILTER (WHERE state = 'idle')::int,
+  'idleInTx', count(*) FILTER (WHERE state IN ('idle in transaction', 'idle in transaction (aborted)'))::int,
+  'waiting', count(*) FILTER (WHERE wait_event_type IS NOT NULL AND state = 'active')::int
+)
+FROM pg_stat_activity
+WHERE datname = current_database()
+  AND pid <> pg_backend_pid();
+SQL_DB_CONNS
+}
+
+# Evaluates pg_stat_activity connection samples across a certified swap.
+# Prints one JSON summary on stdout. Returns 0 on pass/warn, 1 on threshold or
+# post-swap leak breach, 2 when no readable sample was captured.
+evaluate_swap_db_connections() { # baseline_json samples_file post_json [max_total] [warn_total] [max_leak]
+  local baseline="${1:-}" samples_file="${2:-}" post="${3:-}"
+  local max_total="${4:-$SWAP_MAX_DB_CONNECTIONS}"
+  local warn_total="${5:-$SWAP_WARN_DB_CONNECTIONS}"
+  local max_leak="${6:-$SWAP_MAX_DB_CONNECTION_LEAK}"
+  python3 - "$baseline" "$samples_file" "$post" "$max_total" "$warn_total" "$max_leak" <<'PY_DB_CONNS'
+import json, os, sys
+
+baseline_raw, samples_path, post_raw = sys.argv[1:4]
+max_total, warn_total, max_leak = int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])
+
+def parse_sample(raw):
+    raw = (raw or '').strip()
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    total = obj.get('total')
+    active = obj.get('active', 0)
+    if type(total) is not int or total < 0 or type(active) is not int or active < 0:
+        return None
+    idle = obj.get('idle', 0)
+    idle_in_tx = obj.get('idleInTx', 0)
+    waiting = obj.get('waiting', 0)
+    return {
+        'total': total,
+        'active': active,
+        'idle': idle if type(idle) is int and idle >= 0 else 0,
+        'idleInTx': idle_in_tx if type(idle_in_tx) is int and idle_in_tx >= 0 else 0,
+        'waiting': waiting if type(waiting) is int and waiting >= 0 else 0,
+    }
+
+samples = []
+baseline = parse_sample(baseline_raw)
+if baseline is not None:
+    samples.append(baseline)
+if samples_path and os.path.exists(samples_path):
+    try:
+        with open(samples_path, encoding='utf-8', errors='replace') as handle:
+            for line in handle:
+                parsed = parse_sample(line)
+                if parsed is not None:
+                    samples.append(parsed)
+    except OSError:
+        pass
+post = parse_sample(post_raw)
+if post is not None:
+    samples.append(post)
+
+thresholds = {'warnTotal': warn_total, 'maxTotal': max_total, 'maxLeakDelta': max_leak}
+if not samples:
+    out = {
+        'status': 'unreadable',
+        'baselineTotal': None,
+        'peakTotal': None,
+        'peakActive': None,
+        'peakIdleInTx': None,
+        'peakWaiting': None,
+        'postTotal': None,
+        'deltaAfterSwap': None,
+        'samples': 0,
+        'thresholds': thresholds,
+        'warnings': [],
+        'breaches': [],
+    }
+    print(json.dumps(out))
+    sys.exit(2)
+
+peak_total = max(s['total'] for s in samples)
+peak_active = max(s['active'] for s in samples)
+peak_idle_in_tx = max(s['idleInTx'] for s in samples)
+peak_waiting = max(s['waiting'] for s in samples)
+baseline_total = baseline['total'] if baseline is not None else None
+post_total = post['total'] if post is not None else None
+delta = (post_total - baseline_total) if (baseline_total is not None and post_total is not None) else None
+
+warnings = []
+breaches = []
+if peak_total > max_total:
+    breaches.append(f'peak_db_connections_exceeded:{peak_total}>{max_total}')
+elif peak_total > warn_total:
+    warnings.append(f'peak_db_connections_high:{peak_total}>{warn_total}')
+if delta is not None and delta > max_leak:
+    breaches.append(f'db_connection_leak_after_swap:+{delta}>{max_leak}')
+
+status = 'fail' if breaches else ('warn' if warnings else 'pass')
+out = {
+    'status': status,
+    'baselineTotal': baseline_total,
+    'peakTotal': peak_total,
+    'peakActive': peak_active,
+    'peakIdleInTx': peak_idle_in_tx,
+    'peakWaiting': peak_waiting,
+    'postTotal': post_total,
+    'deltaAfterSwap': delta,
+    'samples': len(samples),
+    'thresholds': thresholds,
+    'warnings': warnings,
+    'breaches': breaches,
+}
+print(json.dumps(out))
+if breaches:
+    print(f"standby-trials: FAIL swap DB connections: {'; '.join(breaches)} (baseline={baseline_total}, peak={peak_total}, peakActive={peak_active}, post={post_total})", file=sys.stderr)
+    sys.exit(1)
+if warnings:
+    print(f"standby-trials: WARNING swap DB connections: {'; '.join(warnings)} (baseline={baseline_total}, peak={peak_total}, peakActive={peak_active}, post={post_total})", file=sys.stderr)
+sys.exit(0)
+PY_DB_CONNS
+}
+
+# THE RIG PROVES ITS OWN SIGN-IN BEFORE IT JUDGES A BUILD (2026-11-29).
+# On 2026-11-29 the copy's auth service was broken by the rig itself (a snapshot
+# helper restarted the database under it) and two healthy builds were refused as
+# "player_session_unavailable": the 16:00 cycle kept serving. A fault of the rig
+# is not a verdict on the build. Before the witness needs it, the auth service
+# is asked one question that reads its database. If it cannot answer it is given
+# 30 seconds, then every database dependent is restarted once and it is given
+# 60 more. The check only repairs: the witness still runs, and only when the
+# witness then fails too does the trial end with the cause
+# "rig_auth_unavailable", which names the rig and never the build.
+# THE QUESTION WAS WRONG ONCE (2026-11-29, run 46320824674). The first version
+# listed users and required 200. On the Backup host that list did not come back
+# 200 while the auth service was healthy: the check said "does not answer"
+# twice, restarted the dependents twice for nothing, and the witness then signed
+# in normally and the build certified. So the question is now the one the
+# witness itself depends on, a lookup of one user by id, and the answer is read
+# in three ways, never two:
+#   answers  any status below 500 (404 for an id that does not exist is a
+#            healthy auth service reading its database)
+#   silent   a 5xx: the service is reachable and cannot serve (what 2026-11-29's
+#            dead connections returned). Only this repairs, and only this can
+#            name the rig.
+#   unknown  no response at all, or the engine has no key to ask with. Nothing
+#            is restarted and nothing is concluded; the witness decides.
+rig_auth_status() {
+  docker exec "$CONTAINER" node -e '
+    const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!base || !key) { console.log("unknown:no-key"); process.exit(0); }
+    fetch(base + "/auth/v1/admin/users/00000000-0000-0000-0000-000000000000", {
+      headers: { apikey: key, authorization: "Bearer " + key },
+      signal: AbortSignal.timeout(5000),
+    }).then(
+      (r) => console.log(r.status < 500 ? "answers:" + r.status : "silent:" + r.status),
+      (e) => console.log("unknown:" + String((e && e.name) || "error"))
+    );
+  ' 2>/dev/null || echo "unknown:exec"
+}
+# Prints the last reading. Returns 0 as soon as the service answers, 1 when it
+# is still silent at the end, 2 when the last reading is unknown.
+wait_rig_auth() {  # seconds
+  local end=$((SECONDS + $1)) reading
+  while :; do
+    reading=$(rig_auth_status | tail -n 1)
+    case "$reading" in
+      answers:*) echo "$reading"; return 0 ;;
+      silent:*) ;;
+      *) echo "${reading:-unknown:empty}"; return 2 ;;
+    esac
+    (( SECONDS < end )) || { echo "$reading"; return 1; }
+    sleep 2
   done
+}
+# 0: answers. 1: silent after one repair (a rig fault). 2: unknown (no conclusion).
+ensure_rig_auth() {
+  local reading rc=0
+  reading=$(wait_rig_auth "${RIG_AUTH_FIRST_WAIT:-30}") || rc=$?
+  [ "$rc" != 0 ] || return 0
+  if [ "$rc" = 2 ]; then
+    log "rig: the sign-in self-check could not be asked ($reading); nothing restarted, the witness decides"
+    return 2
+  fi
+  log "rig: the copy's auth service cannot serve ($reading); restarting the database's dependents once"
+  restart_db_dependents || log "rig: a database dependent did not restart"
+  rc=0
+  reading=$(wait_rig_auth "${RIG_AUTH_SECOND_WAIT:-60}") || rc=$?
+  if [ "$rc" = 0 ]; then log "rig: the auth service answers after the restart ($reading)"; return 0; fi
+  if [ "$rc" = 2 ]; then
+    log "rig: after the restart the self-check could not be asked ($reading); the witness decides"
+    return 2
+  fi
+  log "rig: the auth service still cannot serve ($reading); this is a fault of the Backup rig, not of the build"
+  return 1
+}
+
+# AND NEVER AT A TABLE WHOSE OWN DEALING IS HALTED (2026-12-23). A Lightning host
+# table is halted while its Cluster plays in private rooms, yet every Lightning
+# hand is recorded against it (54 and 52 hands in five minutes on the copy, 7 at
+# the next table), so it always won "most hands". Its player holds the seat and
+# its socket shows no hand, so the build was refused, untested, as
+# player_session_unavailable.
+# THE WITNESS SITS AT THE TABLE THAT IS DEALING MOST STEADILY (2026-12-07).
+# The pick used to be the first horse seat by table id among tables that dealt
+# in the last five minutes. On run 47763676598 that was a cash table the fleet
+# closed about a minute later, and the witness waited 50 minutes for a seat
+# that no longer existed. The pick now leaves out a table the database already
+# marks closed, breaking or deleted, and prefers the table with the most hands
+# in the last five minutes, then the most recent hand, then table and seat for
+# a stable answer. This lowers the odds; it cannot see a closure the fleet has
+# not decided yet, which is what await_player_witness below is for. The horse
+# flag only identifies an account the rig may sign in as (CLAUDE.md 10.5).
+player_witness_pick() {  # comma-separated tables already tried
+  psql_db -At -v tried_tables="${1:-}" <<'SQL_WITNESS_PICK'
+\set QUIET on
+SET statement_timeout='10s';
+select s.table_id, s.user_id, s.seat_number
+  from public.table_seats s
+  join public.profiles p on p.id = s.user_id
+  join public.tables t on t.id = s.table_id
+  join lateral (
+    select count(*) as hands, max(h.created_at) as last_hand
+      from public.hand_history h
+     where h.table_id = s.table_id and h.created_at > now() - interval '5 minutes'
+  ) dealt on dealt.hands > 0
+ where p.is_horse and s.left_at is null and t.dealing_halted_at is null
+   and t.status is distinct from 'closed'
+   and t.is_deleted is not true
+   and coalesce(t.lifecycle, 'live') not in ('breaking', 'closed')
+   and s.table_id <> all (coalesce(string_to_array(nullif(:'tried_tables', ''), ',')::uuid[], '{}'))
+ order by dealt.hands desc, dealt.last_hand desc, s.table_id, s.seat_number
+ limit 1;
+SQL_WITNESS_PICK
+}
+
+# Is the witness's exact seat still held? One read, three answers
+# (CLAUDE.md 10.86): "held", "left", or "unknown" when the copy's database
+# could not be read or answered anything but a count. Unknown is never
+# folded into either of the other two.
+witness_seat_status() {  # table user seat
+  local n
+  [[ "$1" =~ ^[a-f0-9-]{36}$ && "$2" =~ ^[a-f0-9-]{36}$ && "$3" =~ ^[0-9]+$ ]] || { echo unknown; return 0; }
+  n=$(psql_db -At -v witness_table="$1" -v witness_user="$2" -v witness_seat="$3" 2>/dev/null <<'SQL_WITNESS_SEAT'
+\set QUIET on
+SET statement_timeout='5s';
+select count(*) from public.table_seats
+ where table_id = :'witness_table'::uuid and user_id = :'witness_user'::uuid
+   and seat_number = :'witness_seat'::int and left_at is null;
+SQL_WITNESS_SEAT
+  ) || { echo unknown; return 0; }
+  case "$n" in
+    0) echo left ;;
+    [1-9]|[1-9][0-9]) echo held ;;
+    *) echo unknown ;;
+  esac
+}
+
+# A WITNESS WHOSE SEAT LEFT IS NOT A FAILED BUILD (2026-12-07, run 47763676598).
+# Called once the swap itself has passed. While the witness is still running,
+# its exact seat is read from the copy. "left" on WITNESS_SEAT_CONFIRM_READS
+# reads in a row ends the wait: the witness can never see that seat again, so
+# it is stopped and the trial names "witness_seat_left". A "held" read starts
+# the count again; an "unknown" read changes nothing and the witness is simply
+# waited for, exactly as before this check existed.
+#   0  the witness passed      1  the witness failed      2  its seat left
+WITNESS_SEAT_POLL_SECONDS=${WITNESS_SEAT_POLL_SECONDS:-5}
+WITNESS_SEAT_CONFIRM_READS=${WITNESS_SEAT_CONFIRM_READS:-3}
+await_player_witness() {
+  local left_reads=0 status
+  [ -n "${witness_pid:-}" ] || return 1
+  if [ -n "${witness_table:-}" ]; then
+    while kill -0 "$witness_pid" 2>/dev/null; do
+      status=$(witness_seat_status "$witness_table" "$witness_user" "$witness_seat") || status=unknown
+      case "$status" in
+        left) left_reads=$((left_reads + 1)) ;;
+        held) left_reads=0 ;;
+        *) ;;
+      esac
+      if [ "$left_reads" -ge "$WITNESS_SEAT_CONFIRM_READS" ]; then
+        # A witness that finished in the meantime is judged on its own answer.
+        kill -0 "$witness_pid" 2>/dev/null || break
+        docker rm -f "$witness_name" >/dev/null 2>&1 || true
+        kill "$witness_pid" 2>/dev/null || true
+        wait "$witness_pid" 2>/dev/null || true
+        return 2
+      fi
+      sleep "$WITNESS_SEAT_POLL_SECONDS"
+    done
+  fi
+  wait "$witness_pid"
+}
+
+# The swap passed and its witness did not: one verdict line that says so. The
+# passed line is kept whole (seats, timings) with the verdict turned to fail and
+# the cause named, so rehearsal_failure_detail reads one coherent last line.
+# The witness's own words are carried only when they are its named failure.
+witness_failure_verdict() {  # reason, swap stdout file, witness verdict file
+  python3 - "$1" "$2" "$3" "${witness_seat:-}" <<'PY_WITNESS_VERDICT'
+import json, sys, time
+reason, swap_path, witness_path, seat = sys.argv[1:5]
+passed = None
+others = []
+try:
+    lines = open(swap_path).read().splitlines()
+except OSError:
+    lines = []
+for line in lines:
+    if line.strip().startswith('{"trial":"swap"'):
+        try:
+            passed = json.loads(line)
+            continue
+        except ValueError:
+            pass
+    others.append(line)
+verdict = {"trial": "swap"}
+verdict.update(passed if isinstance(passed, dict) else {})
+verdict["verdict"] = "fail"
+verdict["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+verdict["reason"] = reason
+verdict["swapItself"] = "pass" if isinstance(passed, dict) and passed.get("verdict") == "pass" else "unread"
+if seat.isdigit():
+    verdict["witnessSeat"] = int(seat)
+try:
+    said = json.loads(open(witness_path).read().strip().splitlines()[-1]).get("witnessFailed")
+except Exception:
+    said = None
+if isinstance(said, str) and said:
+    verdict["witness"] = said[:200]
+for line in others:
+    print(line)
+print(json.dumps(verdict, separators=(",", ":")))
+PY_WITNESS_VERDICT
+}
+
+# A PLAYER WHO MOVED BEFORE THE FIRST LOOK IS NOT A FAILED BUILD (2026-12-23).
+# Three builds were refused in one evening as "player_session_unavailable" (runs
+# 51226153996, 51238828447 and 51245875925) while the same engine code
+# certified an hour later. The two whose log times were read each gave up
+# 45 seconds after the pick, with the sign-in healthy: the witness was
+# connected and its player was never at the seat. Nothing has been swapped when the
+# witness starts, so a seat that emptied says nothing about the build and
+# another player is picked, at another table, WITNESS_START_TRIES times at most.
+# Only a seat the copy reads "left" twice earns that. A held seat the engine
+# does not show, a refused sign-in or a dropped socket still ends the trial,
+# and every ending is now logged in the witness's own words.
+WITNESS_START_SECONDS=${WITNESS_START_SECONDS:-75}
+WITNESS_START_TRIES=${WITNESS_START_TRIES:-3}
+# THE FIRST HAND IS NOT ALWAYS AT A TABLE A PLAYER CAN SIT AT (2026-12-23, runs
+# 51415803852 and 51451967736). wait_pretrial_dealing passes on one hand at any
+# table, Lightning hosts included; the pick wants one at an ordinary table. Asked
+# once, seconds after the rollback, it found none and three builds were refused
+# untested. An empty answer is asked again until this deadline. A copy that
+# cannot be read still ends the trial at once, and a build that never deals at
+# an ordinary table is still refused.
+WITNESS_PICK_SECONDS=${WITNESS_PICK_SECONDS:-120}
+start_player_witness() {
+  local from=$1 to=$2 row table user seat tried='' attempt said script=/usr/local/share/club-arena-standby/player-reconnect.mjs
+  for (( attempt = 1; attempt <= WITNESS_START_TRIES; attempt++ )); do
+    local pick_end=$((SECONDS + WITNESS_PICK_SECONDS))
+    while :; do
+      row=$(player_witness_pick "$tried") || { log "witness: the copy could not be asked for a seated player"; return 1; }
+      [ -z "$row" ] && (( SECONDS < pick_end )) || break
+      sleep "${WITNESS_PICK_POLL_SECONDS:-3}"
+    done
+    IFS='|' read -r table user seat <<< "$row"
+    [[ "$table" =~ ^[a-f0-9-]{36}$ && "$user" =~ ^[a-f0-9-]{36}$ && "$seat" =~ ^[0-9]+$ ]] || { log "witness: no seated player at a dealing table (attempt $attempt)"; return 1; }
+    # certified_player_swap reads these to know whose seat to keep an eye on.
+    witness_table=$table; witness_user=$user; witness_seat=$seat
+    # The signer stays inside the current isolated engine. Its client's only
+    # credential is the normal player session passed over stdin.
+    (
+      set -o pipefail
+      docker exec -i "$CONTAINER" node --input-type=module - session "$table" "$user" < "$script" |
+        docker run --rm -i --name "$witness_name" --network "$NETWORK" --read-only --cap-drop ALL \
+          --log-driver json-file --log-opt max-size=50m --log-opt max-file=3 \
+          --user "$(id -u):$(id -g)" --mount "type=bind,source=$script,target=/probe.mjs,readonly" \
+          --mount "type=bind,source=$witness_dir,target=/proof" --entrypoint node "$IMAGE_REPO:$from" \
+          /probe.mjs witness "$table" "$user" "$seat" "$from" "$to"
+    ) > "$witness_dir/verdict" &
+    witness_pid=$!
+    local end=$((SECONDS + WITNESS_START_SECONDS))
+    until [ -f "$witness_dir/connected" ]; do
+      kill -0 "$witness_pid" 2>/dev/null && (( SECONDS < end )) || break
+      sleep 0.2
+    done
+    if [ -f "$witness_dir/connected" ]; then return 0; fi
+    said=$(sed -n 's/.*"witnessFailed":"\([^"]*\)".*/\1/p' "$witness_dir/verdict" 2>/dev/null | head -n 1)
+    [ -n "$said" ] || said="no answer from the witness"
+    log "witness: attempt $attempt of $WITNESS_START_TRIES did not see its player ($said)"
+    witness_seat_left_for_good "$table" "$user" "$seat" || return 1
+    docker rm -f "$witness_name" >/dev/null 2>&1 || true
+    kill "$witness_pid" 2>/dev/null || true
+    wait "$witness_pid" 2>/dev/null || true
+    witness_pid=''
+    log "witness: that player had left the seat, which is not evidence about the build; picking another"
+    tried="${tried:+$tried,}$table"
+  done
+  return 1
+}
+# Two reads, both "left". "held" and "unknown" are not (CLAUDE.md 10.86).
+witness_seat_left_for_good() {  # table user seat
+  [ "$(witness_seat_status "$1" "$2" "$3")" = left ] || return 1
+  sleep "${WITNESS_SEAT_POLL_SECONDS:-5}"
+  [ "$(witness_seat_status "$1" "$2" "$3")" = left ]
+}
+
+_cleanup_certified_player_swap() {
+  local sampler_pid="${_SWAP_CLEANUP_SAMPLER_PID:-}"
+  local w_name="${_SWAP_CLEANUP_WITNESS_NAME:-}"
+  local w_pid="${witness_pid:-${_SWAP_CLEANUP_WITNESS_PID:-}}"
+  local w_dir="${_SWAP_CLEANUP_WITNESS_DIR:-}"
+  _SWAP_CLEANUP_SAMPLER_PID=''
+  _SWAP_CLEANUP_WITNESS_NAME=''
+  _SWAP_CLEANUP_WITNESS_PID=''
+  _SWAP_CLEANUP_WITNESS_DIR=''
+  if [ -n "$sampler_pid" ]; then
+    kill "$sampler_pid" 2>/dev/null || true
+    wait "$sampler_pid" 2>/dev/null || true
+  fi
+  if [ -n "$w_name" ]; then
+    docker stop "$w_name" >/dev/null 2>&1 || true
+    docker rm -f "$w_name" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$w_pid" ]; then
+    kill "$w_pid" 2>/dev/null || true
+    wait "$w_pid" 2>/dev/null || true
+  fi
+  if [ -n "$w_dir" ]; then
+    rm -rf -- "$w_dir"
+  fi
+}
+
+_run_saved_swap_trap() {
+  local spec="$1"
+  [ -n "$spec" ] || return 0
+  eval "set -- $spec"
+  [ -n "${3:-}" ] && eval "$3"
 }
 
 certified_player_swap() {
-  local witness_dir witness_name witness_pid='' result=1
-  witness_dir=$(mktemp -d "$STATE_DIR/player-proof.XXXXXXXX") || return 1
+  local witness_dir witness_name witness_pid='' conn_sampler_pid='' result=1
+  local witness_table='' witness_user='' witness_seat='' witness_rc=0 witness_outcome=''
+  local baseline_conn='' post_conn='' conn_rc=0
+  local prev_trap_exit prev_trap_int prev_trap_term
+  SWAP_PEAK_DB_CONNECTIONS=null
+  prev_trap_exit=$(trap -p EXIT)
+  prev_trap_int=$(trap -p INT)
+  prev_trap_term=$(trap -p TERM)
+  _SWAP_PREV_TRAP_EXIT="$prev_trap_exit"
+  _SWAP_CLEANUP_SAMPLER_PID=''
+  _SWAP_CLEANUP_WITNESS_NAME=''
+  _SWAP_CLEANUP_WITNESS_PID=''
+  _SWAP_CLEANUP_WITNESS_DIR=''
+  trap '_cleanup_certified_player_swap; _run_saved_swap_trap "${_SWAP_PREV_TRAP_EXIT:-}"' EXIT
+  trap '_cleanup_certified_player_swap; eval "${_SWAP_PREV_TRAP_EXIT:-trap - EXIT}"; trap - INT; exit 130' INT
+  trap '_cleanup_certified_player_swap; eval "${_SWAP_PREV_TRAP_EXIT:-trap - EXIT}"; trap - TERM; exit 143' TERM
+  witness_dir=$(mktemp -d "$STATE_DIR/player-proof.XXXXXXXX") || {
+    eval "${prev_trap_exit:-trap - EXIT}"
+    eval "${prev_trap_int:-trap - INT}"
+    eval "${prev_trap_term:-trap - TERM}"
+    return 1
+  }
   witness_name="standby-${witness_dir##*/}"
-  if trial_swap "$1" "$2" && wait "$witness_pid"; then
-    cat "$witness_dir/verdict" >&2
-    result=0
+  _SWAP_CLEANUP_WITNESS_DIR="$witness_dir"
+  _SWAP_CLEANUP_WITNESS_NAME="$witness_name"
+  baseline_conn=$(sample_db_connections 2>/dev/null || true)
+  : > "$witness_dir/db-conns.jsonl"
+  (
+    sleep_pid=''
+    trap '[ -n "$sleep_pid" ] && kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT
+    while :; do
+      sample_db_connections >> "$witness_dir/db-conns.jsonl" 2>/dev/null || true
+      sleep "${SWAP_DB_CONN_SAMPLE_SECONDS:-2}" &
+      sleep_pid=$!
+      wait "$sleep_pid" 2>/dev/null || true
+      sleep_pid=''
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  conn_sampler_pid=$!
+  _SWAP_CLEANUP_SAMPLER_PID="$conn_sampler_pid"
+  # The swap's stdout is held in a file (not $(...): trial_swap sets
+  # SWAP_ADOPTION_SECONDS in this shell) so that a swap that passed with a
+  # witness that did not ends as ONE verdict line naming the witness.
+  if trial_swap "$1" "$2" > "$witness_dir/swap.out"; then
+    witness_rc=0
+    await_player_witness || witness_rc=$?
+    cat "$witness_dir/verdict" >&2 2>/dev/null || true
+    case "$witness_rc" in
+      0) cat "$witness_dir/swap.out"; result=0 ;;
+      2) witness_outcome=witness_seat_left ;;
+      *) witness_outcome=player_witness_failed ;;
+    esac
+    if [ "$result" -ne 0 ]; then
+      witness_failure_verdict "$witness_outcome" "$witness_dir/swap.out" "$witness_dir/verdict" \
+        | tee -a "$STATE_DIR/trials.jsonl" || true
+    fi
+  else
+    cat "$witness_dir/swap.out"
+  fi
+  if [ -n "$conn_sampler_pid" ]; then
+    _SWAP_CLEANUP_SAMPLER_PID=''
+    kill "$conn_sampler_pid" 2>/dev/null || true
+    wait "$conn_sampler_pid" 2>/dev/null || true
   fi
   if [ -n "$witness_pid" ]; then
+    _SWAP_CLEANUP_WITNESS_NAME=''
+    _SWAP_CLEANUP_WITNESS_PID=''
     docker rm -f "$witness_name" >/dev/null 2>&1 || true
     wait "$witness_pid" 2>/dev/null || true
+  else
+    _SWAP_CLEANUP_WITNESS_NAME=''
   fi
+  post_conn=$(sample_db_connections 2>/dev/null || true)
+  SWAP_PEAK_DB_CONNECTIONS=$(evaluate_swap_db_connections "$baseline_conn" "$witness_dir/db-conns.jsonl" "$post_conn") || conn_rc=$?
+  if [ "$conn_rc" -eq 1 ]; then
+    result=1
+  fi
+  _SWAP_CLEANUP_WITNESS_DIR=''
   rm -rf -- "$witness_dir"
+  eval "${prev_trap_exit:-trap - EXIT}"
+  eval "${prev_trap_int:-trap - INT}"
+  eval "${prev_trap_term:-trap - TERM}"
   return "$result"
 }
 
 trial_swap() {
   local from="$1" to="$2" t0 frozen_at stop_at live_at thaw_at reasons=""
+  local pretrial_t0 pretrial_end build_t0 build_end witness_t0 witness_end post_deal_t0 post_deal_end
   valid_sha "$from"; valid_sha "$to"
-  cmd_run "$from" || return 1
-  wait_live 600 >/dev/null || { trial_verdict swap fail ',"reason":"from_never_live"'; return 1; }
-  wait_pretrial_dealing "$from" || { trial_verdict swap fail ',"reason":"from_never_dealt"'; return 1; }
-  cmd_build "$to" >/dev/null || { trial_verdict swap fail ',"reason":"to_build_failed"'; return 1; }
-  if [ -n "${witness_dir:-}" ]; then
-    start_player_witness "$from" "$to" || { trial_verdict swap fail ',"reason":"player_session_unavailable"'; return 1; }
+  # Skip a redundant stop+reboot only when the copy is valid, the exact $from
+  # image is present (needed by start_player_witness), and $CONTAINER is already
+  # running $from cleanly (not paused, not restarting, 0 restarts, not unhealthy).
+  # Matches trial_break and trial_table_kill without bypassing preconditions.
+  local reuse_state=""
+  reuse_state=$(docker inspect -f '{{index .Config.Labels "com.smarterpoker.standby.sha"}} {{.State.Running}} {{.State.Paused}} {{.State.Restarting}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$CONTAINER" 2>/dev/null || true)
+  if { [ "$reuse_state" = "$from true false false 0 healthy" ] || [ "$reuse_state" = "$from true false false 0 none" ]; } \
+     && assert_valid_copy >/dev/null 2>&1 \
+     && docker image inspect "${IMAGE_REPO:-club-arena-engine-standby}:$from" >/dev/null 2>&1; then
+    :
+  else
+    cmd_run "$from" || return 1
   fi
+  wait_live 600 >/dev/null || { trial_verdict swap fail ',"reason":"from_never_live"'; return 1; }
+  pretrial_t0=$(date +%s)
+  wait_pretrial_dealing "$from" || { trial_verdict swap fail ',"reason":"from_never_dealt"'; return 1; }
+  pretrial_end=$(date +%s)
+  build_t0=$(date +%s)
+  cmd_build "$to" >/dev/null || { trial_verdict swap fail ',"reason":"to_build_failed"'; return 1; }
+  build_end=$(date +%s)
+  # The witness and the break come next: neither may meet the routine break.
+  wait_clear_of_routine_break 900 "$(( $(date +%s) + 1800 ))"
+  if [ "$ROUTINE_BREAK_WAITED" -gt 0 ]; then
+    wait_pretrial_dealing "$from" || { trial_verdict swap fail ',"reason":"from_never_dealt"'; return 1; }
+  fi
+  witness_t0=$(date +%s)
+  if [ -n "${witness_dir:-}" ]; then
+    # The self-check repairs; it never refuses by itself. If its own question is
+    # ever wrong, the witness below still decides exactly as it did before.
+    local rig_auth=answers rig_rc=0
+    ensure_rig_auth || rig_rc=$?
+    [ "$rig_rc" != 1 ] || rig_auth=silent
+    start_player_witness "$from" "$to" || {
+      if [ "$rig_auth" = silent ]; then trial_verdict swap fail ',"reason":"rig_auth_unavailable"'
+      else trial_verdict swap fail ',"reason":"player_session_unavailable"'; fi
+      return 1
+    }
+  fi
+  witness_end=$(date +%s)
   local seats_before count_before post_boot seat_owner target_id adoption_state
   t0=$(date +%s)
   request_break >/dev/null || { trial_verdict swap fail ',"reason":"break_request_refused"'; return 1; }
@@ -452,10 +1078,12 @@ except ValueError: print("null")' "$post_boot") || return 1
     || reasons="$reasons,frozen_seat_boundary_failed"
   # Start a fresh database observation after thaw. The health window alone
   # can still contain hands from before the swap.
+  post_deal_t0=$(date +%s)
   wait_pretrial_dealing "$to" || reasons="$reasons,to_did_not_deal_after_thaw"
+  post_deal_end=$(date +%s)
   frozen_seat_receipt "$seat_owner" "${to:0:8}" || reasons="$reasons,frozen_seat_receipt_failed"
   local v=pass; [ -z "$reasons" ] || v=fail
-  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"reasons\":\"${reasons#,}\""
+  trial_verdict swap "$v" ",\"from\":\"$from\",\"to\":\"$to\",\"seats\":$count_before,\"frozenSeatBoundary\":$seats_before,\"lastVerifiedFrozenSnapshot\":$FROZEN_SEATS_LAST,\"rejectedSeatObservation\":${FROZEN_SEATS_REJECTION:-null},\"secondsPretrial\":$(trial_elapsed "$pretrial_t0" "${pretrial_end:-}"),\"secondsBuildTo\":$(trial_elapsed "$build_t0" "${build_end:-}"),\"secondsWitnessStart\":$(trial_elapsed "$witness_t0" "${witness_end:-}"),\"secondsRoutineBreakWait\":${ROUTINE_BREAK_WAITED:-0},\"secondsToFreeze\":$(trial_elapsed "$t0" "${frozen_at:-}"),\"postBootSeatSnapshot\":$post_boot,\"adoptedRuntimeIdentity\":$target_id,\"secondsBootToLive\":$(trial_elapsed "${stop_at:-}" "${live_at:-}"),\"secondsFrozenTotal\":$(trial_elapsed "${frozen_at:-}" "${thaw_at:-}"),\"secondsPostThawDeal\":$(trial_elapsed "$post_deal_t0" "${post_deal_end:-}"),\"reasons\":\"${reasons#,}\""
 }
 
 trial_table_kill() {
@@ -758,6 +1386,681 @@ print(",".join(r["check"] for r in rows if r["verdict"] not in ("pass", "not_arm
   trial_verdict regression-replay "$v" ",\"sha\":\"$sha\",\"seconds\":$(( $(date +%s) - t0 )),\"clock\":\"$clock\",\"checks\":$checks,\"reasons\":\"${reasons#,}\""
 }
 
+# ---------------------------------------------------------------------------
+# check_lightning_eviction_invariants (2026-12-13, solrac719 hardening):
+# Read-only, bounded (10s) fail-closed invariant check run on the Backup copy
+# right after swap/soak certification. Verifies:
+#   1. 0 stranded Lightning anchor seats: active funded non-sitting-out,
+#      non-leave_pending seat on an active Lightning cluster anchor with no
+#      open pool session for > 5 minutes (clamped to current epoch started_at
+#      and any closed pool session exited_at, so never-entered seats are caught
+#      too) and not currently in a live Lightning hand or pending/committed
+#      reservation;
+#   2. 0 stalled hr_blind_off = true sessions: open cash_player_session marked
+#      hr_blind_off = true and hr_engine_ack = true on an active Lightning
+#      cluster that still owes hands (Hit-and-Run or Big Win) and is not in a
+#      live hand or reservation. Structurally broken blind-offs (sitting out,
+#      missing open pool session, or missing open pool slot) ALWAYS fail
+#      immediately even on a fresh Backup soak with 0 lightning_hand rows;
+#      structurally healthy candidates are gated on the current cluster_epoch
+#      actively dealing (bounded indexed probes on lightning_hand.formed_at)
+#      plus > 15 minutes since GREATEST(opened_at, hr_started_at, hr_big_win_at,
+#      stay_last_tick_at) and undergo a single bounded read-only confirmation
+#      pass after LIGHTNING_INVARIANT_RECHECK_SECONDS (default 8, 0 to skip in
+#      fast unit tests) so a freshly-entered blind-off making progress never
+#      false-positives;
+#   3. 0 stuck leave_pending cash seats: open cash seat with leave_pending = true
+#      for > 5 minutes (COALESCE(sdr.created_at, ts.joined_at)), not in a live
+#      Lightning hand/reservation, and with no incomplete hand_state_snapshots.
+# Prints one JSON summary on stdout. Returns:
+#   0 on pass or not_armed (Lightning tables absent on copy)
+#   1 on fail (any stranded anchor, confirmed stalled blind-off, or stuck leave_pending)
+#   2 on unreadable (psql error or malformed JSON — fail-closed)
+# ---------------------------------------------------------------------------
+_query_lightning_eviction_invariants() {
+  psql_db -XqAt <<'SQL_LIGHTNING_INVARIANTS'
+\set QUIET on
+BEGIN;
+SET TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SET LOCAL lock_timeout = '2s';
+DO $inv$
+DECLARE
+  v_out json;
+  v_res_union text;
+  v_slot_broken_expr text;
+  v_epoch_join text;
+  v_epoch_started_expr text;
+  v_sdr_join text;
+  v_sdr_created_expr text;
+  v_sdr_voluntary_expr text;
+  v_sdr_after_hr_expr text;
+  v_sdr_after_bw_expr text;
+  v_hss_filter text;
+BEGIN
+  IF to_regclass('public.cash_games') IS NULL
+     OR to_regclass('public.tables') IS NULL
+     OR to_regclass('public.table_seats') IS NULL
+     OR to_regclass('public.cash_player_session') IS NULL
+     OR to_regclass('public.lightning_pool_session') IS NULL
+     OR to_regclass('public.lightning_instance') IS NULL
+     OR to_regclass('public.lightning_hand') IS NULL
+     OR to_regclass('public.lightning_hand_player') IS NULL THEN
+    v_out := json_build_object(
+      'status', 'not_armed',
+      'strandedAnchorSeats', 0,
+      'stalledBlindOffSessions', 0,
+      'stuckLeavePendingSeats', 0,
+      'unsettledLightningPools', 0,
+      'strandedSamples', '[]'::json,
+      'stalledSamples', '[]'::json,
+      'stuckLeavePendingSamples', '[]'::json,
+      'unsettledLightningSamples', '[]'::json
+    );
+  ELSE
+    v_res_union := CASE
+      WHEN to_regclass('public.lightning_reservation') IS NOT NULL THEN $r$
+        UNION
+        SELECT lr.cluster_id, lr.player_id
+        FROM public.lightning_reservation lr
+        LEFT JOIN public.lightning_instance li ON li.id = lr.lightning_instance_id
+        WHERE lr.state IN ('pending', 'committed')
+          AND (
+            (lr.state = 'committed' AND li.state IN ('forming', 'reserved', 'dealing', 'settling'))
+            OR (
+              lr.state = 'pending'
+              AND (lr.lightning_instance_id IS NULL OR li.state IN ('forming', 'reserved', 'dealing', 'settling'))
+              AND COALESCE((to_jsonb(lr)->>'expires_at')::timestamptz, clock_timestamp() + interval '1 minute') > clock_timestamp()
+            )
+          )
+      $r$
+      ELSE ''
+    END;
+
+    v_slot_broken_expr := CASE
+      WHEN to_regclass('public.lightning_pool_slot') IS NOT NULL THEN $s$
+        OR NOT EXISTS (
+          SELECT 1
+          FROM public.lightning_pool_slot sl
+          WHERE sl.cluster_id = t.cluster_id
+            AND sl.player_id = cs.player_id
+            AND sl.closed_at IS NULL
+        )
+      $s$
+      ELSE ''
+    END;
+
+    IF to_regclass('public.cash_cluster_epoch') IS NOT NULL THEN
+      v_epoch_join := $e$
+        LEFT JOIN public.cash_cluster_epoch ce
+          ON ce.cluster_id = alc.cluster_id
+         AND ce.epoch = alc.cluster_epoch
+         AND ce.ended_at IS NULL
+      $e$;
+      v_epoch_started_expr := $es$COALESCE((to_jsonb(ce)->>'started_at')::timestamptz, ts.joined_at)$es$;
+    ELSE
+      v_epoch_join := '';
+      v_epoch_started_expr := 'ts.joined_at';
+    END IF;
+
+    IF to_regclass('public.seat_departure_requests') IS NOT NULL THEN
+      v_sdr_join := $d$
+        LEFT JOIN public.seat_departure_requests sdr
+          ON sdr.occupancy_id = (to_jsonb(ts)->>'occupancy_id')::uuid
+      $d$;
+      v_sdr_created_expr := $ds$COALESCE((to_jsonb(sdr)->>'created_at')::timestamptz, ts.joined_at)$ds$;
+      v_sdr_voluntary_expr := $sv$COALESCE((to_jsonb(sdr)->>'leave_mode') = 'voluntary', false)$sv$;
+      v_sdr_after_hr_expr := $sh$(cs.hr_started_at IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > cs.hr_started_at)$sh$;
+      v_sdr_after_bw_expr := $sb$((to_jsonb(cs)->>'hr_big_win_at')::timestamptz IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > (to_jsonb(cs)->>'hr_big_win_at')::timestamptz)$sb$;
+    ELSE
+      v_sdr_join := '';
+      v_sdr_created_expr := 'ts.joined_at';
+      v_sdr_voluntary_expr := 'false';
+      v_sdr_after_hr_expr := 'false';
+      v_sdr_after_bw_expr := 'false';
+    END IF;
+
+    v_hss_filter := CASE
+      WHEN to_regclass('public.hand_state_snapshots') IS NOT NULL THEN $h$
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.hand_state_snapshots hss
+          WHERE hss.table_id = ts.table_id
+            AND hss.is_complete IS FALSE
+        )
+      $h$
+      ELSE ''
+    END;
+
+    EXECUTE format($q$
+      WITH active_lightning_clusters AS (
+        SELECT
+          cg.id AS cluster_id,
+          COALESCE((to_jsonb(cg)->>'cluster_epoch')::integer, 1) AS cluster_epoch
+        FROM public.cash_games cg
+        WHERE cg.cluster_mode = 'lightning'
+          AND cg.lightning_enabled IS TRUE
+      ),
+      live_lightning_players AS (
+        SELECT li.cluster_id, lhp.player_id
+        FROM public.lightning_instance li
+        JOIN public.lightning_hand_player lhp ON lhp.hand_id = li.hand_id
+        WHERE li.state IN ('forming', 'reserved', 'dealing', 'settling')
+        %s
+      ),
+      dealing_clusters AS (
+        SELECT alc.cluster_id, alc.cluster_epoch
+        FROM active_lightning_clusters alc
+        WHERE EXISTS (
+          SELECT 1
+          FROM public.lightning_hand lh
+          WHERE lh.cluster_id = alc.cluster_id
+            AND COALESCE((to_jsonb(lh)->>'cluster_epoch')::integer, alc.cluster_epoch) = alc.cluster_epoch
+            AND lh.formed_at >= clock_timestamp() - interval '30 minutes'
+            AND lh.settled_at > clock_timestamp() - interval '5 minutes'
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM public.lightning_hand lh
+          WHERE lh.cluster_id = alc.cluster_id
+            AND COALESCE((to_jsonb(lh)->>'cluster_epoch')::integer, alc.cluster_epoch) = alc.cluster_epoch
+            AND lh.formed_at >= clock_timestamp() - interval '24 hours'
+            AND lh.formed_at <= clock_timestamp() - interval '15 minutes'
+            AND lh.settled_at <= clock_timestamp() - interval '15 minutes'
+        )
+      ),
+      stranded AS (
+        SELECT
+          t.cluster_id,
+          ts.table_id,
+          ts.id AS seat_id,
+          ts.user_id,
+          ts.seat_number,
+          ts.stack,
+          GREATEST(
+            ts.joined_at,
+            %s,
+            COALESCE(latest_closed.exited_at, ts.joined_at)
+          ) AS stranded_since,
+          latest_closed.exited_at,
+          COALESCE(latest_closed.exit_reason, 'never_entered') AS exit_reason
+        FROM public.table_seats ts
+        JOIN public.tables t ON t.id = ts.table_id
+        JOIN active_lightning_clusters alc ON alc.cluster_id = t.cluster_id
+        %s
+        LEFT JOIN LATERAL (
+          SELECT ps.exited_at, ps.exit_reason
+          FROM public.lightning_pool_session ps
+          WHERE ps.cluster_id = t.cluster_id
+            AND ps.player_id = ts.user_id
+            AND ps.anchor_seat_id = ts.id
+            AND ps.entered_at >= ts.joined_at
+            AND ps.exited_at IS NOT NULL
+          ORDER BY ps.exited_at DESC
+          LIMIT 1
+        ) latest_closed ON true
+        WHERE ts.left_at IS NULL
+          AND COALESCE(ts.stack, 0) > 0
+          AND COALESCE(ts.is_sitting_out, false) IS FALSE
+          AND COALESCE((to_jsonb(ts)->>'leave_pending')::boolean, false) IS FALSE
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND GREATEST(
+            ts.joined_at,
+            %s,
+            COALESCE(latest_closed.exited_at, ts.joined_at)
+          ) < clock_timestamp() - interval '5 minutes'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.lightning_pool_session open_ps
+            WHERE open_ps.cluster_id = t.cluster_id
+              AND open_ps.player_id = ts.user_id
+              AND open_ps.exited_at IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_lightning_players llp
+            WHERE llp.cluster_id = t.cluster_id
+              AND llp.player_id = ts.user_id
+          )
+        ORDER BY stranded_since ASC
+      ),
+      stalled AS (
+        SELECT
+          t.cluster_id,
+          cs.table_id,
+          cs.id AS session_id,
+          cs.player_id,
+          GREATEST(
+            CASE
+              WHEN COALESCE(cs.hr_completed, false) IS FALSE
+               AND ts.stack > COALESCE(cs.baseline, 0)
+              THEN GREATEST(COALESCE(cs.hr_hands_required, 0) - COALESCE(cs.hr_hands_played, 0), 0)
+              ELSE 0
+            END,
+            GREATEST(
+              COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+              - COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0),
+              0
+            )
+          ) AS hands_owed,
+          COALESCE(cs.hr_hands_played, 0)::integer AS hr_hands_played,
+          COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0)::integer AS hr_big_win_played,
+          (
+            COALESCE(ts.is_sitting_out, false) IS TRUE
+            OR NOT EXISTS (
+              SELECT 1
+              FROM public.lightning_pool_session open_ps
+              WHERE open_ps.cluster_id = t.cluster_id
+                AND open_ps.player_id = cs.player_id
+                AND open_ps.exited_at IS NULL
+            )
+            %s
+          ) AS structurally_broken
+        FROM public.cash_player_session cs
+        JOIN public.table_seats ts
+          ON ts.table_id = cs.table_id
+         AND ts.user_id = cs.player_id
+         AND ts.left_at IS NULL
+        JOIN public.tables t ON t.id = cs.table_id
+        JOIN active_lightning_clusters alc ON alc.cluster_id = t.cluster_id
+        WHERE cs.closed_at IS NULL
+          AND cs.hr_blind_off IS TRUE
+          AND COALESCE((to_jsonb(cs)->>'hr_engine_ack')::boolean, false) IS TRUE
+          AND COALESCE(ts.stack, 0) > 0
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND GREATEST(
+            CASE
+              WHEN COALESCE(cs.hr_completed, false) IS FALSE
+               AND ts.stack > COALESCE(cs.baseline, 0)
+              THEN GREATEST(COALESCE(cs.hr_hands_required, 0) - COALESCE(cs.hr_hands_played, 0), 0)
+              ELSE 0
+            END,
+            GREATEST(
+              COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+              - COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0),
+              0
+            )
+          ) > 0
+          AND (
+            COALESCE(ts.is_sitting_out, false) IS TRUE
+            OR NOT EXISTS (
+              SELECT 1
+              FROM public.lightning_pool_session open_ps
+              WHERE open_ps.cluster_id = t.cluster_id
+                AND open_ps.player_id = cs.player_id
+                AND open_ps.exited_at IS NULL
+            )
+            %s
+            OR (
+              EXISTS (
+                SELECT 1
+                FROM dealing_clusters dc
+                WHERE dc.cluster_id = alc.cluster_id
+                  AND dc.cluster_epoch = alc.cluster_epoch
+              )
+              AND GREATEST(
+                cs.opened_at,
+                COALESCE(cs.hr_started_at, '-infinity'::timestamptz),
+                COALESCE((to_jsonb(cs)->>'hr_big_win_at')::timestamptz, '-infinity'::timestamptz),
+                COALESCE((to_jsonb(cs)->>'stay_last_tick_at')::timestamptz, '-infinity'::timestamptz)
+              ) < clock_timestamp() - interval '15 minutes'
+            )
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.lightning_hand lh
+            JOIN public.lightning_hand_player lhp
+              ON lhp.hand_id = lh.hand_id
+             AND lhp.player_id = cs.player_id
+            WHERE lh.cluster_id = t.cluster_id
+              AND lh.formed_at >= clock_timestamp() - interval '30 minutes'
+              AND lh.settled_at >= clock_timestamp() - interval '15 minutes'
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_lightning_players llp
+            WHERE llp.cluster_id = t.cluster_id
+              AND llp.player_id = cs.player_id
+          )
+        ORDER BY structurally_broken DESC, COALESCE(cs.hr_started_at, cs.opened_at) ASC
+      ),
+      stuck_leave_pending AS (
+        SELECT
+          t.cluster_id,
+          ts.table_id,
+          ts.id AS seat_id,
+          (to_jsonb(ts)->>'occupancy_id') AS occupancy_id,
+          ts.user_id,
+          ts.seat_number,
+          %s AS pending_since
+        FROM public.table_seats ts
+        JOIN public.tables t ON t.id = ts.table_id
+        LEFT JOIN public.cash_games cg ON cg.id = t.cluster_id
+        %s
+        WHERE ts.left_at IS NULL
+          AND COALESCE((to_jsonb(ts)->>'leave_pending')::boolean, false) IS TRUE
+          AND (to_jsonb(t)->>'tournament_id') IS NULL
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND %s < clock_timestamp() - interval '5 minutes'
+          AND (
+            t.cluster_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+              FROM live_lightning_players llp
+              WHERE llp.cluster_id = t.cluster_id
+                AND llp.player_id = ts.user_id
+            )
+          )
+          %s
+          AND NOT (
+            (cg.cluster_mode IS DISTINCT FROM 'lightning' OR COALESCE(cg.lightning_enabled, false) IS FALSE)
+            AND %s
+            AND EXISTS (
+              SELECT 1
+              FROM public.cash_player_session cs
+              WHERE cs.table_id = ts.table_id
+                AND cs.player_id = ts.user_id
+                AND cs.closed_at IS NULL
+                AND COALESCE((to_jsonb(cs)->>'scope_type'), 'table') = 'table'
+                AND cs.hr_blind_off IS TRUE
+                AND COALESCE((to_jsonb(cs)->>'hr_engine_ack')::boolean, false) IS TRUE
+                AND (
+                  (
+                    COALESCE(cs.hr_completed, false) IS FALSE
+                    AND COALESCE(ts.stack, 0) > COALESCE(cs.baseline, 0)
+                    AND COALESCE(cs.hr_hands_required, 0) > COALESCE(cs.hr_hands_played, 0)
+                    AND %s
+                  )
+                  OR (
+                    COALESCE(ts.stack, 0) > 0
+                    AND COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+                      > COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0)
+                    AND %s
+                  )
+                )
+                AND GREATEST(
+                  cs.opened_at,
+                  COALESCE(cs.hr_started_at, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'hr_big_win_at')::timestamptz, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'stay_last_tick_at')::timestamptz, '-infinity'::timestamptz)
+                ) > clock_timestamp() - interval '10 minutes'
+            )
+          )
+        ORDER BY pending_since ASC
+      ),
+      -- 4. Unsettled Lightning pools (2026-12-19 hardening after 2026-12-18 #13728):
+      --    Before #13728, 0 of 206 Lightning hands settled on the Backup copy
+      --    (every hand was refused with original_lightning_game_scope_unproven)
+      --    yet certification passed blindly. Flag any cluster with >=5 aged hands
+      --    (3..30m old) and 0 settled, or >=10 aged hands with more than half unsettled.
+      unsettled_lightning AS (
+        SELECT
+          lh.cluster_id,
+          count(*)::int AS formed_aged,
+          count(lh.settled_at)::int AS settled_aged,
+          count(*) FILTER (WHERE lh.settled_at IS NULL)::int AS unsettled_aged,
+          min(lh.formed_at) FILTER (WHERE lh.settled_at IS NULL) AS oldest_unsettled_at
+        FROM public.lightning_hand lh
+        WHERE lh.formed_at >= clock_timestamp() - interval '30 minutes'
+          AND lh.formed_at <= clock_timestamp() - interval '3 minutes'
+        GROUP BY lh.cluster_id
+        HAVING (count(*) >= 5 AND count(lh.settled_at) = 0)
+            OR (count(*) >= 10 AND count(lh.settled_at) * 2 < count(*))
+        ORDER BY unsettled_aged DESC, oldest_unsettled_at ASC
+      )
+      SELECT json_build_object(
+        'status', CASE
+          WHEN (SELECT count(*) FROM stranded) = 0
+           AND (SELECT count(*) FROM stalled) = 0
+           AND (SELECT count(*) FROM stuck_leave_pending) = 0
+           AND (SELECT count(*) FROM unsettled_lightning) = 0
+          THEN 'pass' ELSE 'fail' END,
+        'strandedAnchorSeats', (SELECT count(*)::int FROM stranded),
+        'stalledBlindOffSessions', (SELECT count(*)::int FROM stalled),
+        'stuckLeavePendingSeats', (SELECT count(*)::int FROM stuck_leave_pending),
+        'unsettledLightningPools', (SELECT count(*)::int FROM unsettled_lightning),
+        'strandedSamples', COALESCE((SELECT json_agg(row_to_json(s)) FROM (SELECT * FROM stranded LIMIT 10) s), '[]'::json),
+        'stalledSamples', COALESCE((SELECT json_agg(row_to_json(b)) FROM (SELECT * FROM stalled LIMIT 50) b), '[]'::json),
+        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json),
+        'unsettledLightningSamples', COALESCE((SELECT json_agg(row_to_json(u)) FROM (SELECT * FROM unsettled_lightning LIMIT 10) u), '[]'::json)
+      )
+    $q$,
+      v_res_union,
+      v_epoch_started_expr,
+      v_epoch_join,
+      v_epoch_started_expr,
+      v_slot_broken_expr,
+      v_slot_broken_expr,
+      v_sdr_created_expr,
+      v_sdr_join,
+      v_sdr_created_expr,
+      v_hss_filter,
+      v_sdr_voluntary_expr,
+      v_sdr_after_hr_expr,
+      v_sdr_after_bw_expr
+    ) INTO v_out;
+  END IF;
+  PERFORM set_config('standby.lightning_invariants', v_out::text, true);
+END
+$inv$;
+SELECT current_setting('standby.lightning_invariants');
+ROLLBACK;
+SQL_LIGHTNING_INVARIANTS
+}
+
+check_lightning_eviction_invariants() {
+  local raw1='' raw2='' sql_rc=0 recheck_sec="${LIGHTNING_INVARIANT_RECHECK_SECONDS:-8}" needs_recheck='0'
+  raw1=$(_query_lightning_eviction_invariants) || sql_rc=$?
+  if [ "$sql_rc" -ne 0 ] || [ -z "$raw1" ]; then
+    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
+    echo "standby-trials: FAIL lightning eviction invariants unreadable (psql rc=$sql_rc)" >&2
+    return 2
+  fi
+  if [[ "$recheck_sec" =~ ^[0-9]+$ ]] && [ "$recheck_sec" -gt 0 ]; then
+    needs_recheck=$(python3 - "$raw1" <<'PY_NEEDS_RECHECK'
+import json, sys
+raw = (sys.argv[1] or '').strip()
+lines = [line.strip() for line in raw.splitlines() if line.strip()]
+candidate = lines[-1] if lines else ''
+try:
+    obj = json.loads(candidate)
+except ValueError:
+    print('0')
+    sys.exit(0)
+if not isinstance(obj, dict) or obj.get('status') == 'not_armed':
+    print('0')
+    sys.exit(0)
+stalled = obj.get('stalledBlindOffSessions')
+samples = obj.get('stalledSamples')
+if type(stalled) is int and stalled > 0 and isinstance(samples, list):
+    broken_count = sum(1 for row in samples if isinstance(row, dict) and row.get('structurally_broken') is True)
+    if stalled > broken_count:
+        print('1')
+        sys.exit(0)
+print('0')
+PY_NEEDS_RECHECK
+    ) || needs_recheck='0'
+  fi
+  if [ "$needs_recheck" = '1' ]; then
+    sleep "$recheck_sec"
+    sql_rc=0
+    raw2=$(_query_lightning_eviction_invariants) || sql_rc=$?
+    if [ "$sql_rc" -ne 0 ] || [ -z "$raw2" ]; then
+      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"unsettledLightningPools":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[],"unsettledLightningSamples":[]}\n'
+      echo "standby-trials: FAIL lightning eviction invariants recheck unreadable (psql rc=$sql_rc)" >&2
+      return 2
+    fi
+  fi
+  python3 - "$raw1" "$raw2" "$needs_recheck" <<'PY_LIGHTNING_INV'
+import json, sys
+
+def parse_snapshot(raw_text):
+    raw = (raw_text or '').strip()
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    candidate = lines[-1] if lines else ''
+    try:
+        obj = json.loads(candidate)
+    except ValueError:
+        return None, f"malformed JSON: {candidate[:200]}"
+    if not isinstance(obj, dict):
+        return None, "non-object JSON"
+    status = obj.get('status')
+    stranded = obj.get('strandedAnchorSeats')
+    stalled = obj.get('stalledBlindOffSessions')
+    stuck_leave = obj.get('stuckLeavePendingSeats')
+    unsettled = obj.get('unsettledLightningPools', 0)
+    stranded_samples = obj.get('strandedSamples')
+    stalled_samples = obj.get('stalledSamples')
+    stuck_leave_samples = obj.get('stuckLeavePendingSamples')
+    unsettled_samples = obj.get('unsettledLightningSamples', [])
+    if (
+        status not in ('pass', 'fail', 'not_armed')
+        or type(stranded) is not int or stranded < 0
+        or type(stalled) is not int or stalled < 0
+        or type(stuck_leave) is not int or stuck_leave < 0
+        or type(unsettled) is not int or unsettled < 0
+        or not isinstance(stranded_samples, list)
+        or not isinstance(stalled_samples, list)
+        or not isinstance(stuck_leave_samples, list)
+        or not isinstance(unsettled_samples, list)
+    ):
+        return None, "schema violation"
+    return {
+        'status': status,
+        'strandedAnchorSeats': stranded,
+        'stalledBlindOffSessions': stalled,
+        'stuckLeavePendingSeats': stuck_leave,
+        'unsettledLightningPools': unsettled,
+        'strandedSamples': stranded_samples,
+        'stalledSamples': stalled_samples,
+        'stuckLeavePendingSamples': stuck_leave_samples,
+        'unsettledLightningSamples': unsettled_samples,
+    }, None
+
+def fail_unreadable(reason):
+    print(json.dumps({
+        'status': 'unreadable',
+        'strandedAnchorSeats': None,
+        'stalledBlindOffSessions': None,
+        'stuckLeavePendingSeats': None,
+        'unsettledLightningPools': None,
+        'strandedSamples': [],
+        'stalledSamples': [],
+        'stuckLeavePendingSamples': [],
+        'unsettledLightningSamples': [],
+    }))
+    print(f"standby-trials: FAIL lightning eviction invariants {reason}", file=sys.stderr)
+    sys.exit(2)
+
+snap1, err1 = parse_snapshot(sys.argv[1])
+if err1:
+    fail_unreadable(err1)
+
+did_recheck = sys.argv[3] == '1'
+if did_recheck:
+    snap2, err2 = parse_snapshot(sys.argv[2])
+    if err2:
+        fail_unreadable(f"recheck {err2}")
+    if snap2['status'] == 'not_armed':
+        fail_unreadable("recheck became not_armed")
+
+    p1_by_session = {}
+    for row in snap1['stalledSamples']:
+        if isinstance(row, dict) and isinstance(row.get('session_id'), str):
+            p1_by_session[row['session_id']] = row
+
+    confirmed_stalled_samples = []
+    for row in snap2['stalledSamples']:
+        if not isinstance(row, dict):
+            confirmed_stalled_samples.append(row)
+            continue
+        if row.get('structurally_broken') is True:
+            confirmed_stalled_samples.append(row)
+            continue
+        sid = row.get('session_id')
+        if not isinstance(sid, str):
+            # Missing session_id: fail closed.
+            confirmed_stalled_samples.append(row)
+            continue
+        prev = p1_by_session.get(sid)
+        if prev is None:
+            # Newly appeared after pass 1 — not stalled across confirmation window.
+            continue
+        p1_hr = prev.get('hr_hands_played')
+        p2_hr = row.get('hr_hands_played')
+        p1_bw = prev.get('hr_big_win_played')
+        p2_bw = row.get('hr_big_win_played')
+        if (
+            type(p1_hr) is int and type(p2_hr) is int and p2_hr > p1_hr
+        ) or (
+            type(p1_bw) is int and type(p2_bw) is int and p2_bw > p1_bw
+        ):
+            # Progress confirmed during recheck window -> not stalled.
+            continue
+        confirmed_stalled_samples.append(row)
+
+    overflow = max(0, snap2['stalledBlindOffSessions'] - len(snap2['stalledSamples']))
+    stranded = snap2['strandedAnchorSeats']
+    stalled = len(confirmed_stalled_samples) + overflow
+    stuck_leave = snap2['stuckLeavePendingSeats']
+    unsettled = snap2['unsettledLightningPools']
+    stranded_samples = snap2['strandedSamples']
+    stalled_samples = confirmed_stalled_samples
+    stuck_leave_samples = snap2['stuckLeavePendingSamples']
+    unsettled_samples = snap2['unsettledLightningSamples']
+    raw_status = snap2['status']
+else:
+    stranded = snap1['strandedAnchorSeats']
+    stalled = snap1['stalledBlindOffSessions']
+    stuck_leave = snap1['stuckLeavePendingSeats']
+    unsettled = snap1['unsettledLightningPools']
+    stranded_samples = snap1['strandedSamples']
+    stalled_samples = snap1['stalledSamples']
+    stuck_leave_samples = snap1['stuckLeavePendingSamples']
+    unsettled_samples = snap1['unsettledLightningSamples']
+    raw_status = snap1['status']
+
+effective_status = (
+    'not_armed'
+    if raw_status == 'not_armed'
+    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 and unsettled == 0 else 'fail')
+)
+out = {
+    'status': effective_status,
+    'strandedAnchorSeats': stranded,
+    'stalledBlindOffSessions': stalled,
+    'stuckLeavePendingSeats': stuck_leave,
+    'unsettledLightningPools': unsettled,
+    'strandedSamples': stranded_samples[:10],
+    'stalledSamples': stalled_samples[:10],
+    'stuckLeavePendingSamples': stuck_leave_samples[:10],
+    'unsettledLightningSamples': unsettled_samples[:10],
+}
+print(json.dumps(out))
+if effective_status == 'fail':
+    print(
+        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}, unsettledLightningPools={unsettled}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+sys.exit(0)
+PY_LIGHTNING_INV
+}
+
+trial_lightning_invariants() {
+  local sha="${1:-}" out rc=0 v=pass
+  if [ -n "$sha" ]; then valid_sha "$sha"; fi
+  out=$(check_lightning_eviction_invariants) || rc=$?
+  [ "$rc" -eq 0 ] || v=fail
+  trial_verdict lightning-invariants "$v" "${sha:+,\"sha\":\"$sha\"},\"check\":$out"
+}
+
 cmd_trial() {
   local name="${1:?trial name}"; shift
   assert_isolated
@@ -766,6 +2069,7 @@ cmd_trial() {
     break)      trial_break "${1:?sha}" ;;
     table-kill) trial_table_kill "${1:?sha}" "${2:-3}" ;;
     regression-replay) trial_regression_replay "${1:?sha}" ;;
+    lightning-invariants) trial_lightning_invariants "${1:-}" ;;
     all)        local rc=0
                 trial_swap "${1:?from}" "${2:?to}" || rc=1
                 trial_table_kill "$2" 3 || rc=1

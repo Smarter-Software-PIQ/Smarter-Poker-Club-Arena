@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import TransactionLedgerView from '../../src/components/common/TransactionLedgerView';
+import { moneyFigures } from '../helpers/moneyFigures';
 
 const reads: Array<{
   resolve: (value: { data: unknown; error: unknown }) => void;
@@ -173,10 +174,35 @@ describe('TransactionLedgerView scope identity', () => {
         error: null,
       });
     });
-    expect(await screen.findByText('Table Funding')).toBeTruthy();
-    expect(screen.getByText('The Club To A Table')).toBeTruthy();
+    expect(await screen.findByText('Club Bank Send')).toBeTruthy();
+    expect(screen.getByText('Club Treasury To Player Wallet')).toBeTruthy();
     expect(document.body.textContent?.toLowerCase()).not.toContain('horse');
     expect(document.body.innerHTML.toLowerCase()).not.toContain('horse');
+  });
+
+  it('prints a funded seat word for word as a Club Bank send to a person', async () => {
+    const paint = async (row: Record<string, unknown>) => {
+      reads.length = 0;
+      const view = render(<TransactionLedgerView userId={PLAYER_A} />);
+      await waitFor(() => expect(reads).toHaveLength(1));
+      await act(async () => {
+        reads[0].resolve({ data: [{ ...entry('one', 'x'), ...row }], error: null });
+      });
+      const text = view.container.textContent;
+      view.unmount();
+      return text;
+    };
+    const bank = {
+      from_type: 'club_treasury',
+      from_label: 'clubs.chip_treasury',
+      to_type: 'player_wallet',
+      to_label: 'club_members.chip_balance',
+      description: null,
+    };
+    const person = await paint({ ...bank, category: 'club_bank_send' });
+    const horse = await paint({ ...bank, category: 'horse_funding' });
+    expect(person).toContain('Club Bank Send');
+    expect(horse).toBe(person);
   });
 
   it('redacts an internal horse identity even when the ledger category is generic', async () => {
@@ -186,7 +212,7 @@ describe('TransactionLedgerView scope identity', () => {
     await act(async () => {
       reads[0].resolve({ data: [entry('funding', 'Horse Seat 17')], error: null });
     });
-    expect(await screen.findByText('Table Funding')).toBeTruthy();
+    expect(await screen.findByText('Club Bank Send')).toBeTruthy();
     expect(document.body.innerHTML.toLowerCase()).not.toContain('horse');
   });
 
@@ -209,8 +235,8 @@ describe('TransactionLedgerView scope identity', () => {
         error: null,
       });
     });
-    expect(await screen.findByText('Table Funding')).toBeTruthy();
-    expect(screen.getByText('The Club To A Table')).toBeTruthy();
+    expect(await screen.findByText('Club Bank Send')).toBeTruthy();
+    expect(screen.getByText('Club Treasury To Player Wallet')).toBeTruthy();
     expect(document.body.innerHTML.toLowerCase()).not.toContain('horse');
   });
 
@@ -439,5 +465,37 @@ describe('TransactionLedgerView scope identity', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The Ledger Could Not Be Loaded');
     expect(screen.queryByText('Player Wallet To Shark Club')).not.toBeInTheDocument();
+  });
+});
+
+describe('every money figure is pinned before its frame moves (2026-11-27)', () => {
+  it('prints the same figures and hooks, in the same order', async () => {
+    reads.length = 0;
+    const view = render(<TransactionLedgerView userId={PLAYER_A} />);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => {
+      reads[0].resolve({
+        data: [entry('pin-a', 'Player Wallet'), entry('pin-b', 'Internal Transfer')],
+        error: null,
+      });
+    });
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('[data-player-name], li, tr').length).toBeGreaterThan(
+        0
+      )
+    );
+    expect(moneyFigures(view.container)).toMatchInlineSnapshot(`
+      {
+        "figures": [
+          "2",
+          "100",
+          "100",
+        ],
+        "hooks": [
+          "data-category=Transfer",
+          "data-category=Transfer",
+        ],
+      }
+    `);
   });
 });

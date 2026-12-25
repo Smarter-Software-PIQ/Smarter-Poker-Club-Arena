@@ -15,9 +15,32 @@ const tables = (n: number): string => `${n} Table${n === 1 ? '' : 's'}`;
 const known = (n: number | null | undefined): n is number =>
   typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-export function breakConsoleTitle(addOn: boolean, extendedForDailyUpdate: boolean): string {
+export interface BreakConsoleTitleOptions {
+  isFinalTable?: boolean;
+  breakTitle?: string | null;
+}
+
+function sanitizeBreakTitle(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[\u2014\u2013]+/g, ' - ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+export function breakConsoleTitle(
+  addOn: boolean,
+  extendedForDailyUpdate: boolean,
+  options?: BreakConsoleTitleOptions
+): string {
   if (addOn) return 'Add-On Break';
-  return extendedForDailyUpdate ? 'Extended Break' : 'Tournament Break';
+  const serverTitle = sanitizeBreakTitle(options?.breakTitle);
+  if (serverTitle) return serverTitle;
+  if (extendedForDailyUpdate) return 'Extended Break';
+  if (options?.isFinalTable) return 'Final Table Break';
+  return 'Tournament Break';
 }
 
 export function breakWaitingLabel(tablesFinishing: number | null | undefined): string {

@@ -40,7 +40,6 @@ export const STATEMENT_PAGE_SIZE = 100;
 export const STATEMENT_EXPORT_PAGE_SIZE = 1000;
 export const STATEMENT_EXPORT_MAX_ROWS = 20000;
 export const STATEMENT_MAX_DAYS = 92;
-const DAY_MS = 86_400_000;
 const PACIFIC = 'America/Los_Angeles';
 
 export type StatementScope = 'all' | 'downline' | 'self';
@@ -211,7 +210,9 @@ export function customStatementRange(
   }
   if (toDay < fromDay) return { problem: 'order' };
   const range = rangeOf(fromDay, toDay);
-  if (Date.parse(range.to) - Date.parse(range.from) > STATEMENT_MAX_DAYS * DAY_MS) {
+  // Accounting days, not elapsed hours: a range holding the November clock
+  // change is an hour longer and no more days.
+  if (addAccountingDays(fromDay, STATEMENT_MAX_DAYS - 1) < toDay) {
     return { problem: 'span' };
   }
   return { range };
@@ -1065,6 +1066,16 @@ export function useCashierStatement({
       ...ACCESS_EVENTS.map((type) =>
         masterBus.subscribe(type, (event) => {
           const payload = payloadOf(event);
+          /* A RECHECK CHANGES NOTHING HERE (2026-11-29). A tab return, a
+             network return or an account-channel rejoin announces an access
+             change with `recheck` and no club, which passed sameClub(), so
+             every tab return revoked the statement: it cancelled a download
+             being prepared on the server, threw away every Load More page and
+             flashed "Your Access In This Club Changed" before reading page one
+             again. Nothing is known to have changed, and every page, total and
+             export read that follows still asks the server, which refuses on
+             its own if access was lost. So the rows and the export stay. */
+          if (isObject(payload) && payload.recheck === true) return;
           if (!sameClub(payload)) return;
           if (isObject(payload) && payload.action === 'card_backfill') return;
           revoke('access_changed');

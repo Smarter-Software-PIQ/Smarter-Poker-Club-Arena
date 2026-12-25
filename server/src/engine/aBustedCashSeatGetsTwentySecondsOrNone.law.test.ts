@@ -97,6 +97,7 @@ function cashEngine(players: Array<Record<string, unknown>> = [hero()]) {
     arena: { asset: 'chips' },
   };
   engine.seatedPlayers = players;
+  engine.rejectedRebuys = new Set<string>();
   engine.bustedSince = new Map<string, number>();
   engine.lightningBustedSince = new Map<string, number>();
   engine.rebuyPromptOpenAt = new Map<string, number>();
@@ -598,10 +599,12 @@ describe('the offer leaves with the bust (2026-11-11)', () => {
   it('decides the table pause from the same read, with no second query', async () => {
     const engine = bustAt();
     const read = new Map([['hero', 500]]);
-    expect(await engine.anyBustedPlayerCanAffordARebuy(engine.seatedPlayers, read)).toBe(true);
+    expect(await engine.bustedPlayersOwedRebuyPause(engine.seatedPlayers, read)).toEqual(
+      engine.seatedPlayers
+    );
     expect(
-      await engine.anyBustedPlayerCanAffordARebuy(engine.seatedPlayers, new Map([['hero', 1]]))
-    ).toBe(false);
+      await engine.bustedPlayersOwedRebuyPause(engine.seatedPlayers, new Map([['hero', 1]]))
+    ).toEqual([]);
     expect(wallets.read).not.toHaveBeenCalled();
   });
 
@@ -639,7 +642,7 @@ describe('the wiring', () => {
     expect(offered).toBeGreaterThan(noted);
     expect(paused).toBeGreaterThan(offered);
     expect(dealing).toMatch(
-      /anyBustedPlayerCanAffordARebuy\(\s*justBustedPlayers,\s*bustWallets\s*\)/
+      /bustedPlayersOwedRebuyPause\(\s*justBustedPlayers,\s*bustWallets\s*\)/
     );
   });
 
@@ -667,7 +670,7 @@ describe('the wiring', () => {
   });
 
   it('decides the table pause from the same seat wallet', () => {
-    const body = sliceMethod(dealing, 'protected async anyBustedPlayerCanAffordARebuy');
+    const body = sliceMethod(dealing, 'protected async bustedPlayersOwedRebuyPause');
     expect(body).toContain('readSeatWalletBalances(');
     expect(body).not.toContain('readClubChipBalances(');
   });

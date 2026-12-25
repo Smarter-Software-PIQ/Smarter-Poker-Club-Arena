@@ -7,8 +7,8 @@
  * click's activation target, so the submit plate never submitted. Every other
  * certification account is normalized past this gate, so nothing in CI ever
  * stood where they stood. This spec does, on real WebKit with an iPhone
- * profile, from an account created exactly as a new sign-up arrives (alias
- * chosen, no arena avatar), and taps where a finger lands.
+ * profile, from an account created exactly as a new sign-up arrives (no
+ * chosen alias, database default avatar), and taps where a finger lands.
  *
  * It never presses Join: the account is retired by `cleanup-first-run` and
  * must leave no membership behind.
@@ -74,16 +74,27 @@ test('a new iPhone player picks an avatar and ENTER ARENA lets them in', async (
   await expect(page.locator('[aria-labelledby="club-arena-welcome-title"]')).toHaveCount(0);
 
   const enterArena = page.getByRole('button', { name: 'Enter Arena' });
-  // The condition that broke it: on an iPhone the plate carries the switch.
-  await expect(enterArena.locator('input[data-tap-haptic]')).toHaveCount(1);
 
-  // Pick an avatar, exactly as both players did.
+  // Sign-up now assigns Shadow Ninja. Complete the missing alias through
+  // the form and check that choosing a different avatar preserves the edit.
+  const alias = `FirstRun${session.user.id.slice(0, 8)}`;
+  const aliasInput = page.locator('#complete-profile-alias');
+  await aliasInput.fill(alias);
+  await expect(aliasInput).toHaveValue(alias);
   await page.getByRole('button', { name: /^(?:Select|Change) Avatar$/ }).tap();
   const gallery = page.getByRole('dialog', { name: 'Avatar Gallery' });
   await expect(gallery).toBeVisible({ timeout: 30_000 });
-  await gallery.locator('.ag-grid .ag-item:not(.ag-item--locked)').first().tap();
+  await gallery
+    .locator('.ag-grid .ag-item:not(.ag-item--locked):not(.ag-item--selected)')
+    .first()
+    .tap();
   await gallery.locator('button.ag-apply').tap({ timeout: 60_000 });
   await expect(gallery).toBeHidden({ timeout: 20_000 });
+  await expect(aliasInput).toHaveValue(alias);
+
+  // Only an enabled submit plate carries the haptic switch.
+  await expect(enterArena).toBeEnabled();
+  await expect(enterArena.locator('input[data-tap-haptic]')).toHaveCount(1);
 
   // A finger on ENTER ARENA lands on the switch. The profile must save, once,
   // and the gate must come down within the budget.
@@ -97,7 +108,8 @@ test('a new iPhone player picks an avatar and ENTER ARENA lets them in', async (
   );
   const tappedAt = Date.now();
   await enterArena.tap();
-  await saved;
+  const response = await saved;
+  expect(response.request().postDataJSON().username).toBe(alias);
   await expect(gate).toBeHidden({ timeout: FINISH_BUDGET_MS });
   console.log(`[first-run] ENTER ARENA to through: ${Date.now() - tappedAt} ms`);
 

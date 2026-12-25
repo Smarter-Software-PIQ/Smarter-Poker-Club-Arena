@@ -20,20 +20,46 @@ name: Migration merge window
 # dispatches mode=keep at :04 of every cycle hour (ops/openclaw/
 # ca-migration-merge-window-open.json; a replay of every merge since 11-20 showed
 # pushes alone miss 9 of 56 windows). The :10 keeper and :40 sweep are
-# best-effort backstops.
+# best-effort backstops. A keeper reads 25 s before each minute and writes on
+# the minute, ready and recently updated pull requests first, each verdict at
+# its own write time (scripts/ci/migration-merge-window.mjs, 2026-11-27).
+#
+# A ONE-SHOT SWEEP NEVER OPENS A WINDOW (2026-11-27): every mode goes through
+# the keeper, so a run that writes "window open" also closes it, including one
+# started in a window's last minute and a hand dispatch of mode=sweep. A draft
+# is never opened (GitHub will not merge it); marking it ready is an event here.
+#
+# A FUNCTION BODY MAIN CHANGED UNSEEN (2026-12-23): the checkout also holds
+# main's migrations, so a pull request that redefines a function main redefined
+# after its branch is held (scripts/ci/unseen-function-bodies.mjs), and a push
+# that brings a migration renews the pull requests that wait for no window.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+    types:
+      [
+        opened,
+        synchronize,
+        reopened,
+        labeled,
+        unlabeled,
+        edited,
+        ready_for_review,
+        converted_to_draft,
+      ]
     branches: [main]
   push:
     branches: [main]
   schedule:
     - cron: '10 * * * *'
     - cron: '40 * * * *'
+  workflow_run:
+    workflows: ['Stage Exact Club Arena Engine Release']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
-        description: 'sweep (every open pull request, once) or keep (hold the next window)'
+        description: 'sweep or keep: both hold a window that is open or opens within 25 minutes, and are one sweep otherwise'
         required: true
         default: sweep
         type: choice
@@ -44,26 +70,39 @@ permissions:
   pull-requests: read
   statuses: write
 
+# ONE KEEPER AT A TIME (2026-11-27). A pull request event holds its own pull
+# request and is replaced by its next event. Every other run (push, schedule,
+# dispatch) shares ONE group and is never cancelled: a later one waits behind
+# the running keeper instead of cancelling it. On 2026-11-27 the 04:04 keeper
+# and a push keeper wrote the same statuses at once (04:15:44-04:16:19), each
+# push cancelled the push keeper before it, so every replacement began with a
+# 3.5-minute cold read, and a hand dispatch at 04:18:04 cancelled the keeper
+# that was opening the window.
 concurrency:
-  group: migration-merge-window-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || github.event.schedule || github.event_name }}
-  cancel-in-progress: true
+  group: migration-merge-window-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || 'keeper' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 jobs:
   merge-window:
     name: Keep the migration merge window status
+    # Bound to Stage's exact file and this repository: Stage is triggered by
+    # schedule/app/human (never the job token, unlike auto-deploy-hetzner.yml),
+    # so GitHub actually fires workflow_run when Stage completes after cutover.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/stage-engine-release.yml' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Check out the default branch only
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
             scripts/ci
             server/src/maintenance/maintenanceSchedulePolicy.json
+            supabase/migrations
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Set the status
@@ -73,6 +112,8 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           MODE: ${{ inputs.mode }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
           case "$EVENT" in
@@ -81,6 +122,7 @@ jobs:
               if [ "$SCHEDULE" = '10 * * * *' ]; then node scripts/ci/migration-merge-window.mjs keep
               else node scripts/ci/migration-merge-window.mjs sweep; fi ;;
             push) node scripts/ci/migration-merge-window.mjs on-push ;;
+            workflow_run) node scripts/ci/migration-merge-window.mjs on-cycle ;;
             workflow_dispatch) node scripts/ci/migration-merge-window.mjs "${MODE:-sweep}" ;;
             *) echo "unexpected event $EVENT"; exit 1 ;;
           esac
@@ -92,7 +134,7 @@ jobs:
   # schedule, never the OpenClaw host it watches.
   watch:
     name: A missed merge window is paged
-    if: github.event_name != 'pull_request_target' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    if: github.event_name != 'pull_request_target' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/stage-engine-release.yml' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 6
@@ -102,7 +144,7 @@ jobs:
       statuses: read
     steps:
       - name: Check out the default branch only
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -111,7 +153,7 @@ jobs:
             server/src/maintenance/maintenanceSchedulePolicy.json
             package-lock.json
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Read the last window

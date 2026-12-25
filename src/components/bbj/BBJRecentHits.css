@@ -517,3 +517,18 @@
   text-overflow: ellipsis;
   overflow-wrap: anywhere;
 }
+
+.bbj-hits__view {
+  grid-area: view;
+  color: #91dcff;
+  font:
+    750 12px/1.25 Inter,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.bbj-hits__view > span {
+  font-size: 16px;
+  vertical-align: -0.5px;
+}

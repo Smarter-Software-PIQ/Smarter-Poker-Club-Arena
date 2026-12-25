@@ -192,16 +192,54 @@ describe('the engine and the trigger agree on who owns what', () => {
     expect(pinned.sort()).toEqual([...OWNER_SHEET_RETIRED_SCHEDULE_IDS].sort());
   });
 
-  it('every sheet event carries the marker the engine reads', () => {
-    const CATALOG = 'CREATE OR REPLACE FUNCTION public.fn_ca_midway_weekly_catalog()';
-    const file = readdirSync(migrationsDir)
+  const CATALOG = 'CREATE OR REPLACE FUNCTION public.fn_ca_midway_weekly_catalog()';
+  /**
+   * The sheet document is the body a migration writes between $catalog$ tags
+   * AFTER the CREATE. A later migration may instead rebuild the function from
+   * the installed catalog inside a block that merely uses $catalog$ as its DO
+   * tag (20261210160620, 20261210163403): what follows the CREATE there is
+   * SQL, not the document, and reading it as JSON threw. Such a file is a
+   * projection, judged by projectionProblems; the document is the newest one a
+   * migration actually carries.
+   */
+  const documentOf = (sql: string): string | null => {
+    const at = sql.indexOf(CATALOG);
+    if (at < 0) return null;
+    const body = sql.slice(at).split('$catalog$')[1];
+    return body !== undefined && body.trimStart().startsWith('{') ? body : null;
+  };
+  const isProjection = (sql: string): boolean =>
+    sql.includes(CATALOG) && sql.includes('$catalog$') && documentOf(sql) === null;
+  /** Why a projection could lose the marker the engine reads; empty when it cannot. */
+  const projectionProblems = (
+    sql: string,
+    approvedConfigPaths: readonly string[] = []
+  ): string[] => {
+    const problems: string[] = [];
+    // It starts from every installed entry, so the marker each one carries survives.
+    if (!sql.includes('jsonb_array_elements(public.fn_ca_midway_weekly_catalog())'))
+      problems.push('does not start from the installed catalog');
+    // Keep config intact outside the fields expressly authorized for this migration.
+    const paths = [...sql.matchAll(/'\{([^}']*)\}'/g)].map((m) => m[1]!);
+    if (paths.length === 0) problems.push('names no field it changes');
+    for (const path of paths)
+      if (path.startsWith('config') && !approvedConfigPaths.includes(path))
+        problems.push(`writes inside an event config: {${path}}`);
+    if (/#-|-\s*'config'/.test(sql)) problems.push('removes part of an event');
+    return problems;
+  };
+  const migrationTexts = () =>
+    readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort()
-      .filter((f) => readFileSync(join(migrationsDir, f), 'utf8').includes(CATALOG))
+      .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), 'utf8') }));
+
+  it('every sheet event carries the marker the engine reads', () => {
+    const carrier = migrationTexts()
+      .filter(({ sql }) => documentOf(sql) !== null)
       .pop();
-    expect(file, 'no migration defines the catalog').toBeTruthy();
-    const text = readFileSync(join(migrationsDir, file!), 'utf8');
-    const doc = JSON.parse(text.slice(text.indexOf(CATALOG)).split('$catalog$')[1]) as {
+    expect(carrier, 'no migration defines the catalog').toBeTruthy();
+    const doc = JSON.parse(documentOf(carrier!.sql)!) as {
       events: { id: string; config: Record<string, unknown> }[];
     };
     expect(doc.events.length).toBeGreaterThan(100);
@@ -212,5 +250,68 @@ describe('the engine and the trigger agree on who owns what', () => {
     for (const r of midwayRows.filter((x) => isOwnerSheetRow(x))) {
       expect(sheetIds.has(r.id), r.id).toBe(true);
     }
+  });
+  // Owner orders 2026-12-21 raise the daily mystery guarantee, and raise paid
+  // Midway guaranteed schedules under 1,000 chips (250 -> 500, 500/750 -> 1,000)
+  // along with their short_description.
+  const approvedProjections: Record<string, readonly string[]> = {
+    '20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql': [
+      'config,name',
+      'config,guaranteedPrize',
+      'config,midwayWeeklyTerms,name',
+      'config,midwayWeeklyTerms,guaranteed_prize',
+      'config,satelliteTargetName',
+    ],
+    '20261222055000_midway_paid_guarantees_floor.sql': [
+      'config,guaranteedPrize',
+      'config,midwayWeeklyTerms,guaranteed_prize',
+      'config,midwayWeeklyTerms,short_description',
+    ],
+  };
+  const dailyMysteryFields =
+    approvedProjections['20261221173101_midway_daily_mystery_bounty_40k_guarantee.sql']!;
+
+  it('catalog projections preserve event config outside precisely approved fields', () => {
+    for (const { f, sql } of migrationTexts().filter(({ sql }) => isProjection(sql))) {
+      const approved = approvedProjections[f] ?? [];
+      expect(projectionProblems(sql, approved), f).toEqual([]);
+    }
+  });
+
+  it('the document and a projection are told apart, and a projection that reaches a config is refused', () => {
+    const literal = `${CATALOG}\n RETURNS jsonb LANGUAGE sql AS $catalog$ {"events":[]} $catalog$;`;
+    expect(documentOf(literal)).toContain('"events"');
+    expect(isProjection(literal)).toBe(false);
+
+    const projection = (change: string) =>
+      `DO $catalog$\nDECLARE v jsonb;\nBEGIN\n  SELECT jsonb_agg(${change} ORDER BY ord) INTO v\n    FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) WITH ORDINALITY AS t(e, ord);\n  EXECUTE $create_fn$\n    ${CATALOG}\n     RETURNS jsonb LANGUAGE sql AS $function$ SELECT $m$ $create_fn$ || v::text || $end$ $m$::jsonb; $function$;\n  $end$;\nEND\n$catalog$;\nREVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog() FROM PUBLIC;`;
+    const flipsActive = projection(`jsonb_set(e, '{active}', 'true'::jsonb, true)`);
+    // This is the shape that used to be parsed as the document and throw.
+    expect(documentOf(flipsActive)).toBeNull();
+    expect(isProjection(flipsActive)).toBe(true);
+    expect(projectionProblems(flipsActive)).toEqual([]);
+
+    expect(
+      projectionProblems(
+        projection(`jsonb_set(e, '{config,midwayWeeklyRevision}', 'null'::jsonb, true)`)
+      )
+    ).toEqual(['writes inside an event config: {config,midwayWeeklyRevision}']);
+    expect(
+      projectionProblems(
+        projection(`jsonb_set(e, '{config,midwayWeeklyRevision}', 'null'::jsonb, true)`),
+        dailyMysteryFields
+      )
+    ).toEqual(['writes inside an event config: {config,midwayWeeklyRevision}']);
+    expect(projectionProblems(projection(`e - 'config'`), dailyMysteryFields)).toContain(
+      'removes part of an event'
+    );
+    expect(
+      projectionProblems(
+        flipsActive.replace(
+          'jsonb_array_elements(public.fn_ca_midway_weekly_catalog())',
+          "jsonb_array_elements('[]'::jsonb)"
+        )
+      )
+    ).toContain('does not start from the installed catalog');
   });
 });

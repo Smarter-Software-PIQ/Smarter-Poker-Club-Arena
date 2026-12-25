@@ -26,8 +26,8 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate.png') center /
-    contain no-repeat;
+  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
+    center / contain no-repeat;
   box-shadow: none;
   color: #e4e7ec;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);
@@ -52,6 +52,12 @@
   .club-home .lobby-sticky-filters {
     top: 0;
   }
+}
+
+/* Inside a MultiTablePage lobby tab, `.multi-table-page__lobby-tab` is already
+   a scrollport starting below GlobalHeader, the ticker, and the action bar. */
+.multi-table-page__lobby-tab .club-home .lobby-sticky-filters {
+  top: 0;
 }
 
 .club-home #lobby-game-section-controls,

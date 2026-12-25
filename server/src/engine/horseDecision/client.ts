@@ -1,6 +1,13 @@
+import { detachPlain } from '../../lib/detachPlain.js';
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
-import { HorseRequestRetentionBudget, horseRequestAllowance } from './requestRetentionBudget.js';
+import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
+import {
+  HorseRequestRetentionBudget,
+  combineHorseRequestAllowanceMetrics,
+  horseRequestAllowanceMetrics,
+  type HorseRequestAllowanceMetrics,
+} from './requestRetentionBudget.js';
 import { markHorseDecisionRejection } from './fallbackReason.js';
 import type { HorseOwnPublicHistoryLoader } from './ownPublicHistoryProvenance.js';
 import {
@@ -8,7 +15,8 @@ import {
   type V31ControlRequest,
   type V31ControlAck,
 } from './v31ReloadControl.js';
-import type { StyleSwitchStateMessage } from './styleSwitchDelivery.js';
+import { switchConfigInForce, type StyleSwitchStateMessage } from './styleSwitchDelivery.js';
+import type { OptionTrialStateMessage } from './optionTrialDelivery.js';
 import {
   isolateMemoryIsValid,
   type IsolateMemorySample,
@@ -74,9 +82,11 @@ import {
 import { horseDecisionShard } from './shard.js';
 import { observeHorsePolicyDecision } from '../HorsePolicyLedgerObserver.js';
 import {
+  HORSE_JOURNAL_VACUUM_WATCHDOG_MS,
   horseDecisionJournalConfigured,
   relayHorseDecisionJournalHealth,
 } from '../../services/HorseDecisionJournal.js';
+import type { HorseJournalAutoVacuumMigrationResult } from '../../services/horseDecisionJournal/store.js';
 import { horseJournalJson } from '../../services/horseDecisionJournal/record.js';
 import { relayBrainTelemetryGapEvent } from '../../services/BrainTelemetryFlush.js';
 import { isHorseLifecycleRequest } from '../../services/horseDecisionJournal/lifecycle.js';
@@ -130,6 +140,7 @@ import {
   DELIVERED_SWITCH_CONFIGS_NONE,
   type DeliveredSwitchConfigs,
   deliveredSwitchConfigsNote,
+  ownPublicHistoryAsOfReadGate,
   deliveredSwitchConfigsPrevious,
   horseDecisionReceiptRefusalForGates,
   omahaMathCoreGate,
@@ -142,6 +153,9 @@ import {
   omahaMultiwayIsPricedInTournamentsGateCandidates,
   plo6FacingBetIsPricedGateCandidates,
   plo6FacingBetIsPricedV2GateCandidates,
+  plo6FacingBetIsLinePricedGateCandidates,
+  plo6RiverFacingBetIsCompositionPricedGateCandidates,
+  plo6RiverFacingBetIsPricedOnShownHandsGateCandidates,
   omahaStrategyInPlo6GateCandidates,
   horseGovernorSnapshotIsValid,
   horseComputeMetadataIsValid,
@@ -151,7 +165,11 @@ import {
 
 export interface WorkerLike {
   postMessage(
-    message: HorseDecisionWorkerRequest | V31ControlRequest | StyleSwitchStateMessage
+    message:
+      | HorseDecisionWorkerRequest
+      | V31ControlRequest
+      | StyleSwitchStateMessage
+      | OptionTrialStateMessage
   ): void;
   on(event: 'message', listener: (message: HorseDecisionWorkerResponse) => void): this;
   on(event: 'error', listener: (error: Error) => void): this;
@@ -602,6 +620,15 @@ function errorMessage(error: unknown): string {
  * .receive), so a full window can never starve its timers, its CANCEL handling
  * or its governor's sampler.
  */
+/**
+ * Bounded per-shard witness retention on live engine workers (incident 5dce66d5).
+ * 8 shards × 1,024 = 8,192 live/recent decision receipts fleet-wide with a 5-minute
+ * TTL (>5× longest hand), preserving in-flight hand binding and duplicate/conflict
+ * detection without pinning 65,536 deep frozen witness graphs in V8 Old Space.
+ */
+export const LIVE_COMMITTED_DECISION_MAX_ENTRIES = 1024;
+export const LIVE_COMMITTED_DECISION_TTL_MS = 300_000;
+
 let journalRelaySources = 0;
 export class LiveHorseDecisionWorkerClient {
   private readonly journalConfigured = horseDecisionJournalConfigured();
@@ -611,7 +638,10 @@ export class LiveHorseDecisionWorkerClient {
   private readonly journalRelaySource = `shard-${++journalRelaySources}`;
   private retirementCaptureCount = 0;
   private retirementCaptureBytes = 0;
-  private readonly committedDecisions = new HorseCommittedDecisionTracker();
+  private readonly committedDecisions = new HorseCommittedDecisionTracker({
+    maxEntries: LIVE_COMMITTED_DECISION_MAX_ENTRIES,
+    ttlMs: LIVE_COMMITTED_DECISION_TTL_MS,
+  });
   private static readonly DEFAULT_READY_TIMEOUT_MS = 90_000;
   private static readonly DEFAULT_JOB_TIMEOUT_MS = 8_000;
   /**
@@ -824,6 +854,24 @@ export class LiveHorseDecisionWorkerClient {
     return this.readyPromise;
   }
 
+  /**
+   * Zero-allocation hot-path read of oldest waiting job age (incident 1e532243
+   * Phase 6). Avoids status()'s 8x structuredClone(upgradeManifest/solverStores)
+   * and O(N) history-cache scans on every horse decision.
+   */
+  oldestQueuedAgeMs(now = Date.now()): number | null {
+    let oldestEnqueuedAt = Infinity;
+    for (let i = 1; i < this.inFlight.length; i++) {
+      const job = this.inFlight[i]!;
+      if (!job.settled && job.enqueuedAt < oldestEnqueuedAt) oldestEnqueuedAt = job.enqueuedAt;
+    }
+    for (let i = 0; i < this.queue.length; i++) {
+      const job = this.queue[i]!;
+      if (!job.settled && job.enqueuedAt < oldestEnqueuedAt) oldestEnqueuedAt = job.enqueuedAt;
+    }
+    return oldestEnqueuedAt === Infinity ? null : Math.max(0, now - oldestEnqueuedAt);
+  }
+
   status(): LiveHorseDecisionWorkerStatus {
     const now = Date.now();
     const active = this.inFlight[0] ?? null;
@@ -908,33 +956,36 @@ export class LiveHorseDecisionWorkerClient {
     signal?: AbortSignal,
     options?: HorseDecisionJobOptions
   ): Promise<FastHorseDecisionResult> {
+    let snapshotMetrics: HorseRequestAllowanceMetrics;
     try {
-      horseRequestAllowance(snapshot);
+      snapshotMetrics = horseRequestAllowanceMetrics(snapshot);
     } catch (error) {
       return Promise.reject(error);
     }
-    return this.decideFastInternal(structuredClone(snapshot), signal, options, false);
+    return this.decideFastInternal(detachPlain(snapshot), signal, options, false, snapshotMetrics);
   }
 
   /**
    * Internal entry point for `HorseDecisionWorkerLane`, which has already
-   * validated `horseRequestAllowance(snapshot)` and detached `captured` via
-   * `structuredClone`. Eliminates two redundant full-tree clones and one
-   * redundant property-descriptor walk per horse decision (incident 1e532243).
+   * validated `horseRequestAllowanceMetrics(snapshot)` and detached `captured`
+   * via `structuredClone`. Eliminates redundant full-tree clones and redundant
+   * property-descriptor walks per horse decision (incident 1e532243).
    */
   decideFastDetached(
     captured: LiveHorseDecisionSnapshot,
     signal?: AbortSignal,
-    options?: HorseDecisionJobOptions
+    options?: HorseDecisionJobOptions,
+    snapshotMetrics?: HorseRequestAllowanceMetrics
   ): Promise<FastHorseDecisionResult> {
-    return this.decideFastInternal(captured, signal, options, true);
+    return this.decideFastInternal(captured, signal, options, true, snapshotMetrics);
   }
 
   private decideFastInternal(
     captured: LiveHorseDecisionSnapshot,
     signal: AbortSignal | undefined,
     options: HorseDecisionJobOptions | undefined,
-    alreadyDetached: boolean
+    alreadyDetached: boolean,
+    snapshotMetrics?: HorseRequestAllowanceMetrics
   ): Promise<FastHorseDecisionResult> {
     const startedAt = Date.now();
     const context = horseObserverReadContextFromRequest(captured);
@@ -944,23 +995,45 @@ export class LiveHorseDecisionWorkerClient {
       options.deadlineMs > 0
         ? options.deadlineMs
         : this.jobTimeoutMs;
+    const requestId = this.nextRequestId++;
+    // The original host owns this private saving-store diagnostic.
+    const savedProfilePresence = horseSavedProfilePresence.forSnapshot(captured);
+    // Never accept a caller-authored history packet through the snapshot.
+    const ownPublicHistory = context
+      ? this.ownPublicHistory?.forSnapshot(context, captured.decisionTimeMs)
+      : undefined;
+    const ownPublicHistoryState = context ? this.ownPublicHistory?.state(context) : undefined;
+    const ownPublicHistoryProvenance = context
+      ? this.ownPublicHistory?.provenance(context, captured.decisionTimeMs)
+      : undefined;
     // The individual worker owns its public reads. A pooled service result
     // cannot establish which horse observed it or its original public cutoff.
     const request: FastHorseDecisionRequest = {
       ...captured,
       type: 'DECIDE_FAST',
-      requestId: this.nextRequestId++,
-      // The original host owns this private saving-store diagnostic.
-      savedProfilePresence: horseSavedProfilePresence.forSnapshot(captured),
-      // Never accept a caller-authored history packet through the snapshot.
-      ownPublicHistory: context
-        ? this.ownPublicHistory?.forSnapshot(context, captured.decisionTimeMs)
-        : undefined,
-      ownPublicHistoryState: context ? this.ownPublicHistory?.state(context) : undefined,
-      ownPublicHistoryProvenance: context
-        ? this.ownPublicHistory?.provenance(context, captured.decisionTimeMs)
-        : undefined,
+      requestId,
+      savedProfilePresence,
+      ownPublicHistory,
+      ownPublicHistoryState,
+      ownPublicHistoryProvenance,
     };
+    let prevalidated: HorseRequestAllowanceMetrics | undefined;
+    if (snapshotMetrics) {
+      try {
+        const extraMetrics = horseRequestAllowanceMetrics({
+          type: 'DECIDE_FAST',
+          requestId,
+          savedProfilePresence,
+          ownPublicHistory,
+          ownPublicHistoryState,
+          ownPublicHistoryProvenance,
+        });
+        prevalidated = combineHorseRequestAllowanceMetrics(snapshotMetrics, extraMetrics);
+      } catch {
+        // Defer refusal to enqueue/reserve so requestCapacityRefusals increments identically.
+        prevalidated = undefined;
+      }
+    }
     return this.enqueue<FastHorseDecisionResult>(
       request,
       'FAST_RESULT',
@@ -968,7 +1041,8 @@ export class LiveHorseDecisionWorkerClient {
       false,
       Math.max(1, callerBudget - (Date.now() - startedAt)),
       false,
-      alreadyDetached
+      alreadyDetached,
+      prevalidated
     ).then((result) => {
       try {
         if (context)
@@ -1044,11 +1118,49 @@ export class LiveHorseDecisionWorkerClient {
     const mirror: CompletedHandObservation = { ...observation };
     delete mirror.acceptedActorRoster;
     delete mirror.horseTurnClocks;
+    this.mirrorCompletedHandInternal(mirror, false);
+  }
+
+  /**
+   * Internal fan-out entry point for `HorseDecisionWorkerLane`, which validates
+   * and detaches the shared read-only mirror observation ONCE across all
+   * non-owner shards instead of repeating `horseRequestAllowance` +
+   * `structuredClone` 7 times per completed hand (incident 1e532243).
+   */
+  mirrorCompletedHandDetached(
+    detachedMirror: CompletedHandObservation,
+    mirrorMetrics: HorseRequestAllowanceMetrics
+  ): void {
+    if (this.pendingMirrors >= HORSE_MIND_MIRROR_MAX_PENDING) {
+      noteFire('horse_mind_mirror_shed');
+      return;
+    }
+    this.mirrorCompletedHandInternal(detachedMirror, true, mirrorMetrics);
+  }
+
+  private mirrorCompletedHandInternal(
+    mirror: CompletedHandObservation,
+    alreadyDetached: boolean,
+    mirrorMetrics?: HorseRequestAllowanceMetrics
+  ): void {
+    const requestId = this.nextRequestId++;
     const request = {
       ...mirror,
       type: 'OBSERVE_COMPLETED_HAND' as const,
-      requestId: this.nextRequestId++,
+      requestId,
     };
+    let prevalidated: HorseRequestAllowanceMetrics | undefined;
+    if (mirrorMetrics) {
+      try {
+        const headerMetrics = horseRequestAllowanceMetrics({
+          type: 'OBSERVE_COMPLETED_HAND',
+          requestId,
+        });
+        prevalidated = combineHorseRequestAllowanceMetrics(mirrorMetrics, headerMetrics);
+      } catch {
+        prevalidated = undefined;
+      }
+    }
     this.pendingMirrors++;
     let settled: Promise<HorseDecisionWorkerAck>;
     try {
@@ -1058,7 +1170,9 @@ export class LiveHorseDecisionWorkerClient {
         undefined,
         false,
         undefined,
-        true
+        true,
+        alreadyDetached,
+        prevalidated
       );
     } catch {
       settled = Promise.reject(new Error('mirror enqueue failed'));
@@ -1094,7 +1208,11 @@ export class LiveHorseDecisionWorkerClient {
     const owner = this.planOwners.get(result);
     // Bound fingerprint work before hashing caller-owned data. A confirmed
     // duplicate reuses its actual worker ACK; it never posts another effect.
-    horseRequestAllowance({ binding: result.planBinding, effects: result.effects, acceptance });
+    const effectPayloadMetrics = horseRequestAllowanceMetrics({
+      planBinding: result.planBinding,
+      effects: result.effects,
+      acceptance,
+    });
     const batchDigest = horsePlanIssuedBatchDigest(result.planBinding, result.effects);
     const fingerprint = JSON.stringify([
       batchDigest,
@@ -1202,22 +1320,46 @@ export class LiveHorseDecisionWorkerClient {
         );
       }
     }
+    const requestId = this.nextRequestId++;
     const request: CommitDecisionEffectsRequest = {
       generation: result.generation,
       fence: result.fence,
       type: 'COMMIT_DECISION_EFFECTS',
-      requestId: this.nextRequestId++,
+      requestId,
       planBinding: structuredClone(result.planBinding),
       effects: structuredClone(result.effects),
       acceptance: structuredClone(acceptance),
     };
+    const commitHeaderMetrics = horseRequestAllowanceMetrics({
+      generation: request.generation,
+      fence: request.fence,
+      type: request.type,
+      requestId: request.requestId,
+    });
+    const prevalidatedCommitMetrics = combineHorseRequestAllowanceMetrics(
+      effectPayloadMetrics,
+      commitHeaderMetrics
+    );
     // Transfer only after the detached request exists and before enqueue.
     // A caller timeout cannot prove whether the accepted plan applied.
     owner.state = 'committing';
     noteFire('phase15_plan_commit_posted');
     // Worker issue ownership is checked separately. This transport method does
     // not certify table acceptance; Turns retains its exact accepted-wager gate.
-    return this.enqueue<HorseDecisionWorkerAck>(request, 'ACK', undefined, true)
+    // The three nested fields above are already freshly structuredClone'd, so
+    // alreadyDetached=true + prevalidatedCommitMetrics eliminates a redundant
+    // full-tree walk and 4th structuredClone on every horse decision commit
+    // (incident 1e532243).
+    return this.enqueue<HorseDecisionWorkerAck>(
+      request,
+      'ACK',
+      undefined,
+      true,
+      undefined,
+      false,
+      true,
+      prevalidatedCommitMetrics
+    )
       .then((ack) => {
         if (
           batchDigest !== null &&
@@ -1258,7 +1400,12 @@ export class LiveHorseDecisionWorkerClient {
         planBinding: structuredClone(owner.binding),
         reason,
       },
-      'ACK'
+      'ACK',
+      undefined,
+      false,
+      undefined,
+      false,
+      true
     ).catch(() => noteFire('phase15_plan_retirement_unconfirmed'));
   }
 
@@ -1288,6 +1435,9 @@ export class LiveHorseDecisionWorkerClient {
         },
         'ACK',
         undefined,
+        true,
+        undefined,
+        false,
         true
       ).catch(() => noteFire('phase15_discard_capture_unavailable'));
     } catch {
@@ -1308,6 +1458,7 @@ export class LiveHorseDecisionWorkerClient {
       activeShardRegistry.clients.delete(this.shardIndex);
     }
     this.v31Control?.close(Error('v31_control_worker_stopping'));
+    this.cancelPendingJournalVacuums();
     if (this.stopPromise) return this.stopPromise;
     if (this.phase === 'stopped') return Promise.resolve();
     if (this.phase === 'failed') {
@@ -1413,7 +1564,8 @@ export class LiveHorseDecisionWorkerClient {
     priority = false,
     deadlineMs?: number,
     background = false,
-    alreadyDetached = false
+    alreadyDetached = false,
+    prevalidatedMetrics?: HorseRequestAllowanceMetrics
   ): Promise<T> {
     if (this.phase === 'stopping' || this.phase === 'stopped') {
       return Promise.reject(
@@ -1435,10 +1587,10 @@ export class LiveHorseDecisionWorkerClient {
 
     let reserved = false;
     try {
-      this.requestRetention.reserve(request);
+      this.requestRetention.reserve(request, prevalidatedMetrics);
       reserved = true;
       // The allowance owns detached data; later caller mutation cannot enlarge it.
-      if (!alreadyDetached) request = structuredClone(request);
+      if (!alreadyDetached) request = detachPlain(request);
     } catch (error) {
       if (reserved) this.requestRetention.release(request.requestId);
       return Promise.reject(markHorseDecisionRejection(error, 'enqueue_failed'));
@@ -1740,20 +1892,35 @@ export class LiveHorseDecisionWorkerClient {
    * 2026-11-13 STYLE READ LIVE SWITCH: hands this worker the current configuration. Never fails the client: a
    * worker that did not get it ages its last configuration out and turns every option off (HorseStyleSwitch).
    */
+  /** THE TRIAL'S OWN DELIVERY (2026-12-03, HorseOptionTrial.ts). Never fails the client: a missed one ages to no trial. */
+  postOptionTrial(message: OptionTrialStateMessage): boolean {
+    try {
+      this.worker.postMessage(message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   postStyleSwitch(message: StyleSwitchStateMessage): boolean {
     try {
       this.worker.postMessage(message);
-      // What this worker was last handed (null: an unreadable answer). The
-      // receipt validation reads the PLO6 gate's row from it.
+      // What this worker plays under after this message: the answer it was
+      // handed, or, for an unreadable one, the last good read it holds
+      // (2026-12-13; null once the hold bound has passed or when there is
+      // none). The receipt validation reads the PLO6 gate's row from it.
       // The configuration it held before a change is kept for one poll
       // interval: the worker may still be deciding under it.
+      const inForce = switchConfigInForce(message);
       this.deliveredSwitchConfigs = deliveredSwitchConfigsNote(
         this.deliveredSwitchConfigs,
-        message.status === 'ok' ? message.config : null,
+        inForce,
         Date.now()
       );
       // COREGUARD: the worker-failure doors read whether the core owned a failed decision.
-      noteOmahaMathCoreSwitchDelivered(message.status === 'ok' ? message.config : null);
+      noteOmahaMathCoreSwitchDelivered(inForce);
+      // determ21: the shared own-history read cache reads ownPublicHistoryIsAsOfItsRead from the same delivery.
+      noteOwnPublicHistoryAsOfReadSwitchDelivered(ownPublicHistoryAsOfReadGate(inForce));
       return true;
     } catch {
       return false;
@@ -1775,12 +1942,107 @@ export class LiveHorseDecisionWorkerClient {
       return ack;
     });
   }
+  private readonly pendingJournalVacuums = new Map<
+    string,
+    {
+      resolve: (result: HorseJournalAutoVacuumMigrationResult) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private journalVacuumSeq = 0;
+
+  private cancelPendingJournalVacuums(): void {
+    for (const [id, entry] of this.pendingJournalVacuums) {
+      this.pendingJournalVacuums.delete(id);
+      clearTimeout(entry.timer);
+      entry.resolve({
+        migrated: false,
+        reason: 'failed',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      });
+    }
+  }
+
+  requestAutoVacuumMigration(options?: {
+    minFreelistBytes?: number;
+  }): Promise<HorseJournalAutoVacuumMigrationResult> {
+    if (!this.journalConfigured || this.phase !== 'ready') {
+      return Promise.resolve({
+        migrated: false,
+        reason: 'no_archive',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      });
+    }
+    const requestId = `jvac-${this.shardIndex ?? 0}-${++this.journalVacuumSeq}`;
+    return new Promise<HorseJournalAutoVacuumMigrationResult>((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.pendingJournalVacuums.delete(requestId)) return;
+        resolve({
+          migrated: false,
+          reason: 'failed',
+          autoVacuumMode: 0,
+          freelistBytesBefore: 0,
+          freelistBytesAfter: 0,
+        });
+      }, HORSE_JOURNAL_VACUUM_WATCHDOG_MS + 10_000);
+      timer.unref?.();
+      this.pendingJournalVacuums.set(requestId, { resolve, timer });
+      try {
+        this.worker.postMessage({
+          type: 'JOURNAL_MIGRATE_AUTO_VACUUM',
+          requestId,
+          ...(options?.minFreelistBytes !== undefined
+            ? { minFreelistBytes: options.minFreelistBytes }
+            : {}),
+        } as unknown as HorseDecisionWorkerRequest);
+      } catch {
+        if (this.pendingJournalVacuums.delete(requestId)) {
+          clearTimeout(timer);
+          resolve({
+            migrated: false,
+            reason: 'failed',
+            autoVacuumMode: 0,
+            freelistBytesBefore: 0,
+            freelistBytesAfter: 0,
+          });
+        }
+      }
+    });
+  }
+
   private onMessage(
     message:
       | HorseDecisionWorkerResponse
       | V31ControlAck
       | { type: 'HORSE_TELEMETRY_GAP'; gap: unknown }
+      | {
+          type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK';
+          requestId?: string;
+          result?: HorseJournalAutoVacuumMigrationResult;
+        }
   ): void {
+    if (message?.type === 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK') {
+      const reqId = typeof message.requestId === 'string' ? message.requestId : '';
+      const entry = this.pendingJournalVacuums.get(reqId);
+      if (entry) {
+        this.pendingJournalVacuums.delete(reqId);
+        clearTimeout(entry.timer);
+        entry.resolve(
+          message.result ?? {
+            migrated: false,
+            reason: 'failed',
+            autoVacuumMode: 0,
+            freelistBytesBefore: 0,
+            freelistBytesAfter: 0,
+          }
+        );
+      }
+      return;
+    }
     if (message?.type === 'V31_STORE_CONTROL_ACK') {
       this.v31Control?.receive(message);
       return;
@@ -2311,6 +2573,21 @@ export class LiveHorseDecisionWorkerClient {
           active.request.opts,
           this.deliveredSwitchConfigs.current,
           previous
+        ),
+        plo6FacingBetIsLinePricedGateCandidates(
+          active.request.opts,
+          this.deliveredSwitchConfigs.current,
+          previous
+        ),
+        plo6RiverFacingBetIsCompositionPricedGateCandidates(
+          active.request.opts,
+          this.deliveredSwitchConfigs.current,
+          previous
+        ),
+        plo6RiverFacingBetIsPricedOnShownHandsGateCandidates(
+          active.request.opts,
+          this.deliveredSwitchConfigs.current,
+          previous
         )
       );
       if (receiptRefusal !== null) {
@@ -2565,6 +2842,9 @@ export class LiveHorseDecisionWorkerClient {
               },
               'ACK',
               undefined,
+              true,
+              undefined,
+              false,
               true
             ).catch(() => noteFire('phase15_journal_capture_unavailable'));
         });
@@ -2619,6 +2899,7 @@ export class LiveHorseDecisionWorkerClient {
 
   private fail(error: Error): void {
     this.v31Control?.close(error);
+    this.cancelPendingJournalVacuums();
     if (this.phase === 'failed' || this.phase === 'stopped') return;
     markHorseDecisionRejection(error, 'shard_failed');
     // Work returned by a dead worker is restarted authority from here on.

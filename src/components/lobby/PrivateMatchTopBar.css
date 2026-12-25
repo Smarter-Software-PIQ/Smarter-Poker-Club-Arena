@@ -69,3 +69,55 @@
 .private-match-topbar__action--danger {
   color: #ffb8bf;
 }
+
+/* The creation row has no companion body. Keep its link-only notice and
+   real create button together even at the narrowest lobby width. */
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading] {
+  margin-top: 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(110deg, #0d2237, #020916) !important;
+  box-shadow: inset 0 0 0 1px #a1b8ce !important;
+  height: auto !important;
+}
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading]::before,
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading]::after {
+  display: none;
+}
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading] .lt-tournament-heading {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12% minmax(0, 1fr) 32%;
+  gap: 2%;
+  align-items: center;
+  padding: 6px 3%;
+  box-sizing: border-box;
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] .lt-tournament-heading > * {
+  position: static;
+  width: 100%;
+  height: auto;
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] .lt-tournament-icon {
+  aspect-ratio: 1;
+  background: url('./console-art/sit-chip.webp') center/contain no-repeat;
+}
+.has-premium-chassis
+  tr.private-match-topbar[data-game-heading][data-kind='spin']
+  .lt-tournament-icon {
+  background-image: url('./console-art/spin-chip.webp');
+}
+.has-premium-chassis tr.private-match-topbar .lt-tournament-heading__name {
+  font:
+    italic 800 clamp(13px, 3.9cqw, 26px)/1.1 'Roboto Condensed',
+    sans-serif;
+}
+.has-premium-chassis tr.private-match-topbar .lt-tournament-heading__format {
+  font-size: clamp(10px, 2.6cqw, 17px);
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] button.private-match-topbar__btn {
+  border: 1px solid #4eaaff;
+  border-radius: 9px;
+  background: linear-gradient(#1658be, #031e58);
+  font-size: clamp(11px, 2.7cqw, 18px);
+}

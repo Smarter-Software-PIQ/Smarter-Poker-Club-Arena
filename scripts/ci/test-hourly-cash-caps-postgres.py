@@ -6,6 +6,8 @@ qualification owns that kernel's actual wallet/ledger behavior. No live writes.
 import json, os, pathlib, shutil, subprocess, sys, tempfile
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[2]
+# 20261129223443: Saturday and Sunday run a third more cash tables (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekends-run-a-third-more-tables-postgres.py')],check=True)
 if os.environ.get('PG_BIN'):
  PG=P(os.environ['PG_BIN'])
 elif os.uname().sysname=='Darwin':
@@ -26,6 +28,18 @@ def run(args,sql=None):
 def q(sql):return run([PG/'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-h',sock,'-U','postgres','-d','postgres'],sql)
 def assert_sql(expression,label):
  assert q('SELECT ('+expression+') IS TRUE;')=='t',label
+# 20261129225316: the most played games get the tables (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-popular-games-get-the-tables-postgres.py')],check=True)
+# 20261130015136: a Lightning pool opens its next table (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-opens-its-next-table-postgres.py')],check=True)
+# 20261206000259: a Lightning pool is sized to its people (2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-is-sized-to-its-people-postgres.py')],check=True)
+# 20261201054411: the cluster tick never breaks a table inside its human wait (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-the-tick-never-breaks-a-table-inside-its-human-wait-postgres.py')],check=True)
+# 20261201152918: a new table holds its slot for thirty minutes (Dan 2026-12-01). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py')],check=True)
+# 20261207180428: every cash seat request ends exactly once, and the wait is measured. Its own disposable PostgreSQL.
+subprocess.run(['node','--test',str(ROOT/'scripts/ci/test-cash-seat-receipts-postgres.mjs')],check=True,env={**os.environ,'PG_BIN':str(PG)})
 try:
  run([PG/'initdb','-D',w/'d','-U','postgres','-A','trust','--no-locale','-E','UTF8'])
  run([PG/'pg_ctl','-D',w/'d','-l',w/'pg.log','-o',f"-h '' -k {sock}",'-w','start'])
@@ -378,3 +392,27 @@ finally:
  shutil.rmtree(w)
 # Also verify 20261125040442 single-pass census & fast-path close (incident 1e532243).
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-hourly-cash-census-single-pass-postgres.py')],check=True)
+# 20261201153659: a Lightning pool fills its fullest table first (Dan 2026-12-01). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-fills-its-fullest-table-first-postgres.py')],check=True)
+# 20261202040731: every cash door honours the human wait, pool packing and first-three-tables order.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-doors-honour-dwell-pool-and-rank-postgres.py')],check=True)
+# 20261202174000: cash floor round 2 (lifecycle hygiene, depth consolidation, smooth caps, top-3 ranked swaps, 30d tiebreak).
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-floor-lifecycle-depth-and-cap-hardening-postgres.py')],check=True)
+# 20261203014500: cash floor round 2 post-install audit hardening (collision-free Lightning names, 2nd-seat opening count, host-scoped swap & free-slot yield).
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-floor-round2-postinstall-hardening-postgres.py')],check=True)
+# Also verify 20261129220330: a table never breaks within 30-60 minutes of its last human (Dan 2026-11-29).
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-table-keeps-its-last-human-postgres.py')],check=True)
+# 20261203194215: cash tables follow human play (Dan 2026-12-03). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-tables-follow-human-play-postgres.py')],check=True)
+# 20261204021701: weekends run at most 20% more cash tables (Dan 2026-12-03). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekends-run-twenty-percent-more-postgres.py')],check=True)
+# 20261205145812: every played game gets a table before any game gets two (Dan 2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-every-played-game-gets-a-table-first-postgres.py')],check=True)
+# 20261205234624: the weekday early morning (05:00-08:59) runs two cash tables (2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekday-early-morning-two-tables-postgres.py')],check=True)
+# 20261207045821: cash caps follow human play, round 3 (2026-12-06): 86 weekday table-hours, was 108. Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-caps-round-three-postgres.py')],check=True)
+# 20261207164110: the cash floor follows live humans (2026-12-07): the schedule is the ceiling, 2 tables while nobody is on the cash floor. Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-the-cash-floor-follows-live-humans-postgres.py')],check=True)
+# 20261213203759: Sunday runs a quarter more cash tables (Dan 2026-12-13): ceil(weekday x 1.25) in every Sunday hour. Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-sunday-runs-a-quarter-more-postgres.py')],check=True)

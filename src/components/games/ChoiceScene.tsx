@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { gpuFrameRenderer } from './gpuFrameRenderer';
 import { isSoftwareRenderer } from './rendererTier';
 import { createQualityGovernor, FLOOR_TIER } from './qualityGovernor';
-import { applyQualityTier } from './sceneKit';
+import { applyQualityTier, compileAhead } from './sceneKit';
 import { sculptedGeometry, type BodySection } from './sculptedGeometry';
 import { createDonkeyCharacter } from './DonkeyCharacter';
 import { createFramePacer } from './framePacer';
@@ -29,7 +29,7 @@ import {
   TRAFFIC_Z,
   type StreetState,
 } from '../../utils/crossingScene';
-import { CHOICE_MODE, ROAD_LADDERS_V4, type ChoiceGame } from '../../utils/diamondChoiceMath';
+import { ROAD_LADDER_V4, type ChoiceGame } from '../../utils/diamondChoiceMath';
 import { gameChips } from '../../utils/bonusGameBudget';
 import { prefersReducedMotion, getAnimationSpeed } from '../../utils/animationSpeed';
 import { mediaUrl } from '../../utils/mediaBase';
@@ -55,6 +55,8 @@ interface Props {
   onPick: (cell: number) => void;
   roundId?: string;
   onSettled?: () => void;
+  /** A sealed game (wheel contract 7) plays itself out: the player has no move, so none is named. */
+  playOut?: boolean;
   /** Multiplier cents per street: the prize for reaching it. Defaults to the one road. */
   ladder?: readonly number[];
   /** Chip prizes per step for this round or its quote, in step order. */
@@ -1066,7 +1068,7 @@ function CrossingScene(props: Props) {
   const [failed, setFailed] = useState(false);
   // The page hands the round's own ladder down; this is only the shape drawn
   // before one arrives, so it is the ladder a new round is dealt today.
-  const ladder = props.ladder ?? ROAD_LADDERS_V4[CHOICE_MODE.crossing];
+  const ladder = props.ladder ?? ROAD_LADDER_V4;
   const step = props.picked.length;
   /**
    * THE SCENE OWNS THE REVEAL. A confirmed answer lands on the page the moment
@@ -1116,7 +1118,7 @@ function CrossingScene(props: Props) {
         soundService.playCrossingHit({ withHorn: !horned.current, speed: getAnimationSpeed() });
         horned.current = false;
       } else {
-        const road = latest.current.ladder ?? ROAD_LADDERS_V4[CHOICE_MODE.crossing];
+        const road = latest.current.ladder ?? ROAD_LADDER_V4;
         const at = Math.min(Math.max(next.step, 1), road.length) - 1;
         soundService.playBonusBooked((road[at] ?? 100) / 100);
       }
@@ -1341,7 +1343,7 @@ function CrossingScene(props: Props) {
         eyeAt.makeScale(0.07, 0.03, 0.1);
         eyeAt.setPosition(line.x, 0.02, EYES_FAR + 3 + r * 4);
         eyes.setMatrixAt(eye, eyeAt);
-        eyes.setColorAt(eye++, eyeTint.setHex(line.gold ? 0xffd700 : 0x9fdcff));
+        eyes.setColorAt(eye++, eyeTint.setHex(line.gold ? 0xa0e6ff : 0x9fdcff));
       }
     eyes.instanceMatrix.needsUpdate = true;
     eyes.frustumCulled = false;
@@ -1833,11 +1835,16 @@ function CrossingScene(props: Props) {
     let compiled = typeof renderer.compileAsync !== 'function';
     let compileTimer = 0;
     let compileStarted = false;
+    // compileAhead (sceneKit.ts) owns the wait, so unmounting stops it before
+    // the materials are disposed (three's own compileAsync poll cannot be
+    // stopped and throws on a disposed material).
+    let stopCompile = () => {};
     const compile = () => {
       compileStarted = true;
       if (typeof renderer.compileAsync !== 'function') return;
       compiled = false;
       clearTimeout(compileTimer);
+      stopCompile();
       let answered = false;
       const ready = () => {
         if (answered) return;
@@ -1845,10 +1852,11 @@ function CrossingScene(props: Props) {
         compiled = true;
         needsDraw = true;
         clearTimeout(compileTimer);
+        stopCompile();
       };
       // Either answer releases the scene: a driver that refuses to compile
       // ahead of time still renders, it just pays for it in the first frame.
-      void renderer.compileAsync(scene, camera).then(ready, ready);
+      stopCompile = compileAhead(renderer, scene, camera, ready);
       compileTimer = window.setTimeout(ready, 1500);
     };
     const governor = createQualityGovernor({
@@ -2014,7 +2022,7 @@ function CrossingScene(props: Props) {
       const visibleDelta = lastVisibleFrame === null ? 0 : now - lastVisibleFrame;
       lastVisibleFrame = now;
       const p = latest.current,
-        road = p.ladder ?? ROAD_LADDERS_V4[CHOICE_MODE.crossing],
+        road = p.ladder ?? ROAD_LADDER_V4,
         step = p.picked.length,
         newSignature = `${p.roundId}:${step}:${p.phase}`;
       const newRoad = road.join(',');
@@ -2413,6 +2421,7 @@ function CrossingScene(props: Props) {
       pacer.dispose();
       telemetry.end();
       clearTimeout(compileTimer);
+      stopCompile();
       silenceCar(0.05);
       document.removeEventListener('visibilitychange', visibilityChanged);
       frames.dispose();
@@ -2491,7 +2500,7 @@ function CrossingScene(props: Props) {
       }
     : shownPhase === 'cashed'
       ? {
-          label: `Booked At Street ${shownStep}`,
+          label: `${props.playOut ? 'Made It To' : 'Booked At'} Street ${shownStep}`,
           value: booked === null ? 'Win Booked' : `${gameChips(booked)} Chips`,
           note:
             props.roadEnd === null
@@ -2504,14 +2513,16 @@ function CrossingScene(props: Props) {
         }
       : shownStep > 0
         ? {
-            label: 'Cash Out Value',
+            label: props.playOut ? 'Your Prize So Far' : 'Cash Out Value',
             value: reached === null ? mult(shownStep - 1) : `${gameChips(reached)} Chips`,
             note:
               shownStep < lastStreet
                 ? ahead === null
                   ? `Next Street At ${mult(shownStep)}`
                   : `Next Street ${gameChips(ahead)} At ${mult(shownStep)}`
-                : 'The Final Street. Book The Win.',
+                : props.playOut
+                  ? 'The Final Street'
+                  : 'The Final Street. Book The Win.',
           }
         : {
             label: 'First Street Pays',
@@ -2560,14 +2571,18 @@ function CrossingScene(props: Props) {
             // the same words the readout, the receipt and the history row use.
             `Hit At Street ${shownStep}${props.payoutChips ? ' · Guarantee Paid' : ''}`
           : shownPhase === 'cashed'
-            ? 'Win Booked · Showing The Remaining Route'
+            ? props.playOut
+              ? `Street ${shownStep} · Prize Paid`
+              : 'Win Booked · Showing The Remaining Route'
             : shownPhase === 'idle'
               ? 'Highway Ahead'
               : // Never "Next Street Clear": the next street is sealed, and the
                 // traffic on screen does not decide it.
                 shownStep === 0
-                ? 'Start · Your Move'
-                : `Safe On Street ${shownStep} · Your Move`}
+                ? props.playOut
+                  ? 'On The Way'
+                  : 'Start · Your Move'
+                : `Safe On Street ${shownStep}${props.playOut ? '' : ' · Your Move'}`}
       </div>
       {/* Not a live region. The page has the one polite region for both games,
           and it speaks each street once, when the scene reaches it. */}

@@ -193,7 +193,7 @@ describe('table chat renders on cash tables only', () => {
      it rather than restating it. */
   const decl = TABLE_PAGE.slice(
     TABLE_PAGE.indexOf('const socialFeaturesAllowed ='),
-    TABLE_PAGE.indexOf('const { speakingPlayerIds }')
+    TABLE_PAGE.indexOf('const { speakingSeats }')
   );
 
   it('excludes every tournament format (MTT, Spin, Sit-n-Go)', () => {
@@ -211,7 +211,9 @@ describe('table chat renders on cash tables only', () => {
   });
 
   it('gates the chat sheet on that one boolean, never a second copy of it', () => {
-    expect(TABLE_PAGE).toContain('{socialFeaturesAllowed && (\n        <TableChat');
+    expect(TABLE_PAGE).toMatch(
+      /\{socialFeaturesAllowed && \(\s*(?:<TableErrorBoundary[^>]*>\s*)?<TableChat/
+    );
     expect(TABLE_PAGE).not.toContain(
       '{v8Settings.text_message && !tableState.isTournament && tableState.maxPlayers > 2 && ('
     );

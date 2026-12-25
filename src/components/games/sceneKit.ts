@@ -45,18 +45,87 @@ export function applyQualityTier(
 }
 
 /**
- * Compile the scene's programs off the first frame. Calls onReady when the
- * driver has linked them, and after COMPILE_WAIT_MS regardless, so a driver
- * that will not compile ahead of time still draws (it pays in frame one, as
- * before). A renderer without compileAsync is ready at once.
+ * COMPILE AHEAD, AND STOP WAITING WHEN THE SCENE IS GONE (2026-12-10).
+ *
+ * three's WebGLRenderer.compileAsync polls every 10 ms on its own timer and
+ * reads properties.get(material).currentProgram.isReady() with no guard. A
+ * material disposed while that poll is still running - a player leaving the
+ * Wheel or Crash in its first second - has no currentProgram, so the poll
+ * throws "Cannot read properties of undefined (reading 'isReady')" from inside
+ * three, where nothing of ours can catch or cancel it (188 reports from one
+ * session on 2026-12-07, framePacer chunk).
+ *
+ * This does what compileAsync does - renderer.compile(), then wait for each
+ * program the driver is linking - on a poll this scene owns: cancel() stops it,
+ * and a material whose program is gone (disposed, or re-linked) has nothing
+ * left to wait for. A renderer that offers only compileAsync (a test double)
+ * still uses it; one with neither is ready at once.
  */
-export function warmUp(
-  renderer: Partial<Pick<THREE.WebGLRenderer, 'compileAsync'>>,
+type CompilingRenderer = Partial<
+  Pick<THREE.WebGLRenderer, 'compileAsync' | 'compile' | 'properties'>
+>;
+export function compileAhead(
+  renderer: CompilingRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
   onReady: () => void
 ): () => void {
-  if (typeof renderer.compileAsync !== 'function') {
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answer = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    onReady();
+  };
+  if (typeof renderer.compile === 'function' && renderer.properties) {
+    const properties = renderer.properties;
+    let pending: Set<THREE.Material>;
+    try {
+      pending = new Set(renderer.compile(scene, camera) as Iterable<THREE.Material>);
+    } catch {
+      answer();
+      return () => {};
+    }
+    const poll = () => {
+      if (cancelled) return;
+      pending.forEach((material) => {
+        const program = (
+          properties.get(material) as { currentProgram?: { isReady?: () => boolean } }
+        ).currentProgram;
+        if (!program || typeof program.isReady !== 'function' || program.isReady())
+          pending.delete(material);
+      });
+      if (pending.size === 0) answer();
+      else timer = setTimeout(poll, 10);
+    };
+    timer = setTimeout(poll, 0);
+  } else if (typeof renderer.compileAsync === 'function') {
+    void renderer.compileAsync(scene, camera).then(answer, answer);
+  } else {
+    answer();
+    return () => {};
+  }
+  return () => {
+    cancelled = true;
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}
+
+/**
+ * Compile the scene's programs off the first frame. Calls onReady when the
+ * driver has linked them, and after COMPILE_WAIT_MS regardless, so a driver
+ * that will not compile ahead of time still draws (it pays in frame one, as
+ * before). A renderer that cannot compile ahead is ready at once. The returned
+ * stop also stops the compile poll, so cleanup can dispose safely.
+ */
+export function warmUp(
+  renderer: CompilingRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  onReady: () => void
+): () => void {
+  if (typeof renderer.compileAsync !== 'function' && typeof renderer.compile !== 'function') {
     onReady();
     return () => {};
   }
@@ -65,13 +134,15 @@ export function warmUp(
     if (done) return;
     done = true;
     clearTimeout(timer);
+    stopCompile();
     onReady();
   };
   const timer = setTimeout(ready, COMPILE_WAIT_MS);
-  void renderer.compileAsync(scene, camera).then(ready, ready);
+  const stopCompile = compileAhead(renderer, scene, camera, ready);
   return () => {
     done = true;
     clearTimeout(timer);
+    stopCompile();
   };
 }
 

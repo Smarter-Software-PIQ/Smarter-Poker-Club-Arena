@@ -1,0 +1,9 @@
+scripts/ci/fixtures/chip-store-coverage/baseline.json
+scripts/ci/fixtures/hand-submission/current-snapshots-20260918.json
+scripts/ci/fixtures/unattended-offer-preimage.sql
+scripts/dev/fixtures/lightning-five-ready-assert.sql
+scripts/qualification/fixtures/rake-repair-record-evidence/setup.sql
+supabase/accounting/weekly-v3/components/20260914162000_no_floor_union_completion_preserves_contiguous_work.sql
+supabase/migrations/20261007043848_v4_policy_schema_is_immutable_input_metadata.sql
+supabase/migrations/20261012220618_player_history_authorizes_realtime_join_check_rows.sql
+tests/sql/run-club-retirement-member-lock.py

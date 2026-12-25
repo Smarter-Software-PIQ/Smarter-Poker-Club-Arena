@@ -9,7 +9,11 @@ import {
   requireCustomizationCertificationEnvironment,
   updateServiceRows,
 } from './support/temporaryCustomizationAccount';
-import { diamondInvitation, registerDiamondInvitationDismissal } from './support/cashLobbyOverlays';
+import {
+  diamondInvitation,
+  layerCovering,
+  registerDiamondInvitationDismissal,
+} from './support/cashLobbyOverlays';
 import { recordNonVerdict } from './support/nonVerdict';
 import { fixtureBrowserDevice, verifyFixtureEnrollment } from './support/fixtureBrowserDevice';
 
@@ -216,8 +220,169 @@ test('published notifications retain pending signals and confirm durable actions
   await standDownIfReplaced(testInfo, 'notification proof', selected, served);
 });
 
-/** Exact published popup and durable receipts, only in the owning private club. */
-test('published club news appears once per new message across fresh browser contexts', async ({
+/**
+ * A TYPE THE PLAYER TURNS OFF STOPS ARRIVING (Dan 2026-12-17: "notifications
+ * shouldn't be shown as 'muted' if you shut one off, they should just stop
+ * being received"). The published page, the World Hub switch route and the
+ * database bell trigger are proven together on the disposable account only:
+ * turning Bonuses off hides the row without a "Muted" label, the switch is
+ * saved, the next Bonuses notification is stored already read and never
+ * queued for a phone, and turning it back on clears the switch.
+ */
+test('published turn-off hides a type without a muted label and the next one never reaches the phone', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const accountPath = process.env.E2E_TEST_ACCOUNT_FILE;
+  if (!accountPath) throw new Error('The isolated post-deploy account record is required.');
+  const account = JSON.parse(readFileSync(accountPath, 'utf8')) as { id?: string; email?: string };
+  if (
+    !account.id ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(account.id) ||
+    !account.email?.startsWith('ca-customization-cert-postdeploy-') ||
+    !account.email.endsWith('@example.invalid') ||
+    account.email !== process.env.SP_EMAIL
+  )
+    throw new Error('Turn-off proof refuses an account outside its owning workflow.');
+  const environment = requireCustomizationCertificationEnvironment();
+  const first = randomUUID();
+  const second = randomUUID();
+  const mine = new URLSearchParams({
+    id: `in.(${first},${second})`,
+    user_id: `eq.${account.id}`,
+  });
+  const prefsQuery = new URLSearchParams({
+    user_id: `eq.${account.id}`,
+    select: 'push_type_prefs',
+  });
+  const bonusOff = async () => {
+    const rows = await readServiceRows<{ push_type_prefs: Record<string, unknown> | null }>(
+      environment,
+      'notification_preferences',
+      prefsQuery
+    );
+    return rows[0]?.push_type_prefs?.bonus ?? null;
+  };
+  const title = `Turn Off Proof ${first.slice(0, 8)}`;
+  const selected = await servedRelease(page);
+  let served: string | undefined;
+  try {
+    await insertServiceRows(environment, 'notifications', {
+      id: first,
+      user_id: account.id,
+      type: 'bonus',
+      title,
+      message: 'This Signal Belongs Only To The Disposable Publication Proof Account.',
+      read: false,
+      is_read: false,
+    });
+    await page.goto('notifications', { waitUntil: 'domcontentloaded' });
+    const row = page.locator(`[data-notif-id="${first}"]`);
+    await expect(row).toBeVisible({ timeout: 30_000 });
+
+    console.log('[turn-off-proof] Turn Bonuses Off From The Row');
+    await row.getByRole('button', { name: 'Notification Options', exact: true }).click();
+    await page.getByRole('button', { name: /Don't Receive Bonuses Notifications/ }).click();
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText('Muted', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('ca-notif-muted-manager-trigger')).toBeVisible();
+    await expect.poll(bonusOff, { timeout: 15_000 }).toBe(false);
+
+    console.log('[turn-off-proof] The Next Bonuses Notification Is Stored Read');
+    await insertServiceRows(environment, 'notifications', {
+      id: second,
+      user_id: account.id,
+      type: 'bonus',
+      title: `${title} Second`,
+      message: 'This Signal Belongs Only To The Disposable Publication Proof Account.',
+    });
+    const stored = await readServiceRows<{
+      read: boolean;
+      is_read: boolean;
+      data: Record<string, unknown> | null;
+    }>(environment, 'notifications', new URLSearchParams({ id: `eq.${second}` }));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].read).toBe(true);
+    expect(stored[0].is_read).toBe(true);
+    expect(stored[0].data?.turned_off).toBe(true);
+    expect(stored[0].data?._push).toBe('turned_off');
+    expect(
+      await readServiceRows(
+        environment,
+        'push_outbox',
+        new URLSearchParams({ related_entity_id: `eq.${second}`, select: 'id' })
+      )
+    ).toHaveLength(0);
+    // The reloaded page must read the saved switches itself; waiting on that
+    // read is what makes "the row stays hidden" a real check, not a race.
+    const switchesRead = page.waitForResponse(
+      (r) => r.url().includes('/api/notifications/push-types') && r.request().method() === 'GET',
+      { timeout: 30_000 }
+    );
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    expect((await switchesRead).status()).toBe(200);
+    const trigger = page.getByTestId('ca-notif-muted-manager-trigger');
+    await expect(trigger).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(`[data-notif-id="${second}"]`)).toHaveCount(0);
+
+    console.log('[turn-off-proof] Turn Bonuses Back On');
+    // FIRST LIVE RUN 51121009708 (2026-12-22): this step had no bounded wait,
+    // so it sat for the whole three minutes and said nothing about why. Every
+    // action here is bounded, and a failure prints what the page showed.
+    const sheet = page.getByTestId('ca-notif-muted-manager-sheet');
+    const turnOn = sheet
+      .locator('.ca-notif__mutedRow')
+      .filter({ has: page.locator('.ca-notif__sheetItemLabel', { hasText: /^Bonuses$/ }) })
+      .getByRole('button', { name: 'Turn On', exact: true });
+    try {
+      await trigger.click({ timeout: 15_000 });
+      await expect(sheet).toBeVisible({ timeout: 15_000 });
+      await expect(turnOn).toBeEnabled({ timeout: 15_000 });
+      await turnOn.click({ timeout: 15_000 });
+    } catch (err) {
+      const covering = await layerCovering(turnOn).catch(() => null);
+      const shown = await page
+        .locator('body')
+        .ariaSnapshot({ timeout: 5_000 })
+        .catch(() => '(page could not be read)');
+      console.log(
+        `[turn-off-proof] Turn On did not complete at ${page.url()}\n` +
+          `covering: ${JSON.stringify(covering)}\n${shown.slice(0, 4000)}`
+      );
+      throw err;
+    }
+    await expect.poll(bonusOff, { timeout: 15_000 }).toBeNull();
+    served = await servedRelease(page);
+    if (served === selected)
+      await testInfo.attach('turn-off-live-proof', {
+        body: JSON.stringify({ clientSha: selected, hidden: true, storedRead: true, queued: 0 }),
+        contentType: 'application/json',
+      });
+  } finally {
+    console.log('[turn-off-proof] Remove The Reserved Signals And Switch');
+    if ((await bonusOff()) !== null) {
+      const rows = await readServiceRows<{ push_type_prefs: Record<string, unknown> }>(
+        environment,
+        'notification_preferences',
+        prefsQuery
+      );
+      const rest = { ...(rows[0]?.push_type_prefs ?? {}) };
+      delete rest.bonus;
+      await updateServiceRows(
+        environment,
+        'notification_preferences',
+        new URLSearchParams({ user_id: `eq.${account.id}` }),
+        { push_type_prefs: rest }
+      );
+    }
+    await deleteServiceRows(environment, 'notifications', mine);
+    expect(await readServiceRows(environment, 'notifications', mine)).toHaveLength(0);
+  }
+  await standDownIfReplaced(testInfo, 'turn-off proof', selected, served);
+});
+
+/** Exact published club lobby message proof: never opens a Club Message popup (Dan 2026-12-12). */
+test('published club entry never opens a club message popup for new or updated messages', async ({
   page,
   browser,
 }, testInfo) => {
@@ -326,6 +491,14 @@ test('published club news appears once per new message across fresh browser cont
     });
     invitationOwners.push({ document, owner });
   };
+  const claimRequests: string[] = [];
+  const watchClaimRequests = (document: typeof page) => {
+    document.on('request', (request) => {
+      if (request.url().includes('/rest/v1/rpc/fn_claim_club_entry_news')) {
+        claimRequests.push(request.url());
+      }
+    });
+  };
   const save = async (message: string) => {
     const { data, error } = await client.rpc('fn_set_club_lobby_message', {
       p_club_id: clubId,
@@ -334,62 +507,32 @@ test('published club news appears once per new message across fresh browser cont
     if (error || data?.ok !== true)
       throw new Error('The isolated club message write was not confirmed.');
   };
-  const open = async (document: typeof page) => {
-    const response = document.waitForResponse(
-      (candidate) => {
-        if (
-          candidate.request().method() !== 'POST' ||
-          !candidate.url().includes('/rest/v1/rpc/fn_claim_club_entry_news')
-        )
-          return false;
-        return candidate.request().postDataJSON()?.p_club_id === clubId;
-      },
-      { timeout: 30_000 }
-    );
-    const [claim] = await Promise.all([
-      response,
-      document.goto(`clubs/${clubId}`, { waitUntil: 'domcontentloaded', timeout: 30_000 }),
-    ]);
-    expect(claim.ok()).toBe(true);
-    const result = await claim.json();
-    expect(result.ok).toBe(true);
-    return result as {
-      should_show: boolean;
-      message: string;
-      announcements: Array<{ id: string; content: string }>;
-    };
-  };
   const popup = (document: typeof page) =>
     document.getByRole('dialog', { name: `Club Message From ${club.name}`, exact: true });
-  const silent = async (document: typeof page) => {
-    const result = await open(document);
-    expect(result.should_show).toBe(false);
-    expect(result.announcements).toEqual([]);
+  const openAndVerifySilent = async (document: typeof page, expectedMessage: string) => {
+    await document.goto(`clubs/${clubId}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await expect(document.locator('.club-home')).toBeVisible({ timeout: 30_000 });
+    await expect(document.locator('.lobby-club-message__text')).toHaveText(expectedMessage, {
+      timeout: 30_000,
+    });
     await expect(popup(document)).toHaveCount(0);
+    expect(claimRequests).toEqual([]);
   };
   try {
     // Register restoration before sending a write with a possibly unknown response.
+    watchClaimRequests(page);
     await ownInvitation(page);
     wroteMessage = true;
     await save(first);
-    const initial = await open(page);
-    expect(initial.should_show).toBe(true);
-    expect(initial.message).toBe(first);
-    await expect(popup(page).getByText(first, { exact: true })).toBeVisible();
-    await expect(popup(page).getByRole('button', { name: /do not show again/i })).toHaveCount(0);
+    await openAndVerifySilent(page, first);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.screenshot({
-      path: testInfo.outputPath('club-news-once-mobile.png'),
+      path: testInfo.outputPath('club-news-no-popup-mobile.png'),
       fullPage: true,
     });
-    await popup(page).getByRole('button', { name: 'Enter Lobby', exact: true }).click();
-    await expect(popup(page)).toBeHidden();
-    await silent(page);
 
     // A fresh context on this fixture's existing browser keeps its browser ID,
-    // authentication and welcome acceptance, but no news or enrollment state.
-    // The app must enroll normally again; a random ID would open the legitimate
-    // same-or-new-device choice instead of testing server-owned news receipts.
+    // authentication and welcome acceptance, but no prior lobby state.
     const coldDeviceKeys = new Set([
       'smarter-poker-auth',
       'club_arena_welcome_accepted',
@@ -409,20 +552,14 @@ test('published club news appears once per new message across fresh browser cont
       },
     });
     const second = await secondContext.newPage();
+    watchClaimRequests(second);
     await ownInvitation(second);
-    await silent(second);
+    await openAndVerifySilent(second, first);
     await verifyFixtureEnrollment(second, device);
-    await save(first); // saving identical copy must not reopen the popup
-    await silent(second);
-    await save(changed);
-    const updated = await open(second);
-    expect(updated.should_show).toBe(true);
-    expect(updated.message).toBe(changed);
-    await expect(popup(second).getByText(changed, { exact: true })).toBeVisible();
-    await popup(second).getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(popup(second)).toBeHidden();
-    await silent(page);
 
+    // Updating the club message or creating/editing announcements must never
+    // open a Club Message popup; the updated text appears inline under the wallet.
+    await save(changed);
     await insertServiceRows(environment, 'club_announcements', {
       id: newsId,
       club_id: clubId,
@@ -432,30 +569,21 @@ test('published club news appears once per new message across fresh browser cont
       is_pinned: false,
       is_active: true,
     });
-    const announcement = await open(page);
-    expect(announcement.should_show).toBe(false);
-    expect(announcement.announcements.map((post) => post.id)).toContain(newsId);
-    await expect(popup(page).getByText(postBody, { exact: true })).toBeVisible();
-    await popup(page).getByRole('button', { name: 'Enter Lobby', exact: true }).click();
-    await silent(second);
+    await openAndVerifySilent(second, changed);
     await updateServiceRows(environment, 'club_announcements', announcementQuery, {
       content: editedBody,
     });
-    const edited = await open(second);
-    expect(edited.announcements.find((post) => post.id === newsId)?.content).toBe(editedBody);
-    await expect(popup(second).getByText(editedBody, { exact: true })).toBeVisible();
-    await popup(second).getByRole('button', { name: 'Close', exact: true }).click();
-    await silent(page);
+    await openAndVerifySilent(page, changed);
     served = await servedRelease(page);
     if (served === clientSha)
-      await testInfo.attach('club-news-once-live-proof', {
+      await testInfo.attach('club-news-no-popup-live-proof', {
         body: JSON.stringify({
           clientSha,
-          onceAcrossColdContexts: true,
-          unchangedSaveSilent: true,
-          changedMessageShownOnce: true,
-          newAndEditedAnnouncementShownOnce: true,
-          noOptOut: true,
+          noPopupOnInitialEntry: true,
+          noPopupAcrossColdContext: true,
+          noPopupOnUpdatedMessageOrAnnouncement: true,
+          inlineLobbyMessageVisible: true,
+          zeroClaimRpcCalls: true,
         }),
         contentType: 'application/json',
       });

@@ -16,7 +16,7 @@ describe('cashier phase 2 reports trustworthy operational state', () => {
   });
 
   it('surfaces and retries a failed club-switcher query', () => {
-    expect(PAGE).toContain("setMembershipsError('Could not load your club cashiers.')");
+    expect(PAGE).toContain("setMembershipsError('Could Not Load Your Club Cashiers.')");
     expect(PAGE).toContain('setMembershipsReload((value) => value + 1)');
     expect(PAGE).toContain('[user?.id, membershipsReload]');
     expect(PAGE).toContain('if (live) setMembershipsLoading(false)');
@@ -70,7 +70,12 @@ describe('cashier phase 2 completes keyboard and structural semantics', () => {
   it('traps dialog focus and restores it to the opening control', () => {
     expect(PAGE).toContain("if (e.key !== 'Tab' || !dialogRef.current) return");
     expect(PAGE).toContain('dialogTriggerRef.current?.focus()');
-    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(4);
+    // Every dialog the page prints is the one the trap holds. Cash Out Requests
+    // was added without it and left focus on the page behind (2026-12-22).
+    const dialogs = PAGE.match(/role="dialog"/g);
+    expect(dialogs).toHaveLength(6);
+    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(dialogs!.length);
+    expect(PAGE).toMatch(/ref=\{dialogRef\}[\s\S]*?aria-labelledby="cashier-actions-title"/);
   });
 
   it('makes the club picker dismissible and arrow-key navigable', () => {

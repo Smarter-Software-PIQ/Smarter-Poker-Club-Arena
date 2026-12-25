@@ -1,0 +1,120 @@
+SET test.live='false';
+ALTER TABLE public.tournament_schedules ADD COLUMN description text;
+CREATE FUNCTION public.fn_create_tournament_schedule_request(p_schedule jsonb,p_request_id uuid,p_user_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF p_schedule->>'name' LIKE '%Refuse' THEN RETURN '{"ok":false}'::jsonb; END IF;
+ INSERT INTO public.tournament_schedules(id,club_id,union_id,name,active,days_of_week,start_times_utc,config,interval_minutes,time_zone)
+ VALUES(p_request_id,(p_schedule->>'clubId')::uuid,(p_schedule->>'unionId')::uuid,p_schedule->>'name',(p_schedule->>'active')::boolean,
+ ARRAY(SELECT jsonb_array_elements_text(p_schedule->'daysOfWeek')::int),
+ ARRAY(SELECT jsonb_array_elements_text(p_schedule->'startTimesUtc')),p_schedule->'config',
+ (p_schedule->>'intervalMinutes')::int,p_schedule->>'timeZone');
+ RETURN jsonb_build_object('ok',true,'schedule_id',p_request_id,'request_id',p_request_id,'user_id',p_user_id);
+END $$;
+CREATE FUNCTION public.fn_upsert_tournament_schedule(p_schedule jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE target uuid:=(p_schedule->>'id')::uuid;
+BEGIN
+ ASSERT p_schedule-'id'-'active'-'startTimesUtc'='{}'::jsonb;
+ IF p_schedule#>>'{startTimesUtc,0}'='03:15' THEN RETURN '{"error":"tournament_start_outside_daily_hours"}'::jsonb; END IF;
+ UPDATE public.tournament_schedules SET active=(p_schedule->>'active')::boolean,
+   start_times_utc=ARRAY(SELECT jsonb_array_elements_text(p_schedule->'startTimesUtc')) WHERE id=target;
+ RETURN jsonb_build_object('ok',true,'schedule_id',target);
+END $$;
+\ir ../../supabase/migrations/20261216175850_duplicate_reviewed_mtt_weekly_schedules_as_paused_copies.sql
+SET test.live='true';
+DO $$
+DECLARE
+ club uuid:=gen_random_uuid(); a uuid:='10000000-1111-4111-8111-111111111111'; b uuid:='20000000-2222-4222-8222-222222222222';
+ original jsonb; review jsonb; result jsonb; candidate jsonb; activation jsonb;
+BEGIN
+ PERFORM set_config('test.actor',club::text,true);
+ INSERT INTO public.clubs(id,owner_id) VALUES(club,club);
+ INSERT INTO public.tournament_schedules(id,club_id,name,config,time_zone) VALUES
+   (a,club,'Morning','{"type":"mtt","buyIn":15,"guaranteedPrize":1000}','America/Chicago'),
+   (b,club,'Refuse','{"type":"mtt"}','UTC'),
+   (gen_random_uuid(),club,'Fixed','{"type":"fixed_board"}','UTC');
+ original:=public.copy_mtt_week(club,NULL,NULL)->'rules';
+ ASSERT jsonb_array_length(original)=2;
+ review:=jsonb_build_object('prefix','Fall','sources',original);
+ BEGIN
+  PERFORM public.copy_mtt_week(club,NULL,review);
+  RAISE EXCEPTION 'partial copy committed';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'schedule_copy_refused' THEN RAISE; END IF; END;
+ ASSERT NOT EXISTS(SELECT FROM tournament_schedules WHERE club_id=club AND NOT active);
+ UPDATE tournament_schedules SET name='Evening' WHERE id=b;
+ BEGIN
+  PERFORM public.copy_mtt_week(club,NULL,review);
+  RAISE EXCEPTION 'stale version accepted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
+ review:=jsonb_build_object('prefix','Fall','sources',public.copy_mtt_week(club,NULL,NULL)->'rules');
+ result:=public.copy_mtt_week(club,NULL,review);
+ ASSERT jsonb_array_length(result->'copies')=2;
+ ASSERT (SELECT count(*)=2 FROM tournament_schedules WHERE club_id=club AND NOT active);
+ ASSERT EXISTS(SELECT FROM tournament_schedules WHERE club_id=club AND name='Fall Morning' AND config->>'name'=name
+   AND config->>'buyIn'='15' AND config->>'guaranteedPrize'='1000' AND time_zone='America/Chicago' AND NOT active);
+ BEGIN
+  PERFORM public.copy_mtt_week(club,NULL,review);
+  RAISE EXCEPTION 'duplicate accepted';
+ EXCEPTION WHEN unique_violation THEN ASSERT SQLERRM='schedule_copy_name_conflict'; END;
+ SELECT x INTO candidate FROM jsonb_array_elements(result->'rules') x WHERE x->>'name'='Fall Morning';
+ ASSERT candidate->>'canActivate'='true';
+ -- The compact union toggle and old schedule editors also call the upsert.
+ BEGIN
+   PERFORM public.fn_upsert_tournament_schedule(jsonb_build_object('id',candidate->>'id','active',true));
+   RAISE EXCEPTION 'unreviewed schedule activated outside Studio';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='mtt_week_review_required'; END;
+ ASSERT NOT EXISTS(SELECT FROM tournament_schedules WHERE id=(candidate->>'id')::uuid AND active);
+ activation:=jsonb_build_object('action','activate','id',candidate->>'id','version',candidate->>'version','confirmed',true,'times',jsonb_build_array('09:00'));
+ INSERT INTO tournament_schedules(id,club_id,name,config,active) VALUES(gen_random_uuid(),club,'Not a copy','{"type":"mtt"}',false);
+ SELECT x INTO candidate FROM jsonb_array_elements(public.copy_mtt_week(club,NULL,NULL)->'rules') x WHERE x->>'name'='Not a copy';
+ ASSERT candidate->>'canActivate'='false';
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation||jsonb_build_object('id',candidate->>'id','version',candidate->>'version'));
+   RAISE EXCEPTION 'untracked rule activated';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
+ SELECT x INTO candidate FROM jsonb_array_elements(result->'rules') x WHERE x->>'name'='Fall Morning';
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation-'confirmed');
+   RAISE EXCEPTION 'missing confirmation accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='activation_review_required'; END;
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation);
+   RAISE EXCEPTION 'original weekly overlap accepted';
+ EXCEPTION WHEN unique_violation THEN ASSERT SQLERRM='schedule_start_conflict'; END;
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation||'{"times":["04:00"]}'::jsonb);
+   RAISE EXCEPTION 'cross-zone overlap accepted';
+ EXCEPTION WHEN unique_violation THEN ASSERT SQLERRM='schedule_start_conflict'; END;
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation||'{"times":["03:15"]}'::jsonb);
+   RAISE EXCEPTION 'upsert refusal ignored';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='schedule_activation_refused'; END;
+ ASSERT EXISTS(SELECT FROM smarter_private.mtt_week_copies WHERE schedule_id=(candidate->>'id')::uuid
+   AND activated_at IS NULL AND activated_by IS NULL AND active_times IS NULL);
+ activation:=activation||'{"times":["17:45"]}'::jsonb;
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation||'{"version":"obsolete"}'::jsonb);
+   RAISE EXCEPTION 'stale activation accepted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
+ result:=public.copy_mtt_week(club,NULL,activation);
+ ASSERT result->>'activated'=candidate->>'id';
+ ASSERT EXISTS(SELECT FROM tournament_schedules WHERE id=(candidate->>'id')::uuid AND active AND start_times_utc=ARRAY['17:45']
+   AND config->>'buyIn'='15' AND config->>'guaranteedPrize'='1000');
+ ASSERT EXISTS(SELECT FROM smarter_private.mtt_week_copies WHERE schedule_id=(candidate->>'id')::uuid AND activated_by=club
+    AND previous_times=ARRAY['09:00'] AND active_times=ARRAY['17:45']);
+ BEGIN
+   PERFORM public.copy_mtt_week(club,NULL,activation);
+   RAISE EXCEPTION 'activation replay accepted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
+ UPDATE tournament_schedules SET name='Morning' WHERE id=b;
+ SELECT jsonb_agg(x) INTO original FROM jsonb_array_elements(public.copy_mtt_week(club,NULL,NULL)->'rules') x WHERE x->>'name'='Morning';
+ ASSERT jsonb_array_length(original)=2 AND original#>>'{0,copyLabel}'<>original#>>'{1,copyLabel}';
+ result:=public.copy_mtt_week(club,NULL,jsonb_build_object('prefix','Winter','sources',original));
+ ASSERT jsonb_array_length(result->'copies')=2;
+ ASSERT (SELECT count(DISTINCT name)=2 FROM tournament_schedules WHERE club_id=club AND name LIKE 'Winter Morning %' AND NOT active);
+ PERFORM set_config('test.actor',gen_random_uuid()::text,true);
+ BEGIN
+  PERFORM public.copy_mtt_week(club,NULL,review);
+  RAISE EXCEPTION 'outsider accepted';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+END $$;

@@ -32,6 +32,11 @@ export async function expectStatsPanelLayout(panel: Locator) {
     }
     const groups = [
       ['.stats-overview-grid .stat-row', '.stat-label-text, .hero-stat-sub, .row-value'],
+      [
+        '.stats-rate-grid .stat-row, .study-rake .stat-row',
+        '.stat-label-text, .stat-evidence, .row-value',
+      ],
+      ['.stats-seat-review > button', '.stats-seat-name, small, b'],
       ['.cash-intel__decision', '.cash-intel__decision-name > *, .cash-intel__reading > *, button'],
     ];
     for (const [cardSelector, textSelector] of groups) {

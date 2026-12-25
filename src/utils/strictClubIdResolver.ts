@@ -58,6 +58,9 @@ export async function resolveClubUUIDStrict(
       { attempts: 3, timeoutMs: 8_000, signal }
     );
   } catch (error) {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
     reportError(error, 'clubIdResolver.resolveClubUUIDStrict', { clubIdParam });
     throw new ClubResolutionError(clubIdParam, error);
   }
@@ -77,6 +80,9 @@ export async function resolveClubUUIDStrict(
         { attempts: 3, timeoutMs: 8_000, signal }
       );
     } catch (error) {
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+      }
       reportError(error, 'clubIdResolver.resolveClubUUIDStrict.formerSlug', { clubIdParam });
       throw new ClubResolutionError(clubIdParam, error);
     }

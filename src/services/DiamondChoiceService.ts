@@ -1,13 +1,15 @@
-import { choiceLossGuarantee } from '../utils/choiceProgressiveGuarantee';
-import { isRoadCoinVersion, roadCoinEnd, roadCoinPrizes } from '../utils/roadCoin';
+import { isRoadCoinVersion, roadCoinEnd } from '../utils/roadCoin';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { earnedReceiptBudget } from '../utils/bonusGameBudget';
+import { sealedChoiceHolds } from '../utils/sealedGame';
 import { earnedWheelMinimum, validBonusMinimum } from '../utils/diamondBonusPayout';
 import {
+  CHOICE_MODE,
   CHOICE_PAYOUT_VERSION,
+  choiceLossGuarantee,
   MINE_COUNTS,
-  ROAD_LADDERS,
-  ROAD_LADDERS_V4,
+  ROAD_MODES,
   type ChoiceGame,
   type ChoiceProof,
 } from '../utils/diamondChoiceMath';
@@ -16,9 +18,7 @@ import {
  *  Mirrors public.fn_choice_ladder_v4 / fn_choice_ladder and the mine counts. */
 export function choiceModes(game: ChoiceGame, payoutVersion?: number): string[] {
   if (game === 'mines') return MINE_COUNTS.map(String);
-  return Object.keys(
-    (payoutVersion ?? 0) >= CHOICE_PAYOUT_VERSION ? ROAD_LADDERS_V4 : ROAD_LADDERS
-  );
+  return (payoutVersion ?? 0) >= CHOICE_PAYOUT_VERSION ? [CHOICE_MODE.crossing] : [...ROAD_MODES];
 }
 
 export interface ChoiceRound {
@@ -43,8 +43,10 @@ export interface ChoiceRound {
    *  first step of the game certain (owner ruling 2026-09-21, R3).
    *  5: a loss keeps half the last safe prize (2026-10-10).
    *  6: Donkey Cross only, a fair coin on every street (2026-10-11).
-   *  7: Donkey Cross only, street one always safe, a fair coin after (2026-10-15). */
-  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+   *  7: Donkey Cross only, street one always safe, a fair coin after (2026-10-15).
+   *  10 and 11: Donkey Cross and Mines sealed, paid and closed when they start
+   *  (wheel contract 7, 2026-12-23). Never open, never lost. */
+  payout_version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   server_seed_hash: string;
   client_seed: string;
   nonce: number;
@@ -151,28 +153,24 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
     throw new Error('The Game Response Could Not Be Verified');
   if (v.status === 'open' && v.proof !== null)
     throw new Error('The Game Response Could Not Be Verified');
-  // CONTRACT 6 IS DONKEY CROSS'S ALONE. A Mines receipt claiming it, or a
-  // contract-6 road whose prizes are not its own floor's coin ladder, is not a
-  // receipt this client accepts. The ladder is checked exactly (to the fifth of
-  // a cent) and may be cut short by the round's limit, never altered.
+  // THE COIN CONTRACTS ARE DONKEY CROSS'S ALONE. What each street is worth is the
+  // server's to check (`proof.checked`): this page holds no price to check it with
+  // (owner rulings 2026-12-22 and 2026-12-24). It still refuses a road whose prizes
+  // do not climb, which no contract ever dealt.
   if (version === 9 && v.game !== 'mines')
     throw new Error('The Game Response Could Not Be Verified');
   if (isRoadCoinVersion(version)) {
     if (v.game !== 'crossing') throw new Error('The Game Response Could Not Be Verified');
-    let ladder: number[];
-    try {
-      ladder = roadCoinPrizes(Number(v.bet_chips), Number(v.minimum_payout_chips), version);
-    } catch {
-      throw new Error('The Game Response Could Not Be Verified');
-    }
-    if (
-      v.prizes.length > ladder.length ||
-      v.prizes.some((prize, i) => Math.abs(Number(prize) - ladder[i]) > 1e-9)
-    )
+    if (v.prizes.some((prize, i, all) => i > 0 && Number(prize) < Number(all[i - 1])))
       throw new Error('The Game Response Could Not Be Verified');
   }
+  // A SEALED GAME (wheel contract 7) was drawn, paid and closed when it started.
+  // Its ladder and its money are held by one rule; the older floors are not its own.
+  const sealedGame = version === 10 || version === 11;
+  if (sealedGame && !sealedChoiceHolds(v))
+    throw new Error('The Game Response Could Not Be Verified');
   if (
-    !validBonusMinimum(v) ||
+    (!sealedGame && !validBonusMinimum(v)) ||
     (v.status === 'open' && v.payout_chips !== 0) ||
     (v.status !== 'open' && v.payout_chips < (wheelFloor ?? 0)) ||
     (v.status === 'lost' &&
@@ -213,6 +211,16 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
       (version === 5 && p.payout_version !== 5) ||
       isRoadCoinVersion(version) !== isRoadCoinVersion(p.payout_version) ||
       (isRoadCoinVersion(version) && p.payout_version !== version) ||
+      // The server's word is yes, no or (an older answer) absent; nothing else.
+      (p.checked !== undefined && typeof p.checked !== 'boolean') ||
+      // Where any older road ended agrees with the round it is told beside.
+      (v.game === 'crossing' &&
+        p.road_end !== undefined &&
+        (!Number.isInteger(p.road_end) ||
+          p.road_end > Number(v.max_steps) ||
+          (v.status === 'lost'
+            ? p.road_end !== v.picked.length - 1
+            : p.road_end < v.picked.length))) ||
       // CONTRACT 6: one coin per street the round could reach, the road end is
       // their first smash, the streets played were safe but for a lost last one,
       // and a booked win did not stop past where the road ran.
@@ -377,6 +385,9 @@ export const DiamondChoiceService = {
       round.picked.some((cell, index) => next.picked[index] !== cell)
     )
       throw new Error('The Result Does Not Match Your Saved Round');
+    if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+      ownProfileMod.invalidateOwnProfileCache();
+    }
     return next;
   },
 };

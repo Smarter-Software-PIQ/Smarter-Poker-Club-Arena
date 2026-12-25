@@ -400,14 +400,19 @@ describe('the shared projection is the engine projection it replaced', () => {
         // Hand-bound display stakes were added after the frozen legacy projection.
         // Their values and hand-boundary behavior have a real-engine contract
         // in TournamentBlindSnapshot.test.ts; every legacy field remains exact.
-        const { hand_blinds: _displayStakes, ...legacyLiveShape } = live;
+        const {
+          hand_blinds: _displayStakes,
+          dealing_halted_reason: _displayHaltReason,
+          ...legacyLiveShape
+        } = live;
         expect(JSON.stringify(legacyLiveShape)).toBe(JSON.stringify(legacyLive(e)));
         for (let viewer = 1; viewer <= n + 1; viewer++) {
           const uid = `u${viewer}`;
-          // Occupancy status lists are additive resync fields, verified by
-          // OccupiedSeatsStayVisible.law.test.ts; keep every legacy hand field exact.
+          // Occupancy status lists and dealing_halted_reason are additive resync fields;
+          // keep every legacy hand field exact.
           const {
             hand_blinds: _resyncStakes,
+            dealing_halted_reason: _resyncHaltReason,
             waiting_for_bb_user_ids: _waiting,
             post_bb_deferred_user_ids: _deferred,
             posting_bb_user_ids: _posting,
@@ -463,12 +468,17 @@ describe('the shared projection is the engine projection it replaced', () => {
       Array.from({ length: n }, (_, i) => `Indexed Hand ${i + 1}`)
     );
 
-    const { hand_blinds: _liveStakes, ...legacyLiveShape } = live;
+    const {
+      hand_blinds: _liveStakes,
+      dealing_halted_reason: _liveHaltReason,
+      ...legacyLiveShape
+    } = live;
     expect(JSON.stringify(legacyLiveShape)).toBe(JSON.stringify(legacyLive(e)));
-    // Occupancy status lists are additive resync fields, verified by
-    // OccupiedSeatsStayVisible.law.test.ts; keep every legacy hand field exact.
+    // Occupancy status lists and dealing_halted_reason are additive resync fields;
+    // keep every legacy hand field exact.
     const {
       hand_blinds: _resyncStakes,
+      dealing_halted_reason: _resyncHaltReason,
       waiting_for_bb_user_ids: _waiting,
       post_bb_deferred_user_ids: _deferred,
       posting_bb_user_ids: _posting,

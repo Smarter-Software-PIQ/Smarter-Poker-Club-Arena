@@ -14,13 +14,14 @@ import { createClient } from '@supabase/supabase-js';
 import { readLocalSession as readLocalSessionShared, AUTH_STORAGE_KEY } from './authUtils';
 import { reportError } from '../utils/errorReporter';
 import { IS_NATIVE_BUILD } from './appBase';
-import { realtimeAdmission } from './realtimeAdmission';
+import { realtimeAdmission, REALTIME_REFUSAL_COOLDOWN_MS } from './realtimeAdmission';
 import type { RealtimeLivenessClient } from './realtimeLiveness';
 import { fetchAuthWithDeadline } from './authFetchDeadline';
 
-// Environment validation - follows VITE_ prefix law
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+// Environment validation - follows VITE_ prefix law (trimmed so trailing
+// env-var newlines never poison `new WebSocket(...)` with an invalid URL).
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
 
 // SECURITY: No hardcoded fallback credentials — env vars are required
 if (!supabaseUrl || !supabaseAnonKey) {
@@ -47,8 +48,109 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * only pays for this shim (Track Bundle Size sits within ~1kB of its 320kB
  * budget).
  */
-async function sendRest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const resp = await globalThis.fetch(input, init);
+export const WAKE_GET_RETRY_WINDOW_MS = 5_000;
+export const WAKE_GET_RETRY_DELAY_MS = 300;
+export const REALTIME_DEGRADED_COOLDOWN_MS = REALTIME_REFUSAL_COOLDOWN_MS;
+
+let lastForegroundWakeAt = 0;
+
+/**
+ * Record a foreground wake or connectivity restore instant so idempotent
+ * GET/HEAD reads returning from iOS Safari / mobile background sleep get one
+ * bounded 300ms retry when a stale keep-alive socket throws `TypeError: Load failed`.
+ * Non-idempotent writes (POST/PATCH/PUT/DELETE and `/rest/v1/rpc/`) are NEVER retried.
+ */
+export function noteSupabaseForegroundWake(now = Date.now()): void {
+  lastForegroundWakeAt = now;
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => noteSupabaseForegroundWake());
+  window.addEventListener('pageshow', () => noteSupabaseForegroundWake());
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') noteSupabaseForegroundWake();
+  });
+}
+
+function isIdempotentRestRead(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  requestUrl: string
+): boolean {
+  const rawMethod =
+    init?.method ??
+    (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+  const method = String(rawMethod || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  // Never treat an RPC route as an idempotent GET retry candidate.
+  if (/\/rest\/v1\/rpc\//.test(requestUrl)) return false;
+  return true;
+}
+
+function isWakeNetworkTypeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if ((err as { name?: string }).name === 'AbortError') return false;
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message : '';
+  return /Load failed|Failed to fetch|NetworkError when attempting to fetch resource/i.test(msg);
+}
+
+export async function sendRest(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  stepUp = true
+): Promise<Response> {
+  const requestUrl =
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  let resp: Response;
+  try {
+    resp = await globalThis.fetch(input, init);
+  } catch (err) {
+    const now = Date.now();
+    const withinWakeWindow =
+      lastForegroundWakeAt > 0 &&
+      now >= lastForegroundWakeAt &&
+      now - lastForegroundWakeAt <= WAKE_GET_RETRY_WINDOW_MS;
+    if (
+      withinWakeWindow &&
+      !init?.signal?.aborted &&
+      isIdempotentRestRead(input, init, requestUrl) &&
+      isWakeNetworkTypeError(err)
+    ) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, WAKE_GET_RETRY_DELAY_MS);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+      if (init?.signal?.aborted) throw err;
+      resp = await globalThis.fetch(input, init);
+    } else {
+      throw err;
+    }
+  }
+  // A door that refused a signed-out session (SQLSTATE 28000, answered 403)
+  // hands the page to lib/sessionRevoked; the caller still gets this response.
+  if (resp.status === 403 || resp.status === 401) {
+    void import('./deadSessionRefusal')
+      .then((m) => m.watchForDeadSessionRefusal(resp))
+      .catch(() => {});
+  }
+  // A staff door that asks for the second factor (SQLSTATE P0428, migration
+  // 20261211030036) opens the code prompt and, once the session is aal2,
+  // sends the same request again exactly once (stepUp=false on that send).
+  // Lazy: nothing of it is in the entry bundle. lib/secondFactor/stepUpFetch.ts.
+  if (stepUp && resp.status >= 400 && resp.status < 500 && /\/rest\/v1\/rpc\//.test(requestUrl)) {
+    const { stepUpWhenAsked } = await import('./secondFactor/stepUpFetch');
+    return stepUpWhenAsked(input, init, resp, (i, n) => sendRest(i, n, false));
+  }
   if (resp.status !== 503) return resp;
   let code: unknown;
   try {
@@ -190,8 +292,52 @@ export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
  */
 export const REQUEST_TOKEN_MARGIN_MS = 90_000;
 
+let explicitlySignedOut = false;
+let signedOutAccessToken: string | null = null;
+
+/**
+ * Immediately strip any authenticated JWT from the Realtime WebSocket and tear
+ * down active user channels. Used both on SIGNED_OUT auth transitions and on
+ * forced local clearUser() when a network signOut() fails.
+ */
+export function markRealtimeSignedOut(): void {
+  signedOutAccessToken = readLocalSessionShared()?.accessToken ?? null;
+  explicitlySignedOut = true;
+  try {
+    if (typeof supabase.realtime?.setAuth === 'function') {
+      void Promise.resolve(supabase.realtime.setAuth(null)).catch(() => {});
+    }
+  } catch {
+    /* best-effort realtime token clear */
+  }
+  try {
+    if (typeof supabase.removeAllChannels === 'function') {
+      void Promise.resolve(supabase.removeAllChannels()).catch(() => {});
+    }
+  } catch {
+    /* best-effort channel teardown */
+  }
+}
+
 export async function requestAccessToken(): Promise<string> {
   const stored = readLocalSessionShared();
+  if (explicitlySignedOut) {
+    // Refuse the signed-out account's lingering JWT (e.g., after a network-failed
+    // signOut() where localStorage still holds the prior 7-day token). Only a
+    // genuinely different valid token or an explicit SIGNED_IN / TOKEN_REFRESHED
+    // transition may leave signed-out mode.
+    const isFreshNewToken =
+      Boolean(stored?.accessToken) &&
+      stored!.accessToken !== signedOutAccessToken &&
+      Boolean(stored!.expiresAt) &&
+      stored!.expiresAt! - Date.now() > REQUEST_TOKEN_MARGIN_MS;
+    if (!isFreshNewToken) {
+      return supabaseAnonKey ?? '';
+    }
+    explicitlySignedOut = false;
+    signedOutAccessToken = null;
+    return stored!.accessToken;
+  }
   if (stored?.expiresAt && stored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS) {
     return stored.accessToken;
   }
@@ -202,7 +348,259 @@ export async function requestAccessToken(): Promise<string> {
   return data.session?.access_token ?? supabaseAnonKey ?? '';
 }
 
+// Defense-in-depth (2026-11-27; hardened 2026-11-28 to full parity with World
+// Hub #3146): a refused or missing WebSocket constructor inside realtime-js
+// must never throw synchronously out of a React effect, must never spin in an
+// infinite reconnect loop, must wrap each channel idempotently, and must never
+// throw or reject unhandled during unsubscribe()/removeChannel()/removeAllChannels().
+{
+  const HARDENED_CHANNEL = Symbol.for('clubArena.supabaseChannelHardened');
+  type TimerOwner = { reset?: () => void };
+  type HardenedRealtime = {
+    connect?: (...a: unknown[]) => unknown;
+    reconnectTimer?: TimerOwner;
+    socketAdapter?: { socket?: { reconnectTimer?: TimerOwner } };
+    channels?: Array<{ rejoinTimer?: TimerOwner; channel?: { rejoinTimer?: TimerOwner } }>;
+  };
+
+  const rt = supabase.realtime as unknown as HardenedRealtime | undefined;
+  let degradedError: Error | null = null;
+  let degradedAt = 0;
+
+  const clearDegraded = () => {
+    if (!degradedError && !realtimeAdmission.getRefusedError()) return;
+    degradedError = null;
+    degradedAt = 0;
+    realtimeAdmission.clearRefusal();
+  };
+
+  const getActiveDegradedError = (): Error | null => {
+    if (!degradedError) return null;
+    if (degradedAt > 0 && Date.now() - degradedAt >= REALTIME_DEGRADED_COOLDOWN_MS) {
+      clearDegraded();
+      return null;
+    }
+    return degradedError;
+  };
+
+  const stopReconnectTimers = () => {
+    if (!rt || typeof rt !== 'object') return;
+    try {
+      rt.reconnectTimer?.reset?.();
+    } catch {
+      /* best-effort timer reset */
+    }
+    try {
+      rt.socketAdapter?.socket?.reconnectTimer?.reset?.();
+    } catch {
+      /* best-effort nested PhoenixSocket timer reset */
+    }
+    try {
+      if (Array.isArray(rt.channels)) {
+        for (const ch of rt.channels) {
+          ch?.rejoinTimer?.reset?.();
+          ch?.channel?.rejoinTimer?.reset?.();
+        }
+      }
+    } catch {
+      /* best-effort channel rejoin timer reset */
+    }
+  };
+
+  const markDegraded = (err: unknown) => {
+    degradedError = err instanceof Error ? err : new Error(String(err));
+    degradedAt = Date.now();
+    stopReconnectTimers();
+    // Run again after RefusedWebSocket's microtask onclose fires so PhoenixSocket
+    // cannot arm reconnectTimer on the closed facade.
+    queueMicrotask(() => {
+      queueMicrotask(() => {
+        stopReconnectTimers();
+      });
+    });
+  };
+
+  realtimeAdmission.onRefusal(markDegraded);
+  realtimeAdmission.onRecovery(() => {
+    degradedError = null;
+    degradedAt = 0;
+  });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', clearDegraded);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') clearDegraded();
+    });
+  }
+
+  if (rt && typeof rt.connect === 'function') {
+    const origConnect = rt.connect.bind(rt);
+    rt.connect = (...args: unknown[]) => {
+      if (getActiveDegradedError()) {
+        stopReconnectTimers();
+        return undefined;
+      }
+      try {
+        return origConnect(...args);
+      } catch (err) {
+        console.warn(
+          '[Realtime] connect() refused; degrading live updates cleanly:',
+          err instanceof Error ? err.message : String(err)
+        );
+        markDegraded(err);
+        return undefined;
+      }
+    };
+  }
+
+  const origChannel = supabase.channel.bind(supabase);
+  (supabase as unknown as { channel: typeof supabase.channel }).channel = ((
+    ...args: Parameters<typeof supabase.channel>
+  ) => {
+    const ch = origChannel(...args);
+    const tagged = ch as unknown as Record<symbol, unknown>;
+    if (!ch || typeof ch !== 'object' || tagged[HARDENED_CHANNEL]) return ch;
+
+    const origSubscribe = ch.subscribe.bind(ch);
+    ch.subscribe = ((callback?: Parameters<typeof ch.subscribe>[0], timeout?: number) => {
+      const activeDegraded = getActiveDegradedError();
+      if (activeDegraded) {
+        const err = activeDegraded;
+        if (typeof callback === 'function') {
+          queueMicrotask(() => {
+            try {
+              callback('CHANNEL_ERROR' as never, err);
+            } catch {
+              /* ignore degraded callback error */
+            }
+          });
+        }
+        return ch;
+      }
+      try {
+        return origSubscribe(callback, timeout);
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        markDegraded(error);
+        if (typeof callback === 'function') {
+          queueMicrotask(() => {
+            try {
+              callback('CHANNEL_ERROR' as never, error);
+            } catch {
+              /* ignore degraded callback error */
+            }
+          });
+        }
+        return ch;
+      }
+    }) as typeof ch.subscribe;
+
+    if (typeof ch.unsubscribe === 'function') {
+      const origUnsubscribe = ch.unsubscribe.bind(ch);
+      ch.unsubscribe = ((...unsubArgs: Parameters<typeof ch.unsubscribe>) => {
+        try {
+          const res = origUnsubscribe(...unsubArgs);
+          if (res && typeof (res as Promise<unknown>).catch === 'function') {
+            return (res as Promise<'ok' | 'timed out' | 'error'>).catch(() => 'ok' as const);
+          }
+          return res;
+        } catch {
+          return Promise.resolve('ok' as const);
+        }
+      }) as typeof ch.unsubscribe;
+    }
+
+    Object.defineProperty(ch, HARDENED_CHANNEL, { value: true, enumerable: false });
+    return ch;
+  }) as typeof supabase.channel;
+
+  if (typeof supabase.removeChannel === 'function') {
+    const origRemoveChannel = supabase.removeChannel.bind(supabase);
+    (supabase as unknown as { removeChannel: typeof supabase.removeChannel }).removeChannel = ((
+      channel: Parameters<typeof supabase.removeChannel>[0]
+    ) => {
+      if (!channel) return Promise.resolve('ok' as const);
+      try {
+        const res = origRemoveChannel(channel);
+        if (res && typeof res.catch === 'function') {
+          return res.catch(() => 'ok' as const);
+        }
+        return res;
+      } catch {
+        return Promise.resolve('ok' as const);
+      }
+    }) as typeof supabase.removeChannel;
+  }
+
+  if (typeof supabase.removeAllChannels === 'function') {
+    const origRemoveAllChannels = supabase.removeAllChannels.bind(supabase);
+    (
+      supabase as unknown as { removeAllChannels: typeof supabase.removeAllChannels }
+    ).removeAllChannels = (() => {
+      try {
+        const res = origRemoveAllChannels();
+        if (res && typeof res.catch === 'function') {
+          return res.catch(() => []);
+        }
+        return res;
+      } catch {
+        return Promise.resolve([]);
+      }
+    }) as typeof supabase.removeAllChannels;
+  }
+}
+
 (supabase as unknown as { accessToken?: () => Promise<string> }).accessToken = requestAccessToken;
+(supabase as unknown as { __markRealtimeSignedOut?: () => void }).__markRealtimeSignedOut =
+  markRealtimeSignedOut;
+
+// Bridge auth lifecycle to Realtime in callback mode (no-arg setAuth()) so:
+//  1. Cold-boot returning SSO sessions authenticate Realtime on INITIAL_SESSION
+//     before raw .subscribe() channels join (preventing silent anon RLS drops).
+//  2. _manuallySetToken stays false after SIGNED_IN / TOKEN_REFRESHED so
+//     heartbeats and reconnects keep reading rotated cross-tab tokens via
+//     requestAccessToken().
+//  3. SIGNED_OUT immediately clears the Realtime JWT without contending on
+//     lock:smarter-poker-auth.
+if (typeof window !== 'undefined' && typeof supabase.auth?.onAuthStateChange === 'function') {
+  try {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        markRealtimeSignedOut();
+        return;
+      }
+      if (
+        (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
+        session?.access_token
+      ) {
+        if (
+          explicitlySignedOut &&
+          signedOutAccessToken &&
+          session.access_token === signedOutAccessToken
+        ) {
+          return;
+        }
+        explicitlySignedOut = false;
+        signedOutAccessToken = null;
+        if (typeof supabase.realtime?.setAuth === 'function') {
+          void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
+        }
+      }
+    });
+    const initialStored = readLocalSessionShared();
+    if (
+      initialStored?.accessToken &&
+      initialStored.expiresAt &&
+      initialStored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS &&
+      typeof supabase.realtime?.setAuth === 'function'
+    ) {
+      void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
+    }
+  } catch {
+    /* ignore in restricted environments */
+  }
+}
 
 // The page coming back (shown, online, restored, focused) probes the socket at
 // once instead of waiting up to two heartbeats to notice it died while frozen.

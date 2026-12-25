@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
+import { whenActionLaneClear } from '../../lib/actionLane';
 import { reportError } from '../../utils/errorReporter';
 import { formatSessionProfit } from '../../utils/formatSessionProfit';
 import './PlayerCashStats.css';
+
+const HAND_COMPLETED_SETTLE_MS = 450;
 
 interface CashGameStats {
   tableId: string;
@@ -22,10 +25,25 @@ export function PlayerCashStats({ tableId, playerId }: { tableId: string; player
   useEffect(() => {
     let serial = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let dirty = false;
     async function read(attempt: number) {
       clearTimeout(retryTimer);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        dirty = true;
+        return;
+      }
       const request = ++serial;
+      if (attempt === 0) {
+        await whenActionLaneClear();
+        if (request !== serial) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          dirty = true;
+          return;
+        }
+      }
       try {
+        dirty = false;
         const { data, error } = await supabase.rpc('ca_player_menu_cash_stats', {
           p_table_id: tableId,
           p_player_id: playerId,
@@ -44,19 +62,62 @@ export function PlayerCashStats({ tableId, playerId }: { tableId: string; player
         reportError(error, 'PlayerCashStats.read');
       }
     }
-    const refresh = () => void read(0);
+    const refresh = () => {
+      clearTimeout(settleTimer);
+      void read(0);
+    };
+    const scheduleHandRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        dirty = true;
+        return;
+      }
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = undefined;
+        void read(0);
+      }, HAND_COMPLETED_SETTLE_MS);
+    };
+    const onVisibility = () => {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(settleTimer);
+        settleTimer = undefined;
+        dirty = true;
+        return;
+      }
+      if (dirty) {
+        dirty = false;
+        refresh();
+      }
+    };
     refresh();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     const unsubscribe = expanded
       ? [
-          masterBus.subscribe('HAND_COMPLETED', refresh),
-          masterBus.subscribe('CHIPS_ADDED', refresh),
-          masterBus.subscribe('SESSION_ENDED', refresh),
+          masterBus.subscribe('HAND_COMPLETED', (event) => {
+            if (event.payload.tableId !== tableId) return;
+            scheduleHandRefresh();
+          }),
+          masterBus.subscribe('CHIPS_ADDED', (event) => {
+            if (event.payload.tableId !== tableId) return;
+            refresh();
+          }),
+          masterBus.subscribe('SESSION_ENDED', (event) => {
+            if (event.payload.tableId !== tableId) return;
+            refresh();
+          }),
           masterBus.subscribe('WS_CONNECTED', refresh),
         ]
       : [];
     return () => {
       clearTimeout(retryTimer);
+      clearTimeout(settleTimer);
       serial++;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       unsubscribe.forEach((stop) => stop());
     };
   }, [tableId, playerId, expanded]);

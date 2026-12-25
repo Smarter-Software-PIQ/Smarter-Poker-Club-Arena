@@ -26,81 +26,23 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { requireTournamentSignIn, tournamentLobbyAction } from './support/tournamentLobbyAction';
 
 const url = (path: string) => path.replace(/^\//, '');
 
-async function requireSignedIn(page: Page) {
-  if (/\/auth\b/.test(page.url())) {
-    if (process.env.E2E_REQUIRE_AUTH === '1') {
-      throw new Error('Authenticated tournament verification redirected to sign-in');
-    }
-    test.skip(true, 'signed out — set SP_EMAIL / SP_PASS for this spec to run');
-  }
-}
-
-/**
- * Land on the details page of a tournament that is actually RUNNING.
- * Returns false when there is not one to look at.
- */
-/**
- * WAIT FOR THE LOBBY TO HAVE ACTUALLY DRAWN ITS CARDS.
- *
- * The first working draft used `waitForTimeout(2500)` here and every spec then
- * blew the 30s test budget: production is a signed-in app holding realtime
- * sockets, and a fixed sleep is both too long when it is fast and too short
- * when it is not. Wait for the thing itself.
- *
- * Returns false when the lobby genuinely has no actionable card — an empty
- * schedule is a fact about production, not a regression.
- */
-async function lobbyReady(page: Page): Promise<boolean> {
-  const anyCardAction = page.getByRole('button', {
-    name: /^\s*(Watch|Open Tournament|Register|Late Register)\b/i,
-  });
-  try {
-    await anyCardAction.first().waitFor({ state: 'visible', timeout: 30_000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Get the navigation drawer out of the way.
- *
- * Found by RUNNING this suite rather than by reading it: on a signed-in cold
- * load the hamburger drawer sits over the lobby, so every card behind it is
- * unmatched and the first draft of these specs SKIPPED on every run — signed in
- * or out. A spec that can only skip reports green and proves nothing.
- */
-async function dismissChrome(page: Page) {
-  const close = page.getByRole('button', { name: /^\s*Close\s*$/ }).first();
-  if (await close.isVisible().catch(() => false)) {
-    await close.click().catch(() => {});
-    await close.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
-  }
-}
-
 async function openRunningTournament(page: Page): Promise<boolean> {
   await page.goto(url('tournaments'), { waitUntil: 'domcontentloaded' });
-  await requireSignedIn(page);
-  await dismissChrome(page);
-  if (!(await lobbyReady(page))) return false;
-
-  // A running event's card carries the Watch / Open Tournament action; that is
-  // the most reliable "this one is live" marker on the lobby.
-  const liveCard = page.getByRole('button', { name: /^\s*(Watch|Open Tournament)\s*$/i }).first();
-  if ((await liveCard.count()) === 0) return false;
+  requireTournamentSignIn(page);
+  const liveCard = await tournamentLobbyAction(page, 'watch');
+  if (!liveCard) return false;
 
   await liveCard.click();
   /* An unregistered viewer's Watch carries `?watch=1`, and the details page
      acts on it as soon as its featured table resolves — so this click can land
      on EITHER the details page or straight on the felt. Both are correct; wait
      for whichever arrives. */
-  await page
-    .waitForURL(/\/(tournaments|table)\/[0-9a-f-]{8,}/i, { timeout: 12000 })
-    .catch(() => {});
-  return /\/(tournaments|table)\/[0-9a-f-]{8,}/i.test(page.url());
+  await page.waitForURL(/\/(tournaments|table)\/[0-9a-f-]{8,}/i, { timeout: 12000 });
+  return true;
 }
 
 /** True once we are on a felt rather than the details page. */
@@ -160,10 +102,7 @@ test.describe('Watching a running tournament', () => {
     const watch = page.locator('.details-header__actions .btn-watch');
     await expect(felt.or(watch).first()).toBeVisible({ timeout: 25_000 });
 
-    if (!onTable(page)) {
-      if (!(await watch.isVisible().catch(() => false))) {
-        test.skip(true, 'this event has no live table to feature');
-      }
+    if (!onTable(page) && (await watch.isVisible())) {
       try {
         // Auto-watch may finish between the visibility decision and this
         // click, removing the details footer. Bound that race instead of
@@ -177,7 +116,14 @@ test.describe('Watching a running tournament', () => {
       await page.waitForURL(/\/table\/[0-9a-f-]{8,}/i, { timeout: 25_000 });
     }
 
-    const actionBar = page.locator('.multi-table-page__tab-bar-wrapper');
+    /* The felt's own bar, not the pinned copy. Off a table route MultiTablePage
+       pins a copy of the strip to the top of the page; for the frame between
+       the URL reaching /table/ and React rendering it, both are in the DOM and
+       a bare class locator is a strict-mode violation, which Playwright reports
+       at once instead of retrying (post-deploy run 46116364687). */
+    const actionBar = page.locator(
+      '.multi-table-page__tab-bar-wrapper:not(.multi-table-page__tab-bar-wrapper--pinned)'
+    );
     await expect(actionBar, 'the top action bar must exist on a tournament felt').toBeVisible({
       timeout: 25_000,
     });
@@ -314,7 +260,7 @@ test.describe('Owner-retired tournament bookmarks', () => {
       });
 
       await page.goto(url(bookmark.path), { waitUntil: 'domcontentloaded' });
-      await requireSignedIn(page);
+      requireTournamentSignIn(page);
       // MultiTablePage redirects retired events to /clubs; a standalone details
       // mount returns its existing not-found state. Both must deny all actions.
       await expect
@@ -335,7 +281,7 @@ test.describe('Owner-retired tournament bookmarks', () => {
           { timeout: 30_000 }
         )
         .toMatch(/^(redirected|not-found)$/);
-      await requireSignedIn(page);
+      requireTournamentSignIn(page);
       const details = page.locator('.tournament-details');
       await expect(
         details.getByRole('button', {

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
+import { pinned } from '../support/pinnedActions';
 
 const ci = YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8'));
 const browser = ci.jobs['css-beats-e2e'];
@@ -46,9 +47,11 @@ describe('browser qualification parallel delivery', () => {
             [
               'private-record-client-proof',
               'hero-celebration-proof',
+              'desktop-table-layout-proof',
               'stats-pagination-proof',
               'plo-lightning-lifecycle-proof',
               'production-e2e',
+              'production-e2e-sweep-shard',
               'live-table-e2e',
               'club-channel-lifecycle-e2e',
             ].includes(name));
@@ -98,7 +101,7 @@ describe('browser qualification parallel delivery', () => {
       );
       expect(ci.jobs[job]['continue-on-error']).toBeUndefined();
       expect(ci.jobs[job].strategy.matrix.shard).toEqual(
-        job === 'accounting_postgres' ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4]
+        job === 'accounting_postgres' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2, 3, 4, 5, 6, 7, 8]
       );
       expect(ci.jobs[job].strategy['fail-fast']).toBe(false);
     }
@@ -154,7 +157,9 @@ describe('browser qualification parallel delivery', () => {
     expect(beats.run).not.toContain('--pass-with-no-tests');
     expect(beats.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/10$/);
     expect(beats.run).toContain('tests/e2e/css/club-data-report.spec.ts');
-    expect((beats.run.match(/tests\/e2e\//g) || []).length).toBe(28);
+    expect(beats.run).toContain('tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts');
+    expect(beats.run).toContain('tests/e2e/live-hand-and-high-dpi-hardening.spec.ts');
+    expect((beats.run.match(/tests\/e2e\//g) || []).length).toBe(32);
     for (const value of browser.steps) expect(value['continue-on-error']).toBeUndefined();
     const evidence = step('Preserve failed CSS beat browser evidence');
     expect(evidence.if).toContain("steps.css-beats.outcome == 'failure'");
@@ -313,13 +318,14 @@ function reserve(free: string, fail = false, failRemove = false) {
   }
 }
 
-it.each(['104857600', '386924544', '0104857600'])(
+// 89128960 KiB is the 85 GiB a standard hosted runner starts with (2026-12-24).
+it.each(['41943040', '89128960', '386924544', '041943040'])(
   'proven ample capacity %s avoids SDK cleanup',
   (free) => {
     expect(reserve(free)).toEqual({ status: 0, exists: true, calls: [] });
   }
 );
-it.each(['104857599', '0', '', 'unknown', '-1', '1.2'])(
+it.each(['41943039', '0', '', 'unknown', '-1', '1.2'])(
   'low or unreadable capacity %s retains the exact SDK cleanup',
   (free) => {
     expect(reserve(free)).toEqual({
@@ -420,12 +426,10 @@ describe('eight client shards retain the required verdict and unchanged safeguar
   });
 
   it.each([
-    'No asset ships a white matte',
-    'Evaluate fleet throughput against live dealing capacity',
-  ])('%s runs unless GitHub recognizes the positive proof', (name) => {
-    const guarded = ci.jobs.typecheck_compile.steps.find(
-      (value: { name: string }) => value.name === name
-    );
+    ['No asset ships a white matte', 'typecheck_compile'],
+    ['Evaluate fleet throughput against live dealing capacity', 'typecheck_fleet_throughput'],
+  ] as const)('%s runs unless GitHub recognizes the positive proof', (name, jobName) => {
+    const guarded = ci.jobs[jobName].steps.find((value: { name: string }) => value.name === name);
     const key =
       name === 'No asset ships a white matte'
         ? 'presentation_only'
@@ -466,7 +470,7 @@ describe('one exact-run disposable browser artifact', () => {
     expect(producer.strategy).toBeUndefined();
     expect(producer['continue-on-error']).toBeUndefined();
     const upload = producer.steps.find(
-      (s: { uses?: string }) => s.uses === 'actions/upload-artifact@v4'
+      (s: { uses?: string }) => s.uses === pinned('actions/upload-artifact@v4')
     );
     const download = step("Download this run's browser build");
     expect(producer.outputs.artifact_name).toBe('${{ steps.browser_build.outputs.artifact_name }}');

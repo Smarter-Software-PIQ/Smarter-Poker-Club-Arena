@@ -12,13 +12,15 @@
  * It owns no money logic: every send, pull and ledger read stays in the
  * component that renders it.
  */
-import type { ReactNode, Ref } from 'react';
+import type { MouseEventHandler, ReactNode, Ref } from 'react';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { CashierWorkspace } from './CashierWorkspace';
 import './WalletDesk.css';
+import './WalletCashierModal.css';
 
 export interface WalletDeskAction {
   label: string;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   /** The full sentence a screen reader hears; the visible word stays short. */
   'aria-label'?: string;
@@ -38,6 +40,7 @@ export function WalletDesk({
   actions,
   sheet,
   deskRef,
+  cashierDialog,
   children,
 }: {
   ariaLabel: string;
@@ -55,12 +58,44 @@ export function WalletDesk({
   /** A sheet over the desk (the amount sheet). Printed outside the workspace,
       whose inline-size containment would otherwise trap a fixed overlay. */
   sheet?: ReactNode;
+  cashierDialog?: boolean;
   children: ReactNode;
 }) {
   /* While a sheet is up the desk behind it is covered: no Tab stop, no
      screen-reader text, no tap reaches it until the sheet closes. */
   const covered = Boolean(sheet);
   const showDock = Boolean((actions && actions.length > 0) || dockLine != null);
+  if (cashierDialog) {
+    const primary = actions?.find((action) => action.lit);
+    const secondary = actions?.find((action) => !action.lit);
+    return (
+      <>
+        <div
+          ref={deskRef}
+          className="cbc-panel wcm ac-popup sc-held"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          data-popup-chassis="none"
+          tabIndex={-1}
+          inert={covered}
+          aria-hidden={covered || undefined}
+        >
+          <CashierDialogFrame
+            help="Your Diamond Balance And Every Diamond Movement. Send Diamonds To A Friend Or Buy More Below."
+            eyebrow={typeof line === 'string' ? line : name}
+            title={name}
+            onClose={onClose}
+            closeDisabled={closeDisabled}
+            plates={primary && secondary ? { primary, secondary } : undefined}
+          >
+            {children}
+          </CashierDialogFrame>
+        </div>
+        {sheet}
+      </>
+    );
+  }
   return (
     <div
       ref={deskRef}

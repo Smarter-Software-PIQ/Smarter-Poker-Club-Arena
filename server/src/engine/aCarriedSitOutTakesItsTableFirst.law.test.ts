@@ -18,7 +18,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sliceStatement } from '../testHelpers/sourceWindow.js';
 import { supabase } from '../services/supabase.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
@@ -69,6 +69,10 @@ function depositSatOut(requestId: string) {
 }
 
 describe('a carried sit-out takes its table first', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     resetTournamentMovePresence();

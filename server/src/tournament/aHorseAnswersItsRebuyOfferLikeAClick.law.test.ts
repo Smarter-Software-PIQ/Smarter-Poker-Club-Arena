@@ -605,4 +605,145 @@ describe('a horse answers its rebuy offer like a click', () => {
     expect(device).not.toMatch(/tournamentEliminationScheduler|eliminationMutationAllowed\(\)/);
     expect(device).toContain('const mayAnswer = () => this.running && !isMaintenanceFrozen();');
   });
+
+  it('deduplicates settled (userId, bustHandNumber) horse rebuys across stale retries and propagates prior outcomes across concurrent callers (2026-12-15 Wave 3B)', async () => {
+    const manager = setup({ offers: [willing[0]!, willing[1]!] });
+    const dueTiming = (uid: string) =>
+      new Map([
+        [
+          uid,
+          {
+            handNumber: HAND,
+            bustAtMs: 0,
+            promptUntilMs: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+      ]);
+    // Pass 1 purchases the horse once and records the settled outcome in horseRebuyResolved.
+    const first = await manager.tryTournamentRebuys(
+      [willing[0]!],
+      new Map([[willing[0]!, HAND]]),
+      dueTiming(willing[0]!),
+      () => true,
+      true
+    );
+    expect(first.rebought.has(willing[0]!)).toBe(true);
+    expect(first.answered.has(willing[0]!)).toBe(true);
+    expect(purchases()).toEqual([willing[0]!]);
+
+    // Pass 2 arrives with the same stale pre-commit snapshot (same bust hand HAND):
+    // must NOT fire a duplicate process_tournament_rebuy RPC, and must still report rebought/answered.
+    const second = await manager.tryTournamentRebuys(
+      [willing[0]!],
+      new Map([[willing[0]!, HAND]]),
+      dueTiming(willing[0]!),
+      () => true,
+      true
+    );
+    expect(second.rebought.has(willing[0]!)).toBe(true);
+    expect(second.answered.has(willing[0]!)).toBe(true);
+    expect(purchases()).toEqual([willing[0]!]);
+
+    // Concurrent Caller B awaiting an in-flight purchase from Caller A also receives rebought/answered.
+    let resolveRpc!: () => void;
+    const gate = new Promise<void>((r) => {
+      resolveRpc = r;
+    });
+    const prevRpc = fixture.rpc.getMockImplementation();
+    fixture.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'process_tournament_rebuy' && args.p_user_id === willing[1]) {
+        await gate;
+        return { data: { success: true }, error: null };
+      }
+      return prevRpc!(name, args);
+    });
+    const callA = manager.tryTournamentRebuys(
+      [willing[1]!],
+      new Map([[willing[1]!, HAND]]),
+      dueTiming(willing[1]!),
+      () => true,
+      true
+    );
+    await vi.waitFor(() => expect(manager.horseRebuyPending?.size ?? 0).toBe(1));
+    const callB = manager.tryTournamentRebuys(
+      [willing[1]!],
+      new Map([[willing[1]!, HAND]]),
+      dueTiming(willing[1]!),
+      () => true,
+      true
+    );
+    resolveRpc();
+    const [resA, resB] = await Promise.all([callA, callB]);
+    expect(resA.rebought.has(willing[1]!)).toBe(true);
+    expect(resB.rebought.has(willing[1]!)).toBe(true);
+    expect(resB.answered.has(willing[1]!)).toBe(true);
+    expect(purchases().filter((id) => id === willing[1])).toHaveLength(1);
+  });
+
+  it('bounds sweep wait on slow process_tournament_rebuy convoys when a balance table is parked and wakes the sweep on settlement (2026-12-16)', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 16, 4, 0, 0) });
+    try {
+      const manager = setup({ offers: [willing[0]!] });
+      manager.running = true;
+      manager.shouldYieldSweepForParkedBoundaryBalance = vi.fn(() => true);
+      const wakeSweep = vi.fn();
+      manager.requestEliminationSweep = wakeSweep;
+
+      let resolveSlowRpc!: () => void;
+      const slowGate = new Promise<void>((r) => {
+        resolveSlowRpc = r;
+      });
+      const prevRpc = fixture.rpc.getMockImplementation();
+      fixture.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+        if (name === 'process_tournament_rebuy' && args.p_user_id === willing[0]) {
+          await slowGate;
+          return { data: { success: true }, error: null };
+        }
+        return prevRpc!(name, args);
+      });
+
+      const dueTiming = new Map([
+        [
+          willing[0]!,
+          {
+            handNumber: HAND,
+            bustAtMs: 0,
+            promptUntilMs: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+      ]);
+
+      let settled = false;
+      const call = manager
+        .tryTournamentRebuys(
+          [willing[0]!],
+          new Map([[willing[0]!, HAND]]),
+          dueTiming,
+          () => true,
+          true
+        )
+        .then((res: unknown) => {
+          settled = true;
+          return res;
+        });
+
+      // Advance to the parked-balance yield ceiling (350 ms): sweep MUST yield instead of freezing 10–19 s!
+      await vi.advanceTimersByTimeAsync(
+        TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS + 10
+      );
+      expect(settled).toBe(true);
+      await call;
+      // Purchase stays live in horseRebuyPending (never cancelled or duplicated).
+      expect(manager.horseRebuyPending?.size ?? 0).toBe(1);
+      expect(wakeSweep).not.toHaveBeenCalled();
+
+      // Once Postgres finishes the slow rebuy, the sweep is woken immediately and resolved cache is populated.
+      resolveSlowRpc();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(manager.horseRebuyPending?.size ?? 0).toBe(0);
+      expect(wakeSweep).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

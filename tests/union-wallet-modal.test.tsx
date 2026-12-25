@@ -10,7 +10,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const UNION_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const sourceState = vi.hoisted(() => ({ clubError: null as null | { message: string } }));
+const sourceState = vi.hoisted(() => ({
+  clubError: null as null | { message: string },
+  unionOwner: '',
+}));
 
 const rpc = vi.fn();
 const durableIntents = unionWalletIntentRpc();
@@ -44,7 +47,12 @@ const fromChain = (table?: string) => {
       sourceState.clubError ||
       (projection.includes('(*)') ? { message: 'permission denied for table clubs' } : null);
     resolve({
-      data: table === 'union_clubs' && !clubError ? unionClubs : [],
+      data:
+        table === 'unions'
+          ? [{ owner_id: sourceState.unionOwner }]
+          : table === 'union_clubs' && !clubError
+            ? unionClubs
+            : [],
       error: table === 'union_clubs' ? clubError : null,
     });
   };
@@ -112,6 +120,7 @@ beforeEach(() => {
   durableIntents.clear();
   window.localStorage.clear();
   sourceState.clubError = null;
+  sourceState.unionOwner = '';
   base.onClose.mockClear();
   rpc.mockReset();
   promoSend.mockReset();
@@ -127,6 +136,152 @@ beforeEach(() => {
 });
 
 describe('UnionWalletModal', () => {
+  it.each([
+    ['chips', 'Fish', 'player_wallet', 'union_bank', 'u-2', 'c-2'],
+    ['promo', 'Fish', 'member_promo_wallet', 'union_promo_wallet', 'u-2', 'c-2'],
+    ['chips', 'Club JAQK', 'club_bank', 'union_bank', 'c-1', 'c-1'],
+    ['promo', 'Club JAQK', 'club_promo_wallet', 'union_promo_wallet', 'c-1', 'c-1'],
+  ] as const)(
+    'queues owner recovery from the selected %s wallet for %s (%s)',
+    async (key, name, source, destination, holder, club) => {
+      sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+      const previous = rpc.getMockImplementation()!;
+      rpc.mockImplementation((fn: string, args: unknown) =>
+        fn === 'fn_owner_wallet_claim_back'
+          ? Promise.resolve({
+              data: { success: true, collected_amount: 25, outstanding_amount: 2475.25 },
+              error: null,
+              status: 200,
+            })
+          : previous(fn, args)
+      );
+      render(<UnionWalletModal {...base} walletKey={key} />);
+      fireEvent.click(await screen.findByText(new RegExp(`^${name}$`, 'i')));
+      fireEvent.click(
+        await screen.findByRole('button', { name: new RegExp(`pull back from ${name}`, 'i') })
+      );
+      if (source === 'member_promo_wallet')
+        fireEvent.change(screen.getByLabelText('Claim From Wallet'), { target: { value: source } });
+      fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '2500.25' } });
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^pull from ${name}$`, 'i') }));
+      await waitFor(() =>
+        expect(rpc).toHaveBeenCalledWith(
+          'fn_owner_wallet_claim_back',
+          expect.objectContaining({
+            p_union_id: UNION_ID,
+            p_club_id: club,
+            p_from_user_id: holder,
+            p_source: source,
+            p_destination: destination,
+            p_amount: 2500.25,
+          })
+        )
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent(/2,475.25 remains due/i);
+    }
+  );
+
+  it('keeps the modal open, shows an alert, and auto-expands OwnerWalletClaims in the pull sheet when an owner claim collects 0 chips immediately', async () => {
+    sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+    const previous = rpc.getMockImplementation()!;
+    rpc.mockImplementation((fn: string, args: unknown) => {
+      if (fn === 'fn_owner_wallet_claim_back') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            collected_amount: 0,
+            outstanding_amount: 25.58,
+            pending_reason: 'earlier_claim_queued',
+            earlier_open_claims: 1,
+            earlier_open_outstanding: 12.79,
+          },
+          error: null,
+          status: 200,
+        });
+      }
+      if (fn === 'fn_owner_wallet_claims') {
+        return Promise.resolve({
+          data: [
+            {
+              op_id: 'op-union-queued',
+              holder_id: 'u-2',
+              source: 'player_wallet',
+              destination: 'union_bank',
+              requested_amount: 25.58,
+              collected_amount: 0,
+              outstanding_amount: 25.58,
+              pending_reason: 'earlier_claim_queued',
+              earlier_open_claims: 1,
+              earlier_open_outstanding: 12.79,
+              opened_at: '2026-12-12T01:00:00.000Z',
+              status: 'queued',
+            },
+          ],
+          error: null,
+        });
+      }
+      return previous(fn, args);
+    });
+    const onClose = vi.fn();
+    render(<UnionWalletModal {...base} onClose={onClose} walletKey="chips" />);
+    fireEvent.click(await screen.findByText(/^Fish$/i));
+    fireEvent.click(await screen.findByRole('button', { name: /pull back from Fish/i }));
+    fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '25.58' } });
+    fireEvent.click(screen.getByRole('button', { name: /^pull from Fish$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /No Chips Collected Now \(1 Earlier Pending Claim, 12\.79 Remaining Ahead On This Wallet\)/i
+    );
+    expect(
+      await screen.findByText(
+        'Waiting Behind 1 Earlier Pending Claim (12.79 Remaining) On This Wallet.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Release Remaining 25\.58/i })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a union lead without ownership on the existing club-only pull route', async () => {
+    render(<UnionWalletModal {...base} walletKey="chips" />);
+    fireEvent.click(await screen.findByText('Fish'));
+    expect(screen.getByRole('button', { name: /pull back - pick a club/i })).toBeDisabled();
+    expect(rpc).not.toHaveBeenCalledWith('fn_owner_wallet_claim_back', expect.anything());
+  });
+
+  it('finds a retained wallet inside the selected club and holds it to claims', async () => {
+    sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+    const previous = rpc.getMockImplementation()!;
+    rpc.mockImplementation((fn: string, args: unknown) =>
+      fn === 'fn_owner_claim_wallet_search'
+        ? Promise.resolve({
+            data: [
+              {
+                user_id: 'past',
+                alias: 'Retained',
+                username: 'archived',
+                display_name: 'Private Profile Name',
+                role: 'player',
+                status: 'departed',
+              },
+            ],
+            error: null,
+          })
+        : previous(fn, args)
+    );
+    render(<UnionWalletModal {...base} walletKey="chips" />);
+    fireEvent.change(await screen.findByLabelText(/Owner Claim Directory/i), {
+      target: { value: 'c-2' },
+    });
+    fireEvent.click(await screen.findByText('Retained'));
+    expect(screen.queryByText('Private Profile Name')).toBeNull();
+    expect(rpc).toHaveBeenCalledWith('fn_owner_claim_wallet_search', {
+      p_union_id: UNION_ID,
+      p_club_id: 'c-2',
+      p_query: '',
+    });
+    expect(screen.getByRole('button', { name: /send out to retained/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /pull back from retained/i })).toBeEnabled();
+  });
+
   it.each([
     ['chips', 'union', true],
     ['chips', 'club', false],
@@ -216,22 +371,15 @@ describe('UnionWalletModal', () => {
     expect((await screen.findByRole('status')).textContent).toMatch(/sent 250/i);
   });
 
-  it('sends diamonds without a source wallet', async () => {
+  /* MOVED 2026-12-22: this case sent p_kind 'diamonds' against a mocked success.
+     fn_union_send_to_member has refused that kind since 2026-09-07 (DR2:
+     diamonds are issued only by the Mint), so the button is gone. */
+  it('does not offer diamonds, which only the Mint may issue', async () => {
     render(<UnionWalletModal {...base} />);
-    await waitFor(() => expect(screen.getByText('Fish')).toBeTruthy());
-
-    fireEvent.click(screen.getByText('Fish'));
+    fireEvent.click(await screen.findByText('Fish'));
     fireEvent.click(screen.getByRole('button', { name: /send out to fish/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Diamonds' }));
-    fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: /send to fish/i }));
-
-    await waitFor(() =>
-      expect(rpc).toHaveBeenCalledWith(
-        'fn_union_send_to_member',
-        expect.objectContaining({ p_kind: 'diamonds', p_source_wallet: null })
-      )
-    );
+    expect(screen.getByRole('button', { name: 'Promo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Diamonds' })).toBeNull();
   });
 
   it('stays open and shows the refusal when the server says no', async () => {

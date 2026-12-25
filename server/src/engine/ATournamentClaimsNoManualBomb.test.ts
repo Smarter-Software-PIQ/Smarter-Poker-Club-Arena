@@ -98,10 +98,10 @@ afterEach(() => {
 const claimWrites = () =>
   tableWrites.filter((w) => w.payload && 'bomb_pot_manual_pending' in w.payload);
 
+let nextManualBombTableSeq = 0;
+
 function fixture(kind: 'cash' | 'tournament') {
-  const engine = new ServerTableEngine(
-    'manual-bomb-' + kind + '-' + Math.random().toString(36).slice(2)
-  ) as any;
+  const engine = new ServerTableEngine(`manual-bomb-${kind}-${++nextManualBombTableSeq}`) as any;
   engines.push(engine);
   expect(engine.claimProcessOwnership()).toBe(true);
   engine.running = true;
@@ -136,7 +136,9 @@ function fixture(kind: 'cash' | 'tournament') {
   engine.seatedPlayers = seats;
   engine.dealtInUserIds = new Set(seats.map((s) => s.user_id));
   engine.lastButtonSeat = seats.length;
-  engine.takePreparedHandNumber = () => 700 + engine.handsDealtThisSession;
+  // The sequence consumes a number even when a prepared hand never starts.
+  let nextHandNumber = 700;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
   engine.bombPotSchedPersistedJson = 'null';
   engine.eventShadowEnabled = false;
   engine.hub = { emitEvent: vi.fn() };
@@ -204,3 +206,38 @@ describe('the manual "bomb next hand" claim at a tournament table', () => {
     expect(hc.getState()).toMatchObject({ pot: 160, currentBet: 0 });
   });
 });
+
+it.each(['scheduled', 'manual'])(
+  'an abandoned %s bomb keeps its trigger and separate button for the next real start',
+  async (kind) => {
+    const { engine, deal } = fixture('cash');
+    engine.tableInfo.bomb_pot_button_policy = 'separate';
+    engine.bombButtonSeat = 2;
+    if (kind === 'scheduled') {
+      engine.tableInfo.bomb_pot_frequency = 2;
+      engine.tableInfo.bomb_pot_sched_state = { h: 1, b: 2 };
+    }
+    await expect(engine.dealHand(engine.seatedPlayers)).rejects.toThrow('hand controller prepared');
+    const canceled = engine.handController;
+    expect(engine.bombButtonSeat).toBe(2);
+    expect(engine.lastButtonSeat).toBe(4);
+    expect(tableWrites.filter((w) => w.payload && 'bomb_pot_sched_state' in w.payload)).toEqual([]);
+    const { hc, bombs } = await deal();
+    expect(hc.getState().dealerSeat).toBe(3);
+    expect(bombs).toHaveLength(1);
+    expect(bombs[0].triggerReason).toBe(
+      kind === 'scheduled' ? 'every_n_hands' : 'manual_next_hand'
+    );
+    expect(engine.lastButtonSeat).toBe(4);
+    expect(engine.bombButtonSeat).toBe(3);
+    expect(engine.tableInfo.bomb_pot_sched_state.b).toBe(3);
+    expect(claimWrites()).toHaveLength(kind === 'manual' ? 1 : 0);
+    const next = await deal();
+    if (kind === 'manual') expect(next.bombs).toHaveLength(0);
+    else expect(next.bombs[0].triggerReason).toBe('manual_next_hand');
+    expect(claimWrites()).toHaveLength(1);
+    const committed = engine.bombButtonSeat;
+    canceled.start();
+    expect(engine.bombButtonSeat).toBe(committed);
+  }
+);

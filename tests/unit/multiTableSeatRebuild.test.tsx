@@ -17,6 +17,8 @@ type SeatRead = {
 const state = vi.hoisted(() => ({
   lightningSession: vi.fn(),
   tabRead: vi.fn(),
+  /** Null: a move is prepared at once. Set: the test decides when. */
+  handover: null as null | ((from: string, to: string) => Promise<void>),
   tournamentRead: vi.fn(),
   user: { id: 'account-a' } as { id: string } | null,
   listeners: new Map<string, Set<(event: { payload: unknown }) => void>>(),
@@ -32,6 +34,10 @@ const state = vi.hoisted(() => ({
   toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
 
+vi.mock('../../src/services/seatMoveHandover', () => ({
+  prepareSeatMove: (from: string, to: string) =>
+    state.handover ? state.handover(from, to) : Promise.resolve(),
+}));
 vi.mock('../../src/services/tournamentResult', () => ({ fetchTournamentResult: state.finishRead }));
 vi.mock('../../src/components/table/PlayerFollowSubscription', () => ({
   default: (props: FollowProps) => {
@@ -190,7 +196,9 @@ vi.mock('../../src/components/table/TableTabBar', () => ({
     tabs,
     activeTabId,
     onTabSelect,
+    onAddTable,
   }: {
+    onAddTable: () => void;
     tabs: { id: string; tournamentName?: string }[];
     activeTabId: string;
     onTabSelect: (id: string) => void;
@@ -199,6 +207,7 @@ vi.mock('../../src/components/table/TableTabBar', () => ({
       <div data-testid="tabs" data-active={activeTabId}>
         {tabs.map((tab) => tab.id).join(',')}
       </div>
+      <button onClick={onAddTable}>Plus</button>
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -290,6 +299,8 @@ function Location() {
     <>
       <output data-testid="location">{useLocation().pathname}</output>
       <button onClick={() => navigate('/table/A')}>Enter Assigned Tournament</button>
+      <button onClick={() => navigate('/clubs/home')}>Go To Lobby</button>
+      <button onClick={() => navigate('/clubs/home/cashier')}>Go To Cashier</button>
       {['A', 'B', 'C', 'D', 'E'].map((id) => (
         <button key={id} onClick={() => navigate(`/table/${id}`)}>
           View Cash {id}
@@ -329,6 +340,7 @@ async function reconnect() {
 }
 
 beforeEach(() => {
+  state.handover = null;
   state.user = { id: 'account-a' };
   resetLightningRegistryForTests();
   state.lightningSession.mockReset();
@@ -435,8 +447,41 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(state.inserts.length).toBeGreaterThan(0);
     await act(async () => state.inserts[0]({ new: { table_id: 'B', left_at: null } }));
     await waitFor(() => expect(state.moveSession).toHaveBeenCalledWith('A', 'B', 'account-a'));
-    expect(screen.getByTestId('felt-B')).toBeTruthy();
+    expect(await screen.findByTestId('felt-B')).toBeTruthy();
   });
+
+  it.each(['seat row', 'engine socket'])(
+    'keeps the old felt mounted until the new one is ready (reported by the %s)',
+    async (reporter) => {
+      let ready!: () => void;
+      const asked = vi.fn(() => new Promise<void>((done) => (ready = done)));
+      state.handover = asked;
+      await seatA();
+      const old = screen.getByTestId('felt-A');
+      if (reporter === 'seat row') {
+        state.metadataResults.push({
+          data: ['A', 'B'].map((id) => ({
+            id,
+            name: 'Event - Table ' + id,
+            tournament_id: 'event',
+            small_blind: 1,
+            big_blind: 2,
+          })),
+          error: null,
+        });
+        await act(async () => state.inserts[0]({ new: { table_id: 'B', left_at: null } }));
+      } else await act(async () => state.reports.get('A')?.({ movedToTableId: 'B' }));
+      await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith('A', 'B'));
+      // The tab and the address are already the new table; only the drawing waits.
+      expect(screen.getByTestId('tabs').textContent).toBe('B');
+      expect(screen.getByTestId('location').textContent).toMatch(/^\/table\/B/);
+      expect(screen.getByTestId('felt-A')).toBe(old);
+      expect(screen.queryByTestId('felt-B')).toBeNull();
+      await act(async () => ready());
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(screen.queryByTestId('felt-A')).toBeNull();
+    }
+  );
 
   it('only the selected-player assignment callback can repoint a player watch', async () => {
     const target = {
@@ -714,6 +759,121 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(screen.getByTestId('felt-A')).toBeTruthy();
   });
 
+  it('"+" opens the lobby at once, with no sheet and the game still running', async () => {
+    await seatA();
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    expect(screen.getAllByTestId('tabs')[0].getAttribute('data-active')).toContain('lobby:');
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A second press returns to the same lobby rather than stacking another.
+    fireEvent.click(screen.getByTestId('tab-A'));
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    const ids = screen.getAllByTestId('tabs')[0].textContent!.split(',');
+    expect(ids.filter((id) => id.startsWith('lobby:'))).toHaveLength(1);
+  });
+
+  /** Let the lobby's own seat read start, then answer it. */
+  async function answerNextRead(before: number, rows: Record<string, unknown>[], ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    expect(state.reads.length).toBeGreaterThan(before);
+    await act(async () => {
+      for (const read of state.reads.filter((r) => !r.settled))
+        read.resolve({ data: rows, error: null });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+
+  it('a tab closed before its seat was known comes back, and one tap returns to it', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 0 }));
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+    await answerNextRead(0, [{ table_id: 'A', leave_pending: false }], 0);
+    const before = state.reads.length;
+    await answerNextRead(before, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+    fireEvent.click(screen.getAllByTestId('tab-A')[0]);
+    expect(screen.getByTestId('location').textContent).toBe('/table/A');
+  });
+
+  it('a view closed without a leave brings its live seat back', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () =>
+      masterBus.emit('TABLE_MENU_ACTION', { tableId: 'A', action: 'CLOSE_TABLE_TAB' })
+    );
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+  });
+
+  it('a real leave waiting for its hand stays closed however long it takes', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 3 }));
+    await answerNextRead(0, [{ table_id: 'A', leave_pending: true }], 0);
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: true }], 11_000);
+    await act(async () => fireEvent.click(screen.getByText('Go To Cashier')));
+    await answerNextRead(
+      state.reads.length,
+      [{ table_id: 'A', leave_pending: true }],
+      60_000 / 100
+    );
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+  });
+
+  it('a finished game does not come back because its seat row lingers', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 0 }));
+    state.metadataResults.push({
+      data: [{ id: 'A', name: 'Table A', status: 'closed', tournament_id: null }],
+      error: null,
+    });
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+  });
+
+  it('every arrival at a lobby page asks for live seats and never moves the player', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    let before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
+    expect(screen.getByTestId('location').textContent).toBe('/clubs/home');
+    before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Cashier')));
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.getByTestId('location').textContent).toBe('/clubs/home/cashier');
+  });
+
+  it('a failed read in the lobby is asked again, not taken as no seat', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    let before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(state.reads.length).toBeGreaterThan(before);
+    await act(async () => state.reads.at(-1)!.resolve({ data: null, error: { message: 'x' } }));
+    before = state.reads.length;
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 3_100);
+    expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
+  });
+
+  it('open pages never keep a live seat out of the action bar', async () => {
+    await seatA();
+    await act(async () => masterBus.emit('OPEN_LOBBY_TAB', {}));
+    for (const path of ['/hub/social-media', '/hub/training'])
+      await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+    await settle(await reconnect(), ['A', 'B']);
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
+  });
+
   it('preserves deliberate lobby and hub pages when the last seat closes', async () => {
     await seatA();
     await act(async () => masterBus.emit('OPEN_LOBBY_TAB', {}));
@@ -728,6 +888,40 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(surviving).toContain('lobby:');
     expect(surviving).toContain('hub:');
     expect(screen.queryByTestId('felt-A')).toBeNull();
+  });
+
+  it('opens a logged-hand review inside an in-app hub tab and warns to close a page when 4 pages are already open', async () => {
+    await seatA();
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', {
+        path: '/hub/personal-assistant/review?hand=saved-1',
+        requestedBy: 'account-a',
+      })
+    );
+    const tabsAfterOpen = screen.getAllByTestId('tabs')[0].textContent!.split(',');
+    expect(tabsAfterOpen.length).toBe(2);
+    expect(tabsAfterOpen.some((id) => id.startsWith('hub:'))).toBe(true);
+
+    // Fill remaining 2 slots so 4 pages are open (1 table + 3 distinct hub pages)
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/social-media', requestedBy: 'account-a' })
+    );
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/training', requestedBy: 'account-a' })
+    );
+    expect(screen.getAllByTestId('tabs')[0].textContent!.split(',').length).toBe(4);
+
+    state.toast.warning.mockClear();
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/trivia', requestedBy: 'account-a' })
+    );
+    expect(screen.getAllByTestId('tabs')[0].textContent!.split(',').length).toBe(4);
+    expect(state.toast.warning).toHaveBeenCalledWith(
+      'Too many pages are open (4 max). Close a page first.',
+      6000,
+      undefined,
+      expect.stringMatching(/^cap-hub-\d+$/)
+    );
   });
 
   it('does not run an old deferred focus restore after a newer read begins', async () => {
@@ -812,18 +1006,14 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     }
   );
 
-  it('reports the committed zero-seat closure exactly once under StrictMode', async () => {
+  it('quietly removes the closed table after a zero-seat result under StrictMode', async () => {
     render(<React.StrictMode>{page()}</React.StrictMode>);
     await waitFor(() => expect(state.reads.length).toBe(2));
     for (const read of [...state.reads]) await settle(read, ['A']);
     state.toast.info.mockClear();
     await settle(await reconnect(), []);
     expect(screen.queryByTestId('felt-A')).toBeNull();
-    expect(state.toast.info).toHaveBeenCalledTimes(1);
-    expect(state.toast.info).toHaveBeenCalledWith(
-      'Closed A Table You Are No Longer Seated At.',
-      6000
-    );
+    expect(state.toast.info).not.toHaveBeenCalled();
   });
 });
 
@@ -1011,5 +1201,81 @@ describe('cash View reuses mounted game tabs', () => {
         .filter((id) => id === 'A')
     ).toHaveLength(1);
     expect(state.reportAtUnmount.has('A')).toBe(false);
+  });
+});
+
+describe('live table swipes', () => {
+  const finger = (clientX: number, clientY = 100) => ({ identifier: 7, clientX, clientY });
+  async function openSeats() {
+    await seatA();
+    await settle(await reconnect(), ['A', 'B']);
+    return ['A', 'B'].map((id) => screen.getByTestId('felt-' + id));
+  }
+  it('commits both directions from release even without a rendered move, preserving both sessions', async () => {
+    const [a, b] = await openSeats();
+    for (const [from, to, dx, id] of [
+      [a, b, -110, 'B'],
+      [b, a, 110, 'A'],
+      [a, b, 110, 'B'],
+      [b, a, -110, 'A'],
+    ] as const) {
+      fireEvent.touchStart(from, { touches: [finger(180)] });
+      fireEvent.touchEnd(from, { touches: [], changedTouches: [finger(180 + dx)] });
+      expect(screen.getByTestId('location').textContent).toBe('/table/' + id);
+      expect(screen.getByTestId('tabs').getAttribute('data-active')).toBe(id);
+      expect(to.closest('.multi-table-page__table-slot--active')).toBeTruthy();
+      expect(screen.getByTestId('felt-A')).toBe(a);
+      expect(screen.getByTestId('felt-B')).toBe(b);
+      expect(state.reportAtUnmount.size).toBe(0);
+    }
+  });
+  it('discards cancelled, reversed, vertical and multi-finger drags without leaking a switch into a tap', async () => {
+    const [a] = await openSeats();
+    const strip = a.closest<HTMLElement>('.multi-table-page__container')!;
+    for (const outcome of ['cancel', 'reverse', 'vertical', 'pinch']) {
+      fireEvent.touchStart(a, { touches: [finger(180)] });
+      fireEvent.touchMove(a, { touches: [finger(60)] });
+      if (outcome === 'cancel') fireEvent.touchCancel(a);
+      else {
+        if (outcome === 'pinch')
+          fireEvent.touchStart(a, { touches: [finger(60), { ...finger(240), identifier: 8 }] });
+        fireEvent.touchEnd(a, {
+          touches: [],
+          changedTouches: [
+            outcome === 'reverse'
+              ? finger(180)
+              : outcome === 'vertical'
+                ? finger(60, 300)
+                : finger(60),
+          ],
+        });
+      }
+      expect(strip.style.transform).toBe('none');
+      fireEvent.touchStart(a, { touches: [finger(100)] });
+      fireEvent.touchEnd(a, { touches: [], changedTouches: [finger(100)] });
+      expect(screen.getByTestId('location').textContent).toBe('/table/A');
+    }
+  });
+  it('retains strip geometry at the fourth seat and ignores an interrupted switch', async () => {
+    await openSeats();
+    await settle(await reconnect(), ['A', 'B', 'C', 'D']);
+    fireEvent.click(screen.getByTestId('tab-D'));
+    const d = screen.getByTestId('felt-D');
+    const slot = (id: string) =>
+      screen.getByTestId('felt-' + id).closest<HTMLElement>('.multi-table-page__table-slot')!;
+    fireEvent.touchStart(d, { touches: [finger(150)] });
+    fireEvent.touchMove(d, { touches: [finger(50)] });
+    expect(slot('B').style.display).not.toBe('none');
+    expect(slot('B').style.visibility).toBe('hidden');
+    expect(slot('A').style.transform).toBe('translateX(400%)');
+    fireEvent.touchEnd(d, { touches: [], changedTouches: [finger(50)] });
+    expect(screen.getByTestId('location').textContent).toBe('/table/A');
+    const a = screen.getByTestId('felt-A');
+    fireEvent.touchStart(a, { touches: [finger(150)] });
+    fireEvent.touchMove(a, { touches: [finger(50)] });
+    fireEvent.click(screen.getByTestId('tab-C'));
+    fireEvent.touchEnd(a, { touches: [], changedTouches: [finger(50)] });
+    expect(screen.getByTestId('location').textContent).toBe('/table/C');
+    expect(state.reportAtUnmount.size).toBe(0);
   });
 });

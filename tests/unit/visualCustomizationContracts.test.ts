@@ -24,13 +24,8 @@ describe('visual customization integration contracts', () => {
   it('keeps the client starter row aligned with canonical database defaults', () => {
     const hook = read('src/hooks/useUserThemeSettings.ts');
     const migration = read('supabase/migrations/20260827220315_canonical_user_theme_defaults.sql');
-    for (const id of [
-      'default-dark',
-      'classic_green',
-      'classic-white',
-      'midnight',
-      'classic_red',
-    ]) {
+    // The table itself is held by tests/the-house-table-is-black.law.test.ts.
+    for (const id of ['default-dark', 'classic-white', 'midnight', 'classic_red']) {
       expect(hook + studio).toContain(id);
       expect(migration).toContain(id);
     }
@@ -57,7 +52,10 @@ describe('visual customization integration contracts', () => {
   it('binds all five art selections to the live table surface', () => {
     expect(table).toContain('data-felt-theme=');
     expect(table).toContain('data-background-theme=');
-    expect(table).toContain("data-button-theme={v8Theme.button_id || 'classic-white'}");
+    expect(table).toContain('data-button-theme={personalButton}');
+    expect(table).toContain(
+      "const personalButton = rewardLook.dealer || v8Theme.button_id || 'classic-white'"
+    );
     expect(table).toContain('data-cards-theme={activeCardBack}');
     expect(table).toContain("data-theme-preset={v8Theme.theme_id || 'default-dark'}");
   });
@@ -87,6 +85,6 @@ describe('visual customization integration contracts', () => {
 
   it('mounts a real TablePage for every persistent multi-table slot', () => {
     expect((multi.match(/<TablePage/g) || []).length).toBeGreaterThanOrEqual(2);
-    expect(multi).toContain('embeddedTableId={table.id}');
+    expect(multi.match(/embeddedTableId=\{feltShown\(table, tables\)\}/g)).toHaveLength(2);
   });
 });

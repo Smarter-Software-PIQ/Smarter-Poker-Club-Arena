@@ -54,7 +54,7 @@ export function nextThreeHourlyStart(afterMs) {
   throw new Error('three_hourly_maintenance_schedule_unresolvable');
 }
 
-/** Milliseconds from `wallMs` (UTC epoch) to the next :53:00 announcement. */
+/** Milliseconds from `wallMs` (UTC epoch) to the next strictly future announcement. */
 export function msUntilNextAnnouncement(wallMs, schedule) {
   if (schedule?.frequency === 'phase1-hourly') {
     if (schedule.timeZone !== 'America/Chicago' || schedule.policyId !== 'phase1-hourly-01a1944f' ||
@@ -101,6 +101,18 @@ export function msUntilNextAnnouncement(wallMs, schedule) {
   }
   throw new Error('daily_maintenance_schedule_unresolvable');
 }
+
+// The future announcement jumps to the following cycle at the instant this
+// one starts. An idle health response can cross that boundary in flight.
+// Include the current seven-minute window when admitting gameplay, but keep
+// the strict future clock above for release preparation timestamps.
+export function msOfNormalPlayLeft(wallMs, schedule) {
+  const untilNext = msUntilNextAnnouncement(wallMs, schedule);
+  const windowMs = LAST_HAND_LEAD_MINUTES * 60_000 + (schedule?.durationMs ?? 300_000);
+  const firstAnnouncementInRange = msUntilNextAnnouncement(wallMs - windowMs, schedule);
+  return firstAnnouncementInRange <= windowMs ? 0 : untilNext;
+}
+
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
 /**
@@ -210,9 +222,14 @@ export async function awaitEngineGameplay(
     // Wall clock for the break schedule. Only the CLI passes it, so a caller
     // that does not ask for the schedule gets exactly the old behaviour.
     wallClock = null,
+    // Only the unpinned, pre-fixture selection may follow a protected successor.
+    // Once bound, even a legitimate forward replacement is a non-verdict.
+    selectServing = false,
   } = {}
 ) {
   if (!/^[0-9a-f]{40}$/.test(expected)) throw new Error('Expected one full engine SHA.');
+  if (selectServing && !wallClock)
+    throw new Error('Selecting a serving engine requires the break schedule.');
   let scheduleChecked = !wallClock;
   let deadline = now() + GAMEPLAY_WAIT_MS;
   let announced = false;
@@ -240,15 +257,21 @@ export async function awaitEngineGameplay(
     if (raw !== null) {
       const health = readHealth(raw);
       if (health.releaseSha !== expected) {
-        if (isForwardRelease(expected, health.releaseSha)) {
-          return { verdict: 'superseded', sha: health.releaseSha };
+        if (!isForwardRelease(expected, health.releaseSha)) {
+          throw new Error(
+            `Production engine ${health.releaseSha} has not reached required ${expected}; this run cannot begin certification.`
+          );
         }
-        throw new Error(
-          `Production engine ${health.releaseSha} has not reached required ${expected}; this run cannot begin certification.`
-        );
+        if (!selectServing) return { verdict: 'superseded', sha: health.releaseSha };
+        report(`Before client selection, protected engine ${health.releaseSha} replaced ${expected}.`);
+        // Advance the ancestry floor, never the deadline. The same read must
+        // still prove liveness, schedule, maintenance phase and resume waves.
+        expected = health.releaseSha;
       }
+      if (selectServing && !health.maintenance?.schedule)
+        throw new Error('Engine health omitted the serving release maintenance schedule.');
       if (!scheduleChecked) {
-        const untilBreak = msUntilNextAnnouncement(wallClock(), health.maintenance?.schedule);
+        const untilBreak = msOfNormalPlayLeft(wallClock(), health.maintenance?.schedule);
         scheduleChecked = true;
         if (untilBreak < CERTIFICATE_LEAD_MS) {
           report(`Waiting ${Math.ceil((untilBreak + BREAK_ANNOUNCED_SETTLE_MS) / 1000)}s: the next observed scheduled break is announced before certification could finish; certification starts after that break.`);
@@ -264,7 +287,9 @@ export async function awaitEngineGameplay(
         wait('the exact engine is up but not yet running with healthy liveness');
       } else {
         silence = null;
-        if (gameplayHasResumed(raw, expected)) return { verdict: 'resumed', sha: expected };
+        if (gameplayHasResumed(raw, expected) &&
+            (!wallClock || msOfNormalPlayLeft(wallClock(), health.maintenance.schedule) > 0))
+          return { verdict: 'resumed', sha: expected };
         if (!announced) {
           report('Waiting for this exact engine to finish maintenance and resume its tables.');
           announced = true;
@@ -282,8 +307,10 @@ export async function awaitEngineGameplay(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   (async () => {
-    if (args.length !== 1) throw new Error('Usage: await-engine-gameplay.mjs <exact-engine-sha>');
-    const result = await awaitEngineGameplay(args[0], { wallClock: () => Date.now() });
+    const selectServing = args.length === 2 && args[1] === '--select-serving';
+    if (args.length !== 1 && !selectServing)
+      throw new Error('Usage: await-engine-gameplay.mjs <engine-sha> [--select-serving]');
+    const result = await awaitEngineGameplay(args[0], { wallClock: () => Date.now(), selectServing });
     if (result.verdict === 'resumed') {
       console.log(result.sha);
       return;

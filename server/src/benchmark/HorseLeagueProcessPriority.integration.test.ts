@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 
 import { sliceYamlBlock } from '../testHelpers/sourceWindow.js';
+import { WAIT_BUDGET_MS } from '../testing/waitBudget.js';
 
 const requiredCases = [
   'original scalar READY negative control',
@@ -126,7 +127,7 @@ it.runIf(hostQualifies)(
     const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: serverRoot,
       encoding: 'utf8',
-      timeout: 5_000,
+      timeout: WAIT_BUDGET_MS,
     }).trim();
     const request = {
       executionId: randomUUID(),
@@ -220,8 +221,9 @@ it.runIf(hostQualifies)(
       // The fixture's own receipt confirms every child it started; the group's
       // last exit can still land a moment later on a loaded host. Wait for it,
       // bounded well under the ceiling, then require it gone.
-      const groupGoneBy = Date.now() + GROUP_EXIT_GRACE_MS;
-      while (child.pid && groupExists(child.pid) && Date.now() < groupGoneBy) await delay(50);
+      const groupGoneBy = performance.now() + GROUP_EXIT_GRACE_MS;
+      while (child.pid && groupExists(child.pid) && performance.now() < groupGoneBy)
+        await delay(50);
       expect(
         child.pid && groupExists(child.pid),
         'no owned process remains after successful receipt'

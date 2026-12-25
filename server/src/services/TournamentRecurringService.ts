@@ -8,6 +8,29 @@ import { orderHorseTournamentCandidates } from './HorseTournamentCandidateOrder.
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import { fixedSngHorseCount } from './FixedSngHorsePlan.js';
 import {
+  fieldGoalForDemand,
+  humanDemandMatters,
+  humanDemandSupplySettingsFrom,
+  satelliteWaitsForHuman,
+  smallerFieldApplies,
+  spinOpeningSeedBudget,
+  spinWaitsForHuman,
+} from './humanDemandHorseSupply.js';
+import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
+import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
+import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
+import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
+import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
+
+/**
+ * How long "no horse enters this satellite: nobody has entered" stands after
+ * the fleet last said it. Longer than the 45 s at which a past-start event
+ * held this way is asked again (GameServer, MTT_PRESTART_TICK_MS), so the answer never lapses
+ * between two asks; short enough that a switch turned off is honoured within
+ * two minutes.
+ */
+export const SATELLITE_DEMAND_HOLD_TTL_MS = 120_000;
+import {
   isFixedSngSatellite,
   isPersistedUnlimitedMtt,
   isPersistedSeatFirst,
@@ -31,6 +54,9 @@ import { isGuaranteeBankRefusal } from '../domain/guaranteeBankRefusal.js';
  */
 
 import { supabase } from './supabase.js';
+import { runWithServiceTournamentEventScope } from './supabase/dataActorContext.js';
+import { tournamentLaneCoordinator } from './supabase/tournamentLaneCoordinator.js';
+import { emitInProcessTournamentWake } from '../tournament/inProcessTournamentWakeBus.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { spinSngBoardsOpen, tournamentStartAllowed } from '../maintenance/dailyWindow.js';
 import { fetchAllRows } from './supabase/pagination.js';
@@ -2276,6 +2302,13 @@ export function mttPrestartHorseTarget(opts: {
    * owner's no-rake break-even floor; actual prize/rake accounting is separate.
    */
   buyInPrizeShare?: number;
+  /**
+   * The fleet's own adjustment of the opening field goal (2026-12-06,
+   * humanDemandHorseSupply.ts fieldGoalForDemand): given the normal goal it
+   * returns the goal to build toward. Absent, or an answer that is not a
+   * whole number from 1 to the normal goal, leaves the normal goal.
+   */
+  fieldGoal?: (normalGoal: number) => number;
 }): number {
   const { msUntilStart, maxPlayers } = opts;
   const current = Math.max(0, Number(opts.currentPlayers) || 0);
@@ -2299,8 +2332,13 @@ export function mttPrestartHorseTarget(opts: {
     Math.max(0, Number(opts.buyInPrizeShare) || 0),
     opts.tournamentId
   );
-  const fieldGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
-  if (fieldGoal < 1) return 0;
+  const normalGoal = mttPrestartPlan(field, seats, opts.tournamentId, opts.isFree);
+  if (normalGoal < 1) return 0;
+  const adjusted = opts.fieldGoal ? opts.fieldGoal(normalGoal) : normalGoal;
+  const fieldGoal =
+    Number.isSafeInteger(adjusted) && adjusted >= 1 && adjusted <= normalGoal
+      ? adjusted
+      : normalGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
   const onCurve = mttPrestartArrivalTarget(opts.tournamentId, fieldGoal, elapsed, opts.isFree);
   if (onCurve <= current) return 0;
@@ -2445,6 +2483,56 @@ export { SPIN_SEATS };
  * showing 0 is one they scroll past.
  */
 export const CASH_FLOOR_PER_TABLE = 2;
+export const LIGHTNING_FEEDER_MIN_PRIME_TARGET = 12;
+export const LIGHTNING_FEEDER_SURGE_BUFFER = 6;
+
+export function isChicagoPrimeTimeHorseReserveWindow(
+  clock: { hour: number; minute: number } = chicagoNow()
+): boolean {
+  const minuteOfDay = clock.hour * 60 + clock.minute;
+  // 19:45 (1,185) through 22:30 (1,350) America/Chicago inclusive.
+  return minuteOfDay >= 19 * 60 + 45 && minuteOfDay <= 22 * 60 + 30;
+}
+
+export function computeLightningFeederClusterFloor(primeTarget: number | null | undefined): number {
+  const target =
+    typeof primeTarget === 'number' && Number.isFinite(primeTarget) && primeTarget > 0
+      ? Math.round(primeTarget)
+      : 0;
+  return Math.max(LIGHTNING_FEEDER_MIN_PRIME_TARGET, target) + LIGHTNING_FEEDER_SURGE_BUFFER;
+}
+
+function isLightningFeederVariant(raw: unknown): boolean {
+  const v = String(raw ?? '').toLowerCase();
+  return v === '' || v.includes('nlh') || v.includes('holdem') || v.includes('plo4') || v === 'plo';
+}
+
+async function readLightningFeederFloorMap(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const cgQuery = supabase.from('cash_games') as any;
+  if (typeof cgQuery?.select !== 'function') return out;
+  const { data: games, error } = await cgQuery
+    .select('id, variant, enabled, lightning_enabled')
+    .eq('enabled', true)
+    .eq('lightning_enabled', true);
+  if (error || !Array.isArray(games) || !games.length) return out;
+  const primeRules =
+    typeof (supabase as any).rpc === 'function' && (supabase.from as any)?.mock === undefined
+      ? await readLightningPrimeRulesCoalesced(
+          supabase,
+          () => supabase.rpc('fn_lightning_prime_time_targets'),
+          Date.now
+        ).catch(() => null)
+      : null;
+  const fallback = isChicagoPrimeTimeHorseReserveWindow() ? 18 : LIGHTNING_SEEDED_POOL_PLAYERS;
+  for (const g of games) {
+    const id = String(g?.id ?? '');
+    if (!id || !isLightningFeederVariant(g?.variant)) continue;
+    const t = primeRules?.get(id)?.target;
+    out.set(id, computeLightningFeederClusterFloor(Number.isFinite(t) ? t : fallback));
+  }
+  return out;
+}
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -3122,7 +3210,8 @@ export function recurringMttRow(
     config.type === 'mystery_bounty' ? Math.round(bountyAmount * MYSTERY_MAX_MULT * 100) / 100 : 0;
   const lateRegLevels = owner.xmtt ? 10 : 8;
   const rebuy = (config as { rebuy?: boolean }).rebuy === true;
-  const addOn = (config as { addOn?: boolean }).addOn === true;
+  // Owner 2026-12-07: every rebuy tournament includes an add-on.
+  const addOn = rebuy || (config as { addOn?: boolean }).addOn === true;
   return {
     club_id: owner.clubId,
     union_id: owner.unionId,
@@ -4156,7 +4245,8 @@ export class TournamentRecurringService {
       const owners = await this.activatedSpinOwners();
       /* TWO SEPARATE BUDGETS (Dan 2026-11-22):
          - `seedBudget`: capped by `room` (platform-wide horse-seeded Heads-Up
-           target SNG_BOARD_OPEN_TARGET = 2, "only a couple of 1 of 2's").
+           target SNG_BOARD_OPEN_TARGET, 1 since 2026-12-03: horse-seeded
+           boards follow human play).
          - `budget`: per-tick creation burst (BURST = 12) so every missing
            catalogue option stays open as an empty 0/2 board for humans to sit
            down and play even when `room === 0`.
@@ -4258,8 +4348,11 @@ export class TournamentRecurringService {
        was, all night. The Midway Union's and the Diamond Arena's satellites
        are tournament_schedules rows on the :15 and :45 now, so the feeder
        stands down for them; it still serves every other club. */
+    /* AUTOMATIC 6- AND 9-SEAT MIDWAY SNG SATELLITE FEEDERS RETIRED (2026-12-08).
+       4-week audit (Nov 9 - Dec 6) recorded 110 starts and zero human entries.
+       Existing open feeders still settle normally; no new Midway fixed SNG
+       feeders are created automatically. */
     if (owner.clubId === MIDWAY_UNION_ID && owner.unionId === MIDWAY_UNION_ID) {
-      await this.ensureFixedSngSatellites(budgetLeft);
       return;
     }
     if (isFixedBoardClub(owner.clubId)) return;
@@ -4296,7 +4389,17 @@ export class TournamentRecurringService {
       // own row, and only when a bounty target is in the read (the one kind
       // the Diamond Arena refuses). Unread (null) leaves diamond_host null,
       // which refuses only the bounty targets, never a plain one.
-      const rows = (data ?? []) as SatelliteTargetRow[];
+      const rows = ((data ?? []) as SatelliteTargetRow[]).filter((row) => {
+        try {
+          readPersistedTournamentFormatContract(row);
+          return true;
+        } catch (formatError) {
+          reportError(formatError, 'TournamentRecurring.satellite_target_format_unproven', {
+            tournamentId: row.id,
+          });
+          return false;
+        }
+      });
       const anyBounty = rows.some((r) => r.is_bounty || r.is_pko || r.is_mystery_bounty);
       const diamondHost =
         owner.unionId || !anyBounty ? false : await this.diamondArenaHost(owner.clubId);
@@ -4724,15 +4827,24 @@ export class TournamentRecurringService {
       const owners = await this.activatedSpinOwners();
       /* FULL CATALOGUE AT 0/3 + BOUNDED STAGGERED HORSE-SEEDING (Dan 2026-11-22).
          - `seedBudget`: capped by `room` (platform-wide SPIN_BOARD_OPEN_TARGET
-           = 11, staggered so Spins never open in a single lockstep 2/3 wave).
+           = 4 since 2026-12-03, staggered so Spins never open in a single lockstep 2/3 wave).
          - `budget`: per-tick creation burst (BURST = 12) so every Spin option
            in SPIN_CONFIGS (and an owner's maxStake slice) stays open as 0/3
            even when all 11 horse-seeded slots are already full (`room === 0`).
          Fail closed ONLY on `room === null` (unreadable occupancy). */
       const room = await this.seatFirstBoardRoom('spin');
       if (room === null) return;
+      /* A SPIN NOBODY HAS SAT AT GETS NO HORSE, WHEN SWITCHED ON (rule D,
+         humanDemandHorseSupply.ts, tournamentSupply.spinWaitsForHuman, compiled
+         0). On: no Spin is horse-seeded, so the whole catalogue waits at 0/3 for
+         a person; the empty boards below are still created and kept open. Off:
+         the budget is returned unchanged, today's ladder byte for byte. */
       const seedBudget = { left: Math.min(room, boardBudgetShares(1)) };
       const budget = { left: boardBudgetShares(1) };
+      seedBudget.left = spinOpeningSeedBudget(
+        humanDemandSupplySettingsFrom(engineRuntimeSettings().current()),
+        seedBudget.left
+      );
       for (const board of this.boardOpenOrder(owners)) {
         if (budget.left <= 0 && seedBudget.left <= 0) break;
         const configs =
@@ -5187,10 +5299,21 @@ export class TournamentRecurringService {
             rebuy_levels: (config as { rebuy?: boolean }).rebuy ? 6 : null,
             max_rebuys: (config as { rebuy?: boolean }).rebuy ? 2 : null,
             max_reentries: (config as { rebuy?: boolean }).rebuy ? 1 : null,
-            add_on_available: (config as { addOn?: boolean }).addOn === true,
-            addon_cost: (config as { addOn?: boolean }).addOn ? split.total : null,
-            addon_chips: (config as { addOn?: boolean }).addOn ? config.startingStack : null,
-            addon_levels: (config as { addOn?: boolean }).addOn ? 1 : null,
+            add_on_available:
+              (config as { rebuy?: boolean }).rebuy === true ||
+              (config as { addOn?: boolean }).addOn === true,
+            addon_cost:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? split.total
+                : null,
+            addon_chips:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? config.startingStack
+                : null,
+            addon_levels:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? 1
+                : null,
             // FREEROLLS ARE FREE BUY (Dan 2026-09-02): 0 to enter, rebuys and
             // add-ons on at 1 chip each. Spread LAST so it wins over the
             // template's opt-in keys above. Empty for any paid event.
@@ -5428,10 +5551,21 @@ export class TournamentRecurringService {
             rebuy_levels: (config as { rebuy?: boolean }).rebuy ? 6 : null,
             max_rebuys: (config as { rebuy?: boolean }).rebuy ? 2 : null,
             max_reentries: (config as { rebuy?: boolean }).rebuy ? 1 : null,
-            add_on_available: (config as { addOn?: boolean }).addOn === true,
-            addon_cost: (config as { addOn?: boolean }).addOn ? split.total : null,
-            addon_chips: (config as { addOn?: boolean }).addOn ? config.startingStack : null,
-            addon_levels: (config as { addOn?: boolean }).addOn ? 1 : null,
+            add_on_available:
+              (config as { rebuy?: boolean }).rebuy === true ||
+              (config as { addOn?: boolean }).addOn === true,
+            addon_cost:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? split.total
+                : null,
+            addon_chips:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? config.startingStack
+                : null,
+            addon_levels:
+              (config as { rebuy?: boolean }).rebuy || (config as { addOn?: boolean }).addOn
+                ? 1
+                : null,
             // FREEROLLS ARE FREE BUY (Dan 2026-09-02): 0 to enter, rebuys and
             // add-ons on at 1 chip each. Spread LAST so it wins over the
             // template's opt-in keys above. Empty for any paid event.
@@ -5894,17 +6028,17 @@ export class TournamentRecurringService {
     try {
       const { data: cashTables, error: tErr } = await supabase
         .from('tables')
-        .select('id')
+        .select('id, cluster_id')
         .is('tournament_id', null)
         .eq('is_deleted', false)
         .in('status', ['waiting', 'running'])
-        .limit(2000);
+        .limit(2500);
       if (tErr || !cashTables) return null;
       if (cashTables.length === 0) return 0;
 
       const ids = cashTables.map((t) => (t as { id: string }).id);
       /* CHUNKED, AND A FAILED READ IS REPORTED (2026-09-03). `ids` is up to
-         2,000 live cash tables by the limit above, and the floor measured
+         2,500 live cash tables by the limit above, and the floor measured
          1,131 the day this was written - one `.in()` that long is past the
          ~675-id ceiling PostgREST accepts in a URL, so this answered HTTP 400
          and returned 0. Zero here means "reserve nobody for the cash room",
@@ -5935,10 +6069,106 @@ export class TournamentRecurringService {
         return null;
       }
 
-      const wanted = ids.length * CASH_FLOOR_PER_TABLE;
-      return Math.max(0, wanted - seated);
+      let lightningFloors = new Map<string, number>();
+      try {
+        lightningFloors = await readLightningFeederFloorMap();
+      } catch {
+        /* fail open to table-count floor when cash_games is unavailable in isolated mocks */
+      }
+      // Counted from the live tables alone; see cashRoomReserve.ts for the
+      // flat prime-time number that held back the whole fleet.
+      return cashRoomReserveSlots({
+        tables: cashTables as Array<{ id: string; cluster_id?: string | null }>,
+        lightningFloors,
+        floorPerTable: CASH_FLOOR_PER_TABLE,
+        seated,
+      });
     } catch {
       return null;
+    }
+  }
+
+  private async readLightningFeederProtectionState(pass?: HorseTopUpPass): Promise<{
+    lightningDeficit: number;
+    classicSeatedHorseIds: ReadonlySet<string>;
+    protectedLightningOnlyHorseIds: ReadonlySet<string>;
+  }> {
+    const empty = {
+      lightningDeficit: 0,
+      classicSeatedHorseIds: new Set<string>(),
+      protectedLightningOnlyHorseIds: new Set<string>(),
+    };
+    if ((supabase.from as any)?.mock !== undefined) return empty;
+    try {
+      return (
+        (await viaTopUpPass(
+          pass,
+          'lightning-feeder-protection',
+          async () => {
+            const targetByCluster = await readLightningFeederFloorMap();
+            if (targetByCluster.size === 0) return empty;
+            const { data: cashTables, error: tErr } = await supabase
+              .from('tables')
+              .select('id, cluster_id')
+              .is('tournament_id', null)
+              .eq('is_deleted', false)
+              .in('status', ['waiting', 'running'])
+              .limit(2500);
+            if (tErr || !Array.isArray(cashTables) || !cashTables.length) return empty;
+            const clusterOfTable = new Map<string, string | null>();
+            for (const t of cashTables as any[])
+              clusterOfTable.set(String(t.id), t.cluster_id ? String(t.cluster_id) : null);
+            const tableIds = [...clusterOfTable.keys()];
+            const seatedByCluster = new Map<string, number>();
+            const classicSeated = new Set<string>();
+            const lightningClustersByUser = new Map<string, Set<string>>();
+            for (let i = 0; i < tableIds.length; i += IN_LIST_CHUNK) {
+              const { data: rows, error: sErr } = await supabase
+                .from('table_seats')
+                .select('user_id, table_id')
+                .is('left_at', null)
+                .in('table_id', tableIds.slice(i, i + IN_LIST_CHUNK));
+              if (sErr || !Array.isArray(rows)) return empty;
+              for (const r of rows as any[]) {
+                if (!r.user_id || !r.table_id) continue;
+                const uid = String(r.user_id);
+                const cid = clusterOfTable.get(String(r.table_id)) ?? null;
+                if (cid && targetByCluster.has(cid)) {
+                  seatedByCluster.set(cid, (seatedByCluster.get(cid) ?? 0) + 1);
+                  let set = lightningClustersByUser.get(uid);
+                  if (!set) lightningClustersByUser.set(uid, (set = new Set()));
+                  set.add(cid);
+                } else {
+                  classicSeated.add(uid);
+                }
+              }
+            }
+            let lightningDeficit = 0;
+            const underTarget = new Set<string>();
+            const primeTime = isChicagoPrimeTimeHorseReserveWindow();
+            for (const [cid, floor] of targetByCluster) {
+              const cur = seatedByCluster.get(cid) ?? 0;
+              if (cur < floor) {
+                lightningDeficit += floor - cur;
+                underTarget.add(cid);
+              } else if (primeTime) underTarget.add(cid);
+            }
+            const protectedLightningOnly = new Set<string>();
+            for (const [uid, clusters] of lightningClustersByUser) {
+              if (!classicSeated.has(uid) && [...clusters].some((c) => underTarget.has(c)))
+                protectedLightningOnly.add(uid);
+            }
+            return {
+              lightningDeficit,
+              classicSeatedHorseIds: classicSeated,
+              protectedLightningOnlyHorseIds: protectedLightningOnly,
+            };
+          },
+          () => true
+        )) ?? empty
+      );
+    } catch {
+      return empty;
     }
   }
 
@@ -6488,6 +6718,7 @@ export class TournamentRecurringService {
       const reserved = await this.cashRoomReserve(pass);
       const owedToHumans = humanSeatsOwed(this.humanSeatDemand, tournamentId);
       const claimable = Math.max(0, candidates.length - reserved - owedToHumans);
+      recordHorseReserveAsk(candidates.length, Math.max(0, candidates.length - reserved));
       if (claimable < count) {
         console.log(
           `[TournamentRecurring] holding ${reserved} horse(s) back for the cash room` +
@@ -7002,7 +7233,7 @@ export class TournamentRecurringService {
         const { data: tRow, error: tErr } = await supabase
           .from('tournaments')
           .select(
-            'variant, max_players, format_contract, club_id, start_time, created_at, prize_pool_finalized, current_players, status'
+            'variant, max_players, format_contract, club_id, start_time, created_at, prize_pool_finalized, current_players, status, satellite_target_id, satellite_target'
           )
           .eq('id', tournamentId)
           .maybeSingle();
@@ -7123,6 +7354,8 @@ export class TournamentRecurringService {
           seat_number?: number | null;
           joined_at?: string | null;
         }> = [];
+        /* True only after a COMPLETE read of the board's live seats (rule D reads it). */
+        let seatFirstSeatsRead = false;
         if (seatFirst) {
           const { data: primaryId, error: primErr } = await supabase.rpc(
             'fn_tournament_primary_table',
@@ -7159,6 +7392,7 @@ export class TournamentRecurringService {
             }
             liveSeatRows = (seatRows ?? []) as typeof liveSeatRows;
             liveCount = liveSeatRows.length;
+            seatFirstSeatsRead = true;
           }
         } else {
           const { count: regCount, error: countErr } = await supabase
@@ -7168,6 +7402,31 @@ export class TournamentRecurringService {
             .in('status', ['registered', 'playing']);
           if (countErr) return 0;
           liveCount = regCount || 0;
+        }
+
+        /* A SPIN NOBODY HAS SAT AT GETS NO HORSE, WHEN SWITCHED ON (rule D,
+           humanDemandHorseSupply.ts, tournamentSupply.spinWaitsForHuman,
+           compiled 0). Every horse that would be the FIRST to sit at a Spin
+           passes here (the past-start walk, the overlay guard, discovery), so
+           with the switch on and a complete read showing no live seat, nobody
+           is seated and the Spin keeps waiting at 0/3 for a person. A Spin
+           holding any seat (a person, or a horse seated before the switch) is
+           filled exactly as today, and an unread seat count never holds a
+           horse back. Off: this is never true. */
+        if (
+          seatFirst &&
+          spinWaitsForHuman(
+            humanDemandSupplySettingsFrom(engineRuntimeSettings().current()),
+            tRow as {
+              variant?: unknown;
+              satellite_target_id?: unknown;
+              satellite_target?: unknown;
+            },
+            seatFirstSeatsRead ? liveCount : null
+          )
+        ) {
+          this.noteDemandWait(tournamentId, 'Spin waits at 0/3 for a person to sit');
+          return 0;
         }
 
         /**
@@ -7671,6 +7930,51 @@ export class TournamentRecurringService {
     }
   }
 
+  /** Events the fleet is deliberately not adding to right now, and until when (humanDemandHorseSupply.ts). */
+  private readonly demandWaits = new Map<string, number>();
+
+  private noteDemandWait(tournamentId: string, why: string): void {
+    const now = Date.now();
+    const known = this.demandWaits.get(tournamentId);
+    if (known === undefined) {
+      // Said once per event, never per pass.
+      console.log(
+        `[TournamentRecurring] horse supply follows demand: ${tournamentId.slice(0, 8)} ${why}; no person is entered`
+      );
+    }
+    if (this.demandWaits.size > 2_000) this.demandWaits.clear();
+    this.demandWaits.set(tournamentId, now + HUMAN_ENTRY_ABSENT_TTL_MS);
+  }
+
+  /**
+   * True while the last registration ask for this event was declined because
+   * no person is entered, for at most HUMAN_ENTRY_ABSENT_TTL_MS. The pre-start
+   * ramp reads it so it does not launch an ask whose answer is already known;
+   * after that minute the next ask reads the roster again, so a person who
+   * registers is served within about two ramp ticks.
+   */
+  horseSupplyWaitsOnDemand(tournamentId: string, nowMs: number = Date.now()): boolean {
+    const until = this.demandWaits.get(tournamentId);
+    return until !== undefined && until > nowMs;
+  }
+
+  /** Scheduled satellites the fleet last declined to enter because nobody has entered, and until when that answer stands. */
+  private readonly satelliteDemandHolds = new Map<string, number>();
+
+  /**
+   * True while the fleet's last answer for this scheduled satellite is "no
+   * horse enters: nobody has entered" (humanDemandHorseSupply.ts rule A), for
+   * at most SATELLITE_DEMAND_HOLD_TTL_MS after that answer. The discovery
+   * pass reads it so an empty satellite is cancelled at its start instead of
+   * waiting thirty minutes for a top-up the fleet has already declined
+   * (tournament/emptyPastStartEvent.ts), and so that wait does not back the
+   * event's asks off (a deliberate wait, like an invite hold). Any later ask that does not decline clears it.
+   */
+  satelliteHeldForDemand(tournamentId: string, nowMs: number = Date.now()): boolean {
+    const until = this.satelliteDemandHolds.get(tournamentId);
+    return until !== undefined && until > nowMs;
+  }
+
   private async registerHorses(
     tournamentId: string,
     count: number,
@@ -7689,7 +7993,7 @@ export class TournamentRecurringService {
       const { data: entryEvent, error: entryEventError } = await supabase
         .from('tournaments')
         .select(
-          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount'
+          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned'
         )
         .eq('id', tournamentId)
         .maybeSingle();
@@ -7758,6 +8062,31 @@ export class TournamentRecurringService {
         if (count <= 0 || isMaintenanceFrozen() || this.stopOperation) return 0;
       }
       const isMtt = isPersistedUnlimitedMtt(entryEvent);
+      /* HORSE SUPPLY FOLLOWS HUMAN DEMAND (2026-12-06, humanDemandHorseSupply.ts).
+         Every automated horse entry into an MTT passes here, so this is where
+         the fleet decides whether to send anyone: no horse enters a scheduled
+         satellite nobody has entered (one that holds entrants is always filled), and an ordinary paid MTT with
+         nobody in it builds a smaller opening field (below). The roster is
+         read only where the answer can change the decision, and "could not
+         tell" (null) supplies the normal field. */
+      const demand = humanDemandSupplySettingsFrom(engineRuntimeSettings().current());
+      const entryState =
+        isMtt && humanDemandMatters(demand, entryEvent)
+          ? await tournamentEntryState(tournamentId)
+          : null;
+      const humanEntered = entryState ? entryState.humanEntered : null;
+      const rosterEmpty = entryState
+        ? entryState.humanEntered === false && entryState.rosterEmpty
+        : null;
+      if (this.lifecycleGeneration !== generation || this.stopOperation || isMaintenanceFrozen())
+        return 0;
+      if (satelliteWaitsForHuman(demand, entryEvent, humanEntered, rosterEmpty)) {
+        this.noteDemandWait(tournamentId, 'satellite waits for a person to enter');
+        if (this.satelliteDemandHolds.size > 2_000) this.satelliteDemandHolds.clear();
+        this.satelliteDemandHolds.set(tournamentId, Date.now() + SATELLITE_DEMAND_HOLD_TTL_MS);
+        return 0;
+      }
+      this.satelliteDemandHolds.delete(tournamentId);
       let attendanceTarget =
         targetLiveEntries ?? Math.max(0, Number(entryEvent.current_players) || 0) + count;
       if (
@@ -7789,9 +8118,18 @@ export class TournamentRecurringService {
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
+            fieldGoal: (normalGoal) =>
+              fieldGoalForDemand({
+                settings: demand,
+                event: entryEvent,
+                humanEntered,
+                normalGoal,
+              }),
           });
           count = Math.min(count, Math.max(0, target - current));
           attendanceTarget = Math.min(attendanceTarget, target);
+          if (count <= 0 && humanEntered === false && smallerFieldApplies(demand, entryEvent))
+            this.noteDemandWait(tournamentId, 'smaller opening field is complete');
           // A paid award still uses the existing bounded ticket-only recovery
           // after this clock opens, even when ordinary funding is already met.
           if (count <= 0 && !redeemTickets) return 0;
@@ -8114,6 +8452,62 @@ export class TournamentRecurringService {
                 () => this.diamondArenaHost(clubId),
                 (v) => v !== null
               );
+          const bankrollCacheStore = ((
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache ??= new Map());
+          const walletScopeKey = unionId
+            ? `union:${unionId}:event:${tournamentId}`
+            : `club:${clubId}`;
+          let scopeMap = bankrollCacheStore.get(walletScopeKey);
+          if (!scopeMap) {
+            scopeMap = new Map();
+            bankrollCacheStore.set(walletScopeKey, scopeMap);
+          }
+          const readCachedOrFreshBankrolls = async () => {
+            const nowMs = Date.now();
+            const cachedRows: Array<{ user_id: string; chip_balance: number | null }> = [];
+            const missingIds: string[] = [];
+            for (const horseId of ids) {
+              const hit = scopeMap!.get(horseId);
+              if (hit && nowMs - hit.atMs < 20_000) {
+                cachedRows.push({ user_id: horseId, chip_balance: hit.balance });
+              } else {
+                if (hit) scopeMap!.delete(horseId);
+                missingIds.push(horseId);
+              }
+            }
+            if (missingIds.length === 0) {
+              return { rows: cachedRows, complete: true };
+            }
+            const fetched = await selectInChunks<{ user_id: string; chip_balance: number | null }>(
+              missingIds,
+              (batch) =>
+                runWithServiceTournamentEventScope(tournamentId, () =>
+                  supabase.rpc('fn_ca_horse_tournament_bankrolls', {
+                    p_tournament_id: tournamentId,
+                    p_horse_ids: batch,
+                  })
+                ),
+              'TournamentRecurring.bankrolls'
+            );
+            if (!fetched.complete) return fetched;
+            const stampedAtMs = Date.now();
+            for (const r of fetched.rows) {
+              if (r.chip_balance === null) continue;
+              const v = Number(r.chip_balance);
+              if (!Number.isFinite(v)) continue;
+              scopeMap!.set(r.user_id, { balance: v, atMs: stampedAtMs });
+            }
+            return {
+              rows: cachedRows.length > 0 ? [...cachedRows, ...fetched.rows] : fetched.rows,
+              complete: true,
+            };
+          };
           const rollPage = diamondEvent
             ? await this.diamondRollsFor(ids)
             : diamondEvent === null
@@ -8121,14 +8515,11 @@ export class TournamentRecurringService {
                   rows: [] as Array<{ user_id: string; chip_balance: number | null }>,
                   complete: false,
                 }
-              : await selectInChunks<{ user_id: string; chip_balance: number | null }>(
-                  ids,
-                  (batch) =>
-                    supabase.rpc('fn_ca_horse_tournament_bankrolls', {
-                      p_tournament_id: tournamentId,
-                      p_horse_ids: batch,
-                    }),
-                  'TournamentRecurring.bankrolls'
+              : await viaTopUpPass(
+                  pass,
+                  `horse-bankrolls:${walletScopeKey}`,
+                  readCachedOrFreshBankrolls,
+                  (page) => page.complete
                 );
           if (rollPage.complete) {
             for (const r of rollPage.rows) {
@@ -8195,6 +8586,40 @@ export class TournamentRecurringService {
         reportError(err, 'TournamentRecurring.bankroll_gate');
       }
 
+      // Enforce cashRoomReserve + dedicated Lightning Feeder Liquidity Floor
+      // inside registerHorses() (Prime-Time Phase 7, Item #8): keep cash/Lightning
+      // reserve headroom intact, preserve the Lightning feeder floor even on
+      // overlayCover, and ensure callHorsesFromCash vacates Classic ring seats
+      // first while never pulling Horses out of under-target/Prime-Time Lightning pools.
+      const [cashReserveSlots, feederProtection] = await Promise.all([
+        (supabase.from as unknown as { mock?: unknown })?.mock === undefined
+          ? this.cashRoomReserve(pass)
+          : Promise.resolve(0),
+        this.readLightningFeederProtectionState(pass),
+      ]);
+      const effectiveReserveHoldback = overlayCover
+        ? feederProtection.lightningDeficit
+        : cashReserveSlots;
+      if (!redeemTickets && effectiveReserveHoldback > 0) {
+        const ticketHolders = pool.filter((h) => ticketHintIds.has(h.id));
+        const nonTicketCandidates = pool.filter(
+          (h) =>
+            !ticketHintIds.has(h.id) && !feederProtection.protectedLightningOnlyHorseIds.has(h.id)
+        );
+        const permittedWalletSlots = Math.max(
+          0,
+          nonTicketCandidates.length - effectiveReserveHoldback
+        );
+        if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
+        pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
+      }
+      const callableFromCash = atLimitNotEntered
+        .filter((id) => !feederProtection.protectedLightningOnlyHorseIds.has(id))
+        .sort(
+          (a, b) =>
+            Number(feederProtection.classicSeatedHorseIds.has(b)) -
+            Number(feederProtection.classicSeatedHorseIds.has(a))
+        );
       // Ticket holders first. Slicing the ordinary rotated pool before this
       // partition was the count-truncation half of the stranding bug.
       /* Not enough free horses to cover the guarantee: horses at the game
@@ -8204,12 +8629,12 @@ export class TournamentRecurringService {
         recordOverlayCoverPool(tournamentId, {
           asked: count,
           free: pool.length,
-          atLimit: atLimitNotEntered.length,
+          atLimit: callableFromCash.length,
           cannotPay,
         });
-      if (overlayCover && pool.length < count && atLimitNotEntered.length > 0) {
+      if (overlayCover && pool.length < count && callableFromCash.length > 0) {
         const called = callHorsesFromCash(
-          overlayCashCallList(atLimitNotEntered, count - pool.length)
+          overlayCashCallList(callableFromCash, count - pool.length)
         );
         console.log(
           `[TournamentRecurring] overlay cover for ${tournamentId.slice(0, 8)}: ${pool.length} free horse(s) ` +
@@ -8317,12 +8742,19 @@ export class TournamentRecurringService {
         // The caller's roster snapshot cannot serialize independent fill
         // passes. The target-qualified door checks the real field under the
         // ordinary acquisition lock, then delegates the same paid admission.
-        const { data: res, error: regError } = await (isMtt
-          ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
-              ...registrationArgs,
-              p_target_live_entries: attendanceTarget,
-            })
-          : supabase.rpc('fn_register_horse_for_tournament', registrationArgs));
+        const { data: res, error: regError } = await tournamentLaneCoordinator.run(
+          tournamentId,
+          2,
+          () =>
+            runWithServiceTournamentEventScope(tournamentId, () =>
+              isMtt
+                ? supabase.rpc('fn_register_horse_for_tournament_to_target', {
+                    ...registrationArgs,
+                    p_target_live_entries: attendanceTarget,
+                  })
+                : supabase.rpc('fn_register_horse_for_tournament', registrationArgs)
+            )
+        );
 
         if (regError) {
           const capRefusal = horseEntryCapRefusalContext(
@@ -8349,6 +8781,20 @@ export class TournamentRecurringService {
         const ok = (res as { ok?: boolean } | null)?.ok === true;
         if (ok) {
           this.horseEntryBackoff.settled(tournamentId, horse.id);
+          const cacheStore = (
+            this as unknown as {
+              horseTournamentBankrollCache?: Map<
+                string,
+                Map<string, { balance: number; atMs: number }>
+              >;
+            }
+          ).horseTournamentBankrollCache;
+          if (cacheStore) {
+            for (const [, scopeEntries] of cacheStore) {
+              scopeEntries.delete(horse.id);
+            }
+          }
+          emitInProcessTournamentWake(tournamentId, 'late_registration');
           registered++;
         } else {
           const reason = (res as { reason?: string } | null)?.reason || 'unknown';

@@ -1,0 +1,10 @@
+scripts/ci/fixtures/addon-after-entry-levels/chip-purchase.sql
+scripts/ci/fixtures/phase1-customization/post-apply-invariants.sql
+scripts/ci/test-rabbit-hunt-enhancements.sh
+scripts/dev/fixtures/departure-expiry-function.sql
+scripts/dev/test-stats-exact-cash-sessions-postgres.sh
+supabase/migrations/20260921025504_lightning_phase_2_remediation_the_hand_knows_its_cluster_its.sql
+supabase/migrations/20261015093545_donkey_cross_street_one_is_always_safe.sql
+supabase/migrations/20261023213635_today_win_loss_resets_at_chicago_midnight.sql
+tests/fixtures/cashier-statements/db-production-shape.sql
+tests/fixtures/club-data-player-totals/scenario.sql

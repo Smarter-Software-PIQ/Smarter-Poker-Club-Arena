@@ -1,0 +1,11 @@
+{
+  "_owner": "20261210073731_the_cost_watch_carries_a_tournament_section.sql (PROMISED, pending Apply Merged Migration install). Declares fn_sp_digest_tournament_day, fn_sp_digest_tournament_snapshot, fn_sp_digest_tournament_watch and fn_sp_digest_pct_change, and adds one anchored line each to fn_sp_daily_metrics_snapshot and fn_sp_digest_cost_watch.",
+  "functions": [
+    "fn_sp_digest_tournament_day",
+    "fn_sp_digest_tournament_snapshot",
+    "fn_sp_digest_tournament_watch",
+    "fn_sp_digest_pct_change",
+    "fn_sp_daily_metrics_snapshot",
+    "fn_sp_digest_cost_watch"
+  ]
+}

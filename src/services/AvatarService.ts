@@ -16,8 +16,13 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
  */
 
 import { supabase } from '../lib/supabase';
+import { invalidateOwnProfileCache, readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { reportError, reportWarning } from '../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
+import {
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+  isLegacyLetterAvatarSvg,
+} from '../utils/avatarGenerator';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { resolveVipStatus } from '../utils/vipStatus';
 import {
@@ -98,8 +103,8 @@ function isOwnUploadedAvatar(url: string, userId: string): boolean {
   );
 }
 
-/** Default avatar — deterministic SVG when no real image exists */
-const DEFAULT_AVATAR_SVG = generateDefaultAvatar();
+/** Default avatar — Shadow Ninja poker avatar when no real image exists */
+const DEFAULT_POKER_AVATAR = getDefaultPokerAvatarUrl();
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
@@ -162,7 +167,10 @@ function normalizeAvatarUrl(url: string): string {
  */
 export function isLibraryAvatarUrl(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith('data:image/svg+xml')) return true;
+  // Refuse legacy generated letter/monogram SVGs at the write boundary so they
+  // can never be written back into profiles.arena_avatar_url or user_avatars,
+  // while preserving intentional poker-symbol Quick Avatars (composeQuickAvatar).
+  if (url.startsWith('data:image/svg+xml')) return !isLegacyLetterAvatarSvg(url);
   if (/\/custom-avatars\/generated\//i.test(url)) return true;
   if (/^\/avatars\//i.test(url)) return true;
   if (/^https?:\/\/[^/]+\/avatars\//i.test(url)) return true;
@@ -355,15 +363,22 @@ class AvatarServiceClass {
 
       const customUrls = new Set<string>();
       const addCustom = (id: string, imageUrl: string, name = 'Custom Avatar') => {
+        if (!imageUrl || isLegacyLetterAvatarSvg(imageUrl)) return;
         const key = imageUrl.replace(/^https:\/\/smarter\.poker(?=\/avatars\/table\/)/, '');
         if (customUrls.has(key)) return;
         customUrls.add(key);
-        results.push({ id, name, imageUrl, category: 'custom', isOwned: true });
+        const thumbUrl = getAvatarWithFallback(imageUrl, id, name);
+        results.push({ id, name, imageUrl, thumbUrl, category: 'custom', isOwned: true });
       };
 
       if (history.status === 'fulfilled' && !history.value.error) {
         for (const row of history.value.data ?? []) {
           if (!row.custom_image_url) continue;
+          // Standard free/vip library presets belong in the Free/VIP tabs, not
+          // duplicated under "Mine" as fake custom avatars.
+          if (/^(?:https?:\/\/[^/]+)?\/avatars\/table\/(?:free|vip)_/i.test(row.custom_image_url)) {
+            continue;
+          }
           const prompt = row.custom_prompt;
           addCustom(
             row.id,
@@ -518,22 +533,25 @@ class AvatarServiceClass {
    */
   async getUserAvatarUrl(userId: string): Promise<string> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select(`avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(
+          userId,
+          `avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`
+        )) ??
+        (await supabase
+          .from('profiles')
+          .select(`avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error || !data?.avatar_url) {
-        /* The initials on a generated avatar are a name too - "DB" over a seat
-           is the same disclosure as "Dan Bekavac" beside it. */
         return getAvatarWithFallback(null, userId, playerDisplayName(data));
       }
 
-      return data.avatar_url;
+      return getAvatarWithFallback(data.avatar_url, userId, playerDisplayName(data));
     } catch (err) {
       reportError(err, 'AvatarService.Error');
-      return DEFAULT_AVATAR_SVG;
+      return DEFAULT_POKER_AVATAR;
     }
   }
 
@@ -556,8 +574,7 @@ class AvatarServiceClass {
         for (const profile of data) {
           avatarMap.set(
             profile.id,
-            profile.avatar_url ||
-              getAvatarWithFallback(null, profile.id, playerDisplayName(profile))
+            getAvatarWithFallback(profile.avatar_url, profile.id, playerDisplayName(profile))
           );
         }
       }
@@ -614,27 +631,42 @@ class AvatarServiceClass {
           reportError(profileError, 'AvatarService.Profile_update_failed');
           return false;
         }
+        invalidateOwnProfileCache(userId);
 
-        // Also upsert into user_avatars for history tracking.
-        // Previously gated on the URL containing a known bucket name, which
-        // meant uploads and OAuth profile photos were silently never recorded.
-        // Every avatar the user actually picks now gets a history row.
-        const avatarType = avatarUrl.includes(CUSTOM_AVATARS_BUCKET)
-          ? 'custom'
-          : avatarUrl.includes(SOCIAL_AVATARS_BUCKET)
-            ? 'preset'
-            : 'custom';
+        // Also upsert into user_avatars for history tracking and Hub parity.
+        // Standard library presets (/avatars/table/(free|vip)_<slug>@2x.webp)
+        // are stored as avatar_type: 'preset' with preset_avatar_id so World Hub's
+        // AvatarGallery matches the active preset instead of misclassifying it as
+        // a custom upload.
+        const presetTableMatch =
+          /^(?:https?:\/\/[^/]+)?\/avatars\/table\/(free|vip)_([\w-]+?)(?:@\d+x)?\.(?:webp|png)(?:[?#].*)?$/i.exec(
+            avatarUrl
+          );
+        const historyRow = presetTableMatch
+          ? {
+              user_id: userId,
+              avatar_type: 'preset' as const,
+              preset_avatar_id: `${presetTableMatch[1].toLowerCase()}_${presetTableMatch[2]}`,
+              custom_image_url: null,
+              is_active: true,
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              user_id: userId,
+              avatar_type: avatarUrl.includes(CUSTOM_AVATARS_BUCKET)
+                ? ('custom' as const)
+                : avatarUrl.includes(SOCIAL_AVATARS_BUCKET)
+                  ? ('preset' as const)
+                  : ('custom' as const),
+              preset_avatar_id: null,
+              custom_image_url: avatarUrl,
+              is_active: true,
+              updated_at: new Date().toISOString(),
+            };
 
-        const { error: historyError } = await supabase.from('user_avatars').upsert(
-          {
-            user_id: userId,
-            avatar_type: avatarType,
-            custom_image_url: avatarUrl,
-            is_active: true,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
+        const { error: historyError } = await supabase
+          .from('user_avatars')
+          .upsert(historyRow, { onConflict: 'user_id' });
 
         // History is best-effort: the profile write above is the source of
         // truth, so a history failure must not report the change as failed.
@@ -680,11 +712,13 @@ class AvatarServiceClass {
    */
   async hasVipAccess(userId: string): Promise<boolean> {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('is_vip, vip_tier, vip_expires_at')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+        (await supabase
+          .from('profiles')
+          .select('is_vip, vip_tier, vip_expires_at')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportWarning('VIP status read failed', 'AvatarService.hasVipAccess', {
@@ -701,10 +735,10 @@ class AvatarServiceClass {
   }
 
   /**
-   * Get the default avatar SVG (for components that need a sync fallback)
+   * Get the default poker avatar URL (Shadow Ninja) for components needing a sync fallback
    */
   getDefaultAvatarUrl(): string {
-    return DEFAULT_AVATAR_SVG;
+    return DEFAULT_POKER_AVATAR;
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -724,11 +758,13 @@ class AvatarServiceClass {
   ): Promise<{ frame: string | null; aura: string | null; ok: boolean }> {
     if (!userId) return { frame: null, aura: null, ok: false };
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('equipped_frame, equipped_aura')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'equipped_frame, equipped_aura')) ??
+        (await supabase
+          .from('profiles')
+          .select('equipped_frame, equipped_aura')
+          .eq('id', userId)
+          .maybeSingle());
 
       if (error) {
         reportWarning('profiles cosmetics read failed', 'AvatarService.getCosmetics', {
@@ -786,11 +822,13 @@ class AvatarServiceClass {
     let ledgerOk = true;
 
     const vipPromise = (async () => {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('is_vip, vip_tier, vip_expires_at')
-        .eq('id', userId)
-        .maybeSingle();
+      const { data, error } =
+        (await readCachedOrInFlightOwnProfile<any>(userId, 'is_vip, vip_tier, vip_expires_at')) ??
+        (await supabase
+          .from('profiles')
+          .select('is_vip, vip_tier, vip_expires_at')
+          .eq('id', userId)
+          .maybeSingle());
       if (error) {
         vipOk = false;
         reportWarning('is_vip read failed', 'AvatarService.getCosmeticCatalog', {
@@ -907,6 +945,7 @@ class AvatarServiceClass {
             reason: profileError.code === '23514' ? 'not-owned' : 'write-failed',
           };
         }
+        invalidateOwnProfileCache(userId);
 
         const { error: mirrorError } = await supabase
           .from('user_avatars')

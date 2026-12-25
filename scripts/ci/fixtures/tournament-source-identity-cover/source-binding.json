@@ -10,7 +10,7 @@
   "sourceFiles": {
     "docs/changelog/2026-10-29-tournament-source-identity-cover.md": "563c6c15b9e27de6cdf443ba9175e8f1831279f3b5110799f67a0deefc6fcf25",
     "docs/laws.d/tournament-source-identities-keep-narrow-physical-coverage.md": "35e2fed8e6d6de6270568bc1fbe040c285f104400d960fa5ac82d6ccd56b60ae",
-    "scripts/ci/apply-recorded-migration.mjs": "942fdb90bc5e1002a136b8c1f2f4fb940732306d6921dc5b571f8bf3e66e93b5",
+    "scripts/ci/apply-recorded-migration.mjs": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
     "scripts/ci/fixtures/tournament-source-identity-cover/README.md": "69a44db7363317740ec41fa7bd477d8b5930e4794aa67ecf1a26fa18170825db",
     "scripts/ci/fixtures/tournament-source-identity-cover/actual-table-authority.json": "49ec49708441d27f3d37467659953464890439b0d508d04f5280ae35ab1dc648",
     "scripts/ci/fixtures/tournament-source-identity-cover/meaningful-table-contract.json": "62c3fe9a746c851433e3b5c70089448f634e9433326250a21ef569eb6e511f86",
@@ -199,5 +199,51 @@
     "before": "84be2b9cee82b716cc7883f4a2a074a797e273fd1987b2380b2676245dba10cf",
     "after": "942fdb90bc5e1002a136b8c1f2f4fb940732306d6921dc5b571f8bf3e66e93b5",
     "review": "Reviewed exact diff. Additions only: one import of releaseFreezeAdmission from scripts/ci/release-freeze-admission.mjs and, directly after the unchanged :50-:03 break-window refusal, a block that runs only when RELEASE_FREEZE_ENFORCED is 'true' (set only by apply-merged-migration.yml). Inside the nightly release schema freeze (23:45-04:15 America/Chicago) it refuses via the existing refused() before any connection, unless --dry-run, the maintenance-window route, or --release-freeze-override with at least 20 characters naming an outage. Nothing removed or reordered; with the flag unset (every throwaway-database proof and native fixture) the old path is taken byte for byte. Law: tests/a-hand-install-respects-the-release-freeze.law.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "preDdlTransientLockBackoff20261128": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "942fdb90bc5e1002a136b8c1f2f4fb940732306d6921dc5b571f8bf3e66e93b5",
+    "after": "0b0300df63add91b99c6944959704a7e7c8184e330ce991456f79c5d33c1fe2d",
+    "review": "Reviewed exact 8-line diff. Additions only: one import of waitForPreDdlLocks from scripts/ci/migration-pre-lock-wait.mjs and one call `if (!DRY_RUN) { await waitForPreDdlLocks(client, transactionBody); }` placed strictly before SET transaction_timeout and before the single client.query(transactionSQL) send. Performs a read-only SELECT on pg_locks + pg_stat_activity for conflicting active locks on target tables (bounded to max 3 checks x 5s = 15s total, zero delay when uncontended or when migration has no table-locking DDL). Never retries after BEGIN; concurrent preamble, recovery, settlement, accounting, thaw, window, atomic history, transaction budget and refusal/unknown semantics are byte-identical. Unit and live-PG regression: tests/unit/applyMigrationPreLockWait.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "autovacuumPreLockAndBounded55P03Recovery20261205": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "0b0300df63add91b99c6944959704a7e7c8184e330ce991456f79c5d33c1fe2d",
+    "after": "bc640a1735f6833dc735edd26e5664f2aec8787fd883263b4aee2f45325a3b51",
+    "review": "Reviewed exact diff. Imports executeWithLockTimeoutRetry alongside waitForPreDdlLocks from scripts/ci/migration-pre-lock-wait.mjs and wraps only ordinary single-transaction migrations (ordinaryTransaction && file !== WHEEL_WALLET_CUTOVER) so that a cleanly rolled-back SQLSTATE 55P03 (lock_timeout, zero committed work) runs ROLLBACK, re-checks break-window / release-freeze / fn_ca_break_window_refuses_migrations admission, sleeps bounded backoff (10s, 20s; max 2 retries), re-runs waitForPreDdlLocks, and retries inside the same invocation. Non-55P03 errors (57014, 55000, 42501, 42601, 25P04, 08*), committed work, aborted/frozen runs, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, and transaction_timeout bounds are unchanged. Reason: run 47147540928 hit 55P03 after a 57s autovacuum ShareUpdateExclusiveLock on chip_ledger outlasted the 15s pre-lock cap. Unit tests: tests/unit/applyMigrationPreLockWait.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "postCommitLiveProofVerification20261212": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "bc640a1735f6833dc735edd26e5664f2aec8787fd883263b4aee2f45325a3b51",
+    "after": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "review": "Reviewed exact 10-line diff. Additions only: one import of runPostCommitLiveProofs from scripts/ci/migration-live-proof-runner.mjs (which reuses check-migrations-are-live.mjs's inlineDeclaredProofs and proofIsRunnable) and a post-COMMIT call placed strictly after atomic history readback and '[apply] APPLIED'. When a migration declares one or more '-- @live-proof:' expressions, each runs inside its own BEGIN READ ONLY ... ROLLBACK transaction on the same connection, logging '[live-proof] PASS' or failing loudly with exit 1 on false/null/error/unrunnable proofs. Zero-proof migrations, --dry-run, ALREADY-APPLIED, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, lock backoff, and transaction_timeout bounds are byte-identical. Unit & end-to-end tests: tests/unit/applyMigrationLiveProof.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "Audits #346 & #348 P3: check-migrations-are-live.mjs skips @live-proof: expressions when schema_migrations matches by name, so broken @live-proof: assertions went unexecuted on ordinary applies."
+  },
+  "atomicCommitIgnoresTrailingComments20261214": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "after": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
+    "review": "Reviewed exact diff. Only the single atomicSQL COMMIT-binding regex in apply-recorded-migration.mjs changes so it anchors to the final uncommented COMMIT; on its own line and ignores trailing blank lines or `-- ...` comment lines (such as rollback notes ending in `-- COMMIT;`). Previously the regex matched `-- COMMIT;` inside a trailing comment, placing the atomic schema_migrations insert inside the comment so production refused the migration with claim unrecorded (#13398/#13402, 2026-12-14). All concurrent preamble, recovery, admission, budget, and live-proof logic is byte-identical. No financial, native-fixture, or production qualification is restamped or claimed."
+  },
+  "aFailedConcurrentBuildLeavesNoStub20261216": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
+    "after": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (readIndexState, removeOwnInvalidIndex from ./failed-concurrent-index-cleanup.mjs) and, inside the CREATE INDEX CONCURRENTLY preamble loop only, (1) a catalog read of the index name immediately before the build is sent and (2) in the existing failed-build catch, before the session is closed, one call that removes the INVALID index that same failed build left when it was absent before the build, is on the named table and is not unique, identity or constraint-backed (one DROP INDEX CONCURRENTLY IF EXISTS, 5 s lock and 60 s statement budgets, catalog re-read, no retry). The run still exits REFUSED and the migration transaction is still not sent. The cash HASH recovery and serial journal routes are excluded by the same condition on both lines and keep their own exact recovery. Admission, budgets, the recovery pair, the transaction, the ledger insert and live-proof logic are byte-identical. Cause: 20261216163000 left INVALID oid 464391856 on cash_cluster_events after a 600 s cancelled build, blocking three merged migrations for three hours (incident 08f6538b, 2026-12-16). Proven against PostgreSQL 17 by scripts/ci/test-failed-concurrent-index-cleanup-postgres.mjs. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+
+  "aSharedNameIsNotAnotherFilesInstall20261217": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "54956b9393ebe375cd4fdd6d9c4f1a6baa85bed3538745c67c3a714734b938ea",
+    "after": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "review": "Reviewed exact diff. apply-recorded-migration.mjs gains one import (committedVersions, rowsForFile from ./recorded-as-this-file.mjs) and one changed line: the history read keeps its query (version, name, or the 55-character name) but `already` is now the rows that record THIS file, so a row whose version is the version of another committed migration file no longer answers ALREADY-APPLIED for it. Rows under this file's own version, and name rows under a version no committed file carries (the apply-time stamp the name fallback exists for), count exactly as before. Admission, budgets, recovery, the transaction, the ledger insert and live-proof logic are byte-identical. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "2026-12-17: 20261217162721_horse_option_register_holdem_tournament_opener_facing_rerais.sql (PR #13561) shares its 60-character name with 20261214041555 (PR #13391); the applier matched the Dec 14 row by name, answered ALREADY-APPLIED and never ran the Dec 17 file, and the Backup selector (versions only) refused to certify any release, so the 7 PM Chicago cutover shipped nothing. Law: tests/a-shared-name-is-not-another-files-install.law.test.ts."
+  },
+  "nonEngineMigrationsSkipEngineCutoverWait20261222": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "771ac038baf1c0413f8d3a43ad618a9959e71a5a6a8ce6100ba85de3c0f0aec1",
+    "after": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
+    "review": "Reviewed exact 9-line diff. apply-recorded-migration.mjs imports isNonEngineMigration from ./non-engine-migration.mjs and passes nonEngine: isNonEngineMigration(sql) into both releaseFreezeAdmission() calls so verified non-engine migrations (Home Games, Referrals, Promo Notices, Daily Digest, Hub UI, Wave B-2, O33) install without waiting for 3-hourly engine cutover holds or the 23:45-04:15 nightly release schema freeze. Engine-affecting migrations, :50-:03 break-window refusal, budgets, recovery, transaction, ledger insert and live-proof logic are byte-identical. Law: tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
+    "reason": "Owner direction 2026-12-22: only upgrades and fixes that directly affect the poker engine wait for engine cutovers; non-engine items push, merge, install and publish in order as ready."
   }
 }

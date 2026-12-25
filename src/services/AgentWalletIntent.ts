@@ -1,3 +1,5 @@
+import type { ClaimDestination } from '../components/wallet/claimReturnWallets';
+import type { SendSource } from '../utils/cashierSendWallets';
 import {
   createGenerationCoordinator,
   type PreparedOperation,
@@ -30,21 +32,72 @@ export function assertChipAmount(amount: number): void {
  */
 export type AgentWalletDestination = 'player_wallet' | 'agent_wallet' | 'promo_wallet';
 
+const sendRoutes = {
+  club_bank: { kind: 'club_bank_send', rpc: 'fn_club_bank_send', after: 'bank_after' },
+  agent_wallet: { kind: 'agent_send', rpc: 'fn_agent_wallet_send', after: 'agent_wallet_after' },
+  player_wallet: {
+    kind: 'player_send',
+    rpc: 'fn_cashier_player_wallet_send',
+    after: 'player_wallet_after',
+  },
+  promo_wallet: { kind: 'promo_send', rpc: 'fn_promo_wallet_send', after: 'sender_promo_after' },
+  club_promo_wallet: {
+    kind: 'club_promo_send',
+    rpc: 'fn_club_promo_wallet_send',
+    after: 'pot_after',
+  },
+} as const;
+
+// Promo RPCs interpret legacy 'agent_wallet' as a promo credit. Use the
+// explicit Cashier destinations for both the request and its receipt.
+function wireDestination(kind: AgentWalletIntent['kind'], destination: AgentWalletDestination) {
+  if (kind === 'promo_send' || kind === 'club_promo_send') {
+    if (destination === 'agent_wallet') return 'cashier_agent_wallet';
+    if (destination === 'promo_wallet') return 'cashier_promo_wallet';
+  }
+  return destination;
+}
+
+export function cashierSendRoute(source: SendSource, destination: AgentWalletDestination) {
+  if (
+    !Object.prototype.hasOwnProperty.call(sendRoutes, source) ||
+    !['agent_wallet', 'player_wallet', 'promo_wallet'].includes(destination)
+  )
+    throw new Error('Invalid Cashier Wallet');
+  const route = sendRoutes[source];
+  return {
+    kind: route.kind,
+    rpc: route.rpc,
+    destination: wireDestination(route.kind, destination),
+  };
+}
+
 export interface AgentWalletIntent {
   userId: string;
   clubId: string;
   targetId: string;
   kind:
     | 'self_stake'
-    | 'agent_send'
-    | 'club_bank_send'
+    | (typeof sendRoutes)[SendSource]['kind']
+    | 'club_bank_claim'
     | 'cashout_request'
     | 'cashout_approve'
     | 'cashout_decline'
     | 'cashout_cancel';
   amount: number;
   destination?: AgentWalletDestination;
+  // For claims, destination denotes the member's wallet in the legacy scope.
+  claimInto?: ClaimDestination;
   note?: string;
+}
+
+// Keep existing unresolved claims retriable. A tag prevents a player -> agent
+// return from sharing the old agent -> bank identity. Match Hub's clubBankIntent.
+function claimScope(intent: AgentWalletIntent): string[] {
+  const priorReturn = intent.destination === 'promo_wallet' ? 'club_promo_wallet' : 'club_bank';
+  return intent.kind === 'club_bank_claim' && intent.claimInto && intent.claimInto !== priorReturn
+    ? ['claim_into', intent.claimInto]
+    : [];
 }
 
 export interface AgentWalletOperation {
@@ -83,6 +136,7 @@ export async function reserveAgentWalletOperation(
         ...(intent.destination && intent.destination !== 'player_wallet'
           ? [intent.destination]
           : []),
+        ...claimScope(intent),
       ])
     )
   );
@@ -139,6 +193,34 @@ export async function completeAgentWalletOperation(
   }
 }
 
+// A failed call alone never releases an identity. Only a final refusal read
+// from the actor's own receipt permits a later, deliberately new submission.
+async function releaseRefusedSend(intent: AgentWalletIntent, operation: AgentWalletOperation) {
+  if (!intent.kind.endsWith('_send')) return;
+  try {
+    const { supabase } = await import('../lib/supabase');
+    const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
+      p_club_id: intent.clubId,
+      p_operation_ids: [operation.operationId],
+      p_ticket_keys: [],
+    });
+    if (error || !Array.isArray(data?.operations) || data.operations.length !== 1) return;
+    const row = data.operations[0];
+    if (
+      row?.operation_id === operation.operationId &&
+      row.receipt?.op_id === operation.operationId &&
+      row.receipt.success === false &&
+      row.receipt.refused === true &&
+      row.receipt.closed_without_send === true &&
+      row.receipt.transaction_id == null
+    ) {
+      await completeAgentWalletOperation(operation);
+    }
+  } catch {
+    // Receipt lookup unavailable. Preserve the original key and submission error.
+  }
+}
+
 // Coalesce the complete request, not only storage reservation. Otherwise a fast
 // acknowledgement can clear the ID before another overlapping digest resolves.
 const submissions = new Map<string, Promise<true>>();
@@ -159,14 +241,20 @@ export function runAgentWalletOperation(
     intent.amount.toFixed(2),
     // The same destination element as the stored key, for the same reason.
     ...(intent.destination && intent.destination !== 'player_wallet' ? [intent.destination] : []),
+    ...claimScope(intent),
   ]);
   const pending = submissions.get(scope);
   if (pending) return pending;
   const request = (async () => {
     const operation = await reserveAgentWalletOperation(intent);
-    await submit(operation);
-    await completeAgentWalletOperation(operation);
-    return true as const;
+    try {
+      await submit(operation);
+      await completeAgentWalletOperation(operation);
+      return true as const;
+    } catch (error) {
+      await releaseRefusedSend(intent, operation);
+      throw error;
+    }
   })().finally(() => {
     if (submissions.get(scope) === request) submissions.delete(scope);
   });
@@ -181,11 +269,13 @@ export function confirmedAgentWalletReceipt(
   destination: AgentWalletDestination = 'player_wallet'
 ): boolean {
   // Cashout receipts have a separate strict event/document contract in CashoutService.
-  if (kind.startsWith('cashout_')) return false;
+  if (kind === 'club_bank_claim' || kind.startsWith('cashout_')) return false;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const r = value as Record<string, unknown>;
   const balance = kind === 'self_stake' ? r.player_wallet_after : r.recipient_balance_after;
-  const sourceBalance = kind === 'club_bank_send' ? r.bank_after : r.agent_wallet_after;
+  if (kind === 'player_send' && r.source !== 'player_wallet') return false;
+  const route = Object.values(sendRoutes).find((entry) => entry.kind === kind);
+  const sourceBalance = kind === 'self_stake' ? r.agent_wallet_after : route && r[route.after];
   return (
     r.success === true &&
     typeof r.transaction_id === 'string' &&
@@ -197,7 +287,7 @@ export function confirmedAgentWalletReceipt(
     typeof balance === 'number' &&
     Number.isFinite(balance) &&
     balance >= 0 &&
-    (kind === 'self_stake' || r.destination === destination)
+    (kind === 'self_stake' || r.destination === wireDestination(kind, destination))
   );
 }
 

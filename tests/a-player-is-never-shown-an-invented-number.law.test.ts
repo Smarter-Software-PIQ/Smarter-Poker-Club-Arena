@@ -46,14 +46,12 @@ type Reason = 'animation' | 'identifier' | 'jitter' | 'user-requested-pick';
 /** Every file under a render surface that may call Math.random(), and why. */
 const ALLOWED: Record<string, Reason> = {
   'src/components/agent/AgentPromoPanel.tsx': 'identifier', // uuid v4 fallback for an idempotency key
-  'src/components/common/MilestoneToast.tsx': 'identifier', // toast instance id
   'src/components/customization/AvatarCustomizer.tsx': 'identifier', // mutation instance id
   'src/components/customization/AvatarGallery.tsx': 'identifier', // mutation instance id
   'src/components/crash/CrashCurve.tsx': 'animation', // wake particle scatter behind the jet; the multiplier and the crash point come from the server
   'src/components/effects/ConfettiEffect.tsx': 'animation',
   'src/components/effects/DiamondRainEffect.tsx': 'animation',
   'src/components/gamification/ConfettiEffect.tsx': 'animation',
-  'src/components/gamification/LuckyDrawWheel.tsx': 'animation', // spin count only; the winner comes from the server
   'src/components/home/FloatingOrbs.tsx': 'animation',
   'src/components/modals/CompleteProfileModal.tsx': 'user-requested-pick', // suggested display name the player may keep or change
   'src/components/table/BBJCelebration.tsx': 'animation',
@@ -69,7 +67,6 @@ const ALLOWED: Record<string, Reason> = {
   'src/components/messenger/dock/MessengerDock.jsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/CashierPage.tsx': 'identifier', // uuid v4 fallback for an idempotency key
   'src/pages/CashierTradePage.tsx': 'identifier', // uuid v4 fallback for an idempotency key
-  'src/pages/MultiTablePage.tsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/TablePage.tsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/tournament/TournamentDetails.tsx': 'identifier', // request key
 };

@@ -449,9 +449,21 @@ export default function DailyBonusSheet({
     secondsToReset,
     boostSecondsLeft,
   } = useDailyBonus(enabled);
+  // Read by the dismiss paths at event time. A claim in flight owns the sheet:
+  // backdrop, Escape, the X and "Not Now" must not tear it down mid-claim.
+  // `onClose` lives in a ref so a host passing a fresh arrow each render does
+  // not re-run the modal chrome effect and steal focus back to the first
+  // control.
+  const claimingRef = useRef(false);
+  claimingRef.current = claimingSlot !== null;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const closeIfIdle = useCallback(() => {
+    if (claimingRef.current) return;
+    onCloseRef.current?.();
+  }, []);
   const [burstSlot, setBurstSlot] = useState<number | null>(null);
   const [revealSlot, setRevealSlot] = useState<number | null>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const burstTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -525,11 +537,14 @@ export default function DailyBonusSheet({
     document.body.style.overflow = 'hidden';
     const returnFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeRef.current?.focus();
+    sheetRef.current
+      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      ?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose?.();
+        if (claimingRef.current) return;
+        onCloseRef.current?.();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -551,9 +566,9 @@ export default function DailyBonusSheet({
     return () => {
       document.body.style.overflow = previous;
       document.removeEventListener('keydown', onKey);
-      returnFocus?.focus();
+      returnFocus?.focus({ preventScroll: true });
     };
-  }, [mode, open, onClose]);
+  }, [mode, open]);
 
   const claimableCount = status?.eligible
     ? status.tiles.filter((t) => !t.claimed && !t.locked).length
@@ -878,7 +893,8 @@ export default function DailyBonusSheet({
       aria-busy={loading || undefined}
     >
       <SpadeConsole
-        onClose={onClose}
+        onClose={onClose ? closeIfIdle : undefined}
+        closeDisabled={claiming}
         as="section"
         crest="diamond"
         title="Daily Bonus"
@@ -892,8 +908,8 @@ export default function DailyBonusSheet({
                 secondary: {
                   label: 'Not Now',
                   ink: 'silver',
-                  buttonRef: closeRef,
-                  onClick: onClose,
+                  disabled: claiming,
+                  onClick: closeIfIdle,
                   'aria-label': 'Close',
                 },
                 primary: {
@@ -902,7 +918,7 @@ export default function DailyBonusSheet({
                   disabled: claiming || (!nextClaimable && !onClose),
                   onClick: () => {
                     if (nextClaimable) void handleClaim();
-                    else onClose?.();
+                    else closeIfIdle();
                   },
                 },
               }
@@ -922,7 +938,7 @@ export default function DailyBonusSheet({
   // and dragged the sheet off-screen (seen live 2026-09-08). Outside it, the
   // backdrop is the viewport.
   return createPortal(
-    <div className="dbs-overlay" onClick={onClose}>
+    <div className="dbs-overlay" onClick={closeIfIdle}>
       <div className="dbs-overlay__center" onClick={(e) => e.stopPropagation()}>
         {sheet}
       </div>

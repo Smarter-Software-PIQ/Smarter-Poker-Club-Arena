@@ -383,3 +383,85 @@ export function proveClassicCashSourceAbsence(
     'must_move'
   );
 }
+
+/**
+ * THE LIVE CASH GAMES A LOBBY CAN SHOW (2026-12-04). A proof that opens
+ * several distinct cash games ("four spectator games") needs that many live
+ * GAMES, and the lobby shows one card per game: a must-move cluster is one
+ * card however many tables it runs, a table outside a cluster is its own.
+ * A game is live while any of its tables has a player seated and is not
+ * closed - the same `live` cashEntry prints. This counts them from the
+ * client's own cash catalogue read, never from the cards the selector read.
+ */
+export function liveCashGameIds(rows: readonly unknown[]): string[] {
+  const live = new Set<string>();
+  for (const value of rows) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const row = value as Record<string, unknown>;
+    if (typeof row.id !== 'string') continue;
+    if (['closed', 'deleted'].includes(String(row.status ?? '').toLowerCase())) continue;
+    if (!(typeof row.current_players === 'number' && row.current_players > 0)) continue;
+    live.add(typeof row.cluster_id === 'string' && row.cluster_id ? row.cluster_id : row.id);
+  }
+  return [...live];
+}
+
+/** The most pages MultiTablePage opens at once (MAX_TABLES in src/pages/MultiTablePage.tsx). */
+export const SPECTATOR_GAME_CAP = 4;
+/** The fewest games that still prove a lobby survives opening games around it. */
+export const SPECTATOR_GAME_FLOOR = 2;
+
+/**
+ * HOW MANY SPECTATOR GAMES THE PROOF OPENS (2026-12-17).
+ *
+ * "View Game opens four spectator games" demanded four live cash games and
+ * answered PRODUCTION_LACKS_FIXTURE whenever the floor ran fewer. The owner
+ * turned production volume down on purpose, so for most of a day it ran two:
+ * the proof certified nothing in every run (Post-Deploy E2E 50009929325,
+ * 50031564626) while what it guards, opening games beside a lobby that is
+ * never lost, was testable on two. The target is now every live cash game the
+ * client's own catalogue reports, up to the page cap and never fewer than the
+ * floor. An unread catalogue keeps the cap, so the old fail-closed path
+ * (FIXTURE_ABSENCE_UNPROVEN when the lobby also shows fewer) is unchanged.
+ */
+export function spectatorGameTarget(lobbyRows: readonly unknown[] | null): number {
+  if (!lobbyRows) return SPECTATOR_GAME_CAP;
+  return Math.min(
+    SPECTATOR_GAME_CAP,
+    Math.max(SPECTATOR_GAME_FLOOR, liveCashGameIds(lobbyRows).length)
+  );
+}
+
+/**
+ * Fewer live cash cards than a proof needs: production really runs fewer live
+ * cash games (absent, a non-verdict), or the catalogue shows enough and the
+ * lobby printed fewer (missed, stays red). An unread catalogue is unproven.
+ */
+export function proveCashGameCountAbsence(
+  needed: number,
+  shownIds: Iterable<string>,
+  lobbyRows: readonly unknown[] | null
+): FixtureProof {
+  const kind = `cash/${needed}+live-games/running`;
+  if (!lobbyRows)
+    return {
+      verdict: 'unproven',
+      kind,
+      detail: 'the client cash catalogue read was not observed',
+    };
+  const games = liveCashGameIds(lobbyRows);
+  const shown = new Set(shownIds);
+  if (games.length < needed)
+    return {
+      verdict: 'absent',
+      kind,
+      detail: `the cash catalogue lists ${games.length} live cash game(s) and the proof needs ${needed}`,
+      catalogueMatches: games,
+    };
+  return {
+    verdict: 'missed',
+    kind,
+    detail: `the cash catalogue lists ${games.length} live cash games, the lobby showed ${shown.size} and the proof needs ${needed}`,
+    missed: games,
+  };
+}

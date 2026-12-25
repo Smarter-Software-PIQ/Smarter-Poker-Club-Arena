@@ -407,8 +407,17 @@ export function potWinFrame(a: {
     pots?: Array<{ index: number; amount: number }>;
   }>;
   capturedPotAwards: unknown;
+  /**
+   * Each player's own chips in this hand (engine `totalInvested`, already net
+   * of a returned uncalled bet), captured at WINNERS. Sent per winner as
+   * `invested` so a client can tell profit from its own chips coming back:
+   * the 25 BB confetti shower counts only chips won from other players
+   * (Dan 2026-12-17). Omitted when not captured.
+   */
+  capturedContributions?: ReadonlyMap<string, number>;
 }): Record<string, unknown> {
   const capturedWinners = a.capturedWinners;
+  const contributions = a.capturedContributions;
   const capturedShowdownResults = a.capturedShowdownResults;
   return {
     type: 'pot_win',
@@ -441,6 +450,9 @@ export function potWinFrame(a: {
         hand_description: sd?.handDescription ?? '',
         hole_card_indices: holeIndices,
         pot_index: w.potIndex ?? 0,
+        ...(contributions?.has(w.userId)
+          ? { invested: Math.round((Number(contributions.get(w.userId)) || 0) * 100) / 100 }
+          : {}),
       };
     }),
     winners_by_board: a.capturedWinnersByBoard.map((w) => ({

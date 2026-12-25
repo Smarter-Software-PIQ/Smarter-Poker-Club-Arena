@@ -33,12 +33,18 @@
 import type { SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { omahaNoCategoricalRulesInScope } from './HorseOmahaNoCategoricalRules.js';
+import { DECLARED_OPTIONS } from './horseOptions/HorseOptionDeclarations.js';
 
 /** The game an option is confined to: 4 = PLO4 only, 5 = PLO5 only. (No entry = both.) */
 export type OmahaOptionGame = 4 | 5;
 export type OmahaOptionGameScope = Readonly<Record<string, OmahaOptionGame>>;
 
 export const OMAHA_OPTION_GAME_SCOPE_SETTING_PREFIX = 'horse.omahaGameScope.';
+
+/** Declared options that can be given a game (their declaration's "omahaGameScope": true), in name order. */
+const DECLARED_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
+  DECLARED_OPTIONS.filter((d) => d.omahaGameScope === true).map((d) => d.name)
+);
 
 /**
  * Every option that can be given a game: the registered omaha* switch options except the math core family, the PLO6
@@ -99,6 +105,12 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaReraisedPotReraiseIsPriced',
   // lead-8 lane preflop 2026-11-27: PLO4/PLO5 cash, default OFF
   'omahaReraisedPotFoldReraiseIsPriced',
+  // lead-8 lane limprr 2026-11-27 (owner order 12:48 PM): PLO4/PLO5 cash, default OFF
+  'omahaLimpReraiseVsIsoRaiser',
+  'omahaAcesReraiseWhenCommitted',
+  'omahaAcesFoldReraisesWhenCommitted',
+  // PLO-OWNER lead-13 worker PREFLOP 2026-12-02: PLO4/PLO5 cash, default OFF
+  'omahaOpenerFacingThreeBetRealisedPrice',
   // EMERG lane CBET-DEFENCE 2026-11-21: PLO4/PLO5 cash, default OFF
   'omahaCbetRaiseIsPriced',
   // EMERG lane OFFENCE-BUILD 2026-11-20: PLO4/PLO5 cash, default OFF
@@ -110,6 +122,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaOpponentLifetimeHud',
   // PLO-OWNER lane OPPONENT-HUD-9 2026-11-21: the lifetime-HUD consumer, PLO4/PLO5 cash, default OFF
   'omahaOpponentLifetimeHudDecides',
+  // PLO lead-16 stackoff 2026-12-08: PLO4/PLO5 cash postflop, default OFF
+  'omahaPresumptionReadsHisRecord',
   // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells, PLO4/PLO5 cash, default OFF
   'omahaPreflopReadIsPricedFromLifetime',
   // PLO-OWNER lane REPLACEMENTS-5 2026-11-21: R2 PLO4/PLO5 cash, default OFF
@@ -123,8 +137,69 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaFacingBetMinimumDefencePrior',
   // PLO-OWNER lead-7 2026-11-26: PLO4/PLO5 cash, default OFF
   'omahaFacingBetPriorIsPeopleMeasured',
+  // PLO lead-17 defend-v1 2026-12-10: PLO4/PLO5 cash, turn and river, default OFF
+  'omahaFacingBetIsDefendedAtIndifference',
+  // PLO lead-17 defend-v2 2026-12-10: PLO4/PLO5 cash, turn and river, default OFF
+  'omahaFacingBetDefenceIsShownStrengthPriced',
+  'omahaMultiwayFieldIsPeopleMeasured',
+  'omahaPeoplePriorCountsHiddenBets',
+  // PLO-OWNER lead-9 lane RV 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaRiverRecordCountsMuckedBets',
+  // lead-9 lane HUOOP 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaHiddenBetsArePricedAsGiveUps',
+  // lead-9 lane RV2 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaRiverBetPriorIsPotTypeSplit',
+  // lead-9 lane RFQ 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaRiverBetPriorReadsHisFrequency',
+  // 2026-12-06 horse-recency: PLO4/PLO5 cash recency & regime-shift adaptation, default OFF
+  'omahaOwnRecordIsRecencyWeighted',
+  'omahaRiverFreqIsRecencyBlended',
+  'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 horse-recency-wave2: PLO4/PLO5 cash wave 2 adaptation, default OFF
+  'omahaSmallBetRangeIsProtected',
+  'omahaHudReadsAreRecencyBlended',
+  'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 worker turn-gap 2026-12-10: PLO4/PLO5 cash turn, default OFF
+  'omahaTurnCallAgainstAnAllInIsFinal',
+  'omahaBetSizeReadsFoldElasticity',
+  'omahaSeatRelativeAggressionIsPriced',
+  // PLO-OWNER lead-11 lane LINEREC 2026-11-29: PLO4/PLO5 cash, default OFF
+  'omahaRiverCheckedTurnBetReadsHisLineFrequency',
+  // lead-16 regime-read 2026-12-08 (lead-15 PLO2SIDE design): PLO4/PLO5 cash, default OFF
+  'omahaFacingBetOwnRecordPricesBothWays',
+  // lead-16 regime-v2 2026-12-08 (version 2 of the line above): PLO4/PLO5 cash, default OFF
+  'omahaFacingBetOwnRecordPosteriorPrices',
   // PLO-OWNER lead-7 2026-11-26: PLO4/PLO5 cash, default OFF
   'omahaFlopPressureCapIsPriced',
+  // lead-9 lane HU2 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaBareOverpairContinuationIsPeoplePriced',
+  'omahaGiveUpPricedTurnCallIsAtIndifference',
+  // PLO-OWNER lead-11 lane TURN 2026-11-29: PLO4/PLO5 cash, default OFF
+  'omahaTurnCheckedFlopRecordIsLineCell',
+  // PLO-OWNER lead-12 worker RR-TURN 2026-12-01: PLO4/PLO5 cash, default OFF
+  'omahaTurnBetPriorIsPotTypeSplit',
+  // PLO lead-16 worker people-tables 2026-12-08: PLO4/PLO5 cash, default OFF
+  'omahaPeopleTablesArePerPlayer',
+  // PLO lead-17 worker river-restore 2026-12-09: PLO4/PLO5 cash, default OFF
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
+  // PLO lead-16 worker people-calls 2026-12-08: PLO4/PLO5 cash, default OFF
+  'omahaFacingBetTablesArePerPlayer',
+  // PLO-OWNER lead-15 worker FIND15 2026-12-05: PLO4/PLO5 cash, default OFF
+  'omahaCheapCallEquityIsNodeKeyed',
+  // PLO-OWNER lead-13 worker KEYTYPE 2026-12-03: PLO4/PLO5 cash, default OFF
+  'omahaRecordReadsItsOwnCell',
+  // PLO-OWNER lead-10 lane PLX3 2026-11-28: PLO4/PLO5 cash, default OFF (Evidence MET PLO5 only: publish scope 5)
+  'omahaFlopFacingBetEquityIsPeoplePriced',
+  // PLO-OWNER lead-12 worker RR-FLOP 2026-12-01: PLO4/PLO5 cash, default OFF
+  'omahaReraisedFlopFoldIsPriced',
+  // PLO-OWNER lead-14 worker BOMBPOT 2026-12-03: PLO5 two-board bomb pots (cash), default OFF
+  'omahaBombPotFacingBetIsPriced',
+  // PLO-OWNER lead-13 worker FLOP3B 2026-12-03: PLO4/PLO5 cash, default OFF (PLO5 table only)
+  'omahaReraisedFlopFoldIsRealisedPrice',
+  // lead-8 lane OFB 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaTurnFacingBetPriorIsLineSplit',
+  // lead-9 lanes MWR + RV + RV2 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaMultiwayRiverBetPriorIsPeopleMeasured',
   'omahaFacingBetFieldIsJoint',
   'omahaMultiwayCallNeedsNutShare',
   'omahaMultiwayValueBetIsPriced',
@@ -132,12 +207,33 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   // EMERG lane STAB-DEFENCE-5 2026-11-21: PLO4/PLO5 cash, default OFF
   'omahaRiverBetFoldIsHisRecord',
   'omahaRiverBetFoldIsPeopleMeasured',
+  'omahaRiverBetCheckIsHisRecord',
   // PLO-OWNER lead-7 2026-11-26: PLO4/PLO5 cash, default OFF
   'omahaRiverValueBetInPositionIsPriced',
   'omahaRiverBluffIsPricedOnBlockers',
   'omahaTurnBluffIsPricedOnBlockers',
   'omahaTurnBluffIsPricedOnRangeAdvantage',
   'omahaRiverBluffIsPricedOnRangeAdvantage',
+  // PLO-OWNER lead-9 lane underbluff 2026-11-27: PLO4/PLO5 cash, default OFF
+  'omahaMultiwayRiverBluffIsPricedOnBlockers',
+  // PLO-OWNER lead-11 lane bluff 2026-11-29: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaRiverBluffRollIsPriced',
+  'omahaFlopTurnBluffRollIsPriced',
+  'omahaRiverBluffIsPricedOnPeopleFolds',
+  'omahaFlopTurnBluffIsLinePriced',
+  // PLO-OWNER lead-12 lane value 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaRaiseFoldIsPeopleMeasured',
+  // PLO-OWNER lead-12 lane random 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaBarrelPlanRollIsPriced',
+  // PLO-OWNER lead-12 worker FACERAISE 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaRaisedOwnBetReadsRaiserRecord',
+  // PLO-OWNER lead-12 lane INFRA 2026-12-01: the bet record's long layer, judged per game
+  'omahaOwnRecordReadsLongWindow',
+  // PLO-OWNER lead-12 worker VALUE2 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaThinValueBetIsPricedOnContinuingRange',
+  // PLO-OWNER lead-13 RANDVAL 2026-12-03: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaValueRollIsPriced',
+  'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
   'omahaRiverTripsBoardBoatIsNotNutClass',
   'omahaFlopRaiseIsPriced',
   // PLO-OWNER lead-4 lane LEAKS-RULES 2026-11-21: PLO4/PLO5 cash, default OFF (replaces #18 omahaBigBetIsPotShare)
@@ -229,9 +325,15 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaOopReraiseRangeHoldsVsReraise',
   // PLO-LEAD-6 2026-11-24: PLO4/PLO5 cash, default OFF (reads the opener's own record)
   'omahaOopReraiseRangeReadsOpenerRecord',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_GAME_SCOPE_OPTIONS,
 ]);
 
 const SCOPABLE: ReadonlySet<string> = new Set(OMAHA_OPTION_GAME_SCOPE_OPTIONS);
+if (SCOPABLE.size !== OMAHA_OPTION_GAME_SCOPE_OPTIONS.length)
+  throw new Error(
+    'OMAHA_OPTION_GAME_SCOPE_OPTIONS: a declared option is also held by the legacy list'
+  );
 
 /** Whether `name` can be given a game. */
 export function omahaOptionGameScopable(name: string): boolean {

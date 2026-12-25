@@ -18,7 +18,7 @@ const styles = [
 ];
 
 describe('operator Data surfaces use intentional Club Arena console families', () => {
-  it('maps each route to an approved painted family without rejected crests', () => {
+  it('maps each route to its approved workspace or console without rejected crests', () => {
     const hub = read(pages[0]);
     const rates = read(pages[1]);
     const agent = read(pages[2]);
@@ -26,9 +26,18 @@ describe('operator Data surfaces use intentional Club Arena console families', (
     expect(hub).toMatch(/family="spade"[\s\S]*?crest="flat"/);
     expect(hub).toMatch(/family="spade"[\s\S]*?crest="spade"/);
     expect(hub).not.toContain('family="shark"');
-    expect(rates).toMatch(/family="shark"[\s\S]*?crest="flat"/);
-    expect(agent).toMatch(/family="riveted"[\s\S]*?crest="spade"/);
-    expect(agent).toMatch(/family="spade"[\s\S]*?crest="flat"/);
+    expect(rates).toContain('<ArenaWorkspaceHeader');
+    expect(rates).toContain('data-lobby-view="compact"');
+    expect(rates).toContain('className="lobby-row"');
+    expect(rates).not.toContain('SpadeConsole');
+    // #SmarterDesign batch A2 (2026-11-28): the Agent Portal's page sections
+    // wear the arena workspace; only its transfer dialog keeps a painted
+    // console (a popup, #ClubArenaConsole).
+    expect(agent).toContain('className="agent-portal arena-workspace"');
+    expect(agent).toContain('<ArenaWorkspaceHeader');
+    expect(agent.match(/<SpadeConsole\b/g)?.length).toBe(1);
+    expect(agent).toMatch(/<SpadeConsole\s+family="spade"\s+crest="flat"\s+as="div"/);
+    expect(agent).not.toContain('family="riveted"');
     expect(agent).not.toContain('family="shark"');
 
     for (const path of pages) {

@@ -1,9 +1,17 @@
 import { RANGES, type FullStats, type LifetimeStats, type OverallStats } from './types';
 import { ratioOrUnmeasured } from './format';
-import { HandsWonGauge, type StatCategory } from './playerStatsPageModel';
+import { Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import type { StatCategory } from './playerStatsPageModel';
 import { compactChips } from '../../utils/format';
 
+import { statsEvidenceWindow } from '../../lib/handHistoryDrilldown';
+import { resolvedTimeZone } from '../../lib/localTime';
+
+const HandsWonGauge = lazyWithRetry(() => import('./HandsWonGauge'));
+
 interface Props {
+  moreOpen?: boolean;
   refreshing: boolean;
   statsContract: FullStats['contract'];
   rangeKey: string;
@@ -61,6 +69,18 @@ export default function StatsHeadlineDeck(props: Props) {
     hasData,
     servingCache,
   } = props;
+  const recordedHands = Math.max(lifetime.hands, overall.total_hands).toLocaleString();
+  const zone = statsContract.scope.range_tz || resolvedTimeZone();
+  const bounds = statsEvidenceWindow(
+    RANGES.find((r) => r.key === rangeKey)?.days ?? null,
+    zone,
+    statsContract.generated_at
+  );
+  const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: zone });
+  const period =
+    bounds.from && bounds.to
+      ? fmt.format(new Date(bounds.from)) + ' - ' + fmt.format(Date.parse(bounds.to) - 1)
+      : 'All Time';
   return (
     <>
       {/* ── COMMAND DECK ─────────────────────────────────────────────────────
@@ -68,25 +88,9 @@ export default function StatsHeadlineDeck(props: Props) {
       the page's "?" (Dan, 2026-10-17). What stays is what a player reads or
       presses: the analysis window and the headline figures. */}
       <section className="stats-command-deck" aria-labelledby="stats-page-title">
-        <h2 className="arena-section-title">Cash Performance</h2>
         <div className="stats-command-copy">
           {/* Analysis range. Everything below is computed over this window. */}
           <div className="stats-range-control">
-            <span className="stats-range-label">
-              Analysis Window
-              <span
-                className={`stats-range-status ${refreshing ? 'is-refreshing' : ''}`}
-                role="status"
-              >
-                {refreshing
-                  ? 'Updating'
-                  : !statsContract.valid
-                    ? 'Unavailable'
-                    : statsContract.quality.live_tail_included
-                      ? 'Live'
-                      : 'Snapshot'}
-              </span>
-            </span>
             <div className="stats-range-row" role="group" aria-label="Analysis Range">
               {RANGES.map((r) => (
                 <button
@@ -99,16 +103,36 @@ export default function StatsHeadlineDeck(props: Props) {
                 </button>
               ))}
             </div>
-            {lastUpdatedAt && (
-              <time className="stats-last-updated" dateTime={new Date(lastUpdatedAt).toISOString()}>
-                Updated{' '}
-                {new Date(lastUpdatedAt).toLocaleTimeString('en-US', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}{' '}
-                · {statsDataSource}
-              </time>
-            )}
+            <div className="stats-window-meta">
+              <span>{period}</span>
+              <span>
+                {lastUpdatedAt && (
+                  <time
+                    className="stats-last-updated"
+                    dateTime={new Date(lastUpdatedAt).toISOString()}
+                  >
+                    Updated{' '}
+                    {new Date(lastUpdatedAt).toLocaleTimeString('en-US', {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}{' '}
+                    · {statsDataSource !== 'live' ? statsDataSource + ' · ' : ''}
+                  </time>
+                )}{' '}
+                <span
+                  className={`stats-range-status ${refreshing ? 'is-refreshing' : ''}`}
+                  role="status"
+                >
+                  {refreshing
+                    ? 'Updating'
+                    : !statsContract.valid
+                      ? 'Unavailable'
+                      : statsContract.quality.live_tail_included
+                        ? 'Live'
+                        : 'Snapshot'}
+                </span>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -120,10 +144,10 @@ export default function StatsHeadlineDeck(props: Props) {
                   {/* max() prints the ALL-TIME count when it is larger, on a range-scoped
               page: say so (2026-09-20). */}
                   <span className="hero-stat-label">
-                    {lifetime.hands > overall.total_hands ? 'Recorded Cash Hands' : 'Cash Hands'}
+                    {lifetime.hands > overall.total_hands ? 'Recorded Hands' : 'Hands'}
                   </span>
-                  <span className="hero-stat-value cyan">
-                    {Math.max(lifetime.hands, overall.total_hands).toLocaleString()}
+                  <span className="hero-stat-value cyan" data-long={recordedHands.length > 8}>
+                    {recordedHands}
                   </span>
                   {lifetime.hands > overall.total_hands && (
                     <span className="hero-stat-sub">
@@ -132,8 +156,11 @@ export default function StatsHeadlineDeck(props: Props) {
                   )}
                 </div>
                 <div className="hero-stat">
-                  <span className="hero-stat-label">BB/100</span>
+                  <span className="hero-stat-label" title="Big Blinds Per 100 Hands">
+                    BB/100
+                  </span>
                   <span
+                    data-long={!overall.cash_hands || Math.abs(overall.bb_per_100) >= 10000}
                     className={
                       'hero-stat-value' +
                       (!overall.cash_hands
@@ -143,26 +170,38 @@ export default function StatsHeadlineDeck(props: Props) {
                           : ' negative')
                     }
                   >
-                    {ratioOrUnmeasured(overall.bb_per_100, overall.cash_hands, (v) => v.toFixed(1))}
+                    {ratioOrUnmeasured(
+                      overall.bb_per_100,
+                      overall.cash_hands,
+                      (v) => (v > 0 ? '+' : '') + v.toFixed(1)
+                    )}
                   </span>
                 </div>
                 <div className="hero-stat">
-                  <span className="hero-stat-label">Hours Played</span>
-                  <span className="hero-stat-value">
+                  <span className="hero-stat-label">Hours</span>
+                  <span
+                    className="hero-stat-value"
+                    data-long={
+                      !statsContract.quality.metric_availability.hours_played ||
+                      overall.hours_played >= 1000000
+                    }
+                  >
                     {statsContract.quality.metric_availability.hours_played === false
                       ? 'Not Yet Measured'
-                      : overall.hours_played.toFixed(1) + 'h'}
+                      : overall.hours_played.toFixed(1)}
                   </span>
                 </div>
               </div>
-              <details className="stats-secondary">
+              <details id="stats-figures" className="stats-secondary" hidden={!props.moreOpen}>
                 <summary>More Performance Figures</summary>
-                <HandsWonGauge handsWonPct={overall.total_hands > 0 ? handsWonPct : null} />
+                {props.moreOpen && (
+                  <Suspense fallback={<span role="status">Loading Hands Won...</span>}>
+                    <HandsWonGauge handsWonPct={overall.total_hands > 0 ? handsWonPct : null} />
+                  </Suspense>
+                )}
                 <div className="hero-stat">
                   <span className="hero-stat-label">
-                    {rangeKey === 'all' && !overall.hands_capped
-                      ? 'Cash Profit'
-                      : 'Analysis Cash Result'}
+                    {rangeKey === 'all' && !overall.hands_capped ? 'Profit' : 'Analysis Result'}
                   </span>
                   <span
                     className={`hero-stat-value ${overall.total_profit >= 0 ? 'positive' : 'negative'}`}
@@ -202,12 +241,6 @@ export default function StatsHeadlineDeck(props: Props) {
             {rangeKey !== 'all' ? ' In This Range' : ''}.
           </div>
         )}
-        {hasData && !overall.hands_capped && rangeKey !== 'all' && (
-          <div className="stats-notice">
-            {overall.total_hands.toLocaleString()} Hands In The Last{' '}
-            {RANGES.find((r) => r.key === rangeKey)?.label}.
-          </div>
-        )}
         {/* Small samples: bb/100 swings wildly over a few hundred hands, and a
       confident-looking number invites the wrong conclusion. */}
         {/* indexed_complete is parsed by normalizeFull and was read nowhere. A
@@ -244,8 +277,8 @@ export default function StatsHeadlineDeck(props: Props) {
           overall.cash_hands > 0 &&
           statsContract.quality.cash_money_source === 'reconstructed_actions' && (
             <div className="stats-notice stats-notice-warn">
-              Cash Result And BB/100 Are Reconstructed From Recorded Actions For This Window. No
-              Exact Settlement Rows Exist For These Hands Yet.
+              Cash Result And BB/100 Hands Are Reconstructed From Recorded Actions For This Window.
+              No Exact Settlement Rows Exist For These Hands Yet.
             </div>
           )}
         {hasData &&

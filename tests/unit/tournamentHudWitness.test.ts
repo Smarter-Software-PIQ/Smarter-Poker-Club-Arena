@@ -448,6 +448,90 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
       vi.useRealTimers();
     }
   });
+  it('reads only imminent final seats and never turns a refused read into an empty board', async () => {
+    vi.useFakeTimers();
+    const now = Date.parse('2026-12-21T15:50:18.104Z');
+    vi.setSystemTime(now);
+    const schedule = {
+      timeZone: 'America/Chicago',
+      frequency: 'three-hourly',
+      policyId: 'three-hourly-01Gw7aDs',
+      startHour: 4,
+      startHours: [1, 4, 7, 10, 13, 16, 19, 22],
+      startMinute: 0,
+      durationMs: 300_000,
+      hourlyCashFreeze: false,
+    };
+    const latest = Date.parse('2026-12-21T15:58:00Z') - now - 90_000;
+    const email = 'ca-customization-cert-postdeploy-start@example.invalid';
+    vi.stubEnv('SP_EMAIL', email);
+    vi.stubEnv('SP_PASS', 'local-fixture-only');
+    vi.stubEnv('SUPABASE_URL', 'https://hud-start.example.invalid');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'local-fixture-public-key');
+    const queries: URLSearchParams[] = [];
+    const starts = [240_000, null, 960_001, 566_411, latest, latest - 1, 1, 1, 1];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/auth/v1/token')
+        return Response.json({
+          access_token: 'local-fixture-access-token',
+          token_type: 'bearer',
+          expires_in: 3600,
+          refresh_token: 'local-fixture-refresh-token',
+          user: { id, email },
+        });
+      if (url.pathname === '/auth/v1/logout') return Response.json({});
+      if (url.pathname !== '/rest/v1/tournaments') throw new Error(url.pathname);
+      queries.push(url.searchParams);
+      const ms = starts.shift();
+      if (ms === undefined) return Response.json({ message: 'denied' }, { status: 403 });
+      return Response.json(ms === null ? [] : [{ start_time: new Date(now + ms).toISOString() }]);
+    });
+    let reader: Awaited<ReturnType<typeof createHudClockReader>> | undefined;
+    try {
+      reader = await createHudClockReader();
+      expect(await reader.nextStartLeadMs('sng', ['club', 'union'], schedule, 90_000)).toBe(
+        240_000
+      );
+      expect(await reader.nextStartLeadMs('spin', ['club', 'union'], schedule, 90_000)).toBe(0);
+      for (const [i, query] of queries.entries()) {
+        expect(Object.fromEntries(query)).toMatchObject({
+          select: 'start_time',
+          club_id: 'in.(club,union)',
+          tournament_type: i ? 'eq.SPIN' : 'eq.SNG',
+          status: 'eq.REGISTERING',
+          max_players: i ? 'eq.3' : 'eq.2',
+          current_players: i ? 'eq.2' : 'eq.1',
+          order: 'start_time.asc',
+          limit: '1',
+        });
+        expect(query.getAll('start_time')).toEqual([
+          'gt.' + new Date(now).toISOString(),
+          'lte.' + new Date(now + (i ? 16 : 6) * 60_000).toISOString(),
+        ]);
+      }
+      await expect(reader.nextStartLeadMs('spin', ['club'], schedule, 90_000)).rejects.toThrow(
+        'Invalid natural'
+      );
+      // 50829754284 waited into last_hand for a 15:59:44.515Z Spin.
+      const spin = (clock: unknown, reserve = 90_000) =>
+        reader!.nextStartLeadMs('spin', ['club'], clock, reserve);
+      expect(await spin(schedule)).toBe(0);
+      expect(await spin(schedule)).toBe(0);
+      expect(await spin(schedule)).toBe(latest - 1);
+      await expect(spin(undefined)).rejects.toThrow(/schedule/);
+      await expect(spin({ ...schedule, policyId: 'unknown' })).rejects.toThrow(/schedule/);
+      await expect(spin(schedule, 0)).rejects.toThrow(/budget/);
+      await expect(reader.nextStartLeadMs('sng', ['club'], schedule, 90_000)).rejects.toThrow(
+        'Cannot read natural'
+      );
+    } finally {
+      await reader?.close();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
   it('records an unreadable table separately from a readable but ineligible tournament', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -527,6 +611,9 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
           category: 'addon_period_open',
         },
       ]);
+      // The readable, refused table was considered; the unreadable one was not,
+      // so a table the reader could not see still fails the absence proof.
+      expect(reader.refusalEvidence().refusedTableIds).toEqual([ineligibleTable]);
     } finally {
       await reader?.close();
       vi.unstubAllGlobals();
@@ -641,6 +728,12 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
         selectedTableCount: 1,
         rejectionCategories: { not_mtt_format: 1000, eligible: 1 },
       });
+      // Every table refused by a clock or format rule was considered; the
+      // selected table was not refused (run 48661334986, 2026-12-10).
+      const refused = reader.refusalEvidence().refusedTableIds;
+      expect(refused).toHaveLength(1000);
+      expect(refused).not.toContain(eligibleTable);
+      expect(refused[0]).toBe('20000000-0000-4000-8000-000000000000');
     } finally {
       await reader?.close();
       vi.unstubAllGlobals();

@@ -35,7 +35,7 @@
  *      hands it its own connection map, so there is one implementation and no
  *      way for two to drift.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { runReauthSweep, socketsHeldBy, staggeredReauthAt } from './wsHelpers.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -284,12 +284,18 @@ describe('LAW 8 - the shared helpers behave', () => {
     expect(socketsHeldBy(m, 'zzz')).toBe(0);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('staggeredReauthAt lands inside the period, never in a block', () => {
+    const pinnedNow = Date.UTC(2026, 11, 11, 18, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(pinnedNow);
     const seen = new Set<number>();
     for (let i = 0; i < 200; i++) {
       const t = staggeredReauthAt(300_000);
-      expect(t).toBeGreaterThanOrEqual(Date.now());
-      expect(t).toBeLessThanOrEqual(Date.now() + 300_000);
+      expect(t).toBeGreaterThanOrEqual(pinnedNow);
+      expect(t).toBeLessThanOrEqual(pinnedNow + 300_000);
       seen.add(t);
     }
     expect(seen.size, 'every socket came due at the same instant').toBeGreaterThan(50);

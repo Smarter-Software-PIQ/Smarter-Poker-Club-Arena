@@ -150,6 +150,30 @@ describe('the records PR is computed from the live rows', () => {
     ).toEqual([]);
   });
 
+  it('a doc rewritten to off gains the Off status line once; a doc rewritten to on gains none', () => {
+    const off = snapshotFromRows(
+      [
+        {
+          option: 'holdemValueAndCallsArePriced',
+          state: 'off',
+          audit_id: 201,
+          changed_at: '2026-11-25T00:00:00Z',
+        },
+      ],
+      '2026-11-25T00:01:00Z'
+    );
+    const [c] = buildRecordsChange({
+      snapshot: off,
+      docs: { holdemValueAndCallsArePriced: PLAIN_ON_DOC },
+    }).docChanges;
+    expect(c.text.match(/^- Off status: needs a test\. Switched off/gm)).toHaveLength(1);
+    const [on] = buildRecordsChange({
+      snapshot,
+      docs: { cashDefenceTrimColdCalls: TRIM_DOC },
+    }).docChanges;
+    expect(on.text).not.toContain('- Off status:');
+  });
+
   it('keeps the literal Evidence MET / Evidence NOT MET phrase the scoreboard parses', () => {
     const on = rewriteAuthorityDocState(V2_DOC, 'on', { auditId: 200, changedAt: null });
     expect(on).toContain(
@@ -330,6 +354,16 @@ function mockDeps(opts: { refusal?: string | null } = {}) {
   return {
     deps: {
       queryDb,
+      // check 13 runs the snapshot readers on a real tree; here they are stated as run and green
+      runSnapshotReaders: vi.fn(async () => ({
+        ran: true,
+        commit: 'f'.repeat(40),
+        files: ['server/src/x.law.test.ts'],
+        total: 1,
+        passed: 1,
+        failed: [],
+        durationMs: 1,
+      })),
       fetchHealth: vi.fn(async () => ({
         status: 'ok',
         liveness: 'ok',
@@ -425,12 +459,55 @@ describe('set opens the records PR after a verified write, and only then', () =>
     expect(m.stdout.join('\n')).toContain(`finish with: ${RECORDS_FINISH_COMMAND}`);
   });
 
-  it('--no-records-pr skips it and says how to finish', async () => {
+  it('an executed write cannot skip the records step (--no-records-pr is refused, 2026-12-01)', async () => {
     const m = mockDeps();
-    const res = await runCli([...SET_ARGS, '--no-records-pr'], m.deps);
-    expect(res.data.executed).toBe(true);
+    await expect(runCli([...SET_ARGS, '--no-records-pr'], m.deps)).rejects.toThrow(
+      /always runs the records step/
+    );
+    expect(m.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_set'))).toBe(false);
     expect(m.openRecordsPr).not.toHaveBeenCalled();
-    expect(m.stdout.join('\n')).toContain(`run ${RECORDS_FINISH_COMMAND}`);
+  });
+
+  it('an on write has the database read the authority file first, as its exact bytes (20261201101524)', async () => {
+    const m = mockDeps();
+    const res = await runCli(SET_ARGS, m.deps);
+    expect(res.data.executed).toBe(true);
+    const iAuth = m.executedSql.findIndex((s) =>
+      s.includes('fn_ca_horse_option_switch_record_authority')
+    );
+    const iSet = m.executedSql.findIndex((s) => s.includes('fn_ca_horse_option_switch_set'));
+    expect(iAuth).toBeGreaterThanOrEqual(0);
+    expect(iAuth).toBeLessThan(iSet);
+    const bytes = Buffer.from(
+      '# styleTightPlayerExploit\n\n**State: OFF**. Evidence MET (replay row below).\n'
+    );
+    expect(m.executedSql[iAuth]).toContain(
+      `'docs/horse-option-authority.d/styleTightPlayerExploit.md', convert_from(decode('${bytes.toString('base64')}', 'base64'), 'UTF8')`
+    );
+  });
+
+  it('a rollback and an off write make no authority check (the database admits them as today)', async () => {
+    const m = mockDeps();
+    await runCli([...SET_ARGS, '--rollback'], m.deps);
+    expect(
+      m.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_record_authority'))
+    ).toBe(false);
+    const off = mockDeps();
+    await runCli(
+      [
+        'set',
+        'styleTightPlayerExploit',
+        'off',
+        '--reason',
+        'off test',
+        '--changed-by',
+        'Horse SWITCH lane (Antigravity 151f9a34)',
+      ],
+      off.deps
+    );
+    expect(
+      off.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_record_authority'))
+    ).toBe(false);
   });
 
   it('`records` runs on demand for a write made by any wrapper, and its dry run writes nothing', async () => {

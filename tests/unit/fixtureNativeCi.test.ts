@@ -28,12 +28,13 @@ import {
   cssBeatJobInputs,
   gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const root = resolve(__dirname, '../..');
-// accounting_postgres runs as seven matrix shards (2026-09-26,
+// accounting_postgres runs as nine matrix shards (2026-12-02,
 // tests/ci-tells-the-truth-faster.law.test.ts). A suite step's only condition
 // is the one shard that runs it: never a bypass, never a failure suppression.
-const ONLY_ITS_SHARD = /^matrix\.shard == [1-7]$/;
+const ONLY_ITS_SHARD = /^matrix\.shard == [1-9]$/;
 const ci = parse(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'));
 const native = parse(
   readFileSync(join(root, '.github/workflows/component-fixture-native-smoke.yml'), 'utf8')
@@ -469,7 +470,7 @@ describe('BBJ source changes reach their existing accounting verification', () =
     expect(upload.if).toBe(
       "always() && matrix.shard == 1 && steps.bbj_evidence.outputs.ready == 'true'"
     );
-    expect(upload.uses).toBe('actions/upload-artifact@v4');
+    expect(upload.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(upload.with.path).toBe('artifacts/bbj-bank-replay/');
     expect(upload.with['if-no-files-found']).toBe('error');
     expect(upload.with['retention-days']).toBe(3);
@@ -627,7 +628,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain parked movement custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.f06_movement_admission.outcome');
     expect(artifact.if).toContain('["success", "failure", "cancelled"]');
@@ -706,7 +707,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain original paid custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.original_paid_custody.outcome');
     expect(artifact.with['if-no-files-found']).toBe('error');
@@ -743,7 +744,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain accepted elimination custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.f06_accepted_elimination.outcome');
     expect(artifact.with['if-no-files-found']).toBe('error');
@@ -924,7 +925,7 @@ describe('required CI owns native fixture verification', () => {
     const upload = steps.find(
       (step: { name?: string }) => step.name === 'Retain satellite qualifier receipts'
     );
-    expect(upload.uses).toBe('actions/upload-artifact@v4');
+    expect(upload.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(upload.if).toContain('always()');
     expect(upload.if).toContain('steps.satellite_qualifiers.outcome');
     expect(upload.with['if-no-files-found']).toBe('error');
@@ -1002,7 +1003,7 @@ describe('required CI owns native fixture verification', () => {
         step.name === 'Retain MTT preparation and activation receipts and exact native transcripts'
     );
     expect(evidence).toHaveLength(1);
-    expect(evidence[0].uses).toBe('actions/upload-artifact@v4');
+    expect(evidence[0].uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(evidence[0].if).toContain('always()');
     expect(evidence[0].if).toContain('steps.mtt_preparation.outcome');
     expect(evidence[0].with['if-no-files-found']).toBe('error');
@@ -1266,7 +1267,16 @@ describe('required CI owns native fixture verification', () => {
 
   it('binds the required result to compilation and the native dependency without serializing compilation', () => {
     expect(ci.jobs.typecheck.name).toBe('TypeScript Check');
-    expect(ci.jobs.typecheck.needs).toEqual(['typecheck_compile', 'changes', 'fixture_native']);
+    expect(ci.jobs.typecheck.needs).toEqual([
+      'typecheck_compile',
+      'typecheck_chip_journal',
+      'typecheck_fleet_throughput',
+      'changes',
+      'fixture_native',
+      // 2026-12-02: the credential gate (scripts/ci/live-credential-scan.mjs)
+      // runs beside compilation and is carried by this required check.
+      'credential_gate',
+    ]);
     expect(ci.jobs.typecheck.if).toBe(
       "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
@@ -1274,6 +1284,12 @@ describe('required CI owns native fixture verification', () => {
     expect(ci.jobs.typecheck_compile.if).toBe(
       "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
+    for (const probeJob of ['typecheck_chip_journal', 'typecheck_fleet_throughput'] as const) {
+      expect(ci.jobs[probeJob].needs).toBeUndefined();
+      expect(ci.jobs[probeJob].if).toBe(
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+      );
+    }
     expect(ci.jobs.typecheck.steps[0].with.ref).toBe(
       '${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}'
     );
@@ -2195,8 +2211,8 @@ describe('restored provider accounting qualification', () => {
     'docs/accounting/notes.md',
     'supabase/accounting-notes/readme.md',
     'scripts/ci/build-weekly-accounting-activation.py.backup',
-    'tests/fixtures/full-weekly-accounting-other/regression.sql',
-    'tests/fixtures/unrelated-game/regression.sql',
+    'tests/fixtures/full-weekly-accounting-other/README.md',
+    'tests/fixtures/unrelated-game/notes.txt',
   ])('does not widen accounting execution to unrelated path %s', (path) => {
     expect(classifyChangedPaths([path]).server).toBe(false);
   });
@@ -2280,7 +2296,10 @@ describe('restored provider accounting qualification', () => {
     expect(job['runs-on']).toBe(
       '$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
     );
-    expect(job.if).toBe(ci.jobs.server_shards.if);
+    // The engine shards run for an engine change; this job for every server change.
+    expect(job.if).toBe(
+      String(ci.jobs.server_shards.if).replace('changes.outputs.engine', 'changes.outputs.server')
+    );
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
     expect(job['continue-on-error']).not.toBe(true);
     const requiredRunners = [
@@ -2363,7 +2382,7 @@ describe('restored provider accounting qualification', () => {
         .split('          # The hosted image')[0]
         .split('# The hosted image')[0]
         .replaceAll('/usr/', temp + '/');
-      for (const shard of [1, 2, 3, 4, 5, 6, 7]) {
+      for (const shard of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
         const output = execFileSync(
           '/bin/bash',
           ['-c', prefix + '\nprintf "INSTALL:%s" "${pg_ci_build_packages[*]-}"'],
@@ -2388,7 +2407,7 @@ describe('restored provider accounting qualification', () => {
       }
       expect(() =>
         execFileSync('/bin/bash', ['-c', prefix], {
-          env: { ...process.env, PATH: '', PG_CI_SHARD: '8' },
+          env: { ...process.env, PATH: '', PG_CI_SHARD: '11' },
           stdio: 'pipe',
         })
       ).toThrow();
@@ -2494,7 +2513,7 @@ describe('restored provider accounting qualification', () => {
       (step: { name?: string }) => step.name === 'Preserve weekly accounting qualification evidence'
     );
     expect(evidence.if).toBe('always() && matrix.shard == 6');
-    expect(evidence.uses).toBe('actions/upload-artifact@v4');
+    expect(evidence.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(evidence.with.path).toContain('${{ runner.temp }}/union-accounting-results');
     expect(evidence.with.path).toContain('${{ runner.temp }}/union-accounting-activation');
   });
@@ -2546,7 +2565,7 @@ describe('instruction-only verification preserves source contracts without repla
 });
 
 it('the actual replay condition executes for missing output and non-instruction diffs', () => {
-  const condition = ci.jobs.typecheck_compile.steps.find(
+  const condition = ci.jobs.typecheck_chip_journal.steps.find(
     (step: { name: string }) =>
       step.name === 'Chip journal transactions survive failures and replays'
   ).if;
@@ -2562,18 +2581,27 @@ it('the actual replay condition executes for missing output and non-instruction 
       ).toBe(value !== 'true' && presentation !== 'true');
     }
   }
-  const classifier = ci.jobs.typecheck_compile.steps.find(
-    (step: { id: string }) => step.id === 'compile_scope'
-  );
-  expect(classifier.run).toBe(
-    'node scripts/ci/classify-ci-changes.mjs\nnode scripts/ci/ui-test-selection.mjs scope\n'
-  );
-  expect(classifier.env.CI_HEAD_SHA).toBe('${{ github.sha }}');
-  expect(classifier['continue-on-error']).toBeUndefined();
-  expect(ci.jobs.typecheck_compile.needs).toBeUndefined();
-  expect(ci.jobs.typecheck_compile.if).toBe(
-    "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
-  );
+  for (const jobName of [
+    'typecheck_compile',
+    'typecheck_chip_journal',
+    'typecheck_fleet_throughput',
+  ] as const) {
+    const classifier = ci.jobs[jobName].steps.find(
+      (step: { id: string }) => step.id === 'compile_scope'
+    );
+    expect(classifier.run).toBe(
+      'node scripts/ci/classify-ci-changes.mjs\nnode scripts/ci/ui-test-selection.mjs scope\n'
+    );
+    expect(classifier.env.CI_HEAD_SHA).toBe('${{ github.sha }}');
+    expect(classifier['continue-on-error']).toBeUndefined();
+    expect(ci.jobs[jobName].needs).toBeUndefined();
+    expect(ci.jobs[jobName].if).toBe(
+      "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+    );
+  }
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_compile');
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_chip_journal');
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_fleet_throughput');
 });
 
 it('paid terminal qualification uses the actual engine rule manifest', async () => {

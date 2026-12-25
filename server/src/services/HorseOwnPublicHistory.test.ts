@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({
   rpc: vi.fn(),
   abort: vi.fn(),
@@ -12,8 +12,18 @@ const fixture = vi.hoisted(() => ({
 vi.mock('./supabase/client.js', () => ({ supabase: { rpc: fixture.rpc, from: fixture.from } }));
 import {
   readHorseOwnPublicHistory,
+  resetHorseOwnPublicHistoryReadCache,
+  getHorseOwnPublicHistoryReadCacheStats,
   HORSE_OWN_PUBLIC_HISTORY_DEFINITION_MD5,
+  HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS,
+  HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS,
+  HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS,
+  noteHorseOwnHandCommitted,
 } from './HorseOwnPublicHistory.js';
+import {
+  currentBackgroundDbLaneSource,
+  isInBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import type { HorseObserverReadContext } from '../engine/HorseObserverReadContext.js';
 const context: HorseObserverReadContext = {
   version: 1,
@@ -23,6 +33,8 @@ const context: HorseObserverReadContext = {
   dealtCount: 2,
 };
 beforeEach(() => {
+  resetHorseOwnPublicHistoryReadCache();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   fixture.rpc.mockReset();
   fixture.from.mockReset().mockReturnValue({ select: fixture.select });
   fixture.select.mockReset().mockReturnValue({ in: fixture.inIds });
@@ -39,6 +51,9 @@ beforeEach(() => {
     },
     error: null,
   };
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 it('uses only the pinned individual public reader and original context, with a finite read deadline', async () => {
   expect(await readHorseOwnPublicHistory(context)).toEqual(fixture.response.data.window);
@@ -357,4 +372,178 @@ it('a v1 read leaves hands untagged and unpartitioned', async () => {
   expect(result.context).toEqual(context);
   expect(result.hands).toHaveLength(1);
   expect(result.hands[0].publicMemoryDomain).toEqual(tableNone);
+});
+
+it('routes DB history fetches through BackgroundDatabaseBulkhead lane horse_own_public_history', async () => {
+  const observed: Array<{ inLane: boolean; source: string | null }> = [];
+  withCalledHand();
+  fixture.rpc.mockImplementation(() => {
+    observed.push({ inLane: isInBackgroundDbLane(), source: currentBackgroundDbLaneSource() });
+    return { abortSignal: fixture.abort };
+  });
+  fixture.from.mockImplementation(() => {
+    observed.push({ inLane: isInBackgroundDbLane(), source: currentBackgroundDbLaneSource() });
+    return { select: fixture.select };
+  });
+  const result: any = await readHorseOwnPublicHistory(context);
+  expect(result?.hands).toHaveLength(1);
+  expect(observed).toEqual([
+    { inLane: true, source: 'horse_own_public_history' },
+    { inLane: true, source: 'horse_own_public_history' },
+  ]);
+  expect(isInBackgroundDbLane()).toBe(false);
+});
+
+it('serves publicMemoryDomain switches from the shared raw-read cache with zero extra DB calls', async () => {
+  const tableBigBlind = { version: 1, speed: 'table', ante: 'big_blind' } as const;
+  const domainNone: HorseObserverReadContext = {
+    ...context,
+    version: 2,
+    publicMemoryDomain: tableNone,
+  };
+  const domainBb: HorseObserverReadContext = {
+    ...context,
+    version: 2,
+    publicMemoryDomain: tableBigBlind,
+  };
+  const { hand, row } = withCalledHand();
+  const hand2Id = '66666666-6666-4666-8666-666666666666';
+  const hand2 = { ...structuredClone(hand), handId: hand2Id, handNumber: 1000002 };
+  fixture.response.data.window.hands = [hand, hand2];
+  fixture.categoryAbort.mockResolvedValue({
+    data: [
+      { ...row, id: handId, public_memory_domain: tableNone },
+      { ...row, id: hand2Id, public_memory_domain: tableBigBlind },
+    ],
+    error: null,
+  });
+
+  const r1: any = await readHorseOwnPublicHistory(domainNone);
+  const r2: any = await readHorseOwnPublicHistory(domainBb);
+  const r3: any = await readHorseOwnPublicHistory(context);
+
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
+  expect(fixture.from).toHaveBeenCalledTimes(1);
+  expect(r1.hands.map((h: any) => h.handId)).toEqual([handId]);
+  expect(r1.capped).toBe(true);
+  expect(r2.hands.map((h: any) => h.handId)).toEqual([hand2Id]);
+  expect(r2.capped).toBe(true);
+  expect(r3.hands.map((h: any) => h.handId)).toEqual([handId, hand2Id]);
+  expect(r3.capped).toBe(false);
+  expect(getHorseOwnPublicHistoryReadCacheStats().entries).toBe(1);
+  expect(getHorseOwnPublicHistoryReadCacheStats().bytes).toBeGreaterThan(0);
+});
+
+it('coalesces concurrent shard and domain misses on the same base key into one DB round-trip', async () => {
+  const tableBigBlind = { version: 1, speed: 'table', ante: 'big_blind' } as const;
+  const domainNone: HorseObserverReadContext = {
+    ...context,
+    version: 2,
+    publicMemoryDomain: tableNone,
+  };
+  const domainBb: HorseObserverReadContext = {
+    ...context,
+    version: 2,
+    publicMemoryDomain: tableBigBlind,
+  };
+  const { row } = withCalledHand();
+  fixture.categoryAbort.mockResolvedValue({
+    data: [{ ...row, public_memory_domain: tableNone }],
+    error: null,
+  });
+
+  let releaseRpc!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRpc = resolve;
+  });
+  fixture.abort.mockImplementation(async () => {
+    await gate;
+    return fixture.response;
+  });
+
+  const p1 = readHorseOwnPublicHistory(domainNone);
+  const p2 = readHorseOwnPublicHistory(domainBb);
+  const p3 = readHorseOwnPublicHistory(context);
+  expect(getHorseOwnPublicHistoryReadCacheStats().inFlight).toBe(1);
+  releaseRpc();
+
+  const [r1, r2, r3] = (await Promise.all([p1, p2, p3])) as any[];
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
+  expect(fixture.from).toHaveBeenCalledTimes(1);
+  expect(r1.hands).toHaveLength(1);
+  expect(r2.hands).toHaveLength(0);
+  expect(r3.hands).toHaveLength(1);
+  expect(getHorseOwnPublicHistoryReadCacheStats().inFlight).toBe(0);
+});
+
+it('never caches failures, propagates exact failure reason to all coalesced callers, and retries on next call', async () => {
+  let releaseRpc!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRpc = resolve;
+  });
+  fixture.response.error = { message: 'transient_db_error' };
+  fixture.abort.mockImplementationOnce(async () => {
+    await gate;
+    return fixture.response;
+  });
+
+  const reasons1: string[] = [];
+  const reasons2: string[] = [];
+  const p1 = readHorseOwnPublicHistory(context, (r) => reasons1.push(r));
+  const p2 = readHorseOwnPublicHistory(domainContext, (r) => reasons2.push(r));
+  releaseRpc();
+  expect(await Promise.all([p1, p2])).toEqual([null, null]);
+  expect(reasons1).toEqual(['provider_error']);
+  expect(reasons2).toEqual(['provider_error']);
+  expect(getHorseOwnPublicHistoryReadCacheStats().entries).toBe(0);
+
+  // Subsequent call recovers with a fresh DB fetch.
+  fixture.response.error = null;
+  const recovered: any = await readHorseOwnPublicHistory(context);
+  expect(recovered).toEqual(fixture.response.data.window);
+  expect(fixture.rpc).toHaveBeenCalledTimes(2);
+});
+
+it('enforces TTL expiry for positive (15m) and negative (10m) reads and monotonicity entry.fetchedAtMs <= cutoffMs', async () => {
+  const t0 = Date.UTC(2026, 11, 11, 18, 0, 0);
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(t0);
+
+  // Negative cache (empty hands): hits within 10m, misses at 10m.
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
+  nowSpy.mockReturnValue(t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS - 1);
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
+
+  // Monotonicity guard: if cutoffMs steps behind entry.fetchedAtMs, never serve cached entry.
+  nowSpy.mockReturnValue(t0 - 1_000);
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(2);
+
+  // Advance past negative TTL -> cache miss.
+  nowSpy.mockReturnValue(t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS);
+  withCalledHand();
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(3);
+
+  // Positive cache (non-empty hands): retains up to 2h while ownHandsSinceRead === 0,
+  // and drops to 15m once 1..7 own hands commit (evicting immediately at >= 8).
+  nowSpy.mockReturnValue(
+    t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS + HORSE_OWN_PUBLIC_HISTORY_UNCHANGED_TTL_MS - 1
+  );
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(3);
+
+  // Once an own hand commits, TTL tightens to 15m from fetchedAtMs.
+  nowSpy.mockReturnValue(
+    t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS - 1
+  );
+  noteHorseOwnHandCommitted(context);
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(3);
+  nowSpy.mockReturnValue(
+    t0 + HORSE_OWN_PUBLIC_HISTORY_NEGATIVE_TTL_MS + HORSE_OWN_PUBLIC_HISTORY_POSITIVE_TTL_MS
+  );
+  await readHorseOwnPublicHistory(context);
+  expect(fixture.rpc).toHaveBeenCalledTimes(4);
 });

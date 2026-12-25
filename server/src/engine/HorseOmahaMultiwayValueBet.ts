@@ -173,16 +173,30 @@ export function omahaMultiwayValueBetVerdict(
   return best;
 }
 
-/** The rule: a final check in the spot becomes the priced bet where it is worth more by the margin. */
+/**
+ * The rule: a final check in the spot becomes the priced bet where it is worth more by the margin.
+ * `verdictOf` (2026-12-11): the caller's keeper of this decision's verdict. The engine's decide asks this rule twice
+ * per decision on the same player, state and rake, and hands in a keeper that prices once and answers both
+ * (HorseLogic omahaMultiwayValueBetVerdictOnce; theMultiwayValueBetIsPricedOncePerDecision). It must return what
+ * omahaMultiwayValueBetVerdict returns for the same arguments. Absent: the verdict is priced here.
+ */
 export function omahaMultiwayValueBetRule(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  ctx: { telemetry: boolean; rake: number }
+  ctx: {
+    telemetry: boolean;
+    rake: number;
+    verdictOf?: (
+      player: SeatPlayer,
+      gs: HorseGameStateV2,
+      rake: number
+    ) => OmahaMultiwayValueBetVerdict | null;
+  }
 ): HorseDecision {
   if (decision.action !== 'check') return decision;
   try {
-    const v = omahaMultiwayValueBetVerdict(player, gs, ctx.rake);
+    const v = (ctx.verdictOf ?? omahaMultiwayValueBetVerdict)(player, gs, ctx.rake);
     if (!v) return decision;
     if (v.amount === null) {
       if (ctx.telemetry) noteFire('omaha_multiway_value_bet_check_kept');

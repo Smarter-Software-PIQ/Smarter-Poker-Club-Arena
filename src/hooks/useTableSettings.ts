@@ -38,6 +38,9 @@ export interface TableUserSettings {
   fourColorDeck: boolean;
   /** Distinguishes a deliberate local opt-out from the old persisted default. */
   fourColorDeckExplicit?: boolean;
+  colorBlindDeck: boolean;
+  /** Monotonic epoch ms stamped whenever fourColorDeck or colorBlindDeck changes. */
+  deckStyleUpdatedAt?: number;
   showHUD: boolean;
   showPotOdds: boolean;
   showBetSizePresets: boolean;
@@ -84,6 +87,7 @@ const DEFAULT_SETTINGS: TableUserSettings = {
   theme: 'black',
   fourColorDeck: true,
   fourColorDeckExplicit: false,
+  colorBlindDeck: false,
   showHUD: false,
   showPotOdds: false,
   showBetSizePresets: true,
@@ -209,6 +213,11 @@ const COLUMN_FOR_KEY: Partial<Record<keyof TableUserSettings, string>> = {
   animationSpeed: 'animation_speed',
   theme: 'color_theme',
   fourColorDeck: 'four_color_deck',
+  /* 2026-12-11: the last table setting without a column. It lived in one
+     browser, so a color-blind player signing in on a new device got the
+     ordinary deck back (Post-Deploy E2E run 48661334986). Migration
+     20261211004823_color_blind_deck_follows_the_account.sql added it. */
+  colorBlindDeck: 'color_blind_deck',
   showPotOdds: 'show_pot_odds',
   showBetSizePresets: 'show_bet_size_presets',
   showTicker: 'show_ticker',
@@ -347,6 +356,7 @@ function loadFromStorage(): TableUserSettings {
       // FELT_THEMES above records what was found live and what it did.
       merged.theme = coerceFeltTheme(merged.theme);
       if (merged.fourColorDeckExplicit !== true) merged.fourColorDeck = true;
+      merged.colorBlindDeck = merged.colorBlindDeck === true;
       merged.showHUD = false; // Opponent HUDs are prohibited, including saved legacy preferences.
       return merged;
     }
@@ -551,16 +561,23 @@ function attachBusOnce(): void {
   deckStorageListener = (event) => {
     if (event.key !== null && event.key !== STORAGE_KEY) return;
     const userId = useUserStore.getState().user?.id ?? null;
-    if (localSettingsOwner() !== userId) return;
+    const owner = localSettingsOwner();
+    if (!(!owner || owner === userId || !userId)) return;
     const stored = loadFromStorage();
     commit((prev) =>
       prev.fourColorDeck === stored.fourColorDeck &&
-      prev.fourColorDeckExplicit === stored.fourColorDeckExplicit
+      prev.fourColorDeckExplicit === stored.fourColorDeckExplicit &&
+      prev.colorBlindDeck === stored.colorBlindDeck &&
+      prev.deckStyleUpdatedAt === stored.deckStyleUpdatedAt
         ? prev
         : {
             ...prev,
             fourColorDeck: stored.fourColorDeck,
             fourColorDeckExplicit: stored.fourColorDeckExplicit,
+            colorBlindDeck: stored.colorBlindDeck,
+            ...(typeof stored.deckStyleUpdatedAt === 'number'
+              ? { deckStyleUpdatedAt: stored.deckStyleUpdatedAt }
+              : {}),
           }
     );
   };
@@ -598,6 +615,12 @@ function attachBusOnce(): void {
         // tab's loader would lift the user's own choice back to true.
         ...(setting === 'autoMuck' ? { autoMuckExplicit: true } : {}),
         ...(setting === 'fourColorDeck' ? { fourColorDeckExplicit: true } : {}),
+        ...(setting === 'fourColorDeck' && prev.colorBlindDeck === true
+          ? { colorBlindDeck: false }
+          : {}),
+        ...(setting === 'fourColorDeck' || setting === 'colorBlindDeck'
+          ? { deckStyleUpdatedAt: Date.now() }
+          : {}),
       }));
     }
   });
@@ -775,6 +798,7 @@ async function hydrateFromServer(userId: string): Promise<void> {
   if (hydratedUserId !== userId) return; // signed out or switched mid-flight
 
   const local = getSnapshot();
+  const stored = loadFromStorage();
   const merged: TableUserSettings = { ...local };
   const toPush: Array<[keyof TableUserSettings, unknown]> = [];
   let changed = false;
@@ -796,6 +820,24 @@ async function hydrateFromServer(userId: string): Promise<void> {
   const touched = new Set(
     Array.isArray(row?.[TOUCHED_COLUMN]) ? (row[TOUCHED_COLUMN] as string[]) : []
   );
+
+  /* COLOR-BLIND FOLLOWS THE ACCOUNT (2026-12-11). It now has its column, so the
+     loop below adopts a chosen value and carries an unchosen local one up.
+     Two browser-only cases stay: a shared browser owned by somebody else never
+     hands this account that person's deck, and a value only localStorage still
+     holds (cached before sign-in, not yet in the snapshot) is carried up. */
+  if (!touched.has('color_blind_deck') && !locallyTouched.has('colorBlindDeck')) {
+    if (!mayAdoptLocal) {
+      if (merged.colorBlindDeck !== DEFAULT_SETTINGS.colorBlindDeck) {
+        merged.colorBlindDeck = DEFAULT_SETTINGS.colorBlindDeck;
+        changed = true;
+      }
+    } else if (stored.colorBlindDeck === true && merged.colorBlindDeck !== true) {
+      merged.colorBlindDeck = true;
+      changed = true;
+      if (local.colorBlindDeck !== true) toPush.push(['colorBlindDeck', true]);
+    }
+  }
 
   // An explicit browser opt-out belongs to its recorded account. A different
   // account with no chosen deck gets the standard, not that person's OFF.
@@ -902,14 +944,22 @@ export function setTableSetting<K extends keyof TableUserSettings>(
      TablePage mounts both hooks so it cannot happen; leaving the two doors into
      one store with different behaviour is how it would start. */
   attachBusOnce();
-  commit((prev) => ({
-    ...prev,
-    [key]: value,
-    // SHOWDOWN AUDIT 2026-08-25: a personal autoMuck toggle is the ONLY
-    // thing that makes a stored false authoritative — see the loader.
-    ...(key === 'autoMuck' ? { autoMuckExplicit: true } : {}),
-    ...(key === 'fourColorDeck' ? { fourColorDeckExplicit: true } : {}),
-  }));
+  const isDeckKey = key === 'fourColorDeck' || key === 'colorBlindDeck';
+  let clearedColorBlind = false;
+  commit((prev) => {
+    const shouldClearColorBlind = key === 'fourColorDeck' && prev.colorBlindDeck === true;
+    if (shouldClearColorBlind) clearedColorBlind = true;
+    return {
+      ...prev,
+      [key]: value,
+      // SHOWDOWN AUDIT 2026-08-25: a personal autoMuck toggle is the ONLY
+      // thing that makes a stored false authoritative — see the loader.
+      ...(key === 'autoMuck' ? { autoMuckExplicit: true } : {}),
+      ...(key === 'fourColorDeck' ? { fourColorDeckExplicit: true } : {}),
+      ...(shouldClearColorBlind ? { colorBlindDeck: false } : {}),
+      ...(isDeckKey ? { deckStyleUpdatedAt: Date.now() } : {}),
+    };
+  });
   // Broadcast for cross-TAB sync. Within this tab the shared store above
   // has already updated every consumer, so a dropped message costs nothing.
   masterBus.emit('SETTINGS_CHANGED', {
@@ -917,6 +967,16 @@ export function setTableSetting<K extends keyof TableUserSettings>(
     value: value as string | number | boolean,
     origin: originIdRef.current,
   });
+  if (clearedColorBlind) {
+    locallyTouched.add('colorBlindDeck');
+    masterBus.emit('SETTINGS_CHANGED', {
+      setting: 'colorBlindDeck',
+      value: false,
+      origin: originIdRef.current,
+    });
+    // The account must lose it too, or every other device keeps the old deck.
+    pushKeyToServer('colorBlindDeck', false);
+  }
   // …and up to the user's row, for cross-DEVICE.
   locallyTouched.add(key);
   pushKeyToServer(key, value);
@@ -969,16 +1029,25 @@ export function useTableSettings() {
 
   // Bulk update multiple settings at once
   const updateSettings = useCallback((updates: Partial<TableUserSettings>) => {
-    commit((prev) => ({
-      ...prev,
-      ...updates,
-      // SHOWDOWN AUDIT 2026-08-25: same rule as updateSetting — an autoMuck
-      // value arriving through the bulk path is a user action too.
-      ...('autoMuck' in updates ? { autoMuckExplicit: true } : {}),
-      ...(Object.prototype.hasOwnProperty.call(updates, 'fourColorDeck')
-        ? { fourColorDeckExplicit: true }
-        : {}),
-    }));
+    const hasFourColor = Object.prototype.hasOwnProperty.call(updates, 'fourColorDeck');
+    const hasColorBlind = Object.prototype.hasOwnProperty.call(updates, 'colorBlindDeck');
+    const isDeckUpdate = hasFourColor || hasColorBlind;
+    let clearedColorBlind = false;
+    commit((prev) => {
+      const shouldClearColorBlind =
+        hasFourColor && updates.colorBlindDeck !== true && prev.colorBlindDeck === true;
+      if (shouldClearColorBlind) clearedColorBlind = true;
+      return {
+        ...prev,
+        ...updates,
+        // SHOWDOWN AUDIT 2026-08-25: same rule as updateSetting — an autoMuck
+        // value arriving through the bulk path is a user action too.
+        ...('autoMuck' in updates ? { autoMuckExplicit: true } : {}),
+        ...(hasFourColor ? { fourColorDeckExplicit: true } : {}),
+        ...(shouldClearColorBlind ? { colorBlindDeck: false } : {}),
+        ...(isDeckUpdate ? { deckStyleUpdatedAt: Date.now() } : {}),
+      };
+    });
     // Broadcast each change for cross-tab sync
     for (const [key, value] of Object.entries(updates)) {
       masterBus.emit('SETTINGS_CHANGED', {
@@ -988,6 +1057,15 @@ export function useTableSettings() {
       });
       locallyTouched.add(key as keyof TableUserSettings);
       pushKeyToServer(key as keyof TableUserSettings, value);
+    }
+    if (clearedColorBlind && !hasColorBlind) {
+      locallyTouched.add('colorBlindDeck');
+      masterBus.emit('SETTINGS_CHANGED', {
+        setting: 'colorBlindDeck',
+        value: false,
+        origin: originIdRef.current,
+      });
+      pushKeyToServer('colorBlindDeck', false);
     }
     if ('autoMuck' in updates) {
       locallyTouched.add('autoMuckExplicit');

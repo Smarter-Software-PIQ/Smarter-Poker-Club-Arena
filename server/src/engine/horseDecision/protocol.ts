@@ -71,6 +71,8 @@ export interface LiveHorseDecisionSnapshot extends HorseDecisionFence {
    *  profile of every live opponent, attached by the engine only while the option is armed for a PLO4/PLO5 cash
    *  decision (services/OpponentHudStore.packetFor). Absent: the request and its key are exactly as before. */
   opponentHud?: import('../opponentHud/OpponentHud.js').OpponentHudPacket;
+  /** THE ONE OPPONENT RECORD (opponentRecordIsOnePerPlayer): every opponent's read for this context (main thread) */
+  opponentRecord?: import('../opponentRecord/OpponentRecordRead.js').OpponentRecordPacket;
 }
 
 type HorseDecisionKeyInput = Pick<
@@ -85,6 +87,7 @@ type HorseDecisionKeyInput = Pick<
   | 'handJournalContext'
   | 'handJournalCoordinate'
   | 'opponentHud'
+  | 'opponentRecord'
 >;
 
 function formatDecisionPath(segments: readonly (string | number)[]): string {
@@ -96,28 +99,51 @@ function formatDecisionPath(segments: readonly (string | number)[]): string {
   return out;
 }
 
+const CANONICAL_HASH_CHUNK_CHARS = 16 * 1024;
+
+interface CanonicalHashWriter {
+  readonly hash: ReturnType<typeof createHash>;
+  chunk: string;
+}
+
+function appendCanonicalChunk(writer: CanonicalHashWriter, text: string): void {
+  writer.chunk += text;
+  if (writer.chunk.length >= CANONICAL_HASH_CHUNK_CHARS) {
+    writer.hash.update(writer.chunk);
+    writer.chunk = '';
+  }
+}
+
+function flushCanonicalChunk(writer: CanonicalHashWriter): void {
+  if (writer.chunk.length > 0) {
+    writer.hash.update(writer.chunk);
+    writer.chunk = '';
+  }
+}
+
 /**
- * Stream canonical JSON directly into a SHA-256 hash without allocating
- * intermediate sorted-key objects, arrays, path strings, or a full serialized
- * JSON string (incident 1e532243). Byte-identical to
+ * Stream canonical JSON into a SHA-256 hash using 16 KiB string chunks so we
+ * neither allocate intermediate sorted-key object trees nor pay thousands of
+ * per-token JS->C++ OpenSSL hash.update crossings per horse decision
+ * (incident 1e532243). Byte-identical to
  * `JSON.stringify(canonicalDecisionValue(value))` for every valid input.
  */
 function streamCanonicalDecisionJson(
-  hash: ReturnType<typeof createHash>,
+  writer: CanonicalHashWriter,
   value: unknown,
   path: (string | number)[]
 ): void {
   if (value === null) {
-    hash.update('null');
+    appendCanonicalChunk(writer, 'null');
     return;
   }
   const type = typeof value;
   if (type === 'string') {
-    hash.update(JSON.stringify(value));
+    appendCanonicalChunk(writer, JSON.stringify(value));
     return;
   }
   if (type === 'boolean') {
-    hash.update(value ? 'true' : 'false');
+    appendCanonicalChunk(writer, value ? 'true' : 'false');
     return;
   }
   if (type === 'number') {
@@ -125,24 +151,24 @@ function streamCanonicalDecisionJson(
     if (!Number.isFinite(num)) {
       throw new Error(`decision key contains non-finite number at ${formatDecisionPath(path)}`);
     }
-    hash.update(Object.is(num, -0) ? '0' : String(num));
+    appendCanonicalChunk(writer, Object.is(num, -0) ? '0' : String(num));
     return;
   }
   if (Array.isArray(value)) {
-    hash.update('[');
+    appendCanonicalChunk(writer, '[');
     for (let i = 0; i < value.length; i++) {
-      if (i > 0) hash.update(',');
+      if (i > 0) appendCanonicalChunk(writer, ',');
       path.push(i);
-      streamCanonicalDecisionJson(hash, value[i], path);
+      streamCanonicalDecisionJson(writer, value[i], path);
       path.pop();
     }
-    hash.update(']');
+    appendCanonicalChunk(writer, ']');
     return;
   }
   if (type === 'object') {
     const record = value as Record<string, unknown>;
     const keys = Object.keys(record).sort();
-    hash.update('{');
+    appendCanonicalChunk(writer, '{');
     let wrote = false;
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
@@ -150,15 +176,15 @@ function streamCanonicalDecisionJson(
       // Structured clone cannot carry functions or symbols. Undefined object
       // fields are behaviorally identical to omission when options are spread.
       if (item === undefined) continue;
-      if (wrote) hash.update(',');
+      if (wrote) appendCanonicalChunk(writer, ',');
       wrote = true;
-      hash.update(JSON.stringify(key));
-      hash.update(':');
+      appendCanonicalChunk(writer, JSON.stringify(key));
+      appendCanonicalChunk(writer, ':');
       path.push(key);
-      streamCanonicalDecisionJson(hash, item, path);
+      streamCanonicalDecisionJson(writer, item, path);
       path.pop();
     }
-    hash.update('}');
+    appendCanonicalChunk(writer, '}');
     return;
   }
   throw new Error(`decision key contains unsupported value at ${formatDecisionPath(path)}`);
@@ -190,8 +216,12 @@ export function buildHorseDecisionKey(input: HorseDecisionKeyInput): string {
       : {}),
     // OPPONENT HUD: bound only when attached (absent leaves every key byte-identical)
     ...(input.opponentHud !== undefined ? { opponentHud: input.opponentHud } : {}),
+    // THE ONE OPPONENT RECORD: bound only when attached (absent leaves every key byte-identical)
+    ...(input.opponentRecord !== undefined ? { opponentRecord: input.opponentRecord } : {}),
   };
-  streamCanonicalDecisionJson(hash, material, []);
+  const writer: CanonicalHashWriter = { hash, chunk: '' };
+  streamCanonicalDecisionJson(writer, material, []);
+  flushCanonicalChunk(writer);
   return `phase5-v1:${hash.digest('hex')}`;
 }
 
@@ -251,7 +281,8 @@ export function validatedHorsePolicySamplingKey(
     gameState === input.gameState &&
     input.handJournalContext === undefined &&
     input.handJournalCoordinate === undefined &&
-    input.opponentHud === undefined
+    input.opponentHud === undefined &&
+    input.opponentRecord === undefined
     ? input.decisionKey
     : buildHorseDecisionKey({
         ...input,
@@ -262,6 +293,8 @@ export function validatedHorsePolicySamplingKey(
         handJournalCoordinate: undefined,
         // the opponent profiles are read through the accessor, never a source of the strategy draw
         opponentHud: undefined,
+        // the one record is read through its accessor, never a source of the strategy draw
+        opponentRecord: undefined,
       });
 }
 
@@ -354,6 +387,10 @@ export interface CompletedHandObservation extends HorseDecisionFence {
    * observes without it when it does not bind to this hand.
    */
   acceptedActorRoster?: import('../../services/horseAcceptedRoster/contract.js').ReturnedRosterTransport;
+  /** Main-thread pool invalidation metadata for dealt Horses (stripped before worker IPC). */
+  dealtHorseIds?: string[];
+  dealtHorseFormat?: 'cash' | 'mtt' | 'sng' | 'spin' | 'hu_sng';
+  dealtHorseCount?: number;
 }
 
 export interface ObserveCompletedHandRequest extends CompletedHandObservation {
@@ -579,7 +616,19 @@ export interface FastHorseDecisionResult extends HorseDecisionFence {
    * an equity or an amount. Absent when none changed it, so every other reply is byte for byte what it was.
    * Measurement only; the table counts them into the hand it saves.
    */
-  optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[];
+  optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[]; /**
+   * THE TRIAL (2026-12-03, HorseOptionTrial.ts): this decision's trial receipt (trial, arm, the option's verdict
+   * before and after, applied), action kinds only. Absent with no trial. The table keeps it with the action's ordinal
+   * and writes it to ca_horse_trial_receipts after the hand is saved (people-present hands only).
+   */
+  trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
+  /**
+   * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): the deciding route, its trail and the
+   * EV of the chosen action and the best priced alternative where the engine priced them. Labels, action words and
+   * EVs only: never a card or a person. Built after the decision is final; the table keeps it with the accepted
+   * action's ordinal and writes it after the hand is saved. Nothing reads it to decide.
+   */
+  decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }
 
 /** P13.3: one worker authority receipt per Phase 13 joint variant. */
@@ -625,6 +674,8 @@ export interface DeepHorseDecisionResult extends HorseDecisionFence {
   >;
   /** As FastHorseDecisionResult.optionReceipts, for the second look's own decision. Absent when none. */
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[];
+  /** As FastHorseDecisionResult.decisionRecord, for the second look's own decision. */
+  decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }
 
 export interface HorseDecisionWorkerAck extends HorseDecisionFence {

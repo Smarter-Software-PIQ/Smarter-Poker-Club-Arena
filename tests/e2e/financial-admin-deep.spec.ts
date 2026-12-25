@@ -24,6 +24,9 @@ type LinkedConsole = Readonly<{
   relativeUrl: string;
   heading: string;
   root: string;
+  /** #SmarterDesign (Dan 2026-11-27): a routed page section prints in the
+   *  arena workspace's thin chrome case, not the painted console. */
+  chassis: 'arena';
 }>;
 
 const LINKED_CONSOLES: readonly LinkedConsole[] = [
@@ -32,42 +35,52 @@ const LINKED_CONSOLES: readonly LinkedConsole[] = [
     relativeUrl: `clubs/${encodeURIComponent(CLUB_ID)}/disputes`,
     heading: 'Club Disputes',
     root: '.dispute-management-page',
+    chassis: 'arena',
   },
   {
     label: 'Rate Audit Trail',
     relativeUrl: `rate-audit?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Rate Audit Trail',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Agent Portal',
     relativeUrl: 'agent-portal',
     heading: 'Agent Command Center',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Credit Admin',
     relativeUrl: `credit-admin?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Credit Admin',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Settlement History',
     relativeUrl: `settlement-history?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Settlement History',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'Settlement Center',
     relativeUrl: `settlement-dashboard?club=${encodeURIComponent(CLUB_ID)}`,
     heading: 'Weekly Accounting',
     root: 'main',
+    chassis: 'arena',
   },
   {
     label: 'CSV Exports',
     relativeUrl: `clubs/${encodeURIComponent(CLUB_ID)}/financials`,
-    heading: 'Financials',
+    // The page's mast h1 is "Club Financials" (ArenaWorkspaceHeader title). The
+    // loop stops at its first failing console, so this entry only ran once the
+    // Disputes heading was fixed (#12353), in post-deploy run 46145685859.
+    heading: 'Club Financials',
     root: '.financials-page',
+    chassis: 'arena',
   },
 ] as const;
 
@@ -159,11 +172,41 @@ async function visibleRoot(page: Page, selector: string): Promise<Locator> {
   return root;
 }
 
-async function expectPaintedConsole(root: Locator): Promise<void> {
-  const head = root.locator('.sc__head:visible').first();
-  await expect(head).toBeVisible();
-  const background = await head.evaluate((element) => getComputedStyle(element).backgroundImage);
-  expect(background).toContain('/assets/club-buttons/console/');
+/* WHERE THE RIM IS PAINTED (2026-12-04). Both chrome cases paint their
+ * chrome-case border-image on the case element itself, never on ::before:
+ * iOS Safari dropped the ::before frames (SpadeConsole.css `.sc.sc--sd.sc--sd`,
+ * ArenaWorkspace.css `.arena-case`, tests/border-image-declares-solid-border
+ * .law.test.ts). The rim moved and these checks kept reading ::before, which
+ * is `content: none` and answers "none". Pinned by
+ * tests/a-chrome-case-proof-reads-where-the-rim-is-painted.law.test.ts. */
+// A wallet scope change can replace a visible case while a style is being
+// read. A detached element reports an empty computed style. Assert the live
+// locator's own border image for all three surfaces.
+const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/;
+
+/** A console page off the table (PR #12299, 2026-11-28): SpadeConsole renders in
+ *  its #SmarterDesign skin, a thin chrome case whose rim is the smarterdesign
+ *  chrome-case art. The painted head background it used to carry is gone by
+ *  design; asserting it failed post-deploy run 46116364687. */
+async function expectSpadeConsoleCase(root: Locator): Promise<void> {
+  const frame = root.locator('.sc:visible').first();
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute('data-console-skin', 'smarterdesign');
+  await expect(frame.locator('.sc__head').first()).toBeVisible();
+  await expect(frame).toHaveCSS('border-image-source', SPADE_RIM);
+}
+
+/** The arena chrome case: its rim is the chrome-case art laid by border-image. */
+async function expectArenaCase(root: Locator): Promise<void> {
+  const page = root.locator('.arena-case:visible').first();
+  await expect(page).toBeVisible();
+  await expect(page).toHaveCSS('border-image-source', /chrome-case/);
+  // The shared console keeps its title classes inside the arena's chrome case.
+  // Prove the nested skin and its real rim, rather than banning that title.
+  for (const console of await root.locator('.sc:visible').all()) {
+    await expect(console).toHaveAttribute('data-console-skin', 'smarterdesign');
+    await expect(console).toHaveCSS('border-image-source', SPADE_RIM);
+  }
 }
 
 async function expectNoRawBackendCopy(root: Locator): Promise<void> {
@@ -192,7 +235,7 @@ async function expectKeyboardEntry(root: Locator): Promise<void> {
 async function expectMobileConsoleQuality(
   page: Page,
   rootSelector: string,
-  { axe = true }: { axe?: boolean } = {}
+  { axe = true, chassis }: { axe?: boolean; chassis?: 'arena' } = {}
 ): Promise<void> {
   const root = await visibleRoot(page, rootSelector);
   expect(await page.evaluate(() => window.innerWidth)).toBe(393);
@@ -204,7 +247,8 @@ async function expectMobileConsoleQuality(
   expect(
     await root.evaluate((element) => element.scrollWidth - element.clientWidth)
   ).toBeLessThanOrEqual(1);
-  await expectPaintedConsole(root);
+  if (chassis === 'arena') await expectArenaCase(root);
+  else await expectSpadeConsoleCase(root);
   await expectNoRawBackendCopy(root);
   await expectTouchSafeControls(root);
   await expectKeyboardEntry(root);
@@ -303,6 +347,9 @@ async function expectLinkedConsoleOutcome(page: Page, route: LinkedConsole): Pro
       await expect(page.getByText('Dispute Docket Unavailable', { exact: true })).toHaveCount(0);
       break;
     case 'Rate Audit Trail':
+      await expect(page.getByRole('region', { name: 'Rate Changes' })).toHaveClass(
+        /\barena-case\b/
+      );
       await expect(page.getByRole('group', { name: 'Rate Type' })).toBeVisible();
       await expect(page.getByRole('group', { name: 'Reading Window' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
@@ -419,7 +466,7 @@ test.describe('Financial Admin production console certificate', () => {
       await test.step(route.label, async () => {
         await openConsole(page, route.relativeUrl, route.heading, route.root, testInfo);
         await expectLinkedConsoleOutcome(page, route);
-        await expectMobileConsoleQuality(page, route.root);
+        await expectMobileConsoleQuality(page, route.root, { chassis: route.chassis });
       });
     }
   });

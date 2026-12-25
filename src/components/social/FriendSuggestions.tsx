@@ -19,10 +19,14 @@ import { useToast } from '../common/Toast';
 import { masterBus } from '../../core/MasterBus';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import styles from './FriendSuggestions.module.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
-export default function FriendSuggestions() {
+export default function FriendSuggestions({ arena }: { arena?: boolean } = {}) {
   const { user } = useAuthUser();
   const toast = useToast();
 
@@ -112,7 +116,12 @@ export default function FriendSuggestions() {
   if (loading || visible.length === 0) return null;
 
   return (
-    <section className={styles.container} aria-labelledby="friend-suggestions-title">
+    <section
+      className={
+        arena ? `${styles.container} ${styles.arena} arena-case arena-ops-case` : styles.container
+      }
+      aria-labelledby="friend-suggestions-title"
+    >
       <div className={styles.heading}>
         <div>
           <span>Discovery Signal</span>
@@ -123,40 +132,8 @@ export default function FriendSuggestions() {
         <small>{visible.length} Matches</small>
       </div>
       <div className={styles.scrollContainer}>
-        {visible.map((suggestion) => (
-          <article key={suggestion.userId} className={styles.card}>
-            <button
-              className={styles.dismissBtn}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleDismiss(suggestion.userId);
-              }}
-              type="button"
-              aria-label={`Dismiss ${suggestion.displayName || suggestion.username}`}
-            >
-              ✕
-            </button>
-            <Link to={`/profile/${suggestion.userId}`}>
-              <img
-                loading="lazy"
-                decoding="async"
-                src={suggestion.avatarUrl || generateDefaultAvatar()}
-                alt={suggestion.username}
-                className={styles.avatar}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
-              />
-            </Link>
-            <Link to={`/profile/${suggestion.userId}`} className={styles.name}>
-              {suggestion.displayName || suggestion.username}
-            </Link>
-            <span className={styles.reason}>
-              {suggestion.reasons[0]?.label || 'Suggested For You'}
-            </span>
-            {(livePresence.get(suggestion.userId) ?? suggestion.isOnline) && (
-              <span className={styles.onlineDot} />
-            )}
+        {visible.map((suggestion) => {
+          const addButton = (
             <button
               className={styles.addBtn}
               onClick={() => handleAddFriend(suggestion.userId)}
@@ -165,8 +142,60 @@ export default function FriendSuggestions() {
             >
               {sendingRequest === suggestion.userId ? 'Sending…' : 'Add Friend'}
             </button>
-          </article>
-        ))}
+          );
+          return (
+            <article
+              key={suggestion.userId}
+              className={arena ? `${styles.card} arena-ledger-row` : styles.card}
+            >
+              <button
+                className={styles.dismissBtn}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDismiss(suggestion.userId);
+                }}
+                type="button"
+                aria-label={`Dismiss ${suggestion.displayName || suggestion.username}`}
+              >
+                ✕
+              </button>
+              <Link to={`/profile/${suggestion.userId}`}>
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={
+                    suggestion.avatarUrl
+                      ? getAvatarWithFallback(
+                          suggestion.avatarUrl,
+                          suggestion.userId,
+                          suggestion.username
+                        )
+                      : getDefaultPokerAvatarUrl()
+                  }
+                  alt={suggestion.username}
+                  className={styles.avatar}
+                  onError={handleAvatarImageError}
+                />
+              </Link>
+              <Link to={`/profile/${suggestion.userId}`} className={styles.name}>
+                {suggestion.displayName || suggestion.username}
+              </Link>
+              <span className={styles.reason}>
+                {suggestion.reasons[0]?.label || 'Suggested For You'}
+              </span>
+              {(livePresence.get(suggestion.userId) ?? suggestion.isOnline) && (
+                <span className={styles.onlineDot} />
+              )}
+              {arena ? (
+                <div className={`${styles.addKeys} arena-switch arena-ops-primary`}>
+                  {addButton}
+                </div>
+              ) : (
+                addButton
+              )}
+            </article>
+          );
+        })}
       </div>
     </section>
   );

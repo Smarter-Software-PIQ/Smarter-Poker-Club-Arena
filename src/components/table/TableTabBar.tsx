@@ -13,10 +13,54 @@
  * - Jackpot badge inline
  */
 
-import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import TableMenu, { createDefaultMenuSections, type MenuSection } from './TableMenu';
-import { TileViewIcon } from './TableMenuIcons';
+import { TileViewIcon, SettingsIcon } from './TableMenuIcons';
+import {
+  canInstallDesktopPwa,
+  computeDesktopTableFit,
+  cycleDesktopTableSizeMode,
+  DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
+  DESKTOP_TABLE_SIZE_PRESETS,
+  getDesktopTableSizeMode,
+  isDesktopViewportEligible,
+  isDocumentFullscreen,
+  isFullscreenSupported,
+  promptDesktopPwaInstall,
+  resetDesktopTableSizeMode,
+  resetDesktopZoomHintDismissed,
+  subscribeDesktopPwaInstall,
+  subscribeDesktopTableSizeMode,
+  subscribeMediaQuery,
+  toggleDocumentFullscreen,
+  triggerDesktopDisplayRepair,
+  type DesktopTableSizeMode,
+} from '../../lib/desktopTableFit';
+import {
+  clearStoredPopoutGeometries,
+  DESKTOP_INTERACTIVE_GRID_MIN_H,
+  DESKTOP_INTERACTIVE_GRID_MIN_W,
+  DESKTOP_LAYOUT_MODE_LABELS,
+  isPopoutTableWindow,
+  type DesktopMultiTableLayoutMode,
+} from '../../lib/desktopMultiTable';
+import {
+  cycleDesktopFontScale,
+  DESKTOP_FONT_SCALE_LABELS,
+  getDesktopPreferences,
+  resetAllDesktopPreferences,
+  subscribeDesktopPreferences,
+  updateDesktopPreferences,
+} from '../../lib/desktopPreferences';
 import { masterBus } from '../../core/MasterBus';
+import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
 import { formatGameTitle } from '../../utils/formatGameTitle';
 import { useButtonImage } from '../../hooks/useButtonImage';
@@ -68,6 +112,12 @@ export interface TabInfo {
    * When present the tab renders mini cards instead of the table name.
    */
   holeCards?: string;
+  /** Explicit participation from the owning table, not inferred from a turn or cards. */
+  heroInHand?: boolean;
+  /** Final eligible rebuy level, cleared by the tournament's existing feed/clock. */
+  lastRebuyLevel?: boolean;
+  /** Background-tab tournament break/add-on alert ('addon' | 'break' | ''). */
+  tournamentAlert?: 'addon' | 'break' | '';
   /** Hero folded this hand — the tab dims (roadmap batch 1). */
   folded?: boolean;
   /** Showdown outcome edge: "win:<hand>" / "loss:<hand>" / "". The tab
@@ -131,9 +181,9 @@ export interface TabInfo {
 
 /** What a pending decision is called on the pill. Short: it shares ~100px. */
 const DECISION_LABEL: Record<string, string> = {
-  discard: 'DISCARD',
-  insurance: 'INSURE',
-  rit: 'RUN IT',
+  discard: 'Discard',
+  insurance: 'Insure',
+  rit: 'Run It',
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -196,8 +246,8 @@ export interface TableTabBarProps {
   onTabSelect: (tabId: string) => void;
   onAddTable: () => void;
   /**
-   * Dan 2026-09-04: the "+" long-press / right-click menu. A tap on "+" is
-   * still the Quick Join sheet; holding it offers the lobby and World Hub
+   * Dan 2026-09-04: the "+" long-press / right-click menu. A tap on "+"
+   * opens the game lobby; holding it offers the lobby and World Hub
    * pages directly, in a NEW tab, so a player on a felt reaches Social or
    * Messages in one gesture. Both optional: without them "+" is only a tap.
    */
@@ -239,6 +289,13 @@ export interface TableTabBarProps {
   isTileView?: boolean;
   canToggleTileView?: boolean;
   onToggleTileView?: () => void;
+  /** PR 4C: Explicit desktop multi-table layout switcher inside the View hamburger menu. */
+  desktopLayoutMode?: DesktopMultiTableLayoutMode;
+  onCycleDesktopLayoutMode?: () => void;
+  /** True when the pinned tab bar is rendered off the /table/* route (suppresses table-only menu actions). */
+  isOffRoute?: boolean;
+  /** Account ID for account-scoped desktop layout reset on lobby/off-route tabs. */
+  userId?: string | null;
   /**
    * Supabase realtime link is down or reconnecting. Multi-tabling players
    * cannot otherwise tell that their tables have stopped receiving updates —
@@ -250,6 +307,12 @@ export interface TableTabBarProps {
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/** A LOBBY tab is a placeholder, not a seat — no engine, no chips. A HUB
+ *  tab (Dan 2026-09-04: a World Hub page in a slot) is the same for every
+ *  purpose this strip has: nothing to sit out, mute or leave. */
+const isLobbyId = (id: string) => id.startsWith('lobby:') || id.startsWith('hub:');
+const isHubId = (id: string) => id.startsWith('hub:');
 
 export function TableTabBar({
   tabs,
@@ -270,6 +333,10 @@ export function TableTabBar({
   isTileView = false,
   canToggleTileView = false,
   onToggleTileView,
+  desktopLayoutMode = 'auto',
+  onCycleDesktopLayoutMode,
+  isOffRoute = false,
+  userId = null,
 }: TableTabBarProps) {
   const emptySlots = maxTables - tabs.length;
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
@@ -349,6 +416,11 @@ export function TableTabBar({
   const [quickMenu, setQuickMenu] = useState<{ tabId: string; left: number; top: number } | null>(
     null
   );
+  // A swipe or shortcut may change focus without a pill click. Never leave
+  // the previous game's seat actions covering the new game.
+  useEffect(() => {
+    setQuickMenu(null);
+  }, [activeTabId, isOffRoute]);
   const [dragState, setDragState] = useState<{ id: string; dx: number } | null>(null);
   const gestureRef = useRef<{
     id: string;
@@ -361,8 +433,19 @@ export function TableTabBar({
     longPressTimer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
   const tabsRowRef = useRef<HTMLDivElement>(null);
+  const menuOpenerRef = useRef<HTMLElement | null>(null);
+
+  const restoreMenuFocus = useCallback(() => {
+    const prev = menuOpenerRef.current;
+    menuOpenerRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      prev.focus();
+    }
+  }, []);
 
   const openQuickMenu = useCallback((tabId: string, anchor: DOMRect) => {
+    menuOpenerRef.current = document.activeElement as HTMLElement | null;
+    setAddMenu(null);
     const MENU_W = 200;
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_W - 8));
     setQuickMenu({ tabId, left, top: anchor.bottom + 6 });
@@ -378,10 +461,39 @@ export function TableTabBar({
   });
   const hasAddMenu = !!(onOpenLobby || onOpenHub);
   const openAddMenu = useCallback((anchor: DOMRect) => {
+    menuOpenerRef.current = document.activeElement as HTMLElement | null;
+    setQuickMenu(null);
     const MENU_W = 200;
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_W - 8));
     setAddMenu({ left, top: anchor.bottom + 6 });
   }, []);
+  const closeAddMenu = useCallback(
+    (restore = false) => {
+      setAddMenu(null);
+      if (restore) restoreMenuFocus();
+    },
+    [restoreMenuFocus]
+  );
+  const closeQuickMenu = useCallback(
+    (restore = false) => {
+      setQuickMenu(null);
+      if (restore) restoreMenuFocus();
+    },
+    [restoreMenuFocus]
+  );
+  useEffect(() => {
+    if (!addMenu && !quickMenu) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setAddMenu(null);
+      setQuickMenu(null);
+      restoreMenuFocus();
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [addMenu, quickMenu, restoreMenuFocus]);
   const handleAddPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (!hasAddMenu || e.button !== 0) return;
@@ -406,7 +518,7 @@ export function TableTabBar({
     const a = addPressRef.current;
     cancelAddPress();
     // The long-press opened the menu; the click that follows the release is
-    // the same gesture, not a second request for Quick Join.
+    // the same gesture, not a second request for the lobby.
     if (a.fired) {
       a.fired = false;
       return;
@@ -533,21 +645,18 @@ export function TableTabBar({
         gestureRef.current = null;
         return;
       }
-      if (tabId === activeTabId && anchor) {
+      // A restored Hub page needs a real table URL to reveal its frame.
+      // Without a host, offer its page actions instead of a no-op navigation.
+      const unhostedHub = isOffRoute && isHubId(tabId) && tabs.every((tab) => isLobbyId(tab.id));
+      if (anchor && (unhostedHub || (!isOffRoute && tabId === activeTabId))) {
         if (quickMenu?.tabId === tabId) setQuickMenu(null);
         else openQuickMenu(tabId, anchor.getBoundingClientRect());
         return;
       }
       onTabSelect(tabId);
     },
-    [onTabSelect, activeTabId, quickMenu, openQuickMenu]
+    [onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute, tabs]
   );
-
-  /** A LOBBY tab is a placeholder, not a seat — no engine, no chips. A HUB
-   *  tab (Dan 2026-09-04: a World Hub page in a slot) is the same for every
-   *  purpose this strip has: nothing to sit out, mute or leave. */
-  const isLobbyId = (id: string) => id.startsWith('lobby:') || id.startsWith('hub:');
-  const isHubId = (id: string) => id.startsWith('hub:');
 
   /* handleClose removed 2026-08-26 (Dan: no × inside the pills) — the quick
      menu's Leave Table / Close Lobby emits the same FORCE_LEAVE_TABLE. */
@@ -564,6 +673,124 @@ export function TableTabBar({
    */
   const soundOn = useSoundSwitch();
   const vibrationOn = useVibrationSwitch();
+  const desktopSizeMode = useSyncExternalStore<DesktopTableSizeMode>(
+    subscribeDesktopTableSizeMode,
+    getDesktopTableSizeMode,
+    () => 'auto'
+  );
+  const pwaInstallable = useSyncExternalStore(
+    subscribeDesktopPwaInstall,
+    canInstallDesktopPwa,
+    () => false
+  );
+  const readDesktopViewport = () => {
+    if (typeof window === 'undefined') {
+      return { w: 0, h: 0, finePointer: false, hoverCapable: false, screenWidth: 0 };
+    }
+    const finePrimary = window.matchMedia?.('(pointer: fine)').matches === true;
+    const anyFine = window.matchMedia?.('(any-pointer: fine)').matches === true;
+    const hoverCapable =
+      window.matchMedia?.('(hover: hover)').matches === true ||
+      window.matchMedia?.('(any-hover: hover)').matches === true;
+    const screenWidth = typeof screen !== 'undefined' ? screen.width || 0 : 0;
+    const finePointer =
+      finePrimary || (anyFine && hoverCapable && screenWidth >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W);
+    return {
+      w: window.innerWidth,
+      h: window.innerHeight,
+      finePointer,
+      hoverCapable,
+      screenWidth,
+    };
+  };
+  const [desktopViewport, setDesktopViewport] = useState(readDesktopViewport);
+  const isDesktopViewport = isDesktopViewportEligible({
+    viewportWidth: desktopViewport.w,
+    viewportHeight: desktopViewport.h,
+    finePointer: desktopViewport.finePointer,
+    hoverCapable: desktopViewport.hoverCapable,
+    screenWidth: desktopViewport.screenWidth,
+  });
+  const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
+  const desktopFontScale = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(userId).desktopFontScale,
+    () => 'standard' as const
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDesktop = () => {
+      const next = readDesktopViewport();
+      setDesktopViewport((prev) =>
+        prev.w === next.w &&
+        prev.h === next.h &&
+        prev.finePointer === next.finePointer &&
+        prev.hoverCapable === next.hoverCapable &&
+        prev.screenWidth === next.screenWidth
+          ? prev
+          : next
+      );
+      setIsFullscreen(isDocumentFullscreen());
+    };
+    const syncDesktopSettled = () => {
+      syncDesktop();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDesktop();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDesktopSettled();
+    };
+    window.addEventListener('resize', syncDesktop);
+    window.addEventListener('pageshow', syncDesktopSettled);
+    window.visualViewport?.addEventListener?.('resize', syncDesktop);
+    window.visualViewport?.addEventListener?.('scroll', syncDesktop);
+    document.addEventListener('fullscreenchange', syncDesktopSettled);
+    document.addEventListener('webkitfullscreenchange', syncDesktopSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const orientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    orientation?.addEventListener?.('change', syncDesktopSettled);
+    const unsubFs = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDesktopSettled
+    );
+    const unsubPointer = subscribeMediaQuery(window.matchMedia?.('(pointer: fine)'), syncDesktop);
+    const unsubHover = subscribeMediaQuery(window.matchMedia?.('(hover: hover)'), syncDesktop);
+    const unsubAnyPointer = subscribeMediaQuery(
+      window.matchMedia?.('(any-pointer: fine)'),
+      syncDesktop
+    );
+    const unsubAnyHover = subscribeMediaQuery(
+      window.matchMedia?.('(any-hover: hover)'),
+      syncDesktop
+    );
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDesktop);
+      window.removeEventListener('pageshow', syncDesktopSettled);
+      window.visualViewport?.removeEventListener?.('resize', syncDesktop);
+      window.visualViewport?.removeEventListener?.('scroll', syncDesktop);
+      document.removeEventListener('fullscreenchange', syncDesktopSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDesktopSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      orientation?.removeEventListener?.('change', syncDesktopSettled);
+      unsubFs();
+      unsubPointer();
+      unsubHover();
+      unsubAnyPointer();
+      unsubAnyHover();
+    };
+  }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
 
   /**
@@ -596,27 +823,197 @@ export function TableTabBar({
    * Dropping it there would have recreated the swallowed-action bug that note
    * describes, one control later.
    */
-  const viewSection = useMemo<MenuSection[]>(
-    () =>
-      onToggleTileView
-        ? [
-            {
-              title: 'View',
-              actions: [
-                {
-                  id: 'tile-view',
-                  label: isTileView ? 'Single Table View' : 'Tile View',
-                  icon: <TileViewIcon />,
-                  disabled: !canToggleTileView,
-                  badge: isTileView ? 'ON' : undefined,
-                  onClick: onToggleTileView,
-                },
-              ],
+  const viewSection = useMemo<MenuSection[]>(() => {
+    const actions: MenuSection['actions'] = [];
+    if (onToggleTileView) {
+      actions.push({
+        id: 'tile-view',
+        label: isTileView ? 'Single Table View' : 'Tile View',
+        icon: <TileViewIcon />,
+        disabled: !canToggleTileView,
+        badge: isTileView ? 'On' : undefined,
+        onClick: onToggleTileView,
+      });
+    }
+    const canUseInteractiveDesktopGrid =
+      desktopViewport.w >= DESKTOP_INTERACTIVE_GRID_MIN_W &&
+      desktopViewport.h >= DESKTOP_INTERACTIVE_GRID_MIN_H;
+    if (
+      isDesktopViewport &&
+      !isOffRoute &&
+      onCycleDesktopLayoutMode &&
+      canUseInteractiveDesktopGrid
+    ) {
+      actions.push({
+        id: 'desktop-grid-layout',
+        label: 'Grid Layout',
+        icon: <TileViewIcon />,
+        disabled: !canToggleTileView,
+        badge: DESKTOP_LAYOUT_MODE_LABELS[desktopLayoutMode],
+        keepOpen: true,
+        onClick: onCycleDesktopLayoutMode,
+      });
+    }
+    if (isDesktopViewport) {
+      if (!isOffRoute) {
+        const liveFit = computeDesktopTableFit({
+          viewportWidth: desktopViewport.w,
+          viewportHeight: desktopViewport.h,
+          slotWidth: desktopViewport.w,
+          slotHeight: Math.max(1, desktopViewport.h - 78),
+          mode: desktopSizeMode,
+          finePointer: desktopViewport.finePointer,
+          hoverCapable: desktopViewport.hoverCapable,
+          screenWidth: desktopViewport.screenWidth,
+        });
+        const liveScalePct = Math.round(liveFit.scale * 100);
+        const sizeBadge =
+          desktopSizeMode === 'auto' && liveFit.active
+            ? `Auto (${liveScalePct}%)`
+            : DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge;
+        actions.push({
+          id: 'desktop-table-size',
+          label: 'Table Size',
+          icon: <SettingsIcon />,
+          badge: sizeBadge,
+          keepOpen: true,
+          onClick: () => {
+            cycleDesktopTableSizeMode();
+          },
+        });
+        actions.push({
+          id: 'desktop-text-size',
+          label: 'Text Size',
+          icon: <SettingsIcon />,
+          badge: DESKTOP_FONT_SCALE_LABELS[desktopFontScale],
+          keepOpen: true,
+          onClick: () => {
+            updateDesktopPreferences(
+              { desktopFontScale: cycleDesktopFontScale(desktopFontScale) },
+              userId
+            );
+          },
+        });
+        if (desktopSizeMode !== 'auto') {
+          actions.push({
+            id: 'desktop-table-size-reset',
+            label: 'Reset Table Size',
+            icon: <SettingsIcon />,
+            badge: 'Auto',
+            keepOpen: true,
+            onClick: () => {
+              resetDesktopTableSizeMode();
             },
-          ]
-        : [],
-    [isTileView, canToggleTileView, onToggleTileView]
-  );
+          });
+        }
+      }
+      if (isFullscreenSupported()) {
+        actions.push({
+          id: 'desktop-fullscreen',
+          label: 'Fullscreen',
+          icon: <SettingsIcon />,
+          badge: isFullscreen ? 'On' : 'Off',
+          keepOpen: true,
+          onClick: () => {
+            void toggleDocumentFullscreen();
+          },
+        });
+      }
+      actions.push({
+        id: 'desktop-fix-display',
+        label: 'Fix Display',
+        icon: <SettingsIcon />,
+        badge: 'Alt+0',
+        keepOpen: true,
+        onClick: () => {
+          triggerDesktopDisplayRepair();
+          if (!activeIsLobby && !isOffRoute) {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'FIX_DISPLAY',
+            });
+          }
+        },
+      });
+      if (!activeIsLobby && !isOffRoute) {
+        actions.push({
+          id: 'desktop-shortcuts',
+          label: 'Desktop Shortcuts',
+          icon: <SettingsIcon />,
+          badge: '?',
+          onClick: () => {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'OPEN_DESKTOP_SHORTCUTS',
+            });
+          },
+        });
+      }
+      if (!activeIsLobby && !isOffRoute && !isPopoutTableWindow()) {
+        actions.push({
+          id: 'desktop-popout-table',
+          label: 'Pop Out Table',
+          icon: <TileViewIcon />,
+          onClick: () => {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'POP_OUT_TABLE',
+            });
+          },
+        });
+      }
+      actions.push({
+        id: 'desktop-reset-layout',
+        label: 'Reset Desktop Layout',
+        icon: <SettingsIcon />,
+        keepOpen: true,
+        onClick: () => {
+          if (activeIsLobby || isOffRoute) {
+            resetDesktopTableSizeMode();
+            resetDesktopZoomHintDismissed();
+            clearStoredPopoutGeometries(userId);
+            resetAllDesktopPreferences(userId);
+          } else {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'RESET_DESKTOP_LAYOUT',
+            });
+          }
+        },
+      });
+      if (pwaInstallable) {
+        actions.push({
+          id: 'desktop-install-pwa',
+          label: 'Install Desktop App',
+          icon: <SettingsIcon />,
+          onClick: () => {
+            void promptDesktopPwaInstall();
+          },
+        });
+      }
+    }
+    return actions.length > 0 ? [{ title: 'View', actions }] : [];
+  }, [
+    isTileView,
+    canToggleTileView,
+    onToggleTileView,
+    desktopLayoutMode,
+    onCycleDesktopLayoutMode,
+    isDesktopViewport,
+    isOffRoute,
+    userId,
+    desktopViewport.w,
+    desktopViewport.h,
+    desktopViewport.finePointer,
+    desktopViewport.hoverCapable,
+    desktopViewport.screenWidth,
+    desktopSizeMode,
+    desktopFontScale,
+    isFullscreen,
+    pwaInstallable,
+    activeIsLobby,
+    activeTabId,
+  ]);
 
   const tableSections = useMemo(
     () =>
@@ -707,6 +1104,7 @@ export function TableTabBar({
                   tableId: activeTabId,
                   action: 'HAND_HISTORY',
                 }),
+              onPlayerNotes: () => usePlayerNoteDialogStore.getState().openLibrary(),
               onLeaderboard: () =>
                 masterBus.emit('TABLE_MENU_ACTION', {
                   tableId: activeTabId,
@@ -714,6 +1112,11 @@ export function TableTabBar({
                 }),
               onHelp: () =>
                 masterBus.emit('TABLE_MENU_ACTION', { tableId: activeTabId, action: 'HELP' }),
+              onCopyDisplayInfo: () =>
+                masterBus.emit('TABLE_MENU_ACTION', {
+                  tableId: activeTabId,
+                  action: 'COPY_DISPLAY_INFO',
+                }),
               onLeaveTableNextHand: () =>
                 masterBus.emit('TABLE_MENU_ACTION', {
                   tableId: activeTabId,
@@ -732,28 +1135,28 @@ export function TableTabBar({
              picker is TableMenu's own in-app gallery. */
             },
             {
-              /* Every switch says ON or OFF. A switch with no badge when off
+              /* Every switch says On or Off (Title Case, Dan 2026-11-28). A switch with no badge when off
                  reads as a row that does nothing. */
-              standUpBBBadge: tabs.find((t) => t.id === activeTabId)?.standUpNextBB ? 'ON' : 'OFF',
-              straddleBadge: tabs.find((t) => t.id === activeTabId)?.straddleEnabled ? 'ON' : 'OFF',
+              standUpBBBadge: tabs.find((t) => t.id === activeTabId)?.standUpNextBB ? 'On' : 'Off',
+              straddleBadge: tabs.find((t) => t.id === activeTabId)?.straddleEnabled ? 'On' : 'Off',
               leaveNextHandBadge: tabs.find((t) => t.id === activeTabId)?.leaveNextHandQueued
-                ? 'ON'
+                ? 'On'
                 : undefined,
               autoTopUpBadge: tabs.find((t) => t.id === activeTabId)?.isAutoRebuyEnabled
-                ? 'ON'
-                : 'OFF',
+                ? 'On'
+                : 'Off',
               autoTournamentRebuyBadge: tabs.find((t) => t.id === activeTabId)?.tournamentAutoRebuy
-                ? 'ON'
-                : 'OFF',
+                ? 'On'
+                : 'Off',
               autoTournamentAddOnBadge: tabs.find((t) => t.id === activeTabId)?.tournamentAutoAddOn
-                ? 'ON'
-                : 'OFF',
-              soundsBadge: soundOn ? 'ON' : 'OFF',
-              vibrationsBadge: vibrationOn ? 'ON' : 'OFF',
+                ? 'On'
+                : 'Off',
+              soundsBadge: soundOn ? 'On' : 'Off',
+              vibrationsBadge: vibrationOn ? 'On' : 'Off',
               profitTrackingBadge: onToggleProfitTracking
                 ? profitTrackingEnabled
-                  ? 'ON'
-                  : 'OFF'
+                  ? 'On'
+                  : 'Off'
                 : undefined,
               canAddFunds: tabs.find((t) => t.id === activeTabId)?.canAddFunds,
               heroSeated: tabs.find((t) => t.id === activeTabId)?.heroSeated,
@@ -880,6 +1283,30 @@ export function TableTabBar({
              which is what tells two NLH tabs apart anyway. */
           const potToShow = !observing && tab.pot !== undefined && tab.pot > 0 ? tab.pot : null;
           const isTournamentTab = tab.isTournament === true || isTournamentGameCode(tab.gameCode);
+          const showRebuyNotice =
+            isTournamentTab &&
+            tab.lastRebuyLevel === true &&
+            tab.heroInHand === false &&
+            tab.heroSeated === true &&
+            !observing &&
+            !hasCards &&
+            !isMyTurn &&
+            !tab.decisionKind &&
+            timeBankLeft === undefined &&
+            sitOutLeft === undefined;
+          const showBackgroundTournamentAlert =
+            isTournamentTab &&
+            !isActive &&
+            (tab.tournamentAlert === 'addon' || tab.tournamentAlert === 'break') &&
+            tab.heroSeated === true &&
+            !observing &&
+            !hasCards &&
+            !isMyTurn &&
+            !tab.decisionKind &&
+            timeBankLeft === undefined &&
+            sitOutLeft === undefined
+              ? tab.tournamentAlert
+              : null;
           const eventName = isTournamentTab ? tournamentTabEventName(tab.tournamentName) : '';
           const fullEventName =
             eventName && tab.tournamentName ? formatGameTitle(tab.tournamentName.trim()) : '';
@@ -894,6 +1321,9 @@ export function TableTabBar({
                 isActive && 'table-tab-bar__tab--active',
                 hasCards && 'table-tab-bar__tab--cards',
                 eventName && !hasCards && 'table-tab-bar__tab--event',
+                showRebuyNotice && 'table-tab-bar__tab--rebuy',
+                showBackgroundTournamentAlert === 'addon' && 'table-tab-bar__tab--addon-alert',
+                showBackgroundTournamentAlert === 'break' && 'table-tab-bar__tab--break-alert',
                 isFlashing && 'table-tab-bar__tab--flash',
                 !observing && tab.decisionKind && 'table-tab-bar__tab--decision',
                 !observing && tab.folded && 'table-tab-bar__tab--folded',
@@ -921,7 +1351,15 @@ export function TableTabBar({
               // accessible name at all. Announce the table and its state; the
               // cards themselves are visual sugar a screen reader can live
               // without (the table view reads them properly).
-              aria-label={`${formatGameTitle(tab.name)}${isMyTurn ? ', Your Turn' : ''}`}
+              aria-label={`${formatGameTitle(tab.name)}${isMyTurn ? ', Your Turn' : ''}${
+                showBackgroundTournamentAlert === 'addon'
+                  ? ', Add-On Open'
+                  : showBackgroundTournamentAlert === 'break'
+                    ? ', On Break'
+                    : showRebuyNotice
+                      ? ', Last Level For Rebuy'
+                      : ''
+              }`}
               aria-current={isActive ? 'true' : undefined}
               style={
                 isDragging
@@ -978,7 +1416,7 @@ export function TableTabBar({
                     sitOutUrgent ? ' table-tab-bar__tab-label--seat-urgent' : ''
                   }`}
                 >
-                  <span className="table-tab-bar__tab-name">SEAT</span>
+                  <span className="table-tab-bar__tab-name">Seat</span>
                   <span className="table-tab-bar__tab-sub">{sitOutLeft}</span>
                 </span>
               ) : timeBankLeft !== undefined ? (
@@ -986,8 +1424,38 @@ export function TableTabBar({
                    kicks in, it should display TIME BANK with a countdown
                    clock in the box." */
                 <span className="table-tab-bar__tab-label">
-                  <span className="table-tab-bar__tab-name">TIME BANK</span>
+                  <span className="table-tab-bar__tab-name">Time Bank</span>
                   <span className="table-tab-bar__tab-sub">{timeBankLeft}s</span>
+                </span>
+              ) : showBackgroundTournamentAlert === 'addon' ? (
+                <span
+                  className="table-tab-bar__addon-notice"
+                  data-testid="background-addon-alert"
+                  role="status"
+                  title={fullEventName || eventName || formatGameTitle(tab.name)}
+                >
+                  <span>Add-On</span>
+                  <span>Open</span>
+                </span>
+              ) : showBackgroundTournamentAlert === 'break' ? (
+                <span
+                  className="table-tab-bar__break-notice"
+                  data-testid="background-break-alert"
+                  role="status"
+                  title={fullEventName || eventName || formatGameTitle(tab.name)}
+                >
+                  <span>On</span>
+                  <span>Break</span>
+                </span>
+              ) : showRebuyNotice ? (
+                <span
+                  className="table-tab-bar__rebuy-notice"
+                  data-testid="last-level-for-rebuy"
+                  role="status"
+                  title={fullEventName || eventName || formatGameTitle(tab.name)}
+                >
+                  <span>Last Level</span>
+                  <span> For Rebuy</span>
                 </span>
               ) : (
                 <span className="table-tab-bar__tab-label">
@@ -1175,7 +1643,7 @@ export function TableTabBar({
       {/* Batch 3: long-press / right-click quick menu */}
       {addMenu && (
         <>
-          <div className="table-tab-bar__qmenu-backdrop" onClick={() => setAddMenu(null)} />
+          <div className="table-tab-bar__qmenu-backdrop" onClick={() => closeAddMenu(true)} />
           <div
             className="table-tab-bar__qmenu"
             style={{ left: addMenu.left, top: addMenu.top }}
@@ -1236,7 +1704,7 @@ export function TableTabBar({
           );
           return (
             <>
-              <div className="table-tab-bar__qmenu-backdrop" onClick={() => setQuickMenu(null)} />
+              <div className="table-tab-bar__qmenu-backdrop" onClick={() => closeQuickMenu(true)} />
               <div
                 className="table-tab-bar__qmenu"
                 style={{ left: quickMenu.left, top: quickMenu.top }}

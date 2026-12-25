@@ -90,7 +90,7 @@ describe('the presence reporter (fn_lightning_presence_report)', () => {
   });
 
   it('the debounce timer sends the one batch on its own', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = reporter({});
       r.disconnected(CLUSTER, P1);
@@ -264,6 +264,7 @@ describe('a closed room is no absence while the anchor still sees the player', (
 describe('a hand whose players are gone (disconnect after hand start)', () => {
   it('runs the clock and the auto-action for a disconnected player and settles server-side', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     try {
@@ -402,7 +403,7 @@ describe('a failed batch retries its RECONNECTS only (Phase 9 remediation)', () 
   const GONE = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
 
   it('re-enqueues the reconnects of a failed flush and sends them again, backed off', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = retryKit([FAIL, OK]);
       r.disconnected(CLUSTER, P2);
@@ -423,7 +424,7 @@ describe('a failed batch retries its RECONNECTS only (Phase 9 remediation)', () 
   });
 
   it('a failed flush holding only disconnects retries nothing', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = retryKit([FAIL, OK]);
       r.disconnected(CLUSTER, P1);
@@ -439,7 +440,7 @@ describe('a failed batch retries its RECONNECTS only (Phase 9 remediation)', () 
   });
 
   it('a player who disconnects again mid-retry supersedes the queued reconnect', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = retryKit([FAIL, OK]);
       r.reconnected(CLUSTER, P1);
@@ -457,7 +458,7 @@ describe('a failed batch retries its RECONNECTS only (Phase 9 remediation)', () 
   });
 
   it('the retry is bounded: after the cap the reconnect is abandoned, no storm', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = retryKit([FAIL]);
       r.reconnected(CLUSTER, P1);
@@ -474,7 +475,7 @@ describe('a failed batch retries its RECONNECTS only (Phase 9 remediation)', () 
   });
 
   it('the RPC going unavailable mid-retry abandons the queue quietly', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { r, calls } = retryKit([FAIL, GONE]);
       r.reconnected(CLUSTER, P1);

@@ -4,6 +4,7 @@ import {
   SYNC_BREAK_PAUSE_MS,
   lateRegCountdown,
   shiftPastPauses,
+  synchronizedBreakFor,
 } from '../../src/components/lobby/lateRegCountdown';
 import { lateRegEndMs } from '../../src/components/lobby/lateRegWindow';
 import {
@@ -22,7 +23,9 @@ import {
  * Dan 2026-11-06: "FIX IT SO IT ALWAYS SHOWS THE COUNT DOWN", then "FULLY
  * BUILD, FIX AND ENHANCE ALL OF THESE". Fixtures are the production Nightly
  * 10K (66eb539e) as it was read on the night: mtt-v2, synchronized breaks on,
- * 10-minute levels, 9 entry levels, 90 late-reg minutes, rebuy and add-on.
+ * 10-minute levels, 9 entry levels, 90 late-reg minutes, rebuy and add-on. Its
+ * add-on break was the 60 seconds of that night, so its buy-in here is under
+ * the 35 chips that take 90 (owner 2026-12-22).
  */
 const tenLevels = JSON.stringify(
   Array.from({ length: 40 }, (_, i) => ({ level: i + 1, durationMinutes: 10 }))
@@ -33,7 +36,7 @@ const nightly = (over: Record<string, unknown> = {}) =>
     id: '66eb539e',
     name: 'Nightly 10K (NLH)',
     game_type: 'NLH',
-    buy_in_amount: 35,
+    buy_in_amount: 30,
     buy_in_fee: 0,
     guaranteed_prize: 10000,
     start_time: '2026-11-07T01:00:00+00:00',
@@ -60,6 +63,14 @@ const nightly = (over: Record<string, unknown> = {}) =>
     break_ends_at: null,
     ...over,
   }) as unknown as LobbyTournamentRow;
+
+it('a buy-in of 35 chips or more counts to a 90 second add-on break', () => {
+  const now = at('2026-11-07T01:40:00Z');
+  const end = (over: Record<string, unknown>) => lateRegCountdown(nightly(over), now)!.endMs;
+  const short = end({});
+  expect(end({ buy_in_amount: 31.5, buy_in_fee: 3.5 }) - short).toBe(30_000);
+  expect(end({ buy_in_amount: 34, buy_in_fee: 0.99 }) - short).toBe(0);
+});
 
 const entryOf = (raw: LobbyTournamentRow): LobbyEntry =>
   ({
@@ -209,11 +220,26 @@ describe('lateRegCountdown - ordinary events and the daily freeze', () => {
     ).toBe(at('2026-07-10T10:30:00Z'));
   });
 
-  it('a break-taking event is stopped through the freeze by its 03:55 break, not twice', () => {
-    // 03:55 CST = 09:55 UTC: one ten-minute stop covers the 10:00 freeze.
+  it('a break-taking event is stopped through the freeze by one cutover-hour break, not twice', () => {
+    // 2026-12-06 (one pause per cutover hour): before the 04:00 CST (10:00
+    // UTC) cutover the break is called at 09:58 UTC with the cutover's own
+    // last hand and ends with the freeze at 10:05, a seven-minute stop.
     expect(
       shiftPastPauses(at('2026-11-07T09:30:00Z'), 60 * 60_000, at('2026-11-07T09:30:00Z'), true)
-    ).toBe(at('2026-11-07T10:40:00Z'));
+    ).toBe(at('2026-11-07T10:37:00Z'));
+  });
+
+  it('every one of the eight cutover hours takes its break at :58, every other hour at :55', () => {
+    // 13:00 CST = 19:00 UTC on 2026-12-06 (the Coachtim68 satellite).
+    expect(synchronizedBreakFor(at('2026-12-06T18:00:00Z'))).toEqual({
+      startMs: at('2026-12-06T18:58:00Z'),
+      pauseMs: 7 * 60_000,
+    });
+    // 14:00 CST is not a cutover: the ordinary measured ten-minute stop at :55.
+    expect(synchronizedBreakFor(at('2026-12-06T19:00:00Z'))).toEqual({
+      startMs: at('2026-12-06T19:55:00Z'),
+      pauseMs: 10 * 60_000,
+    });
   });
 });
 

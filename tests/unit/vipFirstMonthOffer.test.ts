@@ -83,12 +83,14 @@ describe('VIP first month for one dollar', () => {
     expect(tab).toContain(
       'firstMonthOffer ? { introCents: VIP_INTRO_OFFER.firstPeriodCents } : {}'
     );
-    expect(tab).toContain('First Month, Then ');
+    expect(tab).toContain('First Month With 500 Diamonds And 25 Chips, Then ');
     // A readable sentence in its own class, never the 9px term label, and
     // the amount never breaks away from its unit on the painted button.
     expect(tab).toContain('<div className={styles.planOffer}>');
-    expect(tab).toContain("'Subscribe For 1\\u00a0USD'");
-    expect(tab).not.toContain('Subscribe With Card: 1 USD First Month');
+    // Dan, 2026-12-17: VIP prices read "$1", written by vipUsd, never "1 USD".
+    expect(tab).toContain('`Subscribe For ${vipUsd(1)}`');
+    expect(tab).not.toContain('USD First Month');
+    expect(tab).not.toMatch(/\d(?:\\u00a0| )USD/);
     const css = readFileSync(
       resolve(__dirname, '../../src/pages/MarketplacePage.module.css'),
       'utf8'

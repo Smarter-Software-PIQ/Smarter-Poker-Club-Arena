@@ -27,6 +27,8 @@ interface AdvancedStat {
   unit?: string;
   description: string;
   measured?: boolean;
+  /** Withheld by the server as members only when the payload is locked. */
+  member?: boolean;
 }
 
 export interface AdvancedStatsInput {
@@ -48,6 +50,8 @@ export interface AdvancedStatsInput {
   pfr?: number;
   bb_per_100?: number;
   total_winnings?: number;
+  /** The server withheld the play rates. Money and hand counts are always here. */
+  locked?: boolean;
 }
 
 interface AdvancedStatsSummaryProps {
@@ -96,6 +100,7 @@ function buildStats(d: AdvancedStatsInput): AdvancedStat[] {
     },
     {
       id: 'aggression',
+      member: true,
       measured: d.metric_availability?.aggression_factor === true,
       label: aggressionFactorLabel(d.aggression_factor_basis),
       value: n(d.aggression_factor),
@@ -107,6 +112,7 @@ function buildStats(d: AdvancedStatsInput): AdvancedStat[] {
     },
     {
       id: 'threeBet',
+      member: true,
       measured: d.metric_availability?.three_bet_percent === true,
       label: '3-Bet %',
       value: n(d.three_bet_percent) * 100,
@@ -115,6 +121,7 @@ function buildStats(d: AdvancedStatsInput): AdvancedStat[] {
     },
     {
       id: 'foldTo3Bet',
+      member: true,
       measured: d.metric_availability?.fold_to_three_bet === true,
       label: 'Fold To 3-Bet %',
       value: n(d.fold_to_three_bet) * 100,
@@ -123,6 +130,7 @@ function buildStats(d: AdvancedStatsInput): AdvancedStat[] {
     },
     {
       id: 'cbetFreq',
+      member: true,
       measured: d.metric_availability?.cbet_flop === true,
       label: 'C-Bet Frequency',
       value: n(d.cbet_flop) * 100,
@@ -132,7 +140,7 @@ function buildStats(d: AdvancedStatsInput): AdvancedStat[] {
     {
       id: 'bbPer100',
       measured: n(d.cash_hands) > 0,
-      label: 'BB/100',
+      label: 'BB/100 Hands',
       value: n(d.bb_per_100),
       format: (val) => `${val >= 0 ? '+' : ''}${val.toFixed(1)}`,
       description: 'Big Blinds Won Per 100 Cash Hands',
@@ -182,7 +190,11 @@ const AdvancedStatsSummary: React.FC<AdvancedStatsSummaryProps> = ({ initialData
                       stat.id === 'hourly' && stat.measured ? getTrendColor(stat.value) : undefined,
                   }}
                 >
-                  {stat.measured === false ? NOT_YET_MEASURED : stat.format(stat.value)}
+                  {stat.member && initialData?.locked
+                    ? 'With VIP'
+                    : stat.measured === false
+                      ? NOT_YET_MEASURED
+                      : stat.format(stat.value)}
                 </span>
                 {stat.unit && stat.measured !== false && (
                   <span className="value-unit">{stat.unit}</span>
@@ -198,7 +210,7 @@ const AdvancedStatsSummary: React.FC<AdvancedStatsSummaryProps> = ({ initialData
         <summary>Metric Definitions</summary>
         <div className="stats-legend">
           <div className="legend-item">
-            <span className="legend-label">BB/100</span>
+            <span className="legend-label">BB/100 Hands</span>
             <p>Big Blinds Won Per 100 Hands - Primary Win Rate Metric</p>
           </div>
           <div className="legend-item">

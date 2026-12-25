@@ -32,7 +32,8 @@ class Evidence(unittest.TestCase):
         tree = "e"*40
         image = "sha256:" + "1"*64
         rollback = "sha256:" + "2"*64
-        names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)]
+        names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)]
+        names.append("Retire superseded prequalification runs")
         names.append("Stage immutable candidate and rollback images")
         self.jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=self.args.target,
                           status="completed", conclusion="success", steps=[],
@@ -51,6 +52,31 @@ class Evidence(unittest.TestCase):
 
     def test_complete_exact_candidate(self):
         self.assertEqual(self.verify()["rollbackImageId"], "sha256:"+"2"*64)
+
+    def test_retire_job_allows_success_neutral_skipped_while_qualify_and_prestage_require_success(self):
+        retire_idx = next(
+            i for i, j in enumerate(self.jobs) if j["name"] == "Retire superseded prequalification runs"
+        )
+        for allowed in ("success", "neutral", "skipped"):
+            with self.subTest(retire_conclusion=allowed):
+                self.jobs[retire_idx]["conclusion"] = allowed
+                self.assertEqual(self.verify()["rollbackImageId"], "sha256:" + "2" * 64)
+        for denied in ("failure", "cancelled", "timed_out"):
+            with self.subTest(retire_denied=denied):
+                self.jobs[retire_idx]["conclusion"] = denied
+                with self.assertRaises(reader.Unqualified):
+                    self.verify()
+        self.jobs[retire_idx]["conclusion"] = "success"
+        # Every qualify shard and prestage MUST stay strictly "success".
+        for idx, job in enumerate(self.jobs):
+            if idx == retire_idx:
+                continue
+            for non_success in ("neutral", "skipped", "failure"):
+                with self.subTest(job=job["name"], conclusion=non_success):
+                    job["conclusion"] = non_success
+                    with self.assertRaises(reader.Unqualified):
+                        self.verify()
+            job["conclusion"] = "success"
 
     def test_late_or_superseded_evidence_refuses(self):
         with self.assertRaises(reader.Unqualified):
@@ -208,6 +234,45 @@ class Selection(unittest.TestCase):
         for mismatch in ("altered","duplicate","late","pending","stale","controls","replay"):
             with self.subTest(mismatch=mismatch), self.assertRaises(reader.Unqualified):
                 self.verify(**{mismatch: True})
+
+
+class GitHubReadSurvivesOneServerError(unittest.TestCase):
+    """Receiver run 46617252088: one HTTP 503 on the selection archive refused the 04:00 cycle."""
+
+    def failure(self, text, binary=True):
+        return subprocess.CalledProcessError(1, ["gh", "api"], stderr=text.encode() if binary else text)
+
+    def test_a_5xx_timeout_or_network_error_is_asked_again_and_then_answers(self):
+        for first in (self.failure("gh: HTTP 503\n"), self.failure("gh: HTTP 502", binary=False),
+                      self.failure("dial tcp: connection reset by peer"),
+                      subprocess.TimeoutExpired(["gh", "api"], 30)):
+            with patch.object(reader.subprocess, "check_output", side_effect=[first, b"archive"]) as command, \
+                 patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+                self.assertEqual(reader.gh_api("repos/o/r/actions/artifacts/1/zip"), b"archive")
+            self.assertEqual(command.call_count, 2)
+            sleep.assert_called_once_with(reader.GH_RETRY_SECONDS[0])
+
+    def test_a_4xx_fails_at_once_and_a_lasting_5xx_fails_after_three_more_asks(self):
+        for text in ("gh: Not Found (HTTP 404)", "gh: HTTP 403: rate limit", "gh: HTTP 401"):
+            with patch.object(reader.subprocess, "check_output", side_effect=self.failure(text)) as command, \
+                 patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    reader.gh_api("x")
+            self.assertEqual((command.call_count, sleep.call_count), (1, 0))
+        with patch.object(reader.subprocess, "check_output", side_effect=self.failure("gh: HTTP 503")) as command, \
+             patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                reader.gh_api("x")
+        self.assertEqual(command.call_count, 4)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], list(reader.GH_RETRY_SECONDS))
+
+    def test_every_github_read_in_the_reader_goes_through_the_one_bounded_call(self):
+        source = Path(reader.__file__).read_text()
+        self.assertEqual(source.count('"gh", "api"'), 1)
+        self.assertLessEqual(sum(reader.GH_RETRY_SECONDS) + 30 * (len(reader.GH_RETRY_SECONDS) + 1), 180)
+        with patch.object(reader, "gh_api", return_value='{"ok": true}') as read:
+            self.assertEqual(reader.api("repos/o/r"), {"ok": True})
+        read.assert_called_once_with("repos/o/r", text=True)
 
 
 class ReservationDoorOwner(unittest.TestCase):
@@ -464,8 +529,9 @@ class ControlInputs(unittest.TestCase):
             run_row = dict(id=99, run_attempt=1, event="push", head_branch="main",
                            path=reader.PATH, head_sha=target, repository=name,
                            head_repository=name, status="completed", conclusion="success")
-            names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)] + [
-                "Stage immutable candidate and rollback images"
+            names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)] + [
+                "Retire superseded prequalification runs",
+                "Stage immutable candidate and rollback images",
             ]
             jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=target,
                          status="completed", conclusion="success", steps=[],
@@ -633,8 +699,9 @@ class ControlInputs(unittest.TestCase):
             run_row = dict(id=99, run_attempt=1, event="push", head_branch="main",
                            path=reader.PATH, head_sha=base, repository=name,
                            head_repository=name, status="completed", conclusion="success")
-            names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)] + [
-                "Stage immutable candidate and rollback images"
+            names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)] + [
+                "Retire superseded prequalification runs",
+                "Stage immutable candidate and rollback images",
             ]
             jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=base,
                          status="completed", conclusion="success", steps=[],

@@ -1,0 +1,11 @@
+scripts/ci/fixtures/discovery-privacy/pulse-baseline.json
+scripts/ci/test-owner-terminal-retirement.py
+scripts/dev/fixtures/atomic-blind-publication/settlement-lock.sql
+supabase/migrations/20260918071546_f06_original_preparation_cancellations_survive_maintenance_r.sql
+supabase/migrations/20261011051132_deleted_account_closure_waits_for_chip_custody.sql
+supabase/migrations/20261030050254_rake_statistics_use_the_selected_calendar_window.sql
+supabase/migrations/20261102035836_player_management_effective_rakeback.sql
+supabase/migrations/20261124144034_a_player_s_hand_result_counts_the_bomb_pot_ante_and_charges_.sql
+tests/fixtures/accounting-delivery/baseline.sql
+tests/fixtures/stats-exact-cash-sessions/player-menu.sql
+tests/sql/bounty-owner-correction-check.sql

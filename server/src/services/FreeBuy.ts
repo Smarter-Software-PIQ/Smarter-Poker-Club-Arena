@@ -184,6 +184,11 @@ export const FREE_BUY_PREVIOUS_GUARANTEES: Record<FreeBuyTier, number> = {
  * both shapes. auditFreeBuyRow reads every Midway event from here on against
  * its slot's own format (midwayFreeBuyPolicy.ts). */
 export const MIDWAY_FREE_BUY_ROTATION_FROM_MS = Date.parse('2026-11-05T14:30:00Z');
+/** Owner 2026-12-07: every rebuy tournament includes an add-on, including all
+ * four Midway Free Buy formats (pko and aiof joined regular and mystery).
+ * Events starting before this timestamp ran under the old no-addon rule and
+ * stay valid during the rolling 24-hour audit window. */
+export const MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS = Date.parse('2026-12-08T06:00:00Z');
 
 /**
  * 20261108212837 (2026-11-08 21:28 UTC) stripped the repeated opening blind
@@ -297,16 +302,31 @@ export function rebuysOpen(nowMs: number, startMs: number, cfg: FreeBuyConfig): 
 /* Horse behaviour                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Owner update 2026-10-27: each eligible MTT horse takes an add-on with a
- * 74% random chance, replacing the previous 100% policy. The per-horse/event
- * hash keeps that choice stable across repeat offers and engine restarts.
- * The purchase RPC still owns seat/funding checks; early timing is unchanged. */
+/** THE OWNER'S ADD-ON RULE (Dan, October 25, 2026, verbatim): "EVERY HORSE,
+ * IF THEY ARE IN THE TOURNAMENT, AND HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD
+ * 100% BE ADDING ON IN EVERY SINGLE TOURNAMENT IF THEY ARE STILL HAVE THERE
+ * SEAT!" So the participation rate is 1: every seated Horse is offered the
+ * add-on, and the canonical purchase RPC (fn_ca_process_tournament_chip_purchase
+ * _money_v1) refuses a Horse with no live seat ("No Live Seat ... No Charge Is
+ * Made") or without the chips ("Insufficient club chips"), so "has the chips"
+ * and "still has the seat" are enforced where the money moves.
+ *
+ * History. PR #8408 (October 27) set this to 0.74, citing "The owner requested
+ * a 74% random chance instead"; no owner quote for a 74% rate was ever found in
+ * the repository or the owner's chats. Measured November 29 - December 13 in
+ * paid events: 15,241 add-on chances, 11,296 taken (0.741), 3,945 not taken,
+ * 3,943 of them declined by the 74% draw although every one had the chips
+ * (lowest wallet 286 against an add-on of about 110). The only later owner ruling
+ * on add-ons is November 4 (Midway Free Buys, 90%, below). Lane lead-20 ruling
+ * December 14, 2026: the October 25 rule is restored for every event that is
+ * not a Midway Free Buy. The per-horse/event hash below is kept so a Midway
+ * Free Buy's 90% choice is stable across repeat offers and engine restarts. */
 export const HORSE_ADDON_IMMEDIATE_RATE = 0.35;
-export const HORSE_ADDON_PARTICIPATION_RATE = 0.74;
+export const HORSE_ADDON_PARTICIPATION_RATE = 1;
 
 /** Owner rule 2026-11-04: in the Midway Union's daily Free Buys that offer an
  * add-on (Morning 08:30, Prime Time 20:30) horses take it at a 90% clip. Every
- * other room keeps the 74% rate above. */
+ * other event follows the October 25 rule above: every seated, funded Horse. */
 export const MIDWAY_FREE_BUY_HORSE_ADDON_RATE = 0.9;
 
 /** The participation rate for a tournament row (the manager's cached row). */
@@ -333,8 +353,8 @@ export function horseAddsOnImmediately(horseId: string, eventId: string): boolea
 export type AddOnTiming = 'immediate' | 'at_break' | 'busted_before_break' | 'declined';
 
 /**
- * When this horse takes its add-on. Eligible horses belong to the stable 74%
- * participation cohort for their event. Busted entries
+ * When this horse takes its add-on. Outside a Midway Free Buy every Horse
+ * takes it (rate 1); a Midway Free Buy keeps its stable 90% cohort. Busted entries
  * cannot buy chips, and the canonical purchase RPC still owns funding checks.
  */
 export function horseAddOnTiming(
@@ -947,15 +967,13 @@ export function auditFreeBuyRow(
           : `the ${format} Free Buy is all-in-or-fold`
       );
   }
-  if (bountyOnly || format === 'aiof') {
-    if (bountyOnly) say(num(row.bounty_amount) === 1, 'initial bounty is not one chip');
-    say(
-      row.add_on_available === false && row.addon_from_start === false,
-      bountyOnly
-        ? 'bounty-only Free Buy allows add-ons'
-        : 'the all-in-or-fold Free Buy allows add-ons'
-    );
-  } else {
+  if (bountyOnly) say(num(row.bounty_amount) === 1, 'initial bounty is not one chip');
+  const legacyNoAddonAllowed =
+    (bountyOnly || format === 'aiof') &&
+    startMs < MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS &&
+    row.add_on_available === false &&
+    row.addon_from_start === false;
+  if (!legacyNoAddonAllowed) {
     say(
       num(row.addon_cost) === cfg.addOnCost,
       `add-on ${row.addon_cost}, the ${slot.tier} tier is ${cfg.addOnCost}`
@@ -1062,4 +1080,46 @@ export function auditFreeBuyBoard(
     }
   }
   return { problems, checked: liveRows.length };
+}
+
+export interface CompletedRebuyAddOnAuditRow {
+  id: string;
+  name?: string | null;
+  status?: string | null;
+  started_at?: string | null;
+  is_rebuy?: boolean | null;
+  add_on_available?: boolean | null;
+  entries: number;
+  addons: number;
+}
+
+/**
+ * PURE. Flags any completed rebuy tournament starting at or after the universal
+ * add-on ruling (owner 2026-12-07) that either disabled add-ons or finished a
+ * meaningful field (10+ entries) with zero add-ons.
+ */
+export function auditCompletedRebuyAddOns(
+  rows: readonly CompletedRebuyAddOnAuditRow[],
+  minEntries = 10
+): string[] {
+  const problems: string[] = [];
+  for (const row of rows) {
+    if (row.is_rebuy !== true) continue;
+    if (String(row.status ?? '').toUpperCase() !== 'COMPLETED') continue;
+    const startedMs = Date.parse(String(row.started_at ?? ''));
+    if (Number.isFinite(startedMs) && startedMs < MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS) {
+      continue;
+    }
+    const label = `${String(row.name ?? 'unnamed')} (${row.id.slice(0, 8)})`;
+    if (row.add_on_available !== true) {
+      problems.push(`${label}: completed rebuy tournament had add_on_available=false`);
+      continue;
+    }
+    if (row.entries >= minEntries && row.addons <= 0) {
+      problems.push(
+        `${label}: completed rebuy tournament had 0 add-ons across ${row.entries} entries`
+      );
+    }
+  }
+  return problems;
 }
