@@ -22,7 +22,7 @@ The decision the owner rules produced is never an input, prior or tie-break: it 
 
 ## Tables (Public Information Only)
 
-`server/src/engine/omahaMathCore/publicTables.v4-pooled.json` (lane CORE-POOLED, Nov 20 2026): lane RANGES' public extracts (PLO4/PLO5 cash with a person, Nov 1 to Nov 19 6:49 PM Chicago) re-measured with every player pooled: no person/Horse field, no table-composition field, no per-user rows. Every cell carries its provenance: `public_actions` (responses to wagers, wager frequency by line, preflop action frequencies, fold facing a raise, VPIP/PFR) or `showdown_only` (the share of a line's wagers shown at showdown that were not value, `shownNonValue`). Companions: `preflopTables.v2-pooled.json`, `playbookTexture.v2-pooled.json`, `preflopRealization.v2-pooled.json` (every-opponent cells only). Builders: lane CORE-POOLED build_pub.py / build_pf.py / build_tex.py (aggregates only). A law test pins that every cell the core loads has provenance `public_actions` or `showdown_only`, and OmahaMathCoreIdentityFree.law.test.ts that no table carries an identity key.
+Since 2026-12-25 (sweepH): `server/src/engine/omahaMathCore/peopleTables.v1.json`, what PEOPLE do at the core's own keys (sections resp, bet, nv, pf, pfresp, tex; provenance `public_actions`, and `showdown_only` for the shown non-value share), measured cells only, PLO4 and PLO5 apart, fitted by `server/scripts/omaha-math-core-people-fit.ts` (fit id `omaha-math-core-people`). No Horse decision is counted in any cell and no identity key exists; the cells are read for every opponent. Companion still read: `preflopRealization.v2-pooled.json` (the Horse's own realized share). The pooled tables of lane CORE-POOLED (`publicTables.v4-pooled.json`, `preflopTables.v2-pooled.json`, `playbookTexture.v2-pooled.json`: every player in one cell, about 83% Horse play) are loaded by no module since then (the files stay on disk: their registry is sealed by path); the sections below that name them describe the code as it was graded on 2026-11-26.
 
 ## Known Interim Items (Stated, Not Hidden)
 
@@ -126,6 +126,10 @@ Verdict after: chips met (no significant loss; the always-caller 6-max +105 ± 2
 
 - Replay: fixed 62; newlyWrong 0; changed 91; unchanged 5136; unjudged 16; set PLO audit tier A (cards shown) PLO4/PLO5 cash 2026-11-20..25; scorer 5302af2ab3e; source placed verdict-only; arm A vs off; replayed 5227 of 5227
 
+## After The People-Cell Build (2026-12-25, sweepH)
+
+No pooled opponent table is read. Every opponent prior the core reads from a table is a measured PEOPLE cell of `peopleTables.v1.json` (answers to wagers, wager frequency, shown non-value share, preflop frequencies, answers to a preflop raise, texture ratio; PLO4 and PLO5 apart; fit window 2026-11-01 to 12-11), and where none is measured the equilibrium reference (indifference fold, break-even non-value share, reference frequencies); the opponent's own lifetime folds still take over the fold prior n / (n + 20). Populations read that led to it (definitions hashed first): PLO4 fold to a postflop wager people 0.412 +/- 0.018 v Horses 0.532 +/- 0.007, preflop fold 0.288 v 0.671, fold to a preflop raise 0.300 v 0.661; PLO5 has two measured people cells (one person gave about 80% of its rows). Still open: `preflopRealization.v2-pooled.json`, the check-raise cell, the trap rates and the pinned realization factors are not tested against people; the opponent's own wager and preflop frequencies do not yet take over the range construction. Not graded since this build: the 2026-11-26 numbers above are of the code before it.
+
 ## Off Status
 
-- Off status: needs a test. Its range construction has to be anchored on people first (its response cells were 83% Horse play), then one grade. The 2026-11-26 replay read 62 fixed, 0 newly wrong, but the file says not ready.
+- Off status: needs a test. Its opponent priors are measured on people since 2026-12-25 (peopleTables.v1.json); the package (the core, its street flags and omahaNoCategoricalRules) is owed ONE grade on fresh hands. The 2026-11-26 replay (62 fixed, 0 newly wrong) is of the code before that build.

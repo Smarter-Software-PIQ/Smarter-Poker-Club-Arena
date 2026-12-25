@@ -199,6 +199,39 @@ const byPersonInTable = (cells, root, seOf) =>
     })
   );
 
+/** One number per people cell and outcome of omahaMathCore/peopleTables.v1.json: `section:key#field`. */
+export function mathCorePeopleCells(t) {
+  const out = {};
+  for (const [section, cells] of Object.entries(t?.people ?? {}))
+    for (const [key, c] of Object.entries(cells ?? {}))
+      for (const f of ['fold', 'call', 'raise', 'b', 'nv'])
+        if (typeof c?.[f] === 'number') out[`${section}:${key}#${f}`] = { value: c[f], n: c.n };
+  return out;
+}
+/** The per-cell error of a refit of that table: people cells (binomial, floored at one answer in n + 1). */
+export function mathCorePeopleRecent(refit, cells) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([k, c]) => {
+      const [section, rest] = k.split(':');
+      const t = refit?.people?.[section]?.[rest.split('#')[0]];
+      const n = Math.max(1, c.n);
+      const v = Math.min(Math.max(c.value, 1 / (n + 1)), n / (n + 1));
+      return [
+        k,
+        {
+          n: c.n,
+          players: Number(t?.people) || 0,
+          value: c.value,
+          se: Math.sqrt((v * (1 - v)) / n),
+          topShare: t?.top ?? null,
+          dominated: Number(t?.top) > ONE_PLAYER_SHARE_MAX,
+          unit: 'person',
+        },
+      ];
+    })
+  );
+}
+
 /** Per-cell error from an observations file (measured-table-observations.mjs): person cells, and 'hero|' hand cells. */
 function byObservations(refitCells, obs) {
   const o = observedCells(obs);
@@ -834,6 +867,39 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => raiseDefencePeopleCells(t),
     recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
+  // sweepH (2026-12-25): what PEOPLE do at the spots the Omaha math core prices an opponent on, in the core's own keys
+  // (answers to wagers, wager frequencies, shown non-value shares, preflop frequencies, texture), measured cells only.
+  // The three pooled tables it replaces (no longer loaded) held every player in one cell and were about 83% Horse play
+  // (docs/horse-root-causes.d/the-math-core-priced-people-on-pooled-cells-that-were-horse-play.md). The Horses at the
+  // same keys go to docs/horse-measured-table-records/omaha-math-core-horses.v1.json, which no engine module loads.
+  'omaha-math-core-people': {
+    table: 'src/engine/omahaMathCore/peopleTables.v1.json',
+    kind: 'plo-raw',
+    unit: 'person (each cell: 40+ opportunities from 8+ people, no person over a third; the one-player rule)',
+    generator: 'server/scripts/omaha-math-core-people-fit.ts',
+    originalWindow: {
+      from: '2026-11-01T06:00:00Z',
+      to: '2026-12-11T06:00:00Z',
+      how: "declared before any number was read (lane record sweep41/H/DEFS-POP.md, sha256 275cdac2d344): Nov 1 00:00 to Dec 10 end, Chicago, 80 twelve-hour pages of kind plo-raw; no hand from Dec 11 on is read (held out as the package's grade window); the table's fitWindow field holds the same two instants",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-math-core-people-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => mathCorePeopleCells(t),
+    recent: (ctx, refit, cells) => mathCorePeopleRecent(refit, cells),
   },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',

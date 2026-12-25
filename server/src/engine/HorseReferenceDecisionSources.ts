@@ -531,9 +531,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'src/engine/omahaMathCore/OmahaMathCoreWire.ts':
         'the math core component wiring (lane COREWIRE 2026-11-19): adapters from the core state to the delivered components (responses, bet rates, tracked ranges, postflop value plan, public action line)',
       'src/engine/omahaMathCore/OmahaMathCorePlaybookTexture.ts':
-        'lane PLAYBOOK board-texture fold cells (provenance public_actions) applied to the math core population cell',
-      'src/engine/omahaMathCore/playbookTexture.v2-pooled.json':
-        'lane PLAYBOOK board-texture fold table (provenance public_actions), every responder pooled (lane CORE-POOLED)',
+        "lane PLAYBOOK board-texture ratio applied to the math core fold cell, from people's texture cells of peopleTables.v1.json",
       'src/engine/omahaMathCore/OmahaMathCorePlaybookBlockers.ts':
         'lane PLAYBOOK blocker-conditioned fold share by exact card removal (the hero cards and the board only)',
       'src/engine/omahaMathCore/OmahaMathCoreRangeTrack.ts':
@@ -543,9 +541,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'src/engine/omahaMathCore/OmahaMathCoreCheckRaise.ts':
         'lane CORE-POOLED-9 measured PLO4/PLO5 flop check-raise cell (public actions + showdown_only non-value share, pooled, shrunk n/(n+30) to generic cell) used by OmahaMathCoreRangeTrack; core default off',
       'src/engine/omahaMathCore/OmahaMathCorePreflop.ts':
-        'lane PREFLOP-EV preflop strength order, public-frequency bands and size-aware fold / re-raise for the math core',
-      'src/engine/omahaMathCore/preflopTables.v2-pooled.json':
-        'lane PREFLOP-EV public preflop action frequencies (no hole cards), every player pooled (lane CORE-POOLED)',
+        "lane PREFLOP-EV preflop strength order, frequency bands and size-aware fold / re-raise for the math core, on people's cells of peopleTables.v1.json or the equilibrium reference",
       'src/engine/omahaMathCore/preflopRealization.v2-pooled.json':
         'lane PREFLOP-EV preflop realization table: imported, not read by the core until the lead admits its provenance (PREFLOP_REALIZATION_ADMITTED)',
       'src/engine/omahaMathCore/preflopStrength.v1.json':
@@ -562,8 +558,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
         'lane HVH-MULTI multiway terms: correlated all-fold continuation outcomes and calls with players behind',
       'src/engine/omahaMathCore/OmahaDraws.ts':
         'lane DRAWS exact draw profile and measured later-street term, on the math core one-step fallback path only',
-      'src/engine/omahaMathCore/publicTables.v4-pooled.json':
-        'the math core public tables (provenance public_actions / showdown_only), every player pooled (lane CORE-POOLED): response frequencies to wagers, wager frequencies, shown non-value shares, preflop action frequencies, fold facing a raise; no person/Horse field, no per-user rows',
+      'src/engine/omahaMathCore/peopleTables.v1.json':
+        'the math core people tables (sweepH 2026-12-25; provenance public_actions / showdown_only): what PEOPLE do at the spots the core prices an opponent on (answers to wagers by street, line, size and players, wager frequencies, shown non-value shares, preflop frequencies, answers to a preflop raise, fold by board texture), measured cells only; no Horse decision is counted in any cell and no identity key exists; core default off',
       'src/engine/omahaMathCore/OmahaMathCoreAcceptance.ts':
         'COREGUARD: the acceptance law of an omahaMathCore decision (exact legalize, the core run standalone from the decide catch); nothing between the core and the table alters its choice',
       'src/engine/opponentHud/OmahaMathCoreHudRecords.ts':

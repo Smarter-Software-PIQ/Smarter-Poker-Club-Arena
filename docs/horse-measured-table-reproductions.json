@@ -1044,6 +1044,22 @@
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0
+    },
+    "src/engine/omahaMathCore/peopleTables.v1.json": {
+      "fit": "omaha-math-core-people",
+      "generator": "server/scripts/omaha-math-core-people-fit.ts",
+      "window": {
+        "from": "2026-11-01T06:00:00.000Z",
+        "to": "2026-12-11T06:00:00.000Z"
+      },
+      "windowHow": "declared before any number was read (lane record sweep41/H/DEFS-POP.md): Nov 1 00:00 to Dec 10 end, Chicago; reproduced with --reproduce on the 80 twelve-hour pages of kind plo-raw (30,239 hands with a person seated: 9,408 PLO4, 20,831 PLO5; 57 people)",
+      "storedSha256": "48fe23a9809b47e94d2df4bfec8a725b3c4eab23d2bf47319174a73d4e6b7176",
+      "status": "reproduced",
+      "cells": 329,
+      "equal": 329,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }
