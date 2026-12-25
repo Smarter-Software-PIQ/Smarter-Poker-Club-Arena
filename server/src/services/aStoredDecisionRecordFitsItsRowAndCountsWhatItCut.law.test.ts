@@ -7,9 +7,9 @@
  * sent the row whatever its size, so a hand whose records printed to more than 65,536 bytes was refused whole by the
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
- * functions can build WITHOUT a tournament context prints to 4,078 bytes; with the largest tournament context (`tc`,
+ * functions can build WITHOUT a tournament context prints to 4,090 bytes (`so` is 12 of them); with the largest tournament context (`tc`,
  * 2026-12-25, tc40: a block of 1,500 stacks, 400 paid places and every figure at its longest, 52,466 bytes) it prints
- * to 56,552, and still fits the row alone; the row step stores a block once a hand and leaves blocks out before it
+ * to 56,564, and still fits the row alone; the row step stores a block once a hand and leaves blocks out before it
  * cuts a record (4,040 before `ov.fl`, `el` and `rs`, 2026-12-25; 3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
  * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
  * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
