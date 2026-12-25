@@ -331,6 +331,17 @@ describe('one publication transaction follows parallel preparation', () => {
         });
       }
 
+      if (key === 'client-tests' || key === 'build-and-store') {
+        // Added 2026-12-25: the packs an earlier publication kept go in place
+        // before the unchanged checkout. Independently exercised by
+        // tests/a-publish-checkout-starts-from-kept-packs.law.test.ts.
+        expect(body.steps.slice(0, 2).map((step: any) => step.name)).toEqual([
+          'Restore the packs an earlier publication kept',
+          'Start the checkout from them',
+        ]);
+        body.steps = body.steps.slice(2);
+      }
+
       if (key === 'build-and-store') {
         // Added 2026-12-24: the last look for a newer proven publication, before
         // the production lock. Independently exercised by
