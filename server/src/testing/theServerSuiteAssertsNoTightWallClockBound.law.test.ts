@@ -63,9 +63,10 @@ const NO_REFERENCE =
 const KNOWN: readonly Known[] = [
   {
     file: 'engine/HorseHoldemEliteOverhaul.test.ts',
-    assertion: 'elapsedMs < limit.allowedMs',
+    assertion: 'computeMs < limit.allowedMs',
     kind: 'hang',
-    reason: 'a 12 s ceiling on a 50,000-hand benchmark, scaled by load outside hosted CI',
+    reason:
+      'a 12 s ceiling on the CPU time of a 50,000-hand benchmark, scaled by load outside hosted CI',
   },
   {
     file: 'transport/aSilentPeerCannotHoldShutdown.law.test.ts',
