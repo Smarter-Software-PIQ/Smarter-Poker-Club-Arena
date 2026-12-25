@@ -144,4 +144,31 @@ describe('the wait budget fits under the test ceiling', () => {
     const config = readFileSync(join(process.cwd(), 'vitest.config.ts'), 'utf8');
     expect(config).toMatch(/^\s*hookTimeout: HOOK_TIMEOUT_MS,$/m);
   });
+
+  it('no setup hook gives itself less time than the suite gives it (2026-12-25)', () => {
+    // Hand-set 60 s limits failed three healthy files at once when several agents pushed together.
+    const short: string[] = [];
+    const visit = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) visit(path);
+        else if (name.endsWith('.test.ts')) {
+          let indent: string | null = null;
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, i) => {
+              const open = /^(\s*)(?:before|after)(?:All|Each)\(/.exec(line);
+              if (open && !/\);\s*$/.test(line)) indent = open[1]!;
+              const close = /^(\s*)\}(?:, ?([\d_]+))?\);/.exec(line);
+              if (indent === null || !close || close[1] !== indent) return;
+              indent = null;
+              if (close[2] && Number(close[2].replaceAll('_', '')) < HOOK_TIMEOUT_MS)
+                short.push(`${path}:${i + 1}`);
+            });
+        }
+      }
+    };
+    visit(join(process.cwd(), 'src'));
+    expect(short).toEqual([]);
+  });
 });
