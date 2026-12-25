@@ -72,6 +72,7 @@ import {
 } from './gameManagementIdentity';
 import styles from './GameManagementPage.module.css';
 import RescheduleStageControl from '../components/tournament/RescheduleStageControl';
+import StageAttentionNotice from '../components/tournament/StageAttentionNotice';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
 
 type Scope = 'club' | 'union';
@@ -2168,6 +2169,11 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
                           is scheduled; renders nothing otherwise. */}
                       {game.kind === 'tournament' && !closed && isBaggedStatus(game.status) && (
                         <RescheduleStageControl tournamentId={game.id} status={game.status} />
+                      )}
+                      {/* Multi-day: a held day, named for the operator; renders
+                          nothing unless the database says it needs attention. */}
+                      {game.kind === 'tournament' && game.status.toUpperCase() === 'RUNNING' && (
+                        <StageAttentionNotice tournamentId={game.id} status={game.status} />
                       )}
                       {/*
                       Open, Pause, Schedule and Close are all gated on !closed
