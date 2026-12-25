@@ -56,16 +56,20 @@ Neither is an order to switch this option on.
 
 Shown hands only (a pot that ends before a showdown is not counted: 180 of 351 people's 4-bets were shown). One pooled composition of people for every opponent: a Horse raiser holds aces more often (Horses' 4-bets shown: 160 aces of 323), so against a Horse this prices the Horse's equity high. No per-player record of shown hands exists in the engine. The rest of the range is the percentile band. Heads-up only. At Lightning tables the same realization constants and compositions are used (both were measured over all cash hands; no Lightning-only measurement). No PLO5 solver exists.
 
+## Decision Cost
+
+p50 90 and p95 112 ms where it applied (docs/ops/horse-option-cost.md, 2026-11-26), over the 10 ms bar and the shadow breaker's 50 ms. Since 2026-12-25 the three-way price draws on card ids and samples each part of the measured range once a decision: 133 to 7.4 ms a price on the law's spots, and p50 6 to 9, p95 10 to 13, max 18 ms of processor time on the 721 recorded holdings it priced from 2026-12-08 to 2026-12-21 (measured on a loaded machine; the bar is p95 10, max 25), every number unchanged (laws `anOmahaReraisePriceIsFast`, `anOmahaReraisePriceIsUnchangedOnIds`).
+
 ## Rollback
 
 `fn_ca_horse_option_switch_set('omahaPreflopJamFacingReraiseIsPriced', 'off', ...)`: the rules' own decision stands again.
 
 ## Replay
 
-- Replay: NOT RUN (as of 2026-11-19 the declared evaluation (repairs/CALL-OR-RAISE-2/EVAL-DECLARATION-JAM.md) has not produced a scorer --row run row)
+- Replay: NOT RUN (the declared evaluation, repairs/CALL-OR-RAISE-2/EVAL-DECLARATION-JAM.md, ran on 2026-11-19 with its own script and FAILED on C5, eval2-results.txt; it is not a scorer --row run row)
 
-Pending the evaluation declared in `repairs/CALL-OR-RAISE-2/EVAL-DECLARATION-JAM.md`; the scorer lines are written there and in LANE-REPORT.md once it runs (the audited WooWoo window precedes the held-out set, so the scorer joins no node of it).
+The evaluation declared in `repairs/CALL-OR-RAISE-2/EVAL-DECLARATION-JAM.md` ran on 2026-11-19 at 10:21 PM Central (LANE-REPORT.md): C0 to C4 and C6 to C8 passed, C5 failed (12 of 38 added folds replaced a continue with a positive estimate, cap 25%), overall FAIL. The option changed the next day (it no longer folds a hand the standing rules continue with), so that result does not describe it. No scorer line was written (the audited WooWoo window precedes the held-out set, so the scorer joins no node of it).
 
 ## Off Status
 
-- Off status: needs a test. Its declared evaluation (EVAL-DECLARATION-JAM.md) was never run; it needs one on fresh hands with a person.
+- Off status: needs a test. Its declared evaluation ran on 2026-11-19 and failed on bar C5 (12 of 38 added folds gave up a positive continue); the fold was then taken out of the option, and the option as it stands since 2026-11-20 has not been graded on fresh hands with a person.
