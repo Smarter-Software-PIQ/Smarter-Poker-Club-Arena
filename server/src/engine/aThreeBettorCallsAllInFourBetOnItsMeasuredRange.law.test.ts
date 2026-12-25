@@ -4,13 +4,14 @@
  * docs/horse-root-causes.d/a-three-bettor-facing-an-all-in-four-bet-had-no-price-above-25-bb.md).
  *
  * A Horse that 3-bet and was moved all in on above 25 big blinds was answered by the preflop reference's fixed strength
- * bars (exit p.reraised_fold): no range, no pot, no price. It folded JJ, 99, AQo and AJo needing a third of the pot
+ * bars (exit p.reraised_fold): no range, no pot, no price. It folded JJ, TT, AQo and AJo needing a third of the pot
  * against all-in 4-bets that people make with 82o, A5o and 87o beside their premiums.
  *
  * What holds:
  *   1. the table is the generated one and a population estimate; a thin or one-player table is not read;
- *   2. the price equals an independent calculation (exact equity against the shown classes, the engine's own all-in
- *      call price, the lock margin), and is null outside the measured depth and hand classes;
+ *   2. the price equals an independent calculation (the lower of the exact equity against every shown hand and against
+ *      the opener's alone, the engine's own all-in call price, the lock margin), and is null outside the measured
+ *      depth and hand classes;
  *   3. the decision: the recorded folds call with the option on (RED without it); aces, a weak hand, a deeper stack,
  *      25 big blinds or less, a 4-bet that is not all in, a third player in the hand, the opener's seat, an
  *      All-In-Or-Fold table and a satellite decide exactly as before; off, absent and a truthy non-boolean are the same;
@@ -42,9 +43,12 @@ import {
   THREE_BETTOR_DEPTH_ABOVE_BB,
   THREE_BETTOR_DEPTH_AT_MOST_BB,
   THREE_BETTOR_MAX_TOP_SHARE,
+  THREE_BETTOR_MIN_OPENER_PLAYERS,
+  THREE_BETTOR_MIN_OPENER_SHOWN,
   THREE_BETTOR_MIN_PLAYERS,
   THREE_BETTOR_MIN_SHOWN,
   allInFourBetMeasuredRange,
+  allInFourBetOpenerRange,
   threeBettorAllInFourBetPrice,
 } from './HorseHoldemTournamentThreeBettorAllInFourBet.js';
 import table from './HorseHoldemTournamentAllInFourBetRange.json' with { type: 'json' };
@@ -82,6 +86,20 @@ describe('the table', () => {
     const shares = Object.values(table.cells).reduce((a, c) => a + (c.rate as number), 0);
     expect(Math.abs(shares - 1)).toBeLessThan(2e-4);
     expect(allInFourBetMeasuredRange()).not.toBeNull();
+    // the two roles are kept apart and add up to the pooled hands; the pooling test that refutes one range is declared
+    const byRole = table.classesByRole;
+    expect(byRole.opener.shown + byRole.cold.shown).toBe(shown);
+    for (const cls of Object.keys(table.classes))
+      expect(
+        ((byRole.opener.classes as Record<string, number>)[cls] ?? 0) +
+          ((byRole.cold.classes as Record<string, number>)[cls] ?? 0)
+      ).toBe((table.classes as Record<string, number>)[cls]);
+    const role = table.pools.find((x) => x.what.startsWith('who made the all-in 4-bet'))!;
+    expect(role.pooled).toBe(false);
+    expect(role.p as number).toBeLessThan(0.05);
+    expect(allInFourBetOpenerRange()).not.toBeNull();
+    expect(THREE_BETTOR_MIN_OPENER_SHOWN).toBe(10);
+    expect(THREE_BETTOR_MIN_OPENER_PLAYERS).toBe(5);
     expect(THREE_BETTOR_MIN_SHOWN).toBe(20);
     expect(THREE_BETTOR_MIN_PLAYERS).toBe(8);
     expect(THREE_BETTOR_MAX_TOP_SHARE).toBeCloseTo(1 / 3, 12);
@@ -101,6 +119,28 @@ describe('the table', () => {
     expect(
       allInFourBetMeasuredRange({ ...t(20, 8, 0.3), classes: { AA: 10, notAClass: 10 } })
     ).toBeNull();
+    // the opener's range is a guard with its own minimum; without it nothing is priced
+    const r = (shownHands: number, players: number, topShare: number | null) => ({
+      shown: shownHands,
+      players,
+      topShare,
+      classes: { AA: shownHands - 2, AKo: 2 },
+    });
+    expect(allInFourBetOpenerRange(r(10, 5, 0.3))).not.toBeNull();
+    expect(allInFourBetOpenerRange(r(9, 5, 0.3))).toBeNull();
+    expect(allInFourBetOpenerRange(r(10, 4, 0.3))).toBeNull();
+    expect(allInFourBetOpenerRange(r(10, 5, 0.34))).toBeNull();
+    expect(allInFourBetOpenerRange({ ...r(10, 5, 0.3), shown: 11 })).toBeNull();
+    expect(
+      threeBettorAllInFourBetPrice({
+        hero: hand('JdJc'),
+        effectiveBB: 32,
+        call: 2500,
+        winnable: 4150,
+        bubbleFactor: 1,
+        openerRange: null,
+      })
+    ).toBeNull();
     // a table that is not read prices nothing
     expect(
       threeBettorAllInFourBetPrice({
@@ -119,6 +159,9 @@ describe('the price', () => {
   const range = new Float64Array(HOLDEM_CLASSES.length);
   for (const [cls, n] of Object.entries(table.classes))
     range[HOLDEM_CLASSES.indexOf(cls)] = n / holdemClassComboCount(cls);
+  const opener = new Float64Array(HOLDEM_CLASSES.length);
+  for (const [cls, n] of Object.entries(table.classesByRole.opener.classes))
+    opener[HOLDEM_CLASSES.indexOf(cls)] = n / holdemClassComboCount(cls);
 
   it('equals an independent calculation for every measured class', () => {
     let calls = 0;
@@ -134,7 +177,12 @@ describe('the price', () => {
         bubbleFactor: 1,
       });
       expect(got, cls).not.toBeNull();
-      const equity = holdemExactHeadsUpEquity(hero, range) as number;
+      const pooled = holdemExactHeadsUpEquity(hero, range) as number;
+      const againstOpener = holdemExactHeadsUpEquity(hero, opener) as number;
+      // the lower of the two: the opener's all-in 4-bets are the stronger role
+      const equity = Math.min(pooled, againstOpener);
+      expect(got!.equityPooled).toBeCloseTo(pooled, 12);
+      expect(got!.equityOpener).toBeCloseTo(againstOpener, 12);
       expect(got!.equity).toBeCloseTo(equity, 12);
       const needed = call / (winnable + call);
       expect(got!.price.requiredEquity).toBeCloseTo(needed, 12);
@@ -195,6 +243,20 @@ describe('the price', () => {
     expect(at(1.6).price.requiredEquity).toBeGreaterThan(at(1).price.requiredEquity);
     expect(at(1.6).price.margin).toBeLessThan(at(1).price.margin);
     expect(at(1, 3900).price.margin).toBeLessThan(at(1).price.margin);
+    // the opener's range alone can stop a call the pooled range would make
+    const tight = new Float64Array(HOLDEM_CLASSES.length);
+    tight[HOLDEM_CLASSES.indexOf('AA')] = 1;
+    const guarded = threeBettorAllInFourBetPrice({
+      hero: hand('JdJc'),
+      effectiveBB: 32,
+      call: 2500,
+      winnable: 4150,
+      bubbleFactor: 1,
+      openerRange: tight,
+    })!;
+    expect(guarded.equity).toBe(guarded.equityOpener);
+    expect(guarded.equityPooled).toBeGreaterThan(guarded.equityOpener);
+    expect(guarded.calls).toBe(false);
     const premiums = new Float64Array(HOLDEM_CLASSES.length);
     premiums[HOLDEM_CLASSES.indexOf('AA')] = 1;
     premiums[HOLDEM_CLASSES.indexOf('KK')] = 1;
@@ -276,8 +338,8 @@ const same = (s: Spot, arm: Arm = true) => {
 afterEach(() => HorseMind.reset());
 
 describe('the decision', () => {
-  it('RED then GREEN: at 32 bb the 3-bettor folds JJ, 99, AQo and 77 to the all-in 4-bet, and calls on the measured range', () => {
-    for (const cards of ['JdJc', '9d9c', 'AdQc', '7d7c']) {
+  it('RED then GREEN: at 32 bb the 3-bettor folds JJ, TT, AQo and AQs to the all-in 4-bet, and calls on the measured range', () => {
+    for (const cards of ['JdJc', 'TdTc', 'AdQc', 'AdQd']) {
       const s = spot(cards, 32);
       for (const r of all(s, 'absent')) expect(r.action, cards).toBe('fold');
       for (const r of all(s, true)) expect(calls(r.action), cards).toBe(true);

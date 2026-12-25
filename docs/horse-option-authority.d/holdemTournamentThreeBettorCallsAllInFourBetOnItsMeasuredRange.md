@@ -1,6 +1,6 @@
 # holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on. Its bars were written and hashed before any option code (lane record `plo-lead16-01BNteGa/nlh32/BARS.md`, sha256 `2d0b73e0119a70be...`, 2026-12-25 about 3:10 AM Chicago; `BARS-NAME.md`, the option's name only, hashed before the first commit), on hands dealt from 2026-12-26 00:00 Chicago; one grade runs once from `nlh32/job/grade.sh` through the lane's grade guard (`nlh32/RUN-GRADE.sh`).
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. Not graded: Evidence NOT MET. This file does not switch anything on. Its bars were written and hashed before any option code (lane record `plo-lead16-01BNteGa/nlh32/BARS.md`, sha256 `2d0b73e0119a70be...`, 2026-12-25 about 3:10 AM Chicago; `BARS-NAME.md`, the option's name only, hashed before the first commit; `BARS-AMEND-1.md`, stricter only), on hands dealt from 2026-12-26 00:00 Chicago; one grade runs once from `nlh32/job/grade.sh` through the lane's grade guard (`nlh32/RUN-GRADE.sh`).
 
 Built 2026-12-25 by PLO/NLH lane worker nlh32 (branch `agent/plo-lead26/nlh32-threebettor-facing-fourbet`) on the owner's order of 2026-12-25 that every open row is fixed at the root, after lane worker nlh31 found the row (`nlh31/REPORT-1.md`, row A) and the measurement of `nlh32/DEFS-A.md` (definitions hashed before any 4-bettor's card or any price was read).
 
@@ -26,6 +26,8 @@ After the all-in call price has answered (`HorseLogic` step `holdem_tournament_t
 
 the Horse's exact preflop equity against the measured range (`HorseHoldemTournamentAllInFourBetRange.json`, each shown class spread over its combos, card removal against the Horse's two cards) is priced by the engine's own all-in call price (`priceAllInCall`: equity x W - BF x (1 - equity) x C, BF the Horse's bubble factor where a pay jump is live). Where the equity clears the equity the price needs by the lock margin (`HOLDEM_TOURNAMENT_ALL_IN_LOCK_MARGIN`, 5 points) the fold becomes the call.
 
+The table keeps the two roles of a 4-bettor apart (`classesByRole`), because the fit's pooling test refutes one range: the opener's shown all-in 4-bets are stronger than a cold 4-bettor's (share of aces to sevens, AK-AJ, KQs, ATs, each person one number: 0.861 +/- 0.111 on 12 hands from 9 people against 0.357 +/- 0.180 on 10 hands from 7; p 0.017). The equity priced is the LOWER of the equity against every shown hand and the equity against the opener's hands alone, for every 4-bettor (no input says which role he is; lane record `nlh32/BARS-AMEND-1.md`, stricter only, hashed before this code). The opener's range is read with 10 shown hands from 5 people, nobody above a third; without it nothing is priced. By role on the seen hands (class above, call against fold): opener +10.28 +/- 3.22 bb facing a person on the opener's range (n 6), +5.13 +/- 0.43 against Horse openers' real cards (n 832); cold +16.10 +/- 3.75 (n 4), +6.63 +/- 0.74 (n 299).
+
 It only adds calls. It never raises, never folds, never changes a call. The table is read only as a population estimate (20 shown hands from 8 people, nobody above a third). No bounty value is added. Cash games, Omaha, All-In-Or-Fold tables and satellites are untouched.
 
 Receipts: `holdem_tournament_three_bettor_all_in_four_bet_seen` (occurrence counter), `holdem_tournament_three_bettor_all_in_four_bet_call` (per hand, fold to call).
@@ -43,7 +45,7 @@ Not graded. Development numbers on seen hands are in "Why". Known limits: agains
 
 ## Replay
 
-- Replay: NOT RUN (the grade tests the stored folds of its window on the pinned tree; 82 recorded node decisions replayed at build time with the production switch states: 50 turn from a fold to the call, 32 already call, and 283 decisions outside the node are unchanged)
+- Replay: NOT RUN (the grade tests the stored folds of its window on the pinned tree; 82 recorded node decisions replayed at build time with the production switch states: 37 turn from a fold to the call, 45 keep their answer, and 283 decisions outside the node are unchanged)
 
 ## Tests
 

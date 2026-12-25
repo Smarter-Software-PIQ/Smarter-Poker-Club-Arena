@@ -17,6 +17,9 @@
  * hands are the range of the all-in 4-bets that got called by anyone; the caller chooses on his own cards, not on the
  * 4-bettor's. A hand shown after postflop play is never read. Each person is one unit of the error.
  *
+ * THE TWO ROLES ARE KEPT APART (classesByRole): the opener's all-in 4-bets are stronger than a cold 4-bettor's (pools,
+ * tested by the fit). The option prices on the pooled range and on the opener's alone and uses the lower equity.
+ *
  * A HORSE'S 4-BET IS COUNTED (source.horseFourBets) AND NEVER READ: the table is what people do, applied by the option
  * to every 4-bettor with no label.
  */
@@ -79,7 +82,13 @@ export function allInFourBetOf(H) {
         if (preflopOnly && (H.board ?? []).length === 5 && cards && entry && !entry.mucked)
           cls = className(classOf(cards[0], cards[1]));
       }
-      return { person: !s.horse, uid: s.uid, depthBB, cls };
+      return {
+        person: !s.horse,
+        uid: s.uid,
+        depthBB,
+        cls,
+        role: raises[0].seat === d.seat ? 'opener' : 'cold',
+      };
     }
     raises.push({ seat: d.seat, total });
   }
@@ -114,6 +123,85 @@ function groupCell(shown, group) {
   };
 }
 
+/** Upper tail of a chi-square (the law aFittedShadeDeclaresWhatItPools computes the same): p of "one mean". */
+export function sameMeanP(groups) {
+  const w = groups.map((g) => 1 / g.se ** 2);
+  const total = w.reduce((x, y) => x + y, 0);
+  const mu = groups.reduce((x, g, i) => x + w[i] * g.mean, 0) / total;
+  const x = groups.reduce((acc, g, i) => acc + w[i] * (g.mean - mu) ** 2, 0) / 2;
+  const a = (groups.length - 1) / 2;
+  if (!(x > 0)) return 1;
+  if (x > 200) return 0;
+  let g = Number.isInteger(a) ? 1 : Math.sqrt(Math.PI);
+  for (let k = Number.isInteger(a) ? 1 : 0.5; k <= a; k++) g *= k;
+  let term = Math.exp(-x) * (x ** a / g);
+  let sum = term;
+  for (let i = 1; i < 2000 && term > 1e-14 * sum; i++) {
+    term *= x / (a + i);
+    sum += term;
+  }
+  return Math.max(0, 1 - sum);
+}
+
+/**
+ * What the table pools, each with its test: the shown hands split in two groups, each PERSON one number (his share
+ * of hands outside the 'other' group, i.e. aces to sevens, ace-king to ace-jack, KQs, ATs), the groups' means compared.
+ */
+function poolOf(what, shown, groupOf2, names) {
+  const groups = names.map((name) => {
+    const per = new Map();
+    for (const h of shown) {
+      if (groupOf2(h) !== name) continue;
+      const c = per.get(h.uid) ?? [0, 0];
+      c[0] += groupOf(h.cls) === 'other' ? 0 : 1;
+      c[1] += 1;
+      per.set(h.uid, c);
+    }
+    const v = [...per.values()].map(([y, m]) => y / m);
+    const n = [...per.values()].reduce((x, [, m]) => x + m, 0);
+    const mean = v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0;
+    const sd =
+      v.length > 1 ? Math.sqrt(v.reduce((x, y) => x + (y - mean) ** 2, 0) / (v.length - 1)) : 0;
+    return {
+      name,
+      n,
+      players: v.length,
+      mean: round(mean, 4),
+      se: round(sd / Math.sqrt(Math.max(1, v.length)), 4),
+    };
+  });
+  const measured = groups.every((g) => g.se > 0);
+  const p = measured ? round(sameMeanP(groups), 4) : null;
+  return {
+    what,
+    unit: "share of a person's shown all-in 4-bets that are aces to sevens, ace-king to ace-jack, KQs or ATs; each person one number",
+    groups,
+    p,
+    pooled: p === null || p >= 0.05,
+  };
+}
+
+/** The shown hands of one role: classes, people and the largest person's share (kept apart: the pooling test refutes one range). */
+function roleRange(shown, role) {
+  const mine = shown.filter((h) => h.role === role);
+  const classes = {};
+  const per = new Map();
+  for (const h of mine) {
+    classes[h.cls] = (classes[h.cls] ?? 0) + 1;
+    per.set(h.uid, (per.get(h.uid) ?? 0) + 1);
+  }
+  return {
+    shown: mine.length,
+    players: per.size,
+    topShare: mine.length > 0 ? round(Math.max(...per.values()) / mine.length, 4) : null,
+    classes: Object.fromEntries(
+      Object.keys(classes)
+        .sort()
+        .map((k) => [k, classes[k]])
+    ),
+  };
+}
+
 export function fit(rows, version) {
   const shown = [];
   const source = { hands: 0, fourBets: 0, horseFourBets: 0, shown: 0, from: null, to: null };
@@ -138,7 +226,8 @@ export function fit(rows, version) {
       continue;
     }
     source.fourBets += 1;
-    if (fb.cls !== null) shown.push({ uid: fb.uid, cls: fb.cls });
+    if (fb.cls !== null)
+      shown.push({ uid: fb.uid, cls: fb.cls, role: fb.role, depthBB: fb.depthBB });
   }
   source.shown = shown.length;
   const classes = {};
@@ -147,7 +236,7 @@ export function fit(rows, version) {
   for (const h of shown) per.set(h.uid, (per.get(h.uid) ?? 0) + 1);
   return {
     version,
-    note: "NLH tournaments (not All-In-Or-Fold, not a satellite), preflop: the hand classes of people's ALL-IN 4-bets (the third raise, over anyone's 3-bet) at an effective depth above 25 and at most 40 big blinds, read only where the money went in preflop and the hand was shown (mucked = false). classes: shown hands by class (the range the option reads, each class spread over its combos). cells: the share of three groups among them, error clustered by person. A Horse's 4-bet is counted and never read.",
+    note: "NLH tournaments (not All-In-Or-Fold, not a satellite), preflop: the hand classes of people's ALL-IN 4-bets (the third raise, over anyone's 3-bet) at an effective depth above 25 and at most 40 big blinds, read only where the money went in preflop and the hand was shown (mucked = false). classes: shown hands by class, each class spread over its combos. classesByRole: the same hands by who made the 4-bet (the opener, or a third player cold), kept apart because their ranges differ (pools); the option reads the pooled range and the opener's and prices on the lower equity. cells: the share of three groups among them, error clustered by person. A Horse's 4-bet is counted and never read.",
     source,
     depth: { aboveBB: DEPTH_ABOVE_BB, atMostBB: DEPTH_AT_MOST_BB },
     people: {
@@ -159,6 +248,21 @@ export function fit(rows, version) {
         .sort()
         .map((k) => [k, classes[k]])
     ),
+    classesByRole: { opener: roleRange(shown, 'opener'), cold: roleRange(shown, 'cold') },
+    pools: [
+      poolOf(
+        'who made the all-in 4-bet: the opener, or a third player cold',
+        shown,
+        (h) => h.role,
+        ['opener', 'cold']
+      ),
+      poolOf(
+        'effective depth inside the cell: 25 to 32.5 big blinds, 32.5 to 40',
+        shown,
+        (h) => (h.depthBB <= 32.5 ? '25-32.5' : '32.5-40'),
+        ['25-32.5', '32.5-40']
+      ),
+    ],
     cells: {
       premium: groupCell(shown, 'premium'),
       medium: groupCell(shown, 'medium'),

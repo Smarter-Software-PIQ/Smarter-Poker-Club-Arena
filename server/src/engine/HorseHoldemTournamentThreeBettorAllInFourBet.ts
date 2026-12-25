@@ -18,7 +18,9 @@
  * the Horse holds a class of THREE_BETTOR_CALL_CLASSES: the Horse's exact preflop equity against the measured range
  * (HorseHoldemTournamentAllInFourBetRange.json: people's shown hands, each class spread over its combos, card removal
  * against the Horse's own two cards) is priced by the engine's own all-in call price (priceAllInCall: equity x W -
- * BF x (1 - equity) x C). A fold becomes the call only where the equity clears the equity the price needs by the
+ * BF x (1 - equity) x C). The table keeps the opener's all-in 4-bets and a cold 4-bettor's apart, because the fit's
+ * pooling test refutes one range (the opener's are stronger: p 0.017). The equity priced is the LOWER of the equity
+ * against every shown hand and the equity against the opener's alone, for every 4-bettor: no input says which he is. A fold becomes the call only where the equity clears the equity the price needs by the
  * all-in call price's own lock margin (HOLDEM_TOURNAMENT_ALL_IN_LOCK_MARGIN).
  *
  * What is NOT here, because it is not measured: a depth above 40 big blinds (people's shown range there is 6 hands, and
@@ -66,39 +68,82 @@ export const THREE_BETTOR_CALL_CLASSES: ReadonlySet<string> = new Set([
   '77',
 ]);
 
+/** The opener's range (the stronger role, kept apart in the table) is read with this many shown hands from this many people. */
+export const THREE_BETTOR_MIN_OPENER_SHOWN = 10;
+export const THREE_BETTOR_MIN_OPENER_PLAYERS = 5;
+
+export interface AllInFourBetRoleRange {
+  readonly shown: number;
+  readonly players: number;
+  readonly topShare: number | null;
+  readonly classes: Readonly<Record<string, number>>;
+}
 export interface AllInFourBetRangeTable {
   readonly depth: { readonly aboveBB: number; readonly atMostBB: number };
   readonly people: { readonly players: number; readonly topShare: number | null };
   readonly classes: Readonly<Record<string, number>>;
+  readonly classesByRole: { readonly opener: AllInFourBetRoleRange };
 }
 
-/** The measured range as a weight per combo of each of the 169 classes; null where the table is not a population estimate. */
-export function allInFourBetMeasuredRange(
-  t: AllInFourBetRangeTable = table as AllInFourBetRangeTable
-): Float64Array | null {
+function weights(
+  classes: Readonly<Record<string, number>>
+): { range: Float64Array; shown: number } | null {
   let shown = 0;
   const range = new Float64Array(HOLDEM_CLASSES.length);
-  for (const [cls, n] of Object.entries(t.classes)) {
+  for (const [cls, n] of Object.entries(classes)) {
     const i = HOLDEM_CLASSES.indexOf(cls);
     if (i < 0 || !Number.isFinite(n) || !(n > 0)) return null;
     range[i] = n / holdemClassComboCount(cls);
     shown += n;
   }
+  return { range, shown };
+}
+
+/** The measured range as a weight per combo of each of the 169 classes; null where the table is not a population estimate. */
+export function allInFourBetMeasuredRange(
+  t: Pick<AllInFourBetRangeTable, 'people' | 'classes'> = table as AllInFourBetRangeTable
+): Float64Array | null {
+  const w = weights(t.classes);
   if (
-    !(shown >= THREE_BETTOR_MIN_SHOWN) ||
+    w === null ||
+    !(w.shown >= THREE_BETTOR_MIN_SHOWN) ||
     !(t.people.players >= THREE_BETTOR_MIN_PLAYERS) ||
     t.people.topShare === null ||
     !(t.people.topShare <= THREE_BETTOR_MAX_TOP_SHARE)
   )
     return null;
-  return range;
+  return w.range;
+}
+
+/**
+ * The opener's shown all-in 4-bets alone: the stronger of the two roles the table keeps apart (the fit's pooling test
+ * refutes one range for the opener and a cold 4-bettor). Null where it is too thin to read.
+ */
+export function allInFourBetOpenerRange(
+  r: AllInFourBetRoleRange = (table as AllInFourBetRangeTable).classesByRole.opener
+): Float64Array | null {
+  const w = weights(r.classes);
+  if (
+    w === null ||
+    w.shown !== r.shown ||
+    !(w.shown >= THREE_BETTOR_MIN_OPENER_SHOWN) ||
+    !(r.players >= THREE_BETTOR_MIN_OPENER_PLAYERS) ||
+    r.topShare === null ||
+    !(r.topShare <= THREE_BETTOR_MAX_TOP_SHARE)
+  )
+    return null;
+  return w.range;
 }
 
 const STORED_RANGE: Float64Array | null = allInFourBetMeasuredRange();
+const STORED_OPENER_RANGE: Float64Array | null = allInFourBetOpenerRange();
 
 export interface ThreeBettorAllInFourBetPrice {
-  /** The Horse's exact equity against the measured range. */
+  /** The equity the call is priced on: the lower of the two below. */
   readonly equity: number;
+  /** The Horse's exact equity against every shown all-in 4-bet, and against the opener's alone. */
+  readonly equityPooled: number;
+  readonly equityOpener: number;
   /** The engine's own all-in call price of the call. */
   readonly price: AllInCallPrice;
   /** True where the equity clears the needed equity by the lock margin: the fold becomes the call. */
@@ -119,9 +164,11 @@ export function threeBettorAllInFourBetPrice(args: {
   winnable: number;
   bubbleFactor: number;
   range?: Float64Array | null;
+  openerRange?: Float64Array | null;
 }): ThreeBettorAllInFourBetPrice | null {
   const range = args.range === undefined ? STORED_RANGE : args.range;
-  if (range === null) return null;
+  const openerRange = args.openerRange === undefined ? STORED_OPENER_RANGE : args.openerRange;
+  if (range === null || openerRange === null) return null;
   if (
     !Number.isFinite(args.effectiveBB) ||
     !(args.effectiveBB > THREE_BETTOR_DEPTH_ABOVE_BB) ||
@@ -131,13 +178,21 @@ export function threeBettorAllInFourBetPrice(args: {
   if (args.hero.length !== 2) return null;
   const cls = holdemClassOf(args.hero[0], args.hero[1]);
   if (cls === null || !THREE_BETTOR_CALL_CLASSES.has(cls)) return null;
-  const equity = holdemExactHeadsUpEquity(args.hero, range);
-  if (equity === null) return null;
+  const equityPooled = holdemExactHeadsUpEquity(args.hero, range);
+  const equityOpener = holdemExactHeadsUpEquity(args.hero, openerRange);
+  if (equityPooled === null || equityOpener === null) return null;
+  const equity = Math.min(equityPooled, equityOpener);
   const price = priceAllInCall({
     call: args.call,
     bubbleFactor: args.bubbleFactor,
     scenarios: [{ probability: 1, equity, winnable: args.winnable }],
   });
   if (price === null) return null;
-  return { equity, price, calls: price.margin >= HOLDEM_TOURNAMENT_ALL_IN_LOCK_MARGIN };
+  return {
+    equity,
+    equityPooled,
+    equityOpener,
+    price,
+    calls: price.margin >= HOLDEM_TOURNAMENT_ALL_IN_LOCK_MARGIN,
+  };
 }
