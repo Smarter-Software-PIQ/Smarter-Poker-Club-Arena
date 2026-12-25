@@ -3,7 +3,7 @@
 -- out, but nobody could see who was worth a personal word today.
 --
 -- fn_ca_promo_follow_up_list answers for ONE agent's direct players: promo that
--- expires within 7 days, a next unlock that is close, out of chips, very low,
+-- expires within 7 days, close to unlocking the last of their promo chips, out of chips, very low,
 -- and promo chips given in the last 2 days that were never played. An agent
 -- reads their own, a super agent above them may read it, and so may the club's
 -- owner, co-owners and admins. Nothing is ever sent to a player from here.
@@ -101,24 +101,21 @@ BEGIN
       FROM played p
       LEFT JOIN public.ca_promo_fee_state_cache s ON s.club_id = p_club_id AND s.user_id = p.user_id
       LEFT JOIN LATERAL (
-        SELECT x.target * x.quarter / 4 - x.paid AS fees, g.remaining / (5 - x.quarter) AS chips
-          FROM (SELECT o.*, LEAST(4, floor(o.paid * 4 / NULLIF(o.target, 0)) + 1) AS quarter
-                  FROM (SELECT (e.v ->> 'grant_id')::uuid AS grant_id, (e.v ->> 'principal_target')::numeric AS target,
-                               (e.v ->> 'fee_start')::numeric AS paid
-                          FROM jsonb_array_elements(s.state) WITH ORDINALITY AS e(v, n)
-                         WHERE e.v ->> 'phase_kind' = 'gift' AND e.v ->> 'principal_state' = 'locked'
-                         ORDER BY e.n LIMIT 1) o) x
-          JOIN public.ca_promo_play_through_grants g ON g.id = x.grant_id) k ON true
-     WHERE p.held >= 1 AND (s.user_id IS NULL OR (k.fees <= 12 AND k.chips >= 0.9))
+        SELECT sum((e.v ->> 'principal_target')::numeric - (e.v ->> 'fee_start')::numeric) AS fees
+          FROM jsonb_array_elements(s.state) AS e(v)
+         WHERE e.v ->> 'phase_kind' = 'gift' AND e.v ->> 'principal_state' = 'locked') k ON true
+     WHERE p.held >= 1 AND (s.user_id IS NULL OR k.fees <= 12)
      ORDER BY k.fees NULLS LAST, p.user_id LIMIT 25
   ), near AS MATERIALIZED (
-    SELECT q.user_id, (f.s ->> 'next_unlock_fees')::numeric AS fees, (f.s ->> 'next_unlock_chips')::numeric AS chips
+    -- Close to the finish, not to the next step: a step can be 5% of a promo, and
+    -- everybody is always close to one of those.
+    SELECT q.user_id, (f.s ->> 'fee_remaining')::numeric AS fees, (f.s ->> 'locked')::numeric AS chips
       FROM guess q
       -- OFFSET 0: worked out once a player, not once for every figure read.
       CROSS JOIN LATERAL (SELECT public.fn_ca_promo_play_through_summary(p_club_id, q.user_id) AS s OFFSET 0) f
      WHERE (f.s ->> 'fee_progress')::numeric > 0
-       AND (f.s ->> 'next_unlock_fees')::numeric > 0 AND (f.s ->> 'next_unlock_fees')::numeric <= 10
-       AND (f.s ->> 'next_unlock_chips')::numeric >= 1
+       AND (f.s ->> 'fee_remaining')::numeric > 0 AND (f.s ->> 'fee_remaining')::numeric <= 10
+       AND (f.s ->> 'locked')::numeric >= 1
   ), reason AS MATERIALIZED (
     SELECT p.user_id, p.wallet, p.played_at, p.new_chips, p.ends_at, p.ends_chips, n.fees, n.chips,
            CASE

@@ -5,13 +5,13 @@
 The Agent Dashboard overview (agents) and the Agents page (owner and staff) open with **Follow Up Today**:
 the reader's own promo players, at most 20, most useful first.
 
-| Order | Reason             | When                                                                                     |
-| ----- | ------------------ | ---------------------------------------------------------------------------------------- |
-| 1     | Promo expires      | At least 1 chip of it goes back within 7 days, soonest first                             |
-| 2     | Close to an unlock | The wallet's summary asks 10 or less in fees for at least 1 chip, and some fees are paid |
-| 3     | Out of chips       | Under 0.01 after playing, played in the last 30 days                                     |
-| 4     | Very low           | Under 5 chips after playing, the same limit the automatic message uses                   |
-| 5     | Not played yet     | At least 1 promo chip in the last 2 days and nothing played since                        |
+| Order | Reason              | When                                                                                                            |
+| ----- | ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 1     | Promo expires       | At least 1 chip of it goes back within 7 days, soonest first                                                    |
+| 2     | Close to the finish | The wallet's summary asks 10 or less in fees for all the chips still locked, at least 1, and some fees are paid |
+| 3     | Out of chips        | Under 0.01 after playing, played in the last 30 days                                                            |
+| 4     | Very low            | Under 5 chips after playing, the same limit the automatic message uses                                          |
+| 5     | Not played yet      | At least 1 promo chip in the last 2 days and nothing played since                                               |
 
 Each row says the day last played, the day of the last automatic message, and has one key that opens the
 usual conversation with a suggestion the agent taps to use and can edit. Nothing is sent from the list. A

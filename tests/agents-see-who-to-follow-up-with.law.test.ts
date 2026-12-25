@@ -62,7 +62,7 @@ const PLAYERS = `
   select l_promo('ends',10); select l_buy('ends','small',1); select l_leave('ends','small');
   update ca_promo_play_through_grants set expires_at=now()+interval '3 days', granted_at=granted_at-interval '27 days',
     cycle_started_at=cycle_started_at-interval '27 days' where user_id=lu('ends');
-  select l_promo('near',20); select l_buy('near','small',1); select l_leave('near','small'); select l_fee('near',16);
+  select l_promo('near',20); select l_buy('near','small',1); select l_leave('near','small'); select l_fee('near',72);
   select l_dep('out',30); select l_promo('out',5); select l_buy('out','small',35); select l_hand('out','small',35,-35); select l_leave('out','small');
   select l_dep('low',30); select l_promo('low',5); select l_buy('low','small',35); select l_hand('low','small',32,-32); select l_leave('low','small');
   select l_promo('quiet',40); select l_buy('quiet','small',1); select l_leave('quiet','small');`;
@@ -110,11 +110,18 @@ describe('the follow-up list', () => {
     const by = Object.fromEntries(list.players.map((p: { name: string }) => [p.name, p]));
     const wallet = JSON.parse(s.play(`select fn_ca_promo_play_through_summary(cl(), lu('near'));`));
     expect(by.near).toMatchObject({
-      fees: wallet.next_unlock_fees,
-      chips: wallet.next_unlock_chips,
+      fees: wallet.fee_remaining,
+      chips: wallet.locked,
     });
     expect(by.near.fees).toBeGreaterThan(0);
     expect(by.near.fees).toBeLessThanOrEqual(10);
+    // Close to a step is not close: a step can be 5% of a promo.
+    s.play(`select f_person('step','player','ann'); select l_promo('step',20); select l_buy('step','small',1);
+      select l_leave('step','small'); select l_fee('step',19);`);
+    expect(read('ann').players.find((p: { name: string }) => p.name === 'step')?.kind).not.toBe(
+      'close'
+    );
+    s.play(`update club_members set agent_id=lu('boss') where user_id=lu('step');`);
     expect(by.fresh).toMatchObject({ chips: 20, last_played_at: null });
     expect(by.low.chips).toBeGreaterThan(0);
     expect(by.low.chips).toBeLessThan(5);
