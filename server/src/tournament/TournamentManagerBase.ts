@@ -1185,7 +1185,6 @@ export abstract class TournamentManagerBase {
     const engines = [...(this.tableEngines?.values() ?? [])];
     const toRefresh: ServerTableEngine[] = [];
     for (const engine of engines) {
-      engine.invalidateOperatorFloorCache?.();
       if (!alreadyRefreshed || !alreadyRefreshed.has(engine)) {
         alreadyRefreshed?.add(engine);
         toRefresh.push(engine);

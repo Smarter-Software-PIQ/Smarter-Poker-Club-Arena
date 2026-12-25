@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,9 +12,11 @@ import {
   SERVICE_DB_SOURCE_SHARE,
   ServiceReadBulkhead,
 } from '../services/supabase/backgroundDatabaseBulkhead.js';
+import { ServerTableEngine } from '../engine/ServerTableEngine.js';
 import {
   bindCashCriticalDbScopeMethods,
   bindTournamentDataAuthority,
+  bindTournamentDataAuthorityMethods,
   isCashCriticalDbScope,
   runWithCashCriticalDbScope,
 } from '../services/supabase/dataActorContext.js';
@@ -35,6 +37,7 @@ import {
   invalidateTournamentTimeBankUser,
   lookupCachedTournamentAutoTimeBankPreferences,
   lookupCachedTournamentTimeBankExtras,
+  TOURNAMENT_TIME_BANK_CACHE_TTL_MS,
   seedTournamentTimeBankCache,
   updateCachedTournamentTimeBankAutoActivate,
 } from '../tournament/tournamentLevelRegistry.js';
@@ -284,7 +287,7 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(utilitySrc).toContain('MAX_ACTION_ICM_VECTORS');
   });
 
-  it('3. Item #5 (5a, 5b, 5c): collapses pre-deal tournament RTTs via tournamentTimeBankCache, 30s verified-clean operator floor TTL with push invalidation, and single-RTT begin_hand+seq0+seq1 fusion', async () => {
+  it('3. Item #5 (5a, 5b, 5c): collapses pre-deal tournament RTTs via tournamentTimeBankCache and single-RTT begin_hand+seq0+seq1 fusion', async () => {
     const tid = '77777777-7777-4777-8777-777777777701';
     seedTournamentTimeBankCache(
       tid,
@@ -294,32 +297,41 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
       ],
       10_000
     );
-    expect(lookupCachedTournamentTimeBankExtras(tid, ['u-1', 'u-2']).missingUserIds).toEqual([]);
     expect(
-      lookupCachedTournamentAutoTimeBankPreferences(tid, ['u-1', 'u-2']).cached.get('u-2')
+      lookupCachedTournamentTimeBankExtras(tid, ['u-1', 'u-2'], 11_000).missingUserIds
+    ).toEqual([]);
+    expect(
+      lookupCachedTournamentAutoTimeBankPreferences(tid, ['u-1', 'u-2'], 11_000).cached.get('u-2')
     ).toBe(false);
+    // An answer older than its time is read again, and spending never makes it younger.
+    const expired = 10_000 + TOURNAMENT_TIME_BANK_CACHE_TTL_MS;
+    decrementCachedTournamentTimeBankExtras(tid, 'u-1', 0.5, expired - 1);
+    expect(lookupCachedTournamentTimeBankExtras(tid, ['u-1'], expired).missingUserIds).toEqual([
+      'u-1',
+    ]);
+    expect(
+      lookupCachedTournamentAutoTimeBankPreferences(tid, ['u-1'], expired).missingUserIds
+    ).toEqual(['u-1']);
 
-    decrementCachedTournamentTimeBankExtras(tid, 'u-1', 12, 11_000);
+    decrementCachedTournamentTimeBankExtras(tid, 'u-1', 11.5, 11_000);
     expect(getTournamentTimeBankCacheSnapshot(tid, 'u-1')?.extraSeconds).toBe(33);
 
     updateCachedTournamentTimeBankAutoActivate(tid, 'u-1', false, 12_000);
     expect(getTournamentTimeBankCacheSnapshot(tid, 'u-1')?.autoActivate).toBe(false);
 
     invalidateTournamentTimeBankUser(tid, 'u-1');
-    expect(lookupCachedTournamentTimeBankExtras(tid, ['u-1', 'u-2']).missingUserIds).toEqual([
-      'u-1',
-    ]);
+    expect(
+      lookupCachedTournamentTimeBankExtras(tid, ['u-1', 'u-2'], 12_000).missingUserIds
+    ).toEqual(['u-1']);
     clearTournamentTimeBankCache(tid);
     expect(getTournamentTimeBankCacheSnapshot(tid, 'u-2')).toBeNull();
 
-    // Operator floor 30s clean TTL + GameServer table & TournamentManager invalidation
-    const baseSrc = readRepo('server/src/engine/ServerTableEngineBase.ts');
-    expect(baseSrc).toContain('OPERATOR_FLOOR_VERIFIED_CLEAN_TTL_MS = 30_000');
-    expect(baseSrc).toContain('hasVerifiedCleanOperatorFloor(');
-    expect(baseSrc).toContain('invalidateOperatorFloorCache(');
+    // Every hand reads the operator floor (the 30 s clean answer was withdrawn 2026-12-25: it never
+    // ran, and the push meant to cancel it could not fire). A command reaches tournament tables too.
     const gsSrc = readRepo('server/src/GameServer.ts');
     expect(gsSrc).toContain('tm.invalidateAndRefreshOperatorFloor(');
-    expect(gsSrc).toContain("table: 'ca_operator_floor_hold'");
+    const baseSrc = readRepo('server/src/engine/ServerTableEngineBase.ts');
+    expect(baseSrc.includes('hasVerifiedCleanOperatorFloor')).toBe(false);
 
     // Single-RTT F06 fused begin_hand + seq-0 + seq-1 + 0-RTT cancel before fused begin
     const tblId = '11111111-1111-4111-8111-111111111101';
@@ -413,6 +425,67 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(fusedPermit.hasPendingFusedBegin()).toBe(false);
     expect(rpcCalls).toEqual(['fn_f06_begin_and_retain_hand']);
   });
+
+  it('3b. Item #5a: a dealer bound to its tournament, as every production dealer is, deals from the warmed time banks', async () => {
+    const authority = {
+      tournamentId: '77777777-7777-4777-8777-777777777702',
+      leaseGeneration: '88888888-8888-4888-8888-888888888802',
+    };
+    const engine = new ServerTableEngine('11111111-1111-4111-8111-111111111102', {
+      scope: 'tournament',
+      verified: true,
+      generation: authority.leaseGeneration,
+      tournamentId: authority.tournamentId,
+      proofDeadlineMonotonicMs: performance.now() + 60_000,
+    }) as any;
+    engine.tableInfo = { tournament_id: authority.tournamentId, table_type: 'tournament' };
+    engine.isTournamentTable = () => true;
+    bindTournamentDataAuthorityMethods(authority, engine);
+    const rpc = vi.spyOn(supabase, 'rpc');
+    const from = vi.spyOn(supabase, 'from');
+    try {
+      seedTournamentTimeBankCache(authority.tournamentId, [
+        { userId: 'u-1', extraSeconds: 45, autoActivate: true },
+        { userId: 'u-2', extraSeconds: 0, autoActivate: false },
+      ]);
+      const extras = await engine.takePreparedTimeBankExtras(['u-1', 'u-2']);
+      const choices = await engine.takePreparedAutoTimeBankPreferences(['u-1', 'u-2']);
+      expect(extras.get('u-1')?.extraSeconds).toBe(45);
+      expect(choices.get('u-2')).toBe(false);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(from).not.toHaveBeenCalled();
+    } finally {
+      engine.preciseTimer.dispose();
+    }
+  });
+
+  it('3c. a production path never asks whether a method is the instance own to detect a test', () => {
+    // bindTournamentDataAuthorityMethods and bindCashCriticalDbScopeMethods make every method of a
+    // production dealer or manager its own property, so the question is always answered yes there
+    // and the path behind it never runs. The names below are older paths that are off that way
+    // today; each needs its own proof before it may run. The list only gets shorter.
+    const recordedOff = [
+      'allocateGlobalHandNumber',
+      'captureContinuationEngine',
+      'ensurePreparedHandNumber',
+      'passOperatorFloorBoundary',
+      'processLeavePending',
+      'requestTournamentSeatMoveAtBoundary',
+      'sendTournamentSeatMoveAtBoundary',
+      'startPreDealReadOverlap',
+    ];
+    const asked = new Set<string>();
+    for (const dir of ['server/src/engine', 'server/src/tournament']) {
+      for (const name of readdirSync(join(REPO_ROOT, dir))) {
+        if (!name.endsWith('.ts') || name.endsWith('.test.ts')) continue;
+        for (const m of readRepo(`${dir}/${name}`).matchAll(
+          /(?:hasOwnProperty\.call|hasOwn)\(\s*this,\s*'(\w+)'/g
+        ))
+          asked.add(m[1]!);
+      }
+    }
+    expect([...asked].filter((name) => !recordedOff.includes(name))).toEqual([]);
+  }, 120_000); // reads every engine source file; slow on a loaded disk
 
   it('4. Item #6: bounds PostgREST pool across Event (24) + Background (4) + Service (8) = 36 <= 40 with 0 ms cashCriticalDbScope bypass and clean shutdown release', async () => {
     expect(
