@@ -56,3 +56,25 @@ PASS: a drifted body is refused and left untouched
 ```
 
 After the fix, the 12:15:05 refresh had no pin and advanced to 12:09:54 (130 hands).
+
+## Still live on 2026-12-22 (added 2026-12-25)
+
+The production function is unchanged: `md5(pg_get_functiondef(...))` read on
+2026-12-25 is `189b93e13db1ced3dd258aebfc46cd49`, the body this migration pins.
+
+`probe_heartbeats`, `club-stats-maintenance`, around rows 462519 / 462520:
+
+| run (UTC) | hands | idx_ceil after | expected with the 5-minute rule |
+|---|---|---|---|
+| 07:30:52 | 1112 | 07:24:59 | about 07:25 |
+| 07:45:46 | 226 | **07:28:29** | about 07:40 |
+| 08:00:33 | 1155 | 07:54:57 | about 07:55 |
+
+At 07:45 the ceiling stopped 17 minutes behind the run, and the next run took
+the 1,155 hands it had left behind. The alert fired at 07:58:33.
+
+Two later firings have another cause and are not closed by this change:
+
+- 463281 (2026-12-23 18:10): the 18:00 and 18:15 runs were skipped by a
+  maintenance break.
+- 463464 (2026-12-24 04:10): the 04:00 run was skipped by a maintenance break.
