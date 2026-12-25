@@ -33,3 +33,10 @@ seated still never backs off, and horses are treated as players throughout
 `server/src/aLateRungIsAskedOnceAMinute.law.test.ts` pins the one-minute
 ceiling, the read order, and that the fast lane calls the one function rather
 than an inline formula.
+
+## The push gate failed healthy tests on a busy machine
+
+Two files (`SynchronizedBreakDeadline`, `LevelClockMaintenanceThaw`) refused this
+push twice. Both pass alone in 8 s; their setup imports the engine, and the
+suite had no hook limit of its own, so vitest's 10 s default applied. Hooks now
+have one limit, `HOOK_TIMEOUT_MS`, beside the test ceiling.

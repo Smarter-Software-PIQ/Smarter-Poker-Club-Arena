@@ -24,7 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { TEST_TIMEOUT_MS, WAIT_BUDGET_MS, WAIT_POLL_MS } from './waitBudget.js';
+import { HOOK_TIMEOUT_MS, TEST_TIMEOUT_MS, WAIT_BUDGET_MS, WAIT_POLL_MS } from './waitBudget.js';
 
 const SERVER_ROOT = join(__dirname, '..', '..');
 const SRC = join(SERVER_ROOT, 'src');
@@ -136,5 +136,12 @@ describe('the wait budget fits under the test ceiling', () => {
     await expect(waitForEvent([{ type: 'HAND_COMPLETE' }], 'HAND_COMPLETE', 60)).resolves.toEqual({
       type: 'HAND_COMPLETE',
     });
+  });
+
+  it('a setup hook that imports the engine is not failed by a busy machine (2026-12-25)', () => {
+    // An idle import takes 7 to 8 s; vitest's default of 10 s failed whole files under load.
+    expect(HOOK_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
+    const config = readFileSync(join(process.cwd(), 'vitest.config.ts'), 'utf8');
+    expect(config).toMatch(/^\s*hookTimeout: HOOK_TIMEOUT_MS,$/m);
   });
 });
