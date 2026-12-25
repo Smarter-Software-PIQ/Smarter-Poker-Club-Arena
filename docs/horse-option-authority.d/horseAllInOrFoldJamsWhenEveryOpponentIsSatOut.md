@@ -10,7 +10,7 @@ All-In-Or-Fold No Limit Hold'em tournament tables only. As the last step of the 
 
 ## Receipts
 
-`all_in_or_fold_every_opponent_sat_out_seen`, `_jam` (acted), `_kept`; per-hand rule receipt `all_in_or_fold_every_opponent_sat_out_jam`.
+`all_in_or_fold_every_opponent_sat_out_seen`, `_jam` (acted), `_kept`. No per-hand rule receipt while it is held off-only (an option that cannot be on names no change per hand; it gains one when the hold is lifted).
 
 ## What Was Measured (not a grade)
 

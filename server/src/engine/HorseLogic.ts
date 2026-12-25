@@ -17951,14 +17951,8 @@ function everyOpponentSatOutFinal(
       return decision;
     }
     const jam: HorseDecision = { ...decision, action: 'all_in', amount: undefined };
-    if (tele) {
-      noteFire('all_in_or_fold_every_opponent_sat_out_jam');
-      noteDecisionRuleReceipt(
-        'all_in_or_fold_every_opponent_sat_out_jam',
-        { action: decision.action, amount: decision.amount ?? null },
-        { action: jam.action, amount: null }
-      );
-    }
+    // a held (off-only) option names no change per hand: the counter is its only receipt until the hold is lifted
+    if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_jam');
     return jam;
   }
   if (tele) noteFire('every_opponent_sat_out_seen');

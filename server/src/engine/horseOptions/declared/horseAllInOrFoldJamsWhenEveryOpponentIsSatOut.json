@@ -26,9 +26,6 @@
       }
     ]
   },
-  "handReceipts": {
-    "ruleReceipts": ["all_in_or_fold_every_opponent_sat_out_jam"]
-  },
   "league": [
     {
       "name": "{variant}_horse_all_in_or_fold_jams_when_every_opponent_is_sat_out",
