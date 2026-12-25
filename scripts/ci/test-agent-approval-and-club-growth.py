@@ -184,7 +184,9 @@ try:
     signup('noemail', email=False, verified_ago='1 hour')
     waits, fresh, paid = signup('waits', verified_ago='3 days'), signup('fresh', verified_ago='2 hours'), signup('paid', verified_ago='3 days')
     q(f"INSERT INTO sp_signup_welcome_back_awards VALUES('{paid}','awarded')")
-    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}',current_date-2,10,500),('{CLUB}','{paid}',current_date-1,10,500),('{CLUB}','{waits}',current_date-1,1,10)")
+    # The approval above is 25 hours old, which is two dates back between 00:00 and 01:00 UTC. The first rake
+    # day is three back, so it is before the approval at any hour.
+    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}',current_date-3,10,500),('{CLUB}','{paid}',current_date-1,10,500),('{CLUB}','{waits}',current_date-1,1,10)")
     g = growth()
     check('the unverified are named with who invited them and what is missing', g['unverified_count'] == 2 and len(g['unverified']) == 2
           and any(x['user_id'] == late and x['invited_by'] == 'meg' and not x['phone_verified'] for x in g['unverified']), g['unverified'])
