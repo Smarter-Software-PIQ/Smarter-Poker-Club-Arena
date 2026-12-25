@@ -151,6 +151,13 @@ describe('the follow-up list', () => {
       `update profiles set phone='+13125550100', email='near@example.com' where id=lu('near');`
     );
     expect(JSON.stringify(read('ann'))).not.toMatch(/312555|@/);
+    // Nor through a name somebody chose.
+    for (const name of ['1 312-555-0100', 'near@example']) {
+      s.play(`update profiles set username='${name}' where id=lu('near');`);
+      expect(names('ann')).toContain('Player');
+      expect(JSON.stringify(read('ann'))).not.toMatch(/555|@/);
+    }
+    s.play(`update profiles set username='near' where id=lu('near');`);
     expect(Object.keys(read('ann').players[0]).sort()).toEqual([
       'chips',
       'expires_at',

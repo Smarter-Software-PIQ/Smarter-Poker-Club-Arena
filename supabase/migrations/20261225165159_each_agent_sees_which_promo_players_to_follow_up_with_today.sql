@@ -164,14 +164,17 @@ BEGIN
   )
   SELECT (SELECT count(*) FROM fit),
          COALESCE(jsonb_agg(jsonb_build_object(
-           'user_id', f.user_id, 'name', public.fn_notify_display_name(f.user_id), 'kind', f.kind,
+           'user_id', f.user_id, 'kind', f.kind,
+           -- Some players chose their phone number or email as their name.
+           'name', CASE WHEN n.name ~ '@' OR length(regexp_replace(n.name, '[^0-9]', '', 'g')) >= 10 THEN 'Player' ELSE n.name END,
            'chips', CASE f.kind WHEN 'expiring' THEN trunc(f.ends_chips, 2) WHEN 'close' THEN f.chips
                                 WHEN 'unplayed' THEN trunc(f.new_chips, 2) ELSE trunc(f.wallet, 2) END,
            'fees', CASE WHEN f.kind = 'close' THEN f.fees END,
            'expires_at', CASE WHEN f.kind = 'expiring' THEN f.ends_at END,
            'last_played_at', f.played_at) ORDER BY f.place), '[]'::jsonb)
     INTO v_total, v_rows
-    FROM fit f WHERE f.place <= 20;
+    FROM fit f CROSS JOIN LATERAL (SELECT public.fn_notify_display_name(f.user_id) AS name OFFSET 0) n
+   WHERE f.place <= 20;
 
   -- Another product's table: read only where it is installed.
   IF v_total > 0 AND to_regclass('public.low_chip_notices') IS NOT NULL THEN
