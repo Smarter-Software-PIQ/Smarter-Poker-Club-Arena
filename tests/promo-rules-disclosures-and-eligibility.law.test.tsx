@@ -186,7 +186,7 @@ describe('published promo rules copy and /legal/promotions disclosures', () => {
     // Owner request, December 22, 2026: players found the 2x/4x wording confusing.
     for (const copy of [FREEROLL_PROMO_DISCLOSURE, FREE_BUY_ADDON_PROMO_DISCLOSURE]) {
       expect(copy).toContain(
-        'Unlock Them By Paying 4 Times Their Amount In Fees. Each Quarter You Pay Unlocks A Quarter.'
+        'Unlock Them By Paying 4 Times Their Amount In Fees. They Unlock In Equal Steps As You Pay.'
       );
       expect(copy).toContain('Your Winnings Unlock After That For 2 Times Their Amount In Fees');
       expect(copy).toContain('Collect Approved Cashouts On The 15th Of Every Month.');

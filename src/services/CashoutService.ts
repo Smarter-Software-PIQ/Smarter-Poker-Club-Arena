@@ -192,7 +192,7 @@ function definitiveCashoutRefusal(
       error.hint === 'promo_winnings_play_through_locked')
   ) {
     return new CashoutRefusedError(
-      'This Cashout Includes Locked Promo Chips. Each Quarter Of The 4x In Fees Unlocks A Quarter Of Them.',
+      'This Cashout Includes Locked Promo Chips. They Unlock In Equal Steps As You Pay 4x In Fees.',
       code,
       error.hint,
       context

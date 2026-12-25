@@ -119,7 +119,7 @@ function PromoFeeBar({
   );
 }
 
-/** The next quarter, in the server's own figures; silent when it sends none. */
+/** The next step, in the server's own figures; silent when it sends none. */
 function nextUnlockWords(summary: PromoPlayThroughSummary): string | null {
   const fees = summary.next_unlock_fees ?? 0;
   const chips = summary.next_unlock_chips ?? 0;
@@ -177,8 +177,8 @@ function PromoPlayThroughDetails({
         <>
           <p>
             Pay Rake And Tournament Fees To Unlock Your Free Chips. The Total Is 4x The Free Chips
-            You Got, And Each Quarter You Pay Unlocks A Quarter Of Them. Players With Less Than 25
-            Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.
+            You Got, And They Unlock In Equal Steps As You Pay. Players With Less Than 25 Chips
+            Deposited Collect Approved Cashouts On The 15th Of Every Month.
           </p>
           <p>
             Your Own Chips Need No Fees And Are Used First. Winnings From Free Chips Unlock After
