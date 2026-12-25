@@ -24,9 +24,9 @@
 # Exit codes: git's own code when fetch or push fail (141 included);
 #             2 refused before pushing (shared clone, main, detached HEAD);
 #             3 push reported success but the remote ref is not HEAD;
-#             4 refused before pushing: the clone push lock (or the PLO core
-#               gate) stayed busy past AGENT_PUSH_LOCK_WAIT_SECONDS, or could
-#               not be evaluated (see "EVERY PUSH HOLDS THE CLONE PUSH LOCK");
+#             4 refused before pushing: the PLO core gate stayed busy past
+#               AGENT_PUSH_LOCK_WAIT_SECONDS, or could not be evaluated (see
+#               "NO PUSH WAITS BEHIND A WIDTH-ONE LOCK");
 #             129/130/143 stopped by SIGHUP (or its parent going away; see
 #             the detached-launch rule below), SIGINT or SIGTERM: the tree it
 #             started is terminated and nothing further is pushed. A stop
@@ -306,7 +306,6 @@ on_stop() {
   stop_tree "$STEP_PID" "$STEP_START" "$SWEEP" || what='found no process of this run still running'
   STEP_PID=
   stop_watcher
-  release_push_lock
   say "STOPPED: $1; $what; $outcome."
   say "Before reporting this run stopped, read the remote ref: git ls-remote $REMOTE refs/heads/<branch>."
   exit "$2"
@@ -329,81 +328,8 @@ trap 'request_stop "received SIGINT" 130' INT
 trap 'request_stop "received SIGTERM" 143' TERM
 trap 'request_stop "its parent process went away" 129' USR1
 trap 'request_stop "push step exceeded ${AGENT_PUSH_PUSH_TIMEOUT_SECONDS}s timeout" 124' USR2
-# Drop what this run took of the clone push lock (see "EVERY PUSH HOLDS THE
-# CLONE PUSH LOCK" below). `release --pid` removes only a lock whose recorded
-# holder is this shell's pid: a lock the calling wrapper holds stays held.
 PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"
-PUSH_LOCK_TAKEN=
-# Set only after wait-acquire returned 0 for THIS push (never inherited from the environment).
-PUSH_LOCK_HELD=
-# The shared clone's git common directory, read once while the worktree is
-# certainly here: a release must still work after the worktree is deleted.
-PUSH_LOCK_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-PUSH_LOCK_TREE=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-
-# A RELEASE IS BOUNDED AND NEVER NEEDS THE WORKTREE (2026-12-17). Two pushes
-# (fix/wq-ci-dr-push, fix/wq-rc-mig-ops) sat 4.9 days in their exit path: the
-# release was a foreground `node <worktree>/scripts/ops/push-lock.mjs release`
-# with no time limit, so when that node blocked (one worktree, on the external
-# SSD, had been deleted under it) bash could not even run its TERM trap, the
-# watcher looped once a second beside it, and the live pid held a heavy-queue
-# slot the whole time. Now the release runs from the clone's common directory,
-# is given AGENT_PUSH_LOCK_RELEASE_SECONDS (default 20) and is then terminated,
-# and when the worktree or the helper is gone it drops the clone lock directly
-# (only a lock whose owner line records this pid and the helper's marker).
-# Never fatal: a lock left behind is reclaimed by the next acquire once this
-# pid is gone.
-push_lock_drop_direct() {
-  local d owner
-  [ -n "$PUSH_LOCK_COMMON" ] || return 1
-  d="$PUSH_LOCK_COMMON/ca-push-lock"
-  owner=$(head -n 1 "$d/owner" 2>/dev/null) || return 1
-  case "$owner" in
-    *" pid=$1 "*"via scripts/ops/push-lock.mjs"*)
-      rm -f "$d/owner" 2>/dev/null
-      rmdir "$d" 2>/dev/null
-      return 0
-      ;;
-  esac
-  return 1
-}
-push_lock_release_bounded() {
-  local pid=$1 limit=${AGENT_PUSH_LOCK_RELEASE_SECONDS:-20} job ticks=0 rc
-  case "$limit" in '' | *[!0-9]*) limit=20 ;; esac
-  if [ ! -d "$PUSH_LOCK_TREE" ] || [ ! -f "$PUSH_LOCK_JS" ]; then
-    # The worktree (and the helper in it) is gone: no node, no wait.
-    push_lock_drop_direct "$pid" && return 0
-    return 1
-  fi
-  if [ -n "$PUSH_LOCK_COMMON" ] && [ -d "$PUSH_LOCK_COMMON" ]; then
-    (cd "$PUSH_LOCK_COMMON" 2>/dev/null || cd /; CA_PUSH_LOCK_GIT_COMMON_DIR=$PUSH_LOCK_COMMON exec node "$PUSH_LOCK_JS" release --pid "$pid") </dev/null >&2 &
-  else
-    node "$PUSH_LOCK_JS" release --pid "$pid" </dev/null >&2 &
-  fi
-  job=$!
-  while kill -0 "$job" 2>/dev/null; do
-    if [ "$ticks" -ge $((limit * 4)) ]; then
-      kill -TERM "$job" 2>/dev/null
-      sleep 1
-      kill -KILL "$job" 2>/dev/null
-      wait "$job" 2>/dev/null
-      say "WARNING: the push-lock release for pid $pid did not finish within ${limit}s (AGENT_PUSH_LOCK_RELEASE_SECONDS); terminated it."
-      push_lock_drop_direct "$pid"
-      return 1
-    fi
-    sleep 0.25
-    ticks=$((ticks + 1))
-  done
-  wait "$job"
-  rc=$?
-  return "$rc"
-}
-release_push_lock() {
-  [ -n "$PUSH_LOCK_TAKEN" ] || return 0
-  PUSH_LOCK_TAKEN=
-  push_lock_release_bounded "$MAIN_PID" || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
-}
-trap 'stop_watcher; release_push_lock; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
+trap 'stop_watcher; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
 
 if [ "$WATCH_PARENT" = 1 ] && [ "$ORIG_PPID" -le 1 ]; then
   say "STOPPED: its parent process went away before it started (launched in the background without nohup or AGENT_PUSH_DETACHED=1); nothing was pushed."
@@ -528,7 +454,6 @@ MAIN_START=$(pid_start "$MAIN_PID")
           say "STOPPED: the helper itself was killed; its watcher terminated the step it was running. Read the remote ref before reporting."
         fi
       fi
-      push_lock_release_bounded "$MAIN_PID" >/dev/null 2>&1 || true
       [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"
       exit 0
     fi
@@ -719,70 +644,87 @@ heavy_local_stage() {
   fi
   printf '%s\n' "$changed" | grep -qE "$CA_HEAVY_PATHS"
 }
-# THE PUSH LOCK COMES BEFORE THE HEAVY SLOT (2026-12-17). Every GitHub push
-# is serialised by the one clone push lock, so a push waiting for that lock is
-# doing no heavy work. It used to take its heavy-queue slot FIRST and then wait
-# up to an hour for the lock while holding the slot: on 2026-12-17 three of the
-# four slots were held by pushes idling in push-lock wait-acquire, and plain
-# pre-push gates queued behind them for 30+ minutes. Waiting for the lock first
-# keeps every slot doing real work.
-# EVERY PUSH HOLDS THE CLONE PUSH LOCK (2026-11-26). The one push lock
-# (scripts/ops/push-lock.mjs, in the shared clone's git common directory, see
-# docs/ops/single-drive-loss.md) only worked for the lanes whose private
-# wrapper took it: the other wrappers took only the SSD1 shepherd.lock, and a
-# push launched without a wrapper took nothing. So two pre-push gates could
-# run at once on the shared Mac, and with SSD1 gone nothing was held at all.
-# This one entry point now holds the lock for the length of git push:
-#   - held for this push already (the wrapper that called this helper holds
-#     it with its own pid, an ancestor of this shell, or it is pushing this
-#     exact branch and commit): not taken again, and never waited for;
-#   - free: taken with this shell's pid and released as soon as git push
-#     returns, and by the EXIT trap on every other way out;
-#   - held by another push: waited for (bounded poll, one log line a minute),
-#     never stolen. After AGENT_PUSH_LOCK_WAIT_SECONDS (default 3600) nothing
-#     is pushed (exit 4).
-# On the Mac it also asks the repository copy of core-gate-running.py whether
-# the PLO core gate is running; an unreadable inbox counts as running.
-# Only a push to GitHub takes it: the lock serialises lane pushes into the one
-# repository, and a push to a local fixture remote (the tests' bare repos)
-# must not contend with live lanes for the Mac's lock.
+# NO PUSH WAITS BEHIND A WIDTH-ONE LOCK (2026-12-25).
+#
+# WHAT BROKE. From 2026-11-26 this helper held the one clone push lock
+# (scripts/ops/push-lock.mjs) for the whole of git push, pre-push hook
+# included, so the 28-core Mac admitted ONE push at a time: 6 to 8 an hour,
+# against about 17 an hour arriving. On 2026-12-25 at 1:25 PM Chicago 18
+# pushes stood in that line, its head had waited 66 minutes, and pushes were
+# refused at the 3600 s budget (exit 4). A one-file client change waited
+# behind engine suites, and the four heavy-queue slots below never ran four
+# pushes, because the narrower mechanism always won.
+#
+# WHAT THE LOCK PROTECTED. Only CPU. git push from two worktrees of one clone
+# is safe (the fetch above has always run outside the lock), the hook keeps
+# its scratch in a folder of its own per run, and nothing in it binds a fixed
+# port or a shared database. The lock was first the lanes' answer to "two
+# heavy gates at once fail on timing"; the heavy-job queue (2026-11-19) is
+# the machine's answer to the same question, with a width that fits it.
+#
+# THE RULE NOW. This helper takes no lock.
+#   - The PLO core gate is still asked first, on the Mac, for every push to
+#     GitHub, and still fails closed: running, or an inbox that cannot be
+#     read, is busy. It is waited for (bounded, one line a minute) up to
+#     AGENT_PUSH_LOCK_WAIT_SECONDS (default 3600), then nothing is pushed
+#     (exit 4). `push-lock.mjs wait-gate` takes no lock and enters no line.
+#   - A HEAVY push (heavy_local_stage above) takes one slot in the host-wide
+#     heavy-job queue (scripts/lib/heavy-queue.sh: slots = cores / 7, FIFO,
+#     load ceiling, memory guard, dead and hung tickets reaped) and holds it
+#     through git push, so the hook under it runs inside this slot.
+#   - A LIGHT push takes one slot in the light line of the same library
+#     (slots = cores / 4, FIFO, the same reaping; no load ceiling). The two
+#     lines never read each other's tickets: a light push never waits for a
+#     heavy one. If the hook finds it must run a full suite after all, the
+#     hook takes its own heavy slot, as it does for a plain git push.
+# A worktree that has not merged this change still runs its own older copy
+# of this helper, which takes the lock; its heavy pushes hold a ticket in the
+# same heavy queue (admitted as the lock holder), so they are still counted
+# against the slots here. Nothing else needs the two kept apart.
+# Only a push to GitHub asks the gate or takes a light slot: a push to a
+# local fixture remote (the tests' bare repositories) must not stand in the
+# Mac's lines beside live lanes.
+# Pinned by tests/a-light-push-never-waits-for-a-heavy-one.law.test.ts; the
+# record of the backlog is docs/ops/push-gate-width.md.
+PUSH_TO_GITHUB=0
 push_remote_url=$(git config --get "remote.$REMOTE.pushurl" 2>/dev/null || git config --get "remote.$REMOTE.url" 2>/dev/null || true)
 case "$push_remote_url" in
   *github.com[:/]*)
-    if [ ! -f "$PUSH_LOCK_JS" ]; then
-      say "REFUSED: $PUSH_LOCK_JS is missing, so the clone push lock cannot be taken; nothing was pushed. Merge origin/main into this branch."
-      exit 4
-    fi
-    gate_args=()
+    PUSH_TO_GITHUB=1
     if [ "$(uname -s)" = Darwin ]; then
-      if [ ! -f "$SCRIPT_DIR/ops/core-gate-running.py" ]; then
-        say "REFUSED: scripts/ops/core-gate-running.py is missing, so the PLO core gate cannot be confirmed clear; nothing was pushed. Merge origin/main into this branch."
+      CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"
+      if [ ! -f "$PUSH_LOCK_JS" ] || [ ! -f "$CORE_GATE_SCRIPT" ]; then
+        say "REFUSED: scripts/ops/push-lock.mjs or scripts/ops/core-gate-running.py is missing, so the PLO core gate cannot be confirmed clear; nothing was pushed. Merge origin/main into this branch."
         exit 4
       fi
-      gate_args=(--gate-script "$SCRIPT_DIR/ops/core-gate-running.py")
+      owned node "$PUSH_LOCK_JS" wait-gate --gate-script "$CORE_GATE_SCRIPT" \
+        --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
+        --poll-seconds "${AGENT_PUSH_GATE_POLL_SECONDS:-10}"
+      rc=$?
+      if [ "$rc" -ne 0 ]; then
+        say "REFUSED: the PLO core gate was not confirmed clear for this push (push-lock.mjs wait-gate exit $rc); nothing was pushed."
+        exit 4
+      fi
     fi
-    say "taking the clone push lock for $BRANCH ($HEAD_SHA)"
-    # Set first: whatever the step manages to take before a stop is released.
-    PUSH_LOCK_TAKEN=1
-    owned node "$PUSH_LOCK_JS" wait-acquire \
-      --owner "agent-push.sh push of $BRANCH $HEAD_SHA" --pid "$MAIN_PID" \
-      --branch "$BRANCH" --head "$HEAD_SHA" \
-      --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
-      --stale-seconds "${AGENT_PUSH_LOCK_STALE_SECONDS:-2700}" \
-      ${gate_args[@]+"${gate_args[@]}"}
-    rc=$?
-    if [ "$rc" -ne 0 ]; then
-      release_push_lock
-      say "REFUSED: the clone push lock was not held for this push (push-lock.mjs exit $rc); nothing was pushed."
-      exit 4
-    fi
-    PUSH_LOCK_HELD=1
     ;;
 esac
 
-if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then
-  say "not waiting on the Mac's load: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
-elif [ "$(uname -s)" = Darwin ]; then
+# The lines exist on the Mac; CA_HEAVY_QUEUE_DIR (tests) turns them on elsewhere.
+PUSH_QUEUES=0
+if [ "$(uname -s)" = Darwin ] || [ -n "${CA_HEAVY_QUEUE_DIR:-}" ]; then PUSH_QUEUES=1; fi
+PUSH_CLASS=light
+if [ "$PUSH_QUEUES" = 1 ] && heavy_local_stage; then PUSH_CLASS=heavy; fi
+
+if [ "$PUSH_QUEUES" = 1 ] && [ "$PUSH_CLASS" = light ]; then
+  say "not waiting on the Mac's load or for a heavy slot: this push changes no engine, database or dependency-manifest path, so the hook runs static guards and directly related tests only"
+  if [ "$PUSH_TO_GITHUB" = 1 ]; then
+    if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
+      HQ_OWNER_PID=$MAIN_PID HQ_CLASS=light hq_acquire "agent-push $BRANCH" || true
+    else
+      say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the light line (no check is skipped)."
+    fi
+  fi
+elif [ "$PUSH_QUEUES" = 1 ]; then
   # THE HOST-WIDE HEAVY-JOB QUEUE (Dan, 2026-11-19 17:26 Chicago). Load alone
   # could not stop dozens of agents from starting their gates in the same
   # minute: each saw the load fall, and all of them started. A heavy push now
@@ -793,10 +735,7 @@ elif [ "$(uname -s)" = Darwin ]; then
   # load the queue does not see. A broken queue warns and changes nothing.
   # Check the line: bash scripts/heavy-queue.sh status
   if [ -f "$SCRIPT_DIR/lib/heavy-queue.sh" ] && . "$SCRIPT_DIR/lib/heavy-queue.sh" 2>/dev/null; then
-    # A push that holds the clone push lock never waits for a slot (see "THE
-    # CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT" in scripts/lib/heavy-queue.sh):
-    # every running slot may belong to a push waiting for this lock.
-    HQ_OWNER_PID=$MAIN_PID HQ_LOCK_HOLDER=${PUSH_LOCK_HELD:-0} hq_acquire "agent-push $BRANCH" || true
+    HQ_OWNER_PID=$MAIN_PID hq_acquire "agent-push $BRANCH" || true
   else
     say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
   fi
@@ -828,7 +767,6 @@ say "pushing $BRANCH ($HEAD_SHA) to $REMOTE; the pre-push hook can take minutes"
 PHASE=push
 owned "${REMOTE_GIT[@]}" push -u "$REMOTE" "refs/heads/$BRANCH:refs/heads/$BRANCH"
 rc=$?
-release_push_lock
 PHASE=verify
 if [ "$rc" -ne 0 ]; then
   if [ "$rc" -eq 141 ]; then
