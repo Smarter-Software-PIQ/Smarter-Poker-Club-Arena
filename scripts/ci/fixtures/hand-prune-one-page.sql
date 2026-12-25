@@ -1406,3 +1406,5 @@ BEGIN
 END $storm$;
 TABLE storm_results;
 SELECT 'PRUNER_STORM_OLD_55P03_NEW_PASS';
+
+-- Path proof only; never merged.
