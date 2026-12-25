@@ -35420,7 +35420,7 @@ export class HorseLogic {
         vpipFloorLimpIsThisDecision &&
         ruled.decision.action === 'call'
       )
-        return { decision: ruled.decision };
+        return ruled;
       return {
         // omahaMathCore (default OFF, lane MATHCORE 2026-11-19): the math-first
         // PLO4/PLO5 cash core is the outermost owner of this node. Every owner
