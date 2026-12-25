@@ -59,10 +59,10 @@ describe('a hand number batch takes its lock once', () => {
 
   it('is proved under real concurrency on every pull request that touches it', () => {
     const workflow = readFileSync(
-      join(ROOT, '.github/workflows/a-hand-number-batch-never-deadlocks.yml'),
+      join(ROOT, '.github/workflows/migration-pg17-proofs.yml'),
       'utf8'
     );
     expect(workflow).toContain('scripts/ci/test-hand-number-batch-lock-postgres.py');
-    expect(workflow).toContain("- 'supabase/migrations/**'");
+    expect(workflow).toContain('- supabase/migrations/**');
   });
 });
