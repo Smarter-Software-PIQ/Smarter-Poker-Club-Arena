@@ -2439,7 +2439,8 @@ export class LightningHandHost {
         decision.hudReadInstants,
         decision.ownVpip,
         decision.knowledgeHeld,
-        decision.earlyLookActions
+        decision.earlyLookActions,
+        decision.satOutSeats
       );
     };
     // A FOLD PRESSED OFF THE TURN IS NOT IN THE ACTION LIST YET (2026-12-22, bugtrace25). requestFold only queues
@@ -2520,7 +2521,9 @@ export class LightningHandHost {
     /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`) */
     knowledgeHeld?: unknown,
     /** RECORD ONLY (2026-12-25): the actions the hand held when an early look was asked (`el`); a fast fold only */
-    earlyLookActions?: unknown
+    earlyLookActions?: unknown,
+    /** RECORD ONLY (2026-12-25): the sat-out opponents still in the hand (`so`) */
+    satOutSeats?: unknown
   ): void {
     try {
       for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
@@ -2543,6 +2546,7 @@ export class LightningHandHost {
           ownVpip,
           knowledgeHeld,
           earlyLookActions,
+          satOutSeats,
         });
         return;
       }
@@ -3377,7 +3381,9 @@ export class LightningHandHost {
           fast?.optionReceipts,
           decision.hudReadInstants,
           decision.ownVpip,
-          decision.knowledgeHeld
+          decision.knowledgeHeld,
+          undefined,
+          decision.satOutSeats
         );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
