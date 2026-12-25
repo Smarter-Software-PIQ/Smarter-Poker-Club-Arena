@@ -4,17 +4,9 @@ import { formatWalletChips } from '../../utils/format';
  * DEPOSIT/WITHDRAW MODAL - the chips-in and chips-out sheet
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * ON THE MASTER (#ClubArenaConsole). This was a rounded navy bottom sheet with
- * a drag handle, an amber progress bar drawn from three inline divs, a filled
- * balance strip, six rounded quick-amount pills, a gradient Continue button and
- * a green gradient disc with a tick inside it. It is the spade console now:
- * ADD CHIPS / CASH OUT CHIPS is engraved in the header well, the stage the
- * request has reached sits in the well's painted pill slot, the balance, the
- * amount, the limits and the summary print on the black glass between the
- * rails, and the two actions per step are the plates painted into the foot.
- * The three-step indicator is PRINTED - the step names, ink by state - because
- * the master paints no bars, and the success tick is the word instead of a
- * disc.
+ * It wears the Cashier's dialog (CashierDialogFrame, Dan 2026-12-24): the vault
+ * header, the stage in the status strip, one ledger row per figure and the two
+ * keys for the step. The three-step indicator is printed as words, ink by state.
  *
  * NOTHING ABOUT THE MONEY MOVED. Every guard, focus trap, body-scroll lock,
  * idempotency key and limit below is the one that was here before. Every
@@ -28,7 +20,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useToast } from '../common/Toast';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import styles from './DepositWithdrawModal.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { fireVibration } from '../../utils/vibrationGate';
@@ -529,16 +521,17 @@ export default function DepositWithdrawModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="deposit-withdraw-modal-title"
+      data-popup-chassis="none"
     >
       <div
         className={`${styles.modal} sc-held`}
         ref={modalRef}
         onClick={(e) => e.stopPropagation()}
       >
-        <SpadeConsole
+        <CashierDialogFrame
+          help="Chips Move Between You And Your Agent. Your Balance And The Next Step Are Shown Here."
           onClose={handleClose}
           closeDisabled={processing}
-          as="div"
           /* "Funds" was the wrong noun and the wrong claim. What moves here is
              chips, and the welcome disclaimer the player accepted on the way in
              says the chips are virtual and that Club Arena provides no
@@ -557,7 +550,6 @@ export default function DepositWithdrawModal({
                   : 'Agent'
           }
           pillInk={!directChannelClosed && step === 'success' ? 'green' : 'blue'}
-          foot={directChannelClosed || step === 'success' ? 'foot' : 'plates'}
           plates={directChannelClosed || step === 'success' ? undefined : plates}
         >
           {!directChannelClosed && <StepProgress current={step} />}
@@ -806,7 +798,7 @@ export default function DepositWithdrawModal({
               )}
             </>
           )}
-        </SpadeConsole>
+        </CashierDialogFrame>
       </div>
     </div>
   );

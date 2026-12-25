@@ -257,3 +257,82 @@
     0 0 0.9cqw rgb(49 168 255 / 70%),
     0 0.2cqw 0.3cqw rgb(0 0 0 / 85%);
 }
+
+/* ── On the Cashier dialog: ledger rows, a well and chrome keys ─────────── */
+[data-cashier-dialog-frame] .cmm-rows {
+  gap: 4px;
+}
+
+[data-cashier-dialog-frame] .cmm-row {
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 5px 9px;
+  border: 4px solid transparent;
+  border-image: var(--cashier-row) 13 / 6px stretch;
+  background: var(--cashier-well);
+  box-shadow: none;
+}
+
+[data-cashier-dialog-frame] .cmm-value {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+  text-shadow: none;
+  white-space: normal;
+}
+
+[data-cashier-dialog-frame] .cmm-blocked {
+  padding: 8px 6px;
+  border: 0;
+  box-shadow: none;
+  font-size: 14px;
+  text-shadow: none;
+}
+
+[data-cashier-dialog-frame] .cmm-input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 10px !important;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  box-shadow: none !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
+  font-size: 24px;
+  text-shadow: none;
+}
+
+[data-cashier-dialog-frame] .cmm-input::placeholder {
+  color: #b3c7dc;
+  -webkit-text-fill-color: #b3c7dc;
+  opacity: 1;
+  font-size: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+[data-cashier-dialog-frame] .cmm-quick {
+  gap: 5px;
+}
+
+[data-cashier-dialog-frame] :is(.cmm-quick-word, .cmm-close-word) {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 4px solid transparent !important;
+  border-image: var(--cashier-key) 11 / 5px stretch !important;
+  background: var(--cashier-well) !important;
+  color: #dce5ef !important;
+  -webkit-text-fill-color: currentcolor;
+  font:
+    700 15px/1.15 'Rajdhani',
+    'Roboto Condensed',
+    sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
+}
+
+[data-cashier-dialog-frame] .cmm-close {
+  border: 0 !important;
+  box-shadow: none !important;
+}
