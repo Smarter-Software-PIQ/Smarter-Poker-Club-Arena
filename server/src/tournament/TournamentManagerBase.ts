@@ -1126,6 +1126,16 @@ export abstract class TournamentManagerBase {
   static readonly SWEEP_MUTATION_BATCH_SIZE = 20;
   /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
   static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 12;
+  /**
+   * Horse add-on batches in flight at once. The database serves one purchase of
+   * an event at a time, so the second batch never overtakes the first: it waits
+   * on the event's lane and starts the moment the first commits. With one in
+   * flight the lane stood idle for a whole round trip after every twelve
+   * purchases, about 20 of the 88 seconds of the December 24 Nightly 35K.
+   */
+  static readonly BATCH_HORSE_ADD_ON_IN_FLIGHT = 2;
+  /** Parallel readers that bring the field's promo fee totals current. */
+  static readonly ADD_ON_FEE_READY_PARTS = 3;
   /** Sub-chunk retry size (2 x 6) when a 12-horse batch hits 57014 or transient gateway failure. */
   static readonly BATCH_HORSE_ADD_ON_SUBCHUNK_SIZE = 6;
   /** Pool size for fn_f06_allocate_hand_numbers_batch (<= 64 SQL cap). */
@@ -1135,6 +1145,8 @@ export abstract class TournamentManagerBase {
   /** Test opt-in to exercise batch/fused tournament RPCs under mocked supabase.rpc. */
   protected forceBatchTournamentRpcsForTest = false;
   private batchHorseAddOnRpcUnavailable = false;
+  /** One pass per manager over the field's promo fee totals. See readyAddOnFees. */
+  private addOnFeesReady: Promise<void> | null = null;
   private f06BatchAllocatorRpcUnavailable = false;
   private f06FusedBeginRetainRpcUnavailable = false;
   private f06HandNumberPool: bigint[] = [];
@@ -4902,6 +4914,50 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * THE FIELD'S PROMO FEES ARE ADDED UP BEFORE THE LANE, NOT IN IT (2026-12-25).
+   *
+   * A purchase by a player who holds promo chips needs that player's fee total.
+   * The database keeps it for two hours, and adds it up again when it is older.
+   * On December 24 that was so for 16 of 21 sampled players of the Nightly 35K,
+   * and each sum (about 170 ms) ran while the event's one purchase lane was held,
+   * so the whole field waited for it: about 75 of the 190 ms of an add-on.
+   *
+   * It needs no lane. It starts when the tables begin their last hand and runs
+   * for every player of the field, people included. It moves no chips and offers
+   * nothing: the purchase itself still opens with the break and proves the total
+   * is current. If this is late, refused or missing, the purchase adds it up.
+   */
+  protected readyAddOnFees(): void {
+    if (this.addOnFeesReady || !this.useBatchHorseAddOns()) return;
+    const parts = TournamentManagerBase.ADD_ON_FEE_READY_PARTS;
+    const readyPart = async (part: number): Promise<void> => {
+      let after: string | null = null;
+      while (this.running && !this.prizePoolFinalized && !isMaintenanceFrozen()) {
+        const { data, error } = await supabase.rpc('fn_ca_ready_tournament_addon_fees', {
+          p_tournament_id: this.tournamentId,
+          p_part: part,
+          p_parts: parts,
+          p_after: after,
+        });
+        if (error) {
+          if (
+            !TournamentManagerBase.isMissingRpcError(error, 'fn_ca_ready_tournament_addon_fees')
+          ) {
+            reportError(error, 'TournamentManagerBase.addon_fees_ready_failed');
+          }
+          return;
+        }
+        const reply = data as { done?: boolean; cursor?: string | null } | null;
+        if (reply?.done !== false || !reply.cursor || reply.cursor === after) return;
+        after = reply.cursor;
+      }
+    };
+    this.addOnFeesReady = Promise.all(Array.from({ length: parts }, (_, part) => readyPart(part)))
+      .then(() => undefined)
+      .catch((error) => reportError(error, 'TournamentManagerBase.addon_fees_ready_failed'));
+  }
+
+  /**
    * Offer the add-on to every listed horse through a pool of
    * ADD_ON_BREAK_CONCURRENCY requests, until the list is done or the
    * persisted offer closes or the existing sweep lifetime ends. The captured
@@ -4922,6 +4978,7 @@ export abstract class TournamentManagerBase {
     let taken = 0;
     let completed = 0;
     let nextIndex = 0;
+    this.readyAddOnFees();
     const batchWasOpen = this.eliminationMutationBatchIsOpen();
     if (!batchWasOpen) this.openEliminationMutationBatch();
     // No hand of this event is dealt while its field is held, so its rebuy
@@ -5042,64 +5099,59 @@ export abstract class TournamentManagerBase {
           if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
         };
 
-        while (nextIndex < horseRows.length && mayContinue()) {
-          const chunk = horseRows.slice(
-            nextIndex,
-            nextIndex + TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE
-          );
-          if (!chunk.length) break;
-          const out = await runBatchSlice(chunk);
-          if (out.kind === 'stop') break;
-          if (out.kind === 'ok') {
-            // The database returns before its own time limit with the purchases it
-            // made (20261224145557). A horse it does not name was not reached: ask
-            // for it next, instead of leaving it for a later pass of a 90 s break.
-            const answered = new Set(out.results.map((r) => r?.horse_id));
-            const served = chunk.filter((h) => answered.has(h.id));
-            if (served.length > 0) {
-              horseRows.splice(
-                nextIndex,
-                chunk.length,
-                ...served,
-                ...chunk.filter((h) => !answered.has(h.id))
-              );
-              recordBatchSliceSuccess(served, out.results);
-              nextIndex += served.length;
-            } else {
-              recordBatchSliceSuccess(chunk, out.results);
-              nextIndex += chunk.length;
+        const waiting = horseRows.slice();
+        let halted = false;
+        const batchWorker = async (): Promise<void> => {
+          while (!halted && waiting.length > 0 && mayContinue()) {
+            const chunk = waiting.splice(0, TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE);
+            const out = await runBatchSlice(chunk);
+            if (out.kind === 'stop') {
+              waiting.unshift(...chunk);
+              halted = true;
+              return;
             }
-            continue;
-          }
-          let processed = 0;
-          let stopped = false;
-          const subSize = TournamentManagerBase.BATCH_HORSE_ADD_ON_SUBCHUNK_SIZE;
-          for (let offset = 0; offset < chunk.length; offset += subSize) {
-            if (!mayContinue()) {
-              stopped = true;
-              break;
+            if (out.kind === 'ok') {
+              // The database returns before its own time limit with the purchases it
+              // made (20261224145557). A horse it does not name was not reached: ask
+              // for it next, instead of leaving it for a later pass of a 90 s break.
+              const answered = new Set(out.results.map((r) => r?.horse_id));
+              const served = chunk.filter((h) => answered.has(h.id));
+              if (served.length > 0) {
+                waiting.unshift(...chunk.filter((h) => !answered.has(h.id)));
+                recordBatchSliceSuccess(served, out.results);
+              } else {
+                recordBatchSliceSuccess(chunk, out.results);
+              }
+              continue;
             }
-            const sub = chunk.slice(offset, offset + subSize);
-            if (!sub.length) break;
-            const subOut = await runBatchSlice(sub);
-            if (subOut.kind === 'stop') {
-              stopped = true;
-              break;
-            }
-            if (subOut.kind === 'ok') {
-              recordBatchSliceSuccess(sub, subOut.results);
-            } else {
-              const subMsg = subOut.msg || out.msg;
-              for (const h of sub) {
-                this.addOnBatchCursor = h.id;
-                declined.set(subMsg, (declined.get(subMsg) || 0) + 1);
+            const subSize = TournamentManagerBase.BATCH_HORSE_ADD_ON_SUBCHUNK_SIZE;
+            for (let offset = 0; offset < chunk.length; offset += subSize) {
+              const sub = chunk.slice(offset, offset + subSize);
+              const subOut = mayContinue() ? await runBatchSlice(sub) : { kind: 'stop' as const };
+              if (subOut.kind === 'stop') {
+                waiting.unshift(...chunk.slice(offset));
+                halted = true;
+                return;
+              }
+              if (subOut.kind === 'ok') {
+                recordBatchSliceSuccess(sub, subOut.results);
+              } else {
+                const subMsg = subOut.msg || out.msg;
+                for (const h of sub) {
+                  this.addOnBatchCursor = h.id;
+                  declined.set(subMsg, (declined.get(subMsg) || 0) + 1);
+                }
               }
             }
-            processed += sub.length;
           }
-          nextIndex += processed;
-          if (stopped) break;
-        }
+        };
+        await Promise.all(
+          Array.from({ length: TournamentManagerBase.BATCH_HORSE_ADD_ON_IN_FLIGHT }, () =>
+            batchWorker()
+          )
+        );
+        // Whatever no batch took goes to the single-purchase pool below.
+        horseRows = waiting;
       }
       if (nextIndex < horseRows.length && mayContinue()) {
         await Promise.all(
@@ -15486,13 +15538,14 @@ export abstract class TournamentManagerBase {
       if (this.addOnBreakHoldsTheField(Date.now())) {
         const rotated = pendingHorseRows.slice(start).concat(pendingHorseRows.slice(0, start));
         if (rotated.length === 0) return;
+        const offeredAt = Date.now();
         const served = await this.offerAddOnsWhileTheFieldIsHeld(rotated, heldPurchaseEndsAt);
         completedOffers += served.completed;
         const declinedCount = [...served.declined.values()].reduce((sum, n) => sum + n, 0);
         const unservedAtPassEnd = Math.max(0, rotated.length - served.completed);
         if (served.taken > 0 || served.declined.size > 0 || unservedAtPassEnd > 0) {
           console.log(
-            `[Tournament:${this.tournamentId.slice(0, 8)}] ADD-ON BREAK: ${served.taken} taken, ${declinedCount} declined, ${unservedAtPassEnd} unserved of ${rotated.length}` +
+            `[Tournament:${this.tournamentId.slice(0, 8)}] ADD-ON BREAK: ${served.taken} taken, ${declinedCount} declined, ${unservedAtPassEnd} unserved of ${rotated.length} in ${((Date.now() - offeredAt) / 1000).toFixed(1)}s` +
               (served.declined.size > 0
                 ? ` - declined: ${[...served.declined.entries()].map(([m, n]) => `${m} x${n}`).join(', ')}`
                 : '')
@@ -15575,6 +15628,8 @@ export abstract class TournamentManagerBase {
           untilResumed: true,
         });
       }
+      // The last hands are being played: add the field's promo fees up now.
+      this.readyAddOnFees();
       if (!this.areAllTablesParked()) return;
       if (this.onBreak && !this.breakCountdownStarted) {
         this.pendingAddOnPeriod = true;

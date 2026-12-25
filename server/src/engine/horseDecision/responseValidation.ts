@@ -2603,6 +2603,23 @@ export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
   }
 }
 
+/**
+ * seat37 (2026-12-25): whether the delivered switch configuration turns aTournamentBreakKeepsTheHorsesMemory on (the
+ * main thread's tournament snapshot builder reads it). Unreadable or absent: false. Never throws.
+ */
+export function tournamentBreakKeepsMemoryGate(switchConfig: unknown): boolean {
+  try {
+    const parsed = parseSwitchConfig(switchConfig);
+    return (
+      parsed.ok &&
+      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
+        .aTournamentBreakKeepsTheHorsesMemory === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function omahaMathCoreGate(
   requestOpts: Readonly<Record<string, unknown>> | null | undefined,
   switchConfig: unknown,

@@ -105,6 +105,8 @@ function fullEntry(): HorseDecisionRecordEntry {
       b: 'f.ev_call',
       ba: 'call',
       in: { s: 'mc_reads', e: 0.4123, q: 0.3871, p: 0.25, n: 0.28 },
+      // the live draw seed (replay35, 2026-12-25)
+      rs: 2971612892,
     },
     {
       seat: 2,
@@ -169,6 +171,7 @@ describe('a stored decision record keeps every entry field', () => {
       'in',
       'el',
       'so',
+      'rs',
     ])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
     expect(sorted(Object.keys(fullEntry()))).toEqual(sorted(HORSE_DECISION_RECORD_ENTRY_FIELDS));
@@ -195,9 +198,10 @@ describe('a stored decision record keeps every entry field', () => {
       om: { v: -1, d: 'p', n: 6, h: 64 },
       el: -1,
       so: 3,
+      rs: 0,
     } as unknown as HorseDecisionRecordEntry;
     const cleaned = horseDecisionRecordRow(HAND, META, [{ userId: 'h1', entry: junk }], ROSTER);
-    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so'])
+    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs'])
       expect(cleaned!.decisions[0]).not.toHaveProperty(f);
   });
 

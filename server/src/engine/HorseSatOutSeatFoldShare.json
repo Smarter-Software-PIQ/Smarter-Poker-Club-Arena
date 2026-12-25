@@ -8,7 +8,9 @@
   "source": {
     "hands": 5193,
     "seatHands": 1375,
-    "people": 33
+    "people": 33,
+    "allInOrFoldSeatHands": 426,
+    "otherSeatHands": 949
   },
   "minN": 1000,
   "cells": {
@@ -43,6 +45,28 @@
         }
       ],
       "p": 0.5026,
+      "pooled": true
+    },
+    {
+      "what": "All-In-Or-Fold tables and every other table",
+      "unit": "share of sat-out seats facing a bet that folded; a seat-hand counted once; error clustered by person",
+      "groups": [
+        {
+          "name": "All-In-Or-Fold tables",
+          "n": 426,
+          "players": 12,
+          "mean": 0.997653,
+          "se": 0.002569
+        },
+        {
+          "name": "other tables",
+          "n": 949,
+          "players": 27,
+          "mean": 0.994731,
+          "se": 0.002436
+        }
+      ],
+      "p": 0.4093,
       "pooled": true
     }
   ]

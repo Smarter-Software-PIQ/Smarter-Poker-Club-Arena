@@ -7,7 +7,7 @@
  * sent the row whatever its size, so a hand whose records printed to more than 65,536 bytes was refused whole by the
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
- * functions can build prints to 4,040 bytes (3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
+ * functions can build prints to 4,078 bytes (4,040 before `ov.fl`, `el` and `rs`, 2026-12-25; 3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
  * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
  * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
  * hands have no raise cap).
@@ -45,6 +45,7 @@ import {
   HORSE_DECISION_OPTION_RECEIPTS_MAX,
   HORSE_DECISION_RECORDS_PER_HAND_MAX,
   HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
+  HORSE_DECISION_RNG_SEED_MAX,
   HORSE_DECISION_RECORDS_ROW_BYTES_MAX,
   HORSE_DECISION_RECORD_ENTRY_FIELDS,
   HORSE_DECISION_RECORD_SEAT_MAX,
@@ -102,6 +103,8 @@ function largestCore(): Record<string, unknown> {
     b: 'o.strong_danger_never_rolled_check',
     ba: 'all_in',
     in: { s: 'mc_preflop', e: 0.1234, q: -0.5432, p: 1.2345, n: -0.9876 },
+    // the live draw seed at its largest (2026-12-25, replay35)
+    rs: HORSE_DECISION_RNG_SEED_MAX,
   };
 }
 function largestNode(ordinal: number) {
@@ -218,6 +221,8 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       el: 3,
       // read on the same database 2026-12-25 (seat37): so
       so: 4,
+      // read on the same database 2026-12-25 (replay35): the live draw seed at 4294967295
+      rs: 10,
       r: 98,
       rt: 1200,
       s: 2,
@@ -227,7 +232,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(4072);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(4090);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

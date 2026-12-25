@@ -234,6 +234,17 @@ export interface HorseDecisionRecordCore {
   readonly gs?: number;
   readonly sk?: 1;
   readonly om?: HorseDecisionRecordView;
+  /**
+   * THE DRAW SEED THE DECISION RAN ON (2026-12-25, PLO lead-26 worker replay35). RECORD ONLY. The decision worker
+   * restores its random stream to one unsigned 32-bit value before every decision (workerRuntime `rngBefore`: a hash of
+   * the request's sampling key, so it is already a function of the decision's own inputs and adds no input) and every
+   * roll and every Monte Carlo sample of the decision reads that stream. The stored record never carried it, so a
+   * replay could only draw its own seeds and compare RATES: whether one live decision is reproduced was unknowable
+   * (docs/horse-root-causes.d/the-live-draw-seed-was-in-no-record.md). `rs` is that value; a replay that restores it
+   * takes the live decision's own draws, and any difference left is an input the replay does not hold. The second
+   * look runs on the same value (its request carries the fast look's). Absent when the worker did not hand one.
+   */
+  readonly rs?: number;
 }
 
 /**
@@ -369,6 +380,21 @@ export interface HorseDecisionRecordEntry {
    * largest record keeps the sixteen decisions a row holds whole (a list of ten seats cost one of them).
    */
   readonly so?: number;
+  /** THE DRAW SEED THE DECISION RAN ON (2026-12-25, replay35), record only: see HorseDecisionRecordCore `rs`. */
+  readonly rs?: number;
+}
+
+/** The largest draw seed a record may hold: the worker's stream state is one unsigned 32-bit value, never 0. */
+export const HORSE_DECISION_RNG_SEED_MAX = 0xffffffff;
+
+/** A draw seed as the record may hold it (an integer 1..2^32-1), or undefined. Pure, total. */
+export function cleanHorseDecisionRngSeed(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= HORSE_DECISION_RNG_SEED_MAX
+    ? value
+    : undefined;
 }
 
 /** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
@@ -786,6 +812,8 @@ export function buildHorseDecisionRecordCore(
     governorScale?: unknown;
     /** RECORD ONLY: the acted decision's compute time, ms */
     computeMs?: unknown;
+    /** RECORD ONLY: the value the worker restored its random stream to before this decision (`rngBefore`) */
+    rngSeed?: unknown;
   } = {}
 ): HorseDecisionRecordCore {
   try {
@@ -897,6 +925,7 @@ export function buildHorseDecisionRecordCore(
       typeof scope.computeMs === 'number' &&
       Number.isFinite(scope.computeMs) &&
       scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
+    const rs = cleanHorseDecisionRngSeed(scope.rngSeed);
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
@@ -907,6 +936,7 @@ export function buildHorseDecisionRecordCore(
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
       ...(om ? { om } : {}),
+      ...(rs !== undefined ? { rs } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
@@ -1167,6 +1197,7 @@ export function horseDecisionRecordEntry(
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
     const el = cleanEarlyLookActions(node.earlyLookActions);
+    const rs = cleanHorseDecisionRngSeed(c?.rs);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const so = cleanSatOutSeats(node.satOutSeats);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
@@ -1196,6 +1227,7 @@ export function horseDecisionRecordEntry(
       ...(inputs ? { in: inputs } : {}),
       ...(el !== undefined ? { el } : {}),
       ...(so !== undefined ? { so } : {}),
+      ...(rs !== undefined ? { rs } : {}),
     };
   } catch {
     return null;
@@ -1372,6 +1404,7 @@ const ENTRY_FIELD_INPUTS: {
   so: (v, into) => {
     into.node.satOutSeats = v;
   },
+  rs: toCore('rs'),
 };
 
 /**
@@ -1384,6 +1417,9 @@ const ENTRY_FIELD_INPUTS: {
  *   when_it_applies  carried only when the decision had it (a fallback, a route trail, a receipt, an EV, a HUD
  *                    packet, a stopped evaluation, a governor scale, a skipped shadow stage). Reported, never failed.
  * Mapped over every key of the entry, so a new field does not compile until it is classed here.
+ * `rs` (2026-12-25): every decision a worker made carries it; a table fallback with no worker record has none, so it
+ * is classed when_it_applies and its share is read by the read-back plan of the PR that added it.
+ * No comment line inside the object: the read-back parses it line by line.
  */
 export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   readonly [K in keyof HorseDecisionRecordEntry]-?: 'always' | 'when_it_applies';
@@ -1411,6 +1447,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   in: 'when_it_applies',
   el: 'when_it_applies',
   so: 'when_it_applies',
+  rs: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

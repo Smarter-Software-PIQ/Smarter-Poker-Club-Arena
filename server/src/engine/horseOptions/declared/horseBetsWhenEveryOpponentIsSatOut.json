@@ -3,7 +3,7 @@
   "name": "horseBetsWhenEveryOpponentIsSatOut",
   "releaseDefault": "off",
   "ledger": {
-    "note": "PLO lead-26 worker seat37 2026-12-25 (owner: no blanket rules; Horses are not passive). No Limit Hold'em tournaments only; default off (read === true). A sat-out seat is still dealt in and the engine checks for it and folds for it to any bet; every opponent list of the brain leaves it out, so when it is the only opponent the brain has no opponent, prices no fold and folds its small blind or checks (Dec 23-25: 35 hands, 25 folds, 1.30 bb a hand, SE 0.15, both halves). On, as the last step of the decision: when every opponent still in the hand is sat out with chips behind and not all in and the answer is a fold, a check or a call, the answer is the smallest legal bet or raise (the all-in only when it is the only raise offered), where the measured share of such seats that fold (HorseSatOutSeatFoldShare.json, 1,369 of 1,375) times the pot beats the rest times the chips added. It reads each seat's public sit-out state this hand, never who a player is and never a card. Cash games, Omaha and every hand with a live opponent that is not sat out are untouched.",
+    "note": "PLO lead-26 worker seat37 2026-12-25 (owner: no blanket rules; Horses are not passive). No Limit Hold'em tournaments only; default off (read === true). A sat-out seat is still dealt in and the engine checks for it and folds for it to any bet; every opponent list of the brain leaves it out, so when it is the only opponent the brain has no opponent, prices no fold and folds its small blind or checks (Dec 23-25: 35 hands, 25 folds, 1.30 bb a hand, SE 0.15, both halves). On, as the last step of the decision: when every opponent still in the hand is sat out with chips behind and not all in and the answer is a fold, a check or a call, the answer is the smallest legal bet or raise, where the measured share of such seats that fold (HorseSatOutSeatFoldShare.json, 1,369 of 1,375) times the pot beats the rest times the chips added. It reads each seat's public sit-out state this hand, never who a player is and never a card. Where the only wager offered is the all-in (an All-In-Or-Fold table) it stands down: that part is horseAllInOrFoldJamsWhenEveryOpponentIsSatOut, held off-only. Cash games, Omaha and every hand with a live opponent that is not sat out are untouched.",
     "since": "2026-12-25",
     "receipts": [
       {
@@ -41,6 +41,12 @@
         "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
         "note": "every opponent was sat out and the fold share table was missing or under its minimum count: untouched (horseBetsWhenEveryOpponentIsSatOut)",
         "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_all_in_only",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out and the only wager the engine offered was the all-in: the option stands down, untouched (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
       }
     ]
   },
@@ -73,7 +79,10 @@
   },
   "measuredTables": {
     "src/engine/HorseSatOutSeatFoldShare.json": {
-      "options": ["horseBetsWhenEveryOpponentIsSatOut"],
+      "options": [
+        "horseBetsWhenEveryOpponentIsSatOut",
+        "horseAllInOrFoldJamsWhenEveryOpponentIsSatOut"
+      ],
       "whose": "people",
       "measures": "No Limit Hold'em tournament hands with a person seated: a person's seat that was sat out with chips behind when a Horse decision was asked and then faced a bet in that hand; how often it folded (the engine folding for it, or the person back in time and folding) against putting chips in; one count per seat and hand, public actions only, error clustered by person",
       "fitWindow": {

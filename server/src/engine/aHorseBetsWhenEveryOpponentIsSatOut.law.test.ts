@@ -10,7 +10,9 @@
  *
  * Three real nodes of Dec 24-25 (public state as stored; the big blind's sit-out flag is the one the hand's decision
  * record shows; the Horse's own cards were not stored, so the law deals it 7c 2d): a raise table and two
- * All-In-Or-Fold tables. Off the Horse folds on every seed; on it makes the smallest legal wager, with its receipt.
+ * All-In-Or-Fold tables. Off the Horse folds on every seed; on it makes the smallest legal raise at the raise table,
+ * with its receipt, and stands down at the All-In-Or-Fold tables, where the one wager is the whole stack: that part
+ * is horseAllInOrFoldJamsWhenEveryOpponentIsSatOut, its own option, held off-only under the owner's hold on the format.
  * The option changes nothing when a live opponent is not sat out, when the sat-out seat is all in or has no chips,
  * when the answer already wagers, or when the measured share does not pay for the chips; it reads no card and no
  * identity; the fold share table is refused under 1,000 seat-hands; the record's `so` names the sat-out seats.
@@ -34,6 +36,7 @@ import {
   type EveryOpponentSatOutInput,
 } from './HorseEveryOpponentSatOut.js';
 import { horseDecisionRecordEntry, horseDecisionSatOutSeatsOf } from './HorseDecisionRecord.js';
+import { optionSwitchOffOnly } from './HorseOptionSwitch.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import TABLE from './HorseSatOutSeatFoldShare.json';
 import RAISE_FX from './fixtures/horse-every-opponent-sat-out-0639da5d.json';
@@ -41,8 +44,12 @@ import AOF_FX from './fixtures/horse-every-opponent-sat-out-3319821d.json';
 import AOF_ANTE_FX from './fixtures/horse-every-opponent-sat-out-6ac85eab.json';
 
 const OPTION = 'horseBetsWhenEveryOpponentIsSatOut';
+/** The All-In-Or-Fold part, its own option, held off-only under the owner's hold on that format. */
+const AOF_OPTION = 'horseAllInOrFoldJamsWhenEveryOpponentIsSatOut';
 const OFF = {};
 const ON = { [OPTION]: true };
+const AOF_ON = { [AOF_OPTION]: true };
+const AOF_PFX = 'all_in_or_fold_every_opponent_sat_out_';
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const PFX = 'every_opponent_sat_out_';
 
@@ -57,7 +64,7 @@ function spotOf(fx: unknown, satOut = true): Spot {
 }
 const profile = replayProfiles('tournament')[0];
 const optionReceipts = (r: Record<string, number>) =>
-  Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(PFX)));
+  Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(PFX) || k.startsWith(AOF_PFX)));
 const NODES: [string, unknown, 'raise' | 'jam'][] = [
   ['0639da5d small blind 16 bb, raise table', RAISE_FX, 'raise'],
   ['3319821d small blind 35 bb, All-In-Or-Fold', AOF_FX, 'jam'],
@@ -79,29 +86,71 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
   });
 
   it.each(NODES)(
-    'real node %s: off folds on every seed; on makes the smallest legal wager, with its receipt',
+    'real node %s: off folds on every seed; on, the raise table makes the smallest raise and an All-In-Or-Fold table is left alone',
     (_n, fx, kind) => {
       const st = spotOf(fx);
       const off = replayAt(st, profile, SEEDS, OFF);
       expect(off.kinds.fold).toBe(SEEDS.length);
       expect(optionReceipts(off.receipts)).toEqual({});
       const on = replayAt(st, profile, SEEDS, ON);
-      expect(on.kinds).toEqual({ [kind]: SEEDS.length });
-      expect(optionReceipts(on.receipts)).toEqual({
-        [`${PFX}seen`]: SEEDS.length,
-        [`${PFX}bet`]: SEEDS.length,
-      });
       if (kind === 'raise') {
+        expect(on.kinds).toEqual({ raise: SEEDS.length });
+        expect(optionReceipts(on.receipts)).toEqual({
+          [`${PFX}seen`]: SEEDS.length,
+          [`${PFX}bet`]: SEEDS.length,
+        });
         // the smallest raise the engine offers: two big blinds, never more
         const bb = Number(st.gs.bigBlind);
         expect(st.gs.minRaiseTo).toBe(2 * bb);
         for (const d of on.decisions) expect(d.amountBb).toBeCloseTo(2, 6);
       } else {
-        // an All-In-Or-Fold table offers no other raise
+        // an All-In-Or-Fold table offers no wager but the whole stack: this option never acts there
         expect(st.gs.legalActions).toEqual(['fold', 'all_in']);
+        expect(st.gs.allInOrFold).toBe(true);
+        expect(on.decisions).toEqual(off.decisions);
+        expect(optionReceipts(on.receipts)).toEqual({});
       }
     }
   );
+
+  it.each(NODES)(
+    `real node %s: ${AOF_OPTION} (held off-only) turns the fold into the all-in only at an All-In-Or-Fold table`,
+    (_n, fx, kind) => {
+      const st = spotOf(fx);
+      const off = replayAt(st, profile, SEEDS, OFF);
+      const on = replayAt(st, profile, SEEDS, AOF_ON);
+      if (kind === 'jam') {
+        expect(on.kinds).toEqual({ jam: SEEDS.length });
+        expect(optionReceipts(on.receipts)).toEqual({
+          [`${AOF_PFX}seen`]: SEEDS.length,
+          [`${AOF_PFX}jam`]: SEEDS.length,
+        });
+        // not sat out: untouched
+        const live = spotOf(fx, false);
+        expect(replayAt(live, profile, SEEDS, AOF_ON).decisions).toEqual(
+          replayAt(live, profile, SEEDS, OFF).decisions
+        );
+        // both options on: one owner, the same all-in, no receipt of the other
+        const both = replayAt(st, profile, SEEDS, { ...ON, ...AOF_ON });
+        expect(both.decisions).toEqual(on.decisions);
+        expect(both.receipts[`${PFX}bet`]).toBeUndefined();
+      } else {
+        // a raise table is not its table
+        expect(on.decisions).toEqual(off.decisions);
+        expect(optionReceipts(on.receipts)).toEqual({});
+        const both = replayAt(st, profile, SEEDS, { ...ON, ...AOF_ON });
+        expect(both.decisions).toEqual(replayAt(st, profile, SEEDS, ON).decisions);
+        expect(both.receipts[`${AOF_PFX}jam`]).toBeUndefined();
+      }
+    }
+  );
+
+  it('the All-In-Or-Fold option is held off-only by its name: the engine refuses any state but off', () => {
+    const held = optionSwitchOffOnly(AOF_OPTION);
+    expect(held?.status).toBe('hold');
+    expect(held?.source).toContain('All-In-Or-Fold');
+    expect(optionSwitchOffOnly(OPTION)).toBeNull();
+  });
 
   it.each(NODES)('real node %s: on changes nothing when the big blind is not sat out', (_n, fx) => {
     const st = spotOf(fx, false);
@@ -187,6 +236,7 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
       heroBet: 50,
       heroStack: 1610,
       foldShare: share,
+      allowAllIn: false,
     };
     it('fold, check and call become the smallest legal raise; a wager already made is kept', () => {
       for (const action of ['fold', 'check', 'call'])
@@ -215,15 +265,20 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
         })
       ).toMatchObject({ kind: 'wager', action: 'bet', amount: 100, chipsAdded: 100 });
     });
-    it('the all-in only when it is the only raise the engine offers; nothing when no wager is legal', () => {
-      expect(
-        everyOpponentSatOutVerdict({
-          ...base,
-          legalActions: ['fold', 'all_in'],
-          minRaiseTo: null,
-          maxRaiseTo: null,
-        })
-      ).toMatchObject({ kind: 'wager', action: 'all_in', amount: undefined, chipsAdded: 1610 });
+    it('where the all-in is the only wager offered it stands down, unless the all-in is allowed (the held option)', () => {
+      const aof = { ...base, legalActions: ['fold', 'all_in'], minRaiseTo: null, maxRaiseTo: null };
+      expect(everyOpponentSatOutVerdict(aof)).toEqual({ kind: 'kept', why: 'all_in_only' });
+      expect(everyOpponentSatOutVerdict({ ...aof, allowAllIn: true })).toMatchObject({
+        kind: 'wager',
+        action: 'all_in',
+        amount: undefined,
+        chipsAdded: 1610,
+      });
+      // a smaller raise exists: it is the wager whether or not the all-in is allowed
+      expect(everyOpponentSatOutVerdict({ ...base, allowAllIn: true })).toMatchObject({
+        action: 'raise',
+        amount: 200,
+      });
       expect(everyOpponentSatOutVerdict({ ...base, legalActions: ['fold', 'call'] })).toEqual({
         kind: 'kept',
         why: 'no_legal_wager',
@@ -247,7 +302,7 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
       ).toBe('wager');
     });
     it('B2 price: it acts only where the fold share times the pot beats the rest times the chips added', () => {
-      // at the measured share the smallest raise and the all-in both pay
+      // at the measured share the smallest raise pays
       expect(everyOpponentSatOutVerdict(base).kind).toBe('wager');
       // with a share of 0.5 in the table: 0.5 x 150 > 0.5 x 150 is false, and the all-in costs far more than it wins
       const half = { n: 2000, folds: 1000, share: 0.5 };
@@ -261,6 +316,7 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
           foldShare: half,
           legalActions: ['fold', 'all_in'],
           minRaiseTo: null,
+          allowAllIn: true,
         })
       ).toEqual({ kind: 'kept', why: 'priced_out' });
       // a bigger pot pays for the same raise at 0.5
@@ -272,6 +328,7 @@ describe(`LAW: a Horse bets when every opponent still in the hand is sat out (${
           legalActions: ['fold', 'all_in'],
           minRaiseTo: null,
           heroStack: 150 * 400,
+          allowAllIn: true,
         })
       ).toEqual({ kind: 'kept', why: 'priced_out' });
     });

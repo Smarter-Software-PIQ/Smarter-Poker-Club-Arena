@@ -40,8 +40,12 @@ h as materialized (
     and hh.has_human and hh.game_variant = 'nlh' and hh.tournament_id is not null)
 select jsonb_build_object(
  'id', h.id, 't', h.created_at,
- 'pl', (select jsonb_agg(jsonb_build_object('s', (pl->>'seat')::int, 'u', pl->>'userId', 'h', coalesce(p.is_horse, true)) order by (pl->>'seat')::int)
-        from jsonb_array_elements(h.players) pl left join public.profiles p on p.id::text = pl->>'userId'),
+ 'aof', coalesce((select bool_or((a#>>'{publicNode,allInOrFold}')::boolean) from jsonb_array_elements(h.actions) a where a ? 'publicNode'), false),
+ 'pl', (select jsonb_agg(jsonb_build_object('s', (pl->>'seat')::int, 'u', pl->>'userId',
+          'h', coalesce((select p.is_horse from public.profiles p
+                         where p.id = case when pl->>'userId' ~ '^[0-9a-f-]{36}$' then (pl->>'userId')::uuid end), true))
+          order by (pl->>'seat')::int)
+        from jsonb_array_elements(h.players) pl),
  'dec', (select jsonb_agg(jsonb_build_object('o', (x->>'o')::int, 's', (x->>'s')::int, 'so', x->'so', 'v', x ? 'om',
           'or', (select jsonb_agg((q->>0)::int) from jsonb_array_elements(case when jsonb_typeof(x->'or') = 'array' then x->'or' else '[]'::jsonb end) q))
           order by (x->>'o')::int)
@@ -143,7 +147,8 @@ export function fitRows(rows, { from, to }) {
   let hands = 0;
   for (const row of rows) {
     hands++;
-    for (const e of seatHandsOf(row)) events.push({ ...e, t: Date.parse(row.t), id: row.id });
+    for (const e of seatHandsOf(row))
+      events.push({ ...e, t: Date.parse(row.t), id: row.id, aof: row.aof === true });
   }
   events.sort((a, b) => a.t - b.t || String(a.id).localeCompare(String(b.id)) || a.seat - b.seat);
   const all = clustered(events);
@@ -152,11 +157,21 @@ export function fitRows(rows, { from, to }) {
   const second = clustered(events.slice(half));
   const group = (name, c) => ({ name, n: c.n, players: c.people, mean: r6(c.share), se: r6(c.se) });
   const p = first.n && second.n ? pTwo(first, second) : null;
+  // the table pools All-In-Or-Fold tables with every other table: said and tested
+  const aofTables = clustered(events.filter((e) => e.aof));
+  const otherTables = clustered(events.filter((e) => !e.aof));
+  const pTables = aofTables.n && otherTables.n ? pTwo(aofTables, otherTables) : null;
   return {
     version: 1,
     what: "No Limit Hold'em tournament hands with a person seated: a person's seat that was sat out with chips behind when a Horse decision was asked and then faced a bet in that hand (a seat-hand, counted once); folds = it folded (the engine for it, or the person back in time), n - folds = the person came back and put chips in; share = folds / n with its error clustered by person (se), people = the accounts, topShare = the largest account's share of n, personMean = the mean of the accounts' own shares. Public actions only; no card.",
     fitWindow: { from, to },
-    source: { hands, seatHands: all.n, people: all.people },
+    source: {
+      hands,
+      seatHands: all.n,
+      people: all.people,
+      allInOrFoldSeatHands: aofTables.n,
+      otherSeatHands: otherTables.n,
+    },
     minN: SAT_OUT_FOLD_SHARE_MIN_N,
     cells: { nlh_tournament: cell(all) },
     pools: [
@@ -167,6 +182,20 @@ export function fitRows(rows, { from, to }) {
         ...(p === null ? {} : { p: Math.round(p * 1e4) / 1e4 }),
         pooled: true,
       },
+      ...(pTables === null
+        ? []
+        : [
+            {
+              what: 'All-In-Or-Fold tables and every other table',
+              unit: 'share of sat-out seats facing a bet that folded; a seat-hand counted once; error clustered by person',
+              groups: [
+                group('All-In-Or-Fold tables', aofTables),
+                group('other tables', otherTables),
+              ],
+              p: Math.round(pTables * 1e4) / 1e4,
+              pooled: true,
+            },
+          ]),
     ],
   };
 }

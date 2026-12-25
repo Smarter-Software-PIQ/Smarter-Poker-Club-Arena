@@ -14,9 +14,12 @@
  * legal actions, the wager bounds and the pot; never a card, never who a player is):
  *   every opponent still in the hand is sat out with chips behind and not all in, AND the decision handed in is a
  *   fold, a check or a call, AND a bet or raise is legal, AND f x pot > (1 - f) x chips added, where f is the measured
- *   share of such seats that fold to the bet  ->  the SMALLEST legal bet or raise (the all-in only when it is the
- *   only raise the engine offers). The smallest wager is what keeps a returning player cheap: it risks the least
- *   the engine allows against the 0.4% who come back.
+ *   share of such seats that fold to the bet  ->  the SMALLEST legal bet or raise. The smallest wager is what keeps
+ *   a returning player cheap: it risks the least the engine allows against the 0.4% who come back.
+ *   Where the only wager the engine offers is the all-in (an All-In-Or-Fold table: the whole stack for the blinds)
+ *   horseBetsWhenEveryOpponentIsSatOut STANDS DOWN. That part is its own option,
+ *   horseAllInOrFoldJamsWhenEveryOpponentIsSatOut, held off-only under the owner's hold on All-In-Or-Fold (lane
+ *   lead's ruling, 2026-12-25).
  * Anything else: the decision handed in, untouched (the same object).
  */
 import tables from './HorseSatOutSeatFoldShare.json' with { type: 'json' };
@@ -128,7 +131,12 @@ export type EveryOpponentSatOutVerdict =
   | { readonly kind: 'not_the_spot' }
   | {
       readonly kind: 'kept';
-      readonly why: 'already_wagers' | 'no_legal_wager' | 'priced_out' | 'unmeasured';
+      readonly why:
+        | 'already_wagers'
+        | 'no_legal_wager'
+        | 'all_in_only'
+        | 'priced_out'
+        | 'unmeasured';
     }
   | {
       readonly kind: 'wager';
@@ -153,6 +161,12 @@ export interface EveryOpponentSatOutInput {
   readonly heroBet: number;
   readonly heroStack: number;
   readonly foldShare: SatOutFoldShare | null;
+  /**
+   * Whether the all-in may be the wager where the engine offers no other raise. False for
+   * horseBetsWhenEveryOpponentIsSatOut (it acts only where a smallest bet or raise other than the all-in exists);
+   * true only for horseAllInOrFoldJamsWhenEveryOpponentIsSatOut at an All-In-Or-Fold table (owner hold: off-only).
+   */
+  readonly allowAllIn: boolean;
 }
 
 /** The rule above, as a verdict. Pure, total, no random draw. */
@@ -185,6 +199,7 @@ export function everyOpponentSatOutVerdict(
   else if (legal.includes('all_in') && stack > 0)
     wager = { action: 'all_in', amount: undefined, to: allIn };
   if (wager === null) return { kind: 'kept', why: 'no_legal_wager' };
+  if (wager.action === 'all_in' && !i.allowAllIn) return { kind: 'kept', why: 'all_in_only' };
   const chipsAdded = wager.to - heroBet;
   const f = i.foldShare.share;
   if (!(chipsAdded > 0) || !(f * pot > (1 - f) * chipsAdded))

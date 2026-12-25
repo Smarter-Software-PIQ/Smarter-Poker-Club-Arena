@@ -1,0 +1,44 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horseAllInOrFoldJamsWhenEveryOpponentIsSatOut",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker seat37 2026-12-25. HELD OFF-ONLY: the owner's hold on All-In-Or-Fold (the name matches OFF_ONLY_PATTERNS; the engine and the database refuse shadow and on until the owner lifts it by name). All-In-Or-Fold No Limit Hold'em tournaments only; default off (read === true). The All-In-Or-Fold part of horseBetsWhenEveryOpponentIsSatOut, split from it by the lane lead's ruling because the wager there is the whole stack: when every opponent still in the hand is a seat the engine is acting for (sat out, chips behind, not all in) and the answer is a fold, the answer is the all-in, where the measured share of such seats that fold (HorseSatOutSeatFoldShare.json) times the pot beats the rest times the stack. Dec 23-25: 16 such hands, 15 folds of the small blind to a sat-out big blind. Reads each seat's public sit-out state this hand, never who a player is. Not graded and not booked.",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "all_in_or_fold_every_opponent_sat_out_seen",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent still in the hand was a sat-out seat with chips behind at an All-In-Or-Fold tournament decision (horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "all_in_or_fold_every_opponent_sat_out_jam",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "note": "the fold became the all-in because every opponent still in the hand was sat out at an All-In-Or-Fold table (horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "all_in_or_fold_every_opponent_sat_out_kept",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out at an All-In-Or-Fold table and the answer was left as handed in (already all in, priced out, or unmeasured) (horseAllInOrFoldJamsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["all_in_or_fold_every_opponent_sat_out_jam"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_all_in_or_fold_jams_when_every_opponent_is_sat_out",
+      "variants": ["nlh"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "horseAllInOrFoldJamsWhenEveryOpponentIsSatOut": true
+      },
+      "b": {}
+    }
+  ]
+}
