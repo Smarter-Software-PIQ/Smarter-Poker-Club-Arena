@@ -90,8 +90,8 @@ async function proveWalletDialog(
   await launcher.click();
   const wallet = page.getByRole('dialog', { name: new RegExp(`^${title}( Cashier)?$`, 'i') });
   await expect(wallet.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  const shell = wallet.locator('[data-console-skin="smarterdesign"]');
-  await expect(shell).toHaveCSS('border-image-source', /chrome-case\.webp/);
+  const shell = wallet.locator('[data-cashier-dialog-frame]');
+  await expect(shell.locator('header img[src*="cashier-vault-hero-v1.webp"]')).toBeVisible();
   const close = wallet.getByTestId('sc-close');
   const target = await close.boundingBox();
   expect(target?.width).toBeGreaterThanOrEqual(44);

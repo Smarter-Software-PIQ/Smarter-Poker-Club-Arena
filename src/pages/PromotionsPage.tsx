@@ -16,7 +16,7 @@ import { referralIdFor } from '../lib/referralId';
 import { masterBus } from '../core/MasterBus';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 import LeaderboardCard from '../components/leaderboard/LeaderboardCard';
-import { ThrowableImage } from '../components/table/ThrowableImage';
+import { promoIconUrl, type PromoIcon } from '../lib/promoArt';
 import ReferralModal from '../components/social/ReferralModal';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
@@ -368,24 +368,20 @@ function PromotionsAccount({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredPromos.length]);
 
-  // Every offer type is a 3D render from the throwable kit, drawn through the
-  // table's own cutout pipeline: an organic object on the glass, never a glyph.
-  const getTypeRender = (type: string): string => {
+  // The page's own chrome icons. The throwable kit's trophy and star are gold.
+  const getTypeIcon = (type: string): PromoIcon => {
     switch (type.toLowerCase()) {
-      case 'bonus':
-        return 'diamond';
-      case 'freeroll':
-        return 'star';
       case 'leaderboard':
       case 'high_hand':
-        return 'trophy';
+        return 'bad-beat-jackpot';
       case 'rakeback':
       case 'rake_race':
-        return 'cash_stack';
+        return 'rakeback';
+      case 'bonus':
       case 'milestone':
-        return 'horseshoe';
+        return 'claim-reward';
       default:
-        return 'star';
+        return 'free-buy-ticket';
     }
   };
 
@@ -575,9 +571,11 @@ function PromotionsAccount({
                       onClick={() => setOpenPromo(openPromo === promo.id ? null : promo.id)}
                     />
                     <span className="promo-row__render" aria-hidden="true">
-                      <ThrowableImage
-                        throwableId={getTypeRender(promo.type)}
-                        size={96}
+                      <img
+                        src={promoIconUrl(getTypeIcon(promo.type))}
+                        alt=""
+                        width={96}
+                        height={96}
                         loading="lazy"
                       />
                     </span>

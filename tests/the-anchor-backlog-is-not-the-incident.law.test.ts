@@ -63,9 +63,17 @@
  * git catches up, and never mistakable for the incident's issue.
  */
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sliceBetween } from './helpers/sourceWindow';
+import {
+  decide,
+  record,
+  BEHIND,
+  CHANGED,
+  FLEET_TASK_ID,
+} from '../scripts/ci/ledger-anchor-alert.mjs';
 
 const ROOT = path.resolve(__dirname, '..');
 const WORKFLOW = '.github/workflows/schema-manifest-refresh.yml';
@@ -175,6 +183,70 @@ describe('a ledger anchor that is behind is not a ledger that changed', () => {
     const backlogTitle = 'Ledger attestation: attested days are not anchored in git';
     const incidentTitle = 'Ledger attestation: an anchored day now hashes differently';
     expect(backlogTitle).not.toEqual(incidentTitle);
+  });
+
+  it('both verdicts reach the alert store, not only an issue (2026-12-24)', () => {
+    // Issue #12186 said "behind" for thirty days and nobody triages issues.
+    const step = sliceBetween(
+      YAML,
+      "- name: Record the anchor's state in Production Alerts",
+      '- name: Raise the alarm'
+    );
+    expect(step).toContain('node scripts/ci/ledger-anchor-alert.mjs "$VERDICT" "$NEW_DAYS"');
+    expect(step).toMatch(
+      /if: always\(\) && \(.*backlog_alarm == 'yes'.*verdict == 'clean'.*incident == 'yes'\)/
+    );
+    // "Could not read the database" (exit 2) is never recorded as a changed ledger.
+    expect(ANCHOR_STEP_CODE).toContain('[ "$code" -ne 1 ] || echo "incident=yes"');
+  });
+
+  it('a database that cannot be reached exits 2, never 1, which means a changed day', () => {
+    const run = spawnSync(process.execPath, ['scripts/ci/anchor-ledger-days.mjs'], {
+      cwd: ROOT,
+      env: { ...process.env, SUPABASE_URL: 'http://127.0.0.1:9', SUPABASE_SERVICE_ROLE_KEY: 'x' },
+      encoding: 'utf8',
+    });
+    expect(run.stderr).toContain('could not be read');
+    expect(run.status).toBe(2);
+  });
+
+  it('one episode is one row, and the clean verdict closes it', () => {
+    const [first] = decide('behind', 3, []);
+    expect(first).toMatchObject({ p_alertname: BEHIND, p_status: 'firing', p_severity: 'warning' });
+    expect(first.p_payload).toMatchObject({ days: 3, target_task_id: FLEET_TASK_ID });
+
+    const open = [{ event_key: first.p_event_key, alertname: BEHIND }];
+    expect(decide('behind', 4, open)[0].p_event_key).toBe(first.p_event_key);
+
+    const [closed, ...rest] = decide('clean', 0, open);
+    expect(rest).toEqual([]);
+    expect(closed).toMatchObject({
+      p_status: 'resolved',
+      p_event_key: `${first.p_event_key}:resolved`,
+    });
+    expect(closed.p_payload.resolves).toBe(first.p_event_key);
+    expect(decide('clean', 0, [])).toEqual([]);
+
+    expect(decide('changed', 0, [])[0]).toMatchObject({
+      p_alertname: CHANGED,
+      p_severity: 'critical',
+    });
+    expect(() => decide('behind', Number.NaN, [])).toThrow(/day count/);
+    expect(() => decide('', 0, [])).toThrow(/unknown verdict/);
+  });
+
+  it('an alert store that does not answer is a failure, never a silent pass', async () => {
+    const env = { url: 'https://db.test', key: 'sb_secret_test' };
+    const down = async () => new Response('{}', { status: 503 });
+    await expect(record('behind', 3, { ...env, fetchImpl: down })).rejects.toThrow('HTTP 503');
+
+    const sent: string[] = [];
+    const up = async (url: string, init?: RequestInit) => {
+      sent.push(url);
+      return new Response(init?.method === 'POST' ? '7' : '[]', { status: 200 });
+    };
+    await record('behind', 3, { ...env, fetchImpl: up as typeof fetch });
+    expect(sent[1]).toBe('https://db.test/rest/v1/rpc/fn_record_operational_alert');
   });
 
   it('the anchor file is well formed and carries every day it claims', () => {

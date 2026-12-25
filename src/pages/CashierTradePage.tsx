@@ -201,7 +201,6 @@ import {
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
 } from '../components/wallet/claimReturnWallets';
-import { SpadeConsole } from '../components/console/SpadeConsole';
 import { compactChips, figureDigits, formatWalletChips } from '../utils/format';
 import {
   exactChipFigure,
@@ -5685,8 +5684,6 @@ function CashierTradeWorkspace() {
     setAmountModal(action);
   }
 
-  const CashierAmountFrame = amountModal === 'diamonds' ? SpadeConsole : CashierActionForm;
-
   function returnToCashierActions() {
     setAmountModal(null);
     setClaimOpen(false);
@@ -7947,26 +7944,26 @@ function CashierTradeWorkspace() {
         <div className={styles.modalOverlay} onClick={() => setReceipt(null)}>
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} sc-held`}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-receipt-title"
             tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={() => setReceipt(null)}
               eyebrow="Immutable Ledger Entry"
               title="Transaction Receipt"
               titleId="cashier-receipt-title"
               pill="Recorded"
               pillInk="green"
-              foot="plates"
               plates={{
                 secondary: { label: 'Close', onClick: () => setReceipt(null) },
                 primary: { label: 'Copy Receipt', ink: 'blue', onClick: () => void copyReceipt() },
               }}
-              className={styles.console}
+              className={styles.actionForm}
             >
               <div className={styles.glass}>
                 <div className={styles.receiptAmount}>
@@ -8063,7 +8060,7 @@ function CashierTradeWorkspace() {
                   </div>
                 </dl>
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}
@@ -8082,22 +8079,22 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} sc-held`}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-ask-title"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={asking ? undefined : () => setAskOpen(false)}
               eyebrow="Funding Request"
               title="Request Chips"
               titleId="cashier-ask-title"
               pill={asking ? 'Sending' : 'Ready'}
               pillInk={asking ? 'blue' : 'green'}
-              foot="plates"
-              className={styles.console}
+              className={styles.actionForm}
               plates={{
                 secondary: {
                   label: 'Cancel',
@@ -8136,7 +8133,7 @@ function CashierTradeWorkspace() {
                   <p>Goes To Your Agent, Or The Club Owner If You Have None.</p>
                 </DataHelpTip>
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}
@@ -8224,8 +8221,8 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : 'sc-held'}`}
-            data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-amount-title"
@@ -8233,7 +8230,7 @@ function CashierTradeWorkspace() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <CashierAmountFrame
+            <CashierActionForm
               onClose={
                 busy || diamondSending
                   ? undefined
@@ -8253,7 +8250,7 @@ function CashierTradeWorkspace() {
               titleId="cashier-amount-title"
               pill={busy ? 'Working' : 'Ready'}
               pillInk={busy ? 'blue' : 'green'}
-              className={amountModal === 'diamonds' ? styles.console : styles.actionForm}
+              className={styles.actionForm}
               plates={
                 amountModal === 'diamonds'
                   ? undefined
@@ -8773,7 +8770,7 @@ function CashierTradeWorkspace() {
                   </>
                 )}
               </div>
-            </CashierAmountFrame>
+            </CashierActionForm>
           </div>
         </div>
       )}
