@@ -187,6 +187,12 @@
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
     },
+    "tournament-stage-watch": {
+      "kind": "in-function",
+      "resolvers": ["ca_tournament_day_held_signal"],
+      "since": "20261225165344 (a held tournament day reaches the owner)",
+      "condition": "the stage RPC writes the unblocked receipt that reopens the held day"
+    },
     "money-tripwire": {
       "kind": "in-function",
       "resolvers": ["fn_ca_money_tripwire"],
