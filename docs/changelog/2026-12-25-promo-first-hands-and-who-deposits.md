@@ -6,9 +6,9 @@
 
 **What changed.**
 
-- Chips a club, union or agent sends from December 28, 2026 go back after 7 days without a hand or event. Messages: a day after the gift, two days before, and when they went back. Prizes are never taken early.
+- Chips a club, union or agent sends from December 28, 2026 go back after 7 days without a hand or event. Messages: two days before, and when they went back. The welcome messages already say the chips are waiting. Prizes are never taken early.
 - The 30 idle days for locked winnings count from the last hand or event (`fn_ca_promo_last_play`). Nobody can be due before late January.
-- One message at a free player's first unlock, and one near the 10x limit, saying what a deposit changes. Nobody on a break from playing gets them.
+- One message at a free player's first unlock, and one near the 10x limit, saying what a deposit changes. Each is that player's one promo message of the day. Nobody on a break from playing gets them.
 - The Promo Report shows depositors and free players apart, which first promo brings depositors, and accounts that share a browser.
 - The wallet shows what is left of the 10x limit and the deposit that ends it.
 - A top-up refused by the promo stake limit says so.

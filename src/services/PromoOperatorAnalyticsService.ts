@@ -429,7 +429,6 @@ export interface PromoWhoDeposits {
   /** By the first promo each player ever got, for players who joined in the window. */
   firstPromos: { bucket: PromoRoiBucketKey; players: number; depositors: number }[];
   sharedBrowsers: {
-    lastSeen: string;
     given: number;
     players: { userId: string; name: string; clubId: string | null }[];
   }[];
@@ -477,7 +476,6 @@ export async function readPromoWhoDeposits(
           depositors: countInt(r.depositors),
         })),
       sharedBrowsers: rowsOf(res.shared_browsers).map((r) => ({
-        lastSeen: String(r.last_seen ?? ''),
         given: money(r.given),
         players: rowsOf(r.players).map((u) => ({
           userId: String(u.user_id),

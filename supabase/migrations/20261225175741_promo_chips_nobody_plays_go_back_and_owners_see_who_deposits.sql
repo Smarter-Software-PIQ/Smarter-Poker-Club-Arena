@@ -14,15 +14,17 @@
 --    an event. Sitting and leaving is not. The 30 idle days and their two
 --    warnings count from it. Nobody can be due before late January.
 -- 2. Promo chips a club, union or agent sends from December 28, 2026 go back
---    after 7 days if no hand or event was played since. The player hears about
---    it a day after the gift, two days before it goes back, and when it has.
+--    after 7 days if no hand or event was played since. The player hears two
+--    days before they go back and when they have; the welcome messages already
+--    say the chips are waiting.
 -- 3. A free player hears once what a deposit changes: at his first unlock, and
---    when he is close to the 10x limit.
+--    when he is close to the 10x limit. Both count as his one promo message of
+--    the day (fn_promo_message_claim).
 -- 4. fn_ca_promo_who_deposits: depositors and free players apart, which promo
 --    brought the depositors, and accounts that share a browser.
 -- 5. Accepts the Terms revision that says so before any page asks for it.
 --
--- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=059c00c9be073aa2ac76b96acd435c53
+-- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=4629a4a9779abdf1d78742074ae650c8
 -- @replaces-md5: public.fn_ca_promo_send_rule_notices(integer)=185b2b82ee69c4af2946022e8cbbf10e
 -- @replaces-md5: public.fn_ca_promo_expire_inactive_profits(integer)=90e1b0f37ecdf424892379d98a15bae1
 -- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=f2a53d85563c750ec199a303a1198490
@@ -37,11 +39,11 @@ ALTER TABLE public.ca_promo_only_policy
   ADD COLUMN promo_unplayed_return_days integer NOT NULL DEFAULT 7 CHECK (promo_unplayed_return_days >= 3),
   ADD COLUMN promo_unplayed_counts_from timestamptz NOT NULL DEFAULT ('2026-12-28 00:00'::timestamp AT TIME ZONE 'America/Chicago');
 
--- The four new messages, beside the kinds already sent.
+-- The new messages, beside the kinds already sent.
 ALTER TABLE public.ca_promo_rule_notices DROP CONSTRAINT ca_promo_rule_notices_kind_check;
 ALTER TABLE public.ca_promo_rule_notices ADD CONSTRAINT ca_promo_rule_notices_kind_check
-  CHECK (kind IN ('idle_7d', 'idle_48h', 'can_cash_out', 'payout_due', 'weekly_report',
-                  'first_hand_1d', 'first_hand_2d', 'first_hand_back', 'first_unlock', 'cap_near')) NOT VALID;
+  CHECK (kind IN ('idle_7d', 'idle_48h', 'can_cash_out', 'payout_due', 'weekly_report', 'follow_up',
+                  'first_hand_2d', 'first_hand_back', 'first_unlock', 'cap_near')) NOT VALID;
 ALTER TABLE public.ca_promo_rule_notices VALIDATE CONSTRAINT ca_promo_rule_notices_kind_check;
 
 CREATE FUNCTION public.fn_ca_promo_last_play(p_club_id uuid, p_user_id uuid)
@@ -85,7 +87,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unplayed_due_at(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_unplayed_due_at(uuid) TO service_role;
 
--- First hand, chips gone back, first unlock and the limit: one message each.
+-- Chips about to go back, chips gone back, first unlock and the limit.
 CREATE FUNCTION public.fn_ca_promo_send_play_notices(p_limit integer DEFAULT 50)
  RETURNS integer
  LANGUAGE plpgsql
@@ -104,7 +106,7 @@ DECLARE
   v_title text;
   v_body text;
   v_link text;
-  k record;
+  v_claim jsonb;
   r record;
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
@@ -128,7 +130,7 @@ BEGIN
         CROSS JOIN LATERAL (SELECT public.fn_ca_promo_unplayed_due_at(g.id) AS due_at OFFSET 0) d
        WHERE g.closed_at IS NULL AND g.remaining = g.amount AND g.granted_at >= v_from
          AND g.source_kind IN ('union_promo', 'club_promo', 'agent_promo')
-         AND g.granted_at <= v_now - interval '1 day' AND d.due_at > v_now
+         AND d.due_at > v_now AND d.due_at <= v_now + interval '2 days'
        GROUP BY 1, 2, 3
     ), gone AS (
       SELECT g.club_id, g.user_id, g.closed_at::date AS due_day, sum(g.amount) AS amount, max(g.closed_at) AS due_at
@@ -155,7 +157,7 @@ BEGIN
        WHERE v_lift > 0 AND public.fn_ca_promo_is_capped(x.club_id, x.user_id)
          AND c.cap > 0 AND m.chip_balance + c.used >= c.cap * 0.8
     ), said AS (
-      SELECT CASE WHEN w.due_at <= v_now + interval '2 days' THEN 'first_hand_2d' ELSE 'first_hand_1d' END AS kind,
+      SELECT 'first_hand_2d' AS kind,
              w.club_id || ':' || w.user_id || ':' || w.due_day AS subject, w.club_id, w.user_id, w.amount, w.due_at FROM waiting w
       UNION ALL
       SELECT 'first_hand_back', o.club_id || ':' || o.user_id || ':' || o.due_day, o.club_id, o.user_id, o.amount, o.due_at FROM gone o
@@ -169,6 +171,14 @@ BEGIN
      WHERE NOT EXISTS (SELECT 1 FROM public.ca_promo_rule_notices n WHERE n.kind = s.kind AND n.subject = s.subject)
      ORDER BY s.due_at NULLS LAST, s.subject LIMIT v_limit
   LOOP
+    v_claim := NULL;
+    IF r.kind IN ('first_unlock', 'cap_near') THEN
+      -- One promotional message a player a day, whoever sends it. Told already
+      -- today: he is asked about again on a later run. A deadline on chips he
+      -- already holds, and that they went back, are never held up by it.
+      v_claim := public.fn_promo_message_claim(r.user_id, r.kind, r.subject, 'push', true, r.club_id);
+      CONTINUE WHEN (v_claim ->> 'ok')::boolean IS NOT TRUE;
+    END IF;
     v_id := gen_random_uuid();
     INSERT INTO public.ca_promo_rule_notices (kind, subject, user_id, notification_id)
     VALUES (r.kind, r.subject, r.user_id, v_id) ON CONFLICT DO NOTHING;
@@ -176,10 +186,6 @@ BEGIN
     v_link := '/hub/club-arena/wallet?club=' || r.club_id;
     v_body := regexp_replace(to_char(r.amount, 'FM999999999990.00'), '\.00$', '');
     CASE r.kind
-      WHEN 'first_hand_1d' THEN
-        v_title := 'Your ' || v_body || ' Free Chips Are Waiting';
-        v_body := 'Play One Hand Or Event By ' || to_char(r.due_at AT TIME ZONE 'America/Chicago', 'FMMonth FMDD') || ' To Keep Them.';
-        v_link := '/hub/club-arena/clubs/' || r.club_id;
       WHEN 'first_hand_2d' THEN
         v_title := 'Your Free Chips Go Back Soon';
         v_body := v_body || ' Free Chips Go Back On ' || to_char(r.due_at AT TIME ZONE 'America/Chicago', 'FMMonth FMDD')
@@ -200,6 +206,9 @@ BEGIN
     INSERT INTO public.notifications (id, user_id, type, title, message, link, action_url, data)
     VALUES (v_id, r.user_id, 'promo_play_through', v_title, v_body, v_link, v_link,
       jsonb_build_object('club_id', r.club_id, 'milestone', r.kind, 'amount', r.amount, 'expires_at', r.due_at));
+    IF v_claim IS NOT NULL THEN
+      PERFORM public.fn_promo_message_finish((v_claim ->> 'id')::uuid, 'push', 'sent');
+    END IF;
     v_sent := v_sent + 1;
   END LOOP;
   RETURN v_sent;
@@ -289,7 +298,7 @@ BEGIN
                      ORDER BY f.depositors DESC, f.players DESC, f.bucket), '[]'::jsonb)
                      FROM (SELECT bucket, count(DISTINCT user_id) AS players, count(DISTINCT user_id) FILTER (WHERE deposits) AS depositors
                              FROM person WHERE first_at >= v_since GROUP BY bucket) f),
-    'shared_browsers', (SELECT COALESCE(jsonb_agg(jsonb_build_object('last_seen', s.last_seen,
+    'shared_browsers', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
                        'given', (SELECT round(sum(a.given), 2) FROM active a WHERE a.user_id = ANY (s.users)),
                        'players', (SELECT jsonb_agg(jsonb_build_object('user_id', u.id, 'name', public.fn_notify_display_name(u.id),
                                      'club_id', (SELECT a.club_id FROM active a WHERE a.user_id = u.id ORDER BY a.given DESC LIMIT 1)) ORDER BY u.id)
@@ -352,7 +361,7 @@ DECLARE
   v_edit record; v_fn regprocedure; v_def text; v_before jsonb; v_after jsonb;
 BEGIN
   FOR v_edit IN SELECT * FROM (VALUES
-    (1, 'public.fn_ca_promo_expire_principal(integer)', '059c00c9be073aa2ac76b96acd435c53', 2,
+    (1, 'public.fn_ca_promo_expire_principal(integer)', '4629a4a9779abdf1d78742074ae650c8', 2,
      'AND (g.expires_at <= clock_timestamp()',
      $n$AND ((g.remaining = g.amount AND g.source_kind IN ('union_promo', 'club_promo', 'agent_promo')
              -- UNPLAYED_20261225: sent, and not one hand or event played since.

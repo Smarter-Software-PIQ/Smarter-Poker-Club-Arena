@@ -6,6 +6,8 @@
  * and standing up kept locked winnings forever. And one fee figure for everybody hid that
  * 46 depositors paid nearly all of it.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrationCorpus } from './helpers/migrationCorpus';
 import {
@@ -39,6 +41,16 @@ const WORLD = `
   create or replace function fn_notify_display_name(uuid) returns text language sql as $$select username from profiles where id=$1$$;
   create or replace function l_played(l text, ago interval) returns void language sql as
     $$insert into ca_hand_transfers(winner_id,loser_id,amount,played_at) values(lu(l),lu('someone'),1,now()-ago)$$;`;
+/** Production's promo job of December 25, with the agents' follow-up step and its notice kind. */
+const FOLLOW = migrationCorpus().find((m) =>
+  m.name.endsWith('_each_agent_sees_which_promo_players_to_follow_up_with_today.sql')
+);
+const FOLLOW_UP = `
+  alter table ca_promo_rule_notices drop constraint ca_promo_rule_notices_kind_check;
+  alter table ca_promo_rule_notices add constraint ca_promo_rule_notices_kind_check
+    check (kind in ('idle_7d','idle_48h','can_cash_out','payout_due','weekly_report','follow_up'));
+  create or replace function fn_ca_promo_send_follow_up_notices(p_limit integer default 1) returns integer language sql as 'select 0';
+  ${/CREATE OR REPLACE FUNCTION public\.fn_ca_promo_expire_principal\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;/.exec(FOLLOW?.sql ?? '')?.[0] ?? "do $$begin raise exception 'the follow-up job is missing'; end$$;"}`;
 let now: PromoStory;
 
 /** A sent promo, this many days old. */
@@ -67,6 +79,8 @@ beforeAll(() => {
   now = PromoStory.start(PROMO_RULES, PROMO_NEIGHBOURS);
   now.play(PROMO_EVENTS + PROMO_WORLD + WORLD);
   for (const step of BEFORE) now.migrate(step);
+  now.play(readFileSync(join(__dirname, 'fixtures/one-promo-message-a-day/world-hub.sql'), 'utf8'));
+  now.play(FOLLOW_UP);
   now.migrate(RULE);
   now.play(`update ca_promo_only_policy set deposit_keeps_rules_from=now()-interval '1 day';`);
 }, 240_000);
@@ -89,7 +103,7 @@ describe('promo chips nobody plays', () => {
     now.play(sent('two', 25, 2) + sent('five', 25, 5.5) + sent('eight', 25, 8));
     job();
     expect(['two', 'five', 'eight'].map(wallet)).toEqual([25, 25, 0]);
-    expect(told('two')).toEqual(['Your 25 Free Chips Are Waiting']);
+    expect(told('two')).toEqual([]);
     expect(told('five')).toEqual(['Your Free Chips Go Back Soon']);
     expect(told('eight')).toEqual(['Your Free Chips Went Back']);
     expect(
@@ -98,7 +112,7 @@ describe('promo chips nobody plays', () => {
       )
     ).toBe('returned:0');
     job();
-    expect(told('two')).toHaveLength(1);
+    expect(told('five')).toHaveLength(1);
   });
 
   it('stay once he has played one hand, entered one event or used one chip', () => {
@@ -200,6 +214,20 @@ describe('what a deposit changes is said once', () => {
       'You Can Cash Out 100 More Chips From Free Play. Once You Have Deposited 100 Chips, That Limit Ends.'
     );
   });
+});
+
+it("a deposit message is the day's one promo message, and waits for tomorrow if he had one", () => {
+  now.play(`select l_new('busy'); select l_promo('busy',10); select l_played('busy', interval '1 hour');
+    update club_members set chip_balance=85 where user_id=lu('busy');
+    select fn_promo_message_claim(lu('busy'),'welcome_back','k','push',true,cl());`);
+  job();
+  expect(told('busy')).toEqual([]);
+  now.play(
+    `update low_chip_notices set created_at=now()-interval '25 hours' where user_id=lu('busy');`
+  );
+  job();
+  expect(told('busy')).toEqual(['You Are Close To Your Cashout Limit']);
+  expect(now.play(`select fn_promo_told_today(lu('busy'));`)).toBe('t');
 });
 
 describe('who deposits', () => {

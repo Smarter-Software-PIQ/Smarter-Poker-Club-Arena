@@ -33,7 +33,6 @@ const answer = {
   ],
   shared_browsers: [
     {
-      last_seen: '2026-12-25',
       given: 50,
       players: [{ user_id: 'u1', name: 'five', club_id: CLUB }],
     },
