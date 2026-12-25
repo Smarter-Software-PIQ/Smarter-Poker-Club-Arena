@@ -640,6 +640,16 @@ describe('LAW: the PLO4 river opening bet is priced on who continues at this pot
         ),
         x.hand
       ).toBe(true);
+    // and the hook says so in the source: it is enabled only when the first option is not on, and it is handed the
+    // decision the first option's step left (so it can never undo or repeat that step)
+    const LOGIC = readFileSync(new URL('./HorseLogic.ts', import.meta.url), 'utf8');
+    expect(LOGIC).toMatch(
+      /opts\.omahaRiverOpeningBetIsPricedOnWhoContinuesByPot === true &&\s+opts\.omahaRiverOpeningBetIsPricedOnWhoContinues !== true/
+    );
+    expect(LOGIC.indexOf('omahaRiverWhoContinuesByPotRule(')).toBeGreaterThan(
+      LOGIC.indexOf('omahaRiverWhoContinuesRule(')
+    );
+    expect(LOGIC.match(/omahaRiverWhoContinuesByPotRule\(/g)?.length).toBe(1);
   }, 300_000);
 
   it('10. no identity and no random draw: the source reads no account, name or flag and draws nothing', () => {
