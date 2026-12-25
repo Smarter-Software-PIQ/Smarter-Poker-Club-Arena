@@ -12,7 +12,7 @@
  * The receipt is recorded in atomicCashout, the one door every departure uses.
  * Every case has a human and a horse twin (CLAUDE.md 10.5).
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 vi.mock('../services/financialPush.js', () => ({ pushFinancialUpdate: vi.fn() }));
@@ -97,8 +97,12 @@ function readAhead(e: any, seats: object[]) {
   };
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-25T01:36:08.540Z'), toFake: ['Date'] });
+});
 afterEach(() => {
   deadlineScheduler.cancelAll(TABLE);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
