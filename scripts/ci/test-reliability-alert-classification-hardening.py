@@ -69,6 +69,19 @@ TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unc
 # that migration's own test, not skipped on error here).
 _DDL = re.compile(r'^\s*(create|alter|drop|grant|revoke|truncate)\b', re.IGNORECASE | re.MULTILINE)
 _INSERTS_CLASS = re.compile(r'insert\s+into\s+smarter_private\.reliability_alert_classes\s*\(([^)]*)\)', re.IGNORECASE)
+# A file may also edit an installed function through pg_get_functiondef and EXECUTE. That is DDL no line starts with, and
+# the function is not on this chain (20261224221525, 2026-12-25: every later pull request with an alert class failed
+# here). Of such a file only the classification statement runs.
+_EDITS_FUNCTION = re.compile(r'pg_get_functiondef\s*\(', re.IGNORECASE)
+_CLASS_STATEMENT = re.compile(r'^insert\s+into\s+smarter_private\.reliability_alert_classes\b.*?;\s*$', re.IGNORECASE | re.MULTILINE | re.DOTALL)
+
+
+def classification_sql(text: str) -> str:
+    if not _EDITS_FUNCTION.search(text):
+        return text
+    statements = _CLASS_STATEMENT.findall(text)
+    assert statements, 'a file that edits a function has no classification statement of its own'
+    return '\n'.join(statements)
 
 
 def follow_on_classifications(table_columns: set[str]) -> list[str]:
@@ -353,7 +366,7 @@ def main() -> None:
         missing = [n for n in FOLLOW_ON_CLASSIFICATIONS_PINNED if n not in follow_ons]
         assert not missing, f'discovery lost a known follow-on classification: {missing}'
         for name in follow_ons:
-            r = psql(['-f', str(MIGRATIONS / name)])
+            r = psql(['-f', '-'], text=classification_sql((MIGRATIONS / name).read_text(encoding='utf-8')))
             assert r.returncode == 0, f'Follow-on classification {name} failed:\n{r.stderr}'
             ok(f'follow-on classification {name} installed cleanly on PG17')
 
