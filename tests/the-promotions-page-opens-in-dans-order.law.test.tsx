@@ -240,7 +240,7 @@ it('wears the promotions painting on the mast, with no status line above the pil
   expect(source).not.toContain('area="control"');
   expect(existsSync('public/assets/promotions/promo-header-mast-v1.webp')).toBe(true);
   // The pills are the first thing under the mast.
-  const mast = source.indexOf('<ArenaWorkspaceHeader');
-  const next = source.indexOf('\n      <', source.indexOf('/>', mast));
-  expect(source.slice(next, next + 60)).toContain('promo-view-pills');
+  const afterMast = source.split('<ArenaWorkspaceHeader')[1] ?? '';
+  const nextElement = afterMast.match(/\n {6}<[a-z]+[^>]*>/i)?.[0];
+  expect(nextElement).toContain('className="promo-view-pills"');
 });
