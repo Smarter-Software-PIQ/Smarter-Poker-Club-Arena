@@ -8,13 +8,17 @@
 --
 -- They become plpgsql with the same query, which keeps its plan for the session. Same arguments, same answer, same
 -- owner, search path and privileges. Every buy-in, rebuy and hand that asks them gains the same way.
--- @replaces-md5: public.fn_ca_promo_fee_state_signature(uuid,uuid)=2dde91dd877af1534da3eef48762b59c
+-- @replaces-md5: public.fn_ca_promo_fee_state_signature(uuid,uuid)=a3a2857c69b709dace74eeb482e05916
 -- @replaces-md5: public.fn_ca_has_committed_tournament_receipt(uuid)=9158c2424a5ae75e3ca9fcdb13339d12
 -- @replaces-md5: public.fn_ca_tournament_counts(uuid)=86e9255968e9dbf6e114b41b22f3649a
 -- @live-proof: (SELECT count(*) = 3 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid = p.prolang WHERE l.lanname = 'plpgsql' AND p.oid IN ('public.fn_ca_promo_fee_state_signature(uuid,uuid)'::regprocedure, 'public.fn_ca_has_committed_tournament_receipt(uuid)'::regprocedure, 'public.fn_ca_tournament_counts(uuid)'::regprocedure))
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
+
+DO $declare$ BEGIN
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_tournament_counts', 'migration 20261225031801_a_check_asked_many_times_a_purchase_is_planned_once');
+END $declare$;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_fee_state_signature(p_club uuid, p_user uuid)
  RETURNS text
@@ -25,7 +29,15 @@ AS $function$
 BEGIN
  RETURN (
 SELECT md5(
-   'v3_fees_counted_once|' ||
+   'v4_quarters|' ||
+   (SELECT count(*)::text FROM public.ca_promo_unlock_receipts u JOIN public.ca_promo_play_through_grants x ON x.id = u.grant_id
+     WHERE x.club_id = p_club AND x.user_id = p_user) || '|' ||
+   -- Entries whose event has not started: when one starts, its fee begins to count.
+   (SELECT count(*)::text FROM public.ca_promo_event_fee_consumption_receipts f
+      JOIN public.tournament_refund_entitlements e ON e.id = f.entitlement_id
+      JOIN public.tournaments t ON t.id = e.tournament_id
+     WHERE f.club_id = p_club AND f.player_id = p_user AND f.earned_at > clock_timestamp() - interval '7 days'
+       AND t.started_at IS NULL AND t.status IN ('ANNOUNCED', 'REGISTERING')) || '|' ||
    COALESCE(
      (SELECT sum(c.amount)::text
         FROM public.ca_promo_profit_custody c
@@ -111,7 +123,7 @@ REVOKE ALL ON FUNCTION public.fn_ca_tournament_counts(uuid) FROM PUBLIC, anon, a
 -- @probe-for: public.fn_ca_tournament_counts
 DO $probe$
 BEGIN
-  IF public.fn_ca_promo_fee_state_signature(gen_random_uuid(), gen_random_uuid()) IS DISTINCT FROM md5('v3_fees_counted_once|0|')
+  IF public.fn_ca_promo_fee_state_signature(gen_random_uuid(), gen_random_uuid()) IS DISTINCT FROM md5('v4_quarters|0|0|0|')
      OR public.fn_ca_has_committed_tournament_receipt(gen_random_uuid()) IS DISTINCT FROM false
      OR public.fn_ca_tournament_counts(gen_random_uuid()) IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'a purchase check answers differently for an unknown player or event';

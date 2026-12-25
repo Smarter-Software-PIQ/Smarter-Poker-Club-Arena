@@ -10,14 +10,20 @@ base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
 MIGRATION = next((ROOT / 'supabase/migrations').glob('20261225031801_*.sql'))
 BEFORE = [
-    ('20261224194452_a_fee_that_paid_for_a_promo_is_never_counted_again_toward_it.sql', 'fn_ca_promo_fee_state_signature', 'club,usr'),
+    ('20261224210848_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql', 'fn_ca_promo_fee_state_signature', 'club,usr'),
     ('20260909014534_non_satellite_terminal_settlement_commits_one_stored_receipt.sql', 'fn_ca_has_committed_tournament_receipt', 'event'),
     ('20261002030942_every_chip_store_balances_with_its_ledger_row.sql', 'fn_ca_tournament_counts', 'event'),
 ]
 FIXTURE = """
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE TABLE public.clubs(id uuid PRIMARY KEY, asset text);
-CREATE TABLE public.tournaments(id uuid PRIMARY KEY, club_id uuid, status text);
+CREATE TABLE public.tournaments(id uuid PRIMARY KEY, club_id uuid, status text, started_at timestamptz);
+CREATE FUNCTION public.fn_ca_declare_guard_redefinition(text, text) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+CREATE TABLE public.tournament_refund_entitlements(id uuid PRIMARY KEY, tournament_id uuid);
+CREATE TABLE public.ca_promo_unlock_receipts(grant_id uuid);
+CREATE INDEX ON public.ca_promo_unlock_receipts(grant_id);
+CREATE TABLE public.ca_promo_event_fee_consumption_receipts(club_id uuid, player_id uuid, entitlement_id uuid, earned_at timestamptz);
+CREATE INDEX ON public.ca_promo_event_fee_consumption_receipts(club_id, player_id);
 CREATE TABLE public.tournament_terminal_settlements(tournament_id uuid PRIMARY KEY);
 CREATE TABLE public.tournament_satellite_settlements(tournament_id uuid PRIMARY KEY);
 CREATE TABLE public.tournament_cancellation_receipts(tournament_id uuid PRIMARY KEY);
@@ -40,6 +46,11 @@ INSERT INTO public.clubs SELECT gen_random_uuid(),CASE n%3 WHEN 0 THEN 'diamonds
 CREATE TABLE public.events AS SELECT gen_random_uuid() AS event,n FROM generate_series(1,400) n;
 INSERT INTO public.tournaments SELECT event,(SELECT id FROM public.clubs ORDER BY md5(id::text||n) LIMIT 1),
   (ARRAY['RUNNING','completed','CANCELLED','canceled','COMPLETED',NULL])[1+n%6] FROM public.events WHERE n<=390;
+UPDATE public.tournaments SET status='REGISTERING' WHERE id IN (SELECT event FROM public.events WHERE n%5=0);
+INSERT INTO public.ca_promo_unlock_receipts SELECT id FROM public.ca_promo_play_through_grants, generate_series(1,3) WHERE random()<0.5;
+INSERT INTO public.tournament_refund_entitlements SELECT gen_random_uuid(),event FROM public.events, generate_series(1,3);
+INSERT INTO public.ca_promo_event_fee_consumption_receipts SELECT p.club,p.usr,e.id,now()-make_interval(days=>(random()*10)::int)
+  FROM public.people p CROSS JOIN LATERAL (SELECT id FROM public.tournament_refund_entitlements ORDER BY md5(id::text||p.n) LIMIT 5) e;
 INSERT INTO public.tournament_terminal_settlements SELECT event FROM public.events WHERE random()<0.4;
 INSERT INTO public.tournament_satellite_settlements SELECT event FROM public.events WHERE random()<0.2;
 INSERT INTO public.tournament_cancellation_receipts SELECT event FROM public.events WHERE random()<0.5;
