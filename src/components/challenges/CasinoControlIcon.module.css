@@ -93,8 +93,8 @@
 }
 
 .root[data-state='attention'] {
-  --control-signal: var(--realism-gold, #ffd700);
-  --control-signal-soft: rgb(255 215 0 / 28%);
+  --control-signal: #a0e6ff;
+  --control-signal-soft: rgb(160 230 255 / 28%);
 }
 
 .root[data-state='error'] {

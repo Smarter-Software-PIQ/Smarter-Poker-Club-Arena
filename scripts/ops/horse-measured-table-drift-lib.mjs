@@ -157,11 +157,35 @@ export function compareCells(
  * ON prices on; 10 flags = a drifted cell (no reading option on); 12 incomplete = a part could not be read; 14 too
  * few = no cell had enough players to judge; 0 clean.
  */
+/**
+ * How many of a table's judged cells drift by chance: a cell is DRIFTED outside 2 SE + tolerance, so about 1 in 20
+ * (two-sided 2 SE is 0.046; the tolerance only lowers it). holdemfb24 (2026-12-21).
+ */
+export const DRIFT_CHANCE_SHARE = 0.05;
+/**
+ * A table an ON (on, on_shadow, shadow) option prices on is ACT (exit 11) when its drifted cells exceed this multiple
+ * of the chance count; at or below it a drifted cell is a WATCH (exit 10). holdemfb24 (2026-12-21): the live Hold'em
+ * people facing-bet prior had drifted in 55 of 111 judged cells (chance about 6) and nothing read it for three weeks;
+ * a read whose 11 fires on any one chance cell (about 5 of every 100 judged) is a read nobody acts on.
+ */
+export const DRIFT_ACT_MULTIPLE = 2;
+/** The chance count of drifted cells among `judged` cells and the count a live table must exceed to be ACT. */
+export function driftChanceOf(judged) {
+  const chance = Math.max(0, Number(judged) || 0) * DRIFT_CHANCE_SHARE;
+  return { chance, actAbove: DRIFT_ACT_MULTIPLE * chance };
+}
+
 export function driftExit({ rows, incomplete = false, liveOptions = [] }) {
-  const drifted = rows.some((r) => r.status === 'DRIFTED');
-  const judged = rows.some((r) => r.status === 'DRIFTED' || r.status === 'IN');
-  if (!drifted && !incomplete && !judged) return EXIT_REPORT_TOO_FEW;
-  return reportExit({ act: drifted && liveOptions.length > 0, incomplete, flags: drifted });
+  const nDrifted = rows.filter((r) => r.status === 'DRIFTED').length;
+  const nJudged = rows.filter((r) => r.status === 'DRIFTED' || r.status === 'IN').length;
+  const drifted = nDrifted > 0;
+  if (!drifted && !incomplete && nJudged === 0) return EXIT_REPORT_TOO_FEW;
+  const beyondChance = nDrifted > driftChanceOf(nJudged).actAbove;
+  return reportExit({
+    act: drifted && beyondChance && liveOptions.length > 0,
+    incomplete,
+    flags: drifted,
+  });
 }
 
 const shareCells = (cells, num) =>
@@ -188,7 +212,7 @@ where h.created_at >= '%FROM%' and h.created_at < '%TO%' and h.tournament_id is 
  * needsHorses: the answers need the Horse list (`select id from profiles where is_horse`). The other tables an ON or
  * shadow option prices on are re-read by refitting them with their own fit script (horse-measured-table-fits.mjs).
  */
-export const DRIFT_ADAPTERS = Object.freeze({
+const ADAPTERS = {
   'holdem-people-river-fold': {
     kind: 'nlh-actions',
     cards: 'none',
@@ -391,7 +415,16 @@ export const DRIFT_ADAPTERS = Object.freeze({
           .map(([k, v]) => [k, { value: Number(v[1]) / Number(v[0]), n: Number(v[0]) }])
       ),
   },
-});
+};
+// holdemfb24 (2026-12-21): the rolling refit of the people facing-bet prior is re-read with the same answers; its
+// stored cells are means over people (each person once), so a recent pooled share is compared with a mean of people.
+ADAPTERS['holdem-facing-bet-people-prior-recent'] = {
+  ...ADAPTERS['holdem-facing-bet-people-prior'],
+  table: 'src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json',
+  quantity:
+    "the not-top share (outside the strongest 20% of holdings on the board) of a person's FIRST bet of a heads-up NLH river, each person counted once in the stored cells (the rolling refit read by holdemRiverFacingBetPriorIsRecentPeopleMeasured)",
+};
+export const DRIFT_ADAPTERS = Object.freeze(ADAPTERS);
 
 /** The adapter of a table path (server-relative src/ path), or null. */
 export function adapterOfTable(table) {

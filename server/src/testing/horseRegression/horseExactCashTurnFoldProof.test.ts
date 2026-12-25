@@ -12,6 +12,7 @@ import { jointPolicyFixture } from '../../engine/multiway/JointRangeFixture.test
 import { encodeHorseDecisionReads } from '../../engine/HorseDecisionReadFrame.js';
 import { HorseMind } from '../../engine/HorseMind.js';
 import { channelHub } from '../../hub/ChannelHub.js';
+import { WAIT_BUDGET_MS } from '../waitBudget.js';
 const api = { ...records, ...binding, ...review };
 afterAll(() => channelHub.close());
 const table = '12345678-abcd-4321-abcd-123456789abc',
@@ -259,7 +260,11 @@ it('passes the real Python output boundary and refuses private additions or inve
     spawnSync(
       'python3',
       ['-B', '-c', program, resolve('../scripts/ci/inspect-tournament-refill.py')],
-      { input: JSON.stringify({ result, input: f.input }), encoding: 'utf8', timeout: 5000 }
+      {
+        input: JSON.stringify({ result, input: f.input }),
+        encoding: 'utf8',
+        timeout: WAIT_BUDGET_MS,
+      }
     );
   const good = run(out);
   expect(good.status, good.stderr).toBe(0);
@@ -297,7 +302,11 @@ it('uses the existing bounded installed-image transport with the v5 adapter and 
   const r = spawnSync(
     'python3',
     ['-B', '-c', program, resolve('../scripts/ci/inspect-tournament-refill.py')],
-    { input: JSON.stringify({ input: f.input, result: out }), encoding: 'utf8', timeout: 5000 }
+    {
+      input: JSON.stringify({ input: f.input, result: out }),
+      encoding: 'utf8',
+      timeout: WAIT_BUDGET_MS,
+    }
   );
   expect(r.status, r.stderr).toBe(0);
   expect(JSON.parse(r.stdout)).toEqual(out);
