@@ -1,0 +1,12 @@
+scripts/ci/fixtures/certification-retirement/qualify-shared-cash-history.py
+scripts/ci/fixtures/existing-transfer-discharge/original-transfer-document.sql
+scripts/ci/release-freeze-admission.mjs
+scripts/dev/fixtures/departure-seat-move-schema.sql
+scripts/dev/test-throw-targets-postgres.sh
+supabase/migrations/20260917201651_satellite_multi_qualifier_receipt_v3.sql
+supabase/migrations/20261006184554_a_retired_cash_hand_keeps_its_original_custody.sql
+supabase/migrations/20261017204111_the_club_data_report_reads_what_the_club_played.sql
+supabase/migrations/20261031024652_horse_river_one_pair_calls_by_size_class.sql
+supabase/migrations/20261031201656_maintenance_thaw_preserves_retired_club_records.sql
+supabase/migrations/20261102152030_diamond_closure_disables_and_rejects_future_schedules.sql
+supabase/migrations/20261116230303_pacific_data_recognises_linked_spin_fee_refunds.sql

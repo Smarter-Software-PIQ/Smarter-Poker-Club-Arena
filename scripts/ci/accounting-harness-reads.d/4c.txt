@@ -1,0 +1,15 @@
+scripts/ci/fixtures/late-registration-clock/installed-predicate.sql
+scripts/ci/fixtures/settlement-conservation-index/bootstrap.sql
+scripts/ci/test-spin-owner-command.py
+scripts/dev/fixtures/lightning-canonical-pineapple-assert.sql
+scripts/dev/fixtures/midway-union-context-preimage.sql
+supabase/components/direct-operational-source-intake.postimage.sql
+supabase/migrations/20261010202722_deleted_profiles_stay_out_of_player_downline_lists.sql
+supabase/migrations/20261012131301_a_buyin_draws_from_the_wallet_that_can_pay_and_no_unfunded_s.sql
+supabase/migrations/20261028100820_lightning_accepted_rosters_bind_original_hand_seats.sql
+supabase/migrations/20261029070812_public_hist215_models_bind_independent_exact_public_state.sql
+supabase/migrations/20261029182643_digest_grouped_critical_alerts_retain_original_identity.sql
+supabase/migrations/20261115140604_local_runtime_resolution_deliveries_are_not_new_failures.sql
+supabase/migrations/20261211012506_promo_disbursement_holds_its_retry_key_before_it_reads_the_r.sql
+tests/fixtures/hand-wallet/intent-guard.sql
+tests/fixtures/satellite-value-awards/target-refusal-cases.sql

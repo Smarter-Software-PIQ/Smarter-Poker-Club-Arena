@@ -1,0 +1,8 @@
+scripts/ci/fixtures/midway-weekly/blind-number.sql
+scripts/ci/fixtures/tournament-abort/current-money-registry-guard.json
+scripts/dev/fixtures/midway-union-cash-assert.sql
+scripts/dev/owner-direct-seventy/preimage.json
+supabase/accounting/weekly-v3/components/20260915150000_credit_reductions_retain_exact_intent_and_private_records.sql
+supabase/migrations/20260924043217_multi_day_stage_foundation_tables.sql
+tests/fixtures/agent-accounting-statements/baseline.sql
+tests/fixtures/cashier-deleted-accounts/bootstrap.sql

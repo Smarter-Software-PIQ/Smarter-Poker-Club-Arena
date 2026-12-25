@@ -39,13 +39,13 @@ const liveSeatRead = (select: string, owner = OWNER, table = 'table_seats') =>
 
 describe('the live-seat read the production lobby spec waits for', () => {
   it('MultiTablePage sends exactly one live-seat read, selecting table_id then joined_at', () => {
-    expect(appSelects).toEqual(['table_id, joined_at']);
+    expect(appSelects).toEqual(['table_id, joined_at, leave_pending']);
   });
 
   it('the spec predicate accepts the request postgrest-js builds from that select', () => {
     const url = liveSeatRead(appSelects[0]);
     expect(url.pathname).toBe('/rest/v1/table_seats');
-    expect(url.searchParams.get('select')).toBe('table_id,joined_at');
+    expect(url.searchParams.get('select')).toBe('table_id,joined_at,leave_pending');
     expect(isOwnedLiveSeatRead('GET', url, OWNER)).toBe(true);
   });
 

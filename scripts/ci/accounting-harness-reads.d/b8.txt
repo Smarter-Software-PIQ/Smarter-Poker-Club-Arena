@@ -1,0 +1,12 @@
+scripts/ci/fixtures/chip-store-coverage/read-after.sql
+scripts/ci/fixtures/undrawn-spin-cancellation/current-owners.json
+scripts/ci/fixtures/undrawn-spin-cancellation/current-terminal-owners.json
+scripts/ci/probes/spin-expiry/provider-check.sql
+supabase/components/duplicate-structure-record-evidence.rollback.sql
+supabase/migrations/20260917233447_tournament_original_funding_and_obligation_receipts.sql
+supabase/migrations/20261007030307_the_diamond_arena_does_not_open_a_chip_wallet.sql
+supabase/migrations/20261007075304_horse_commitment_selection_receipts.sql
+supabase/migrations/20261009143757_lightning_phase_12_responsible_gaming_limits_and_auto_rebuy_.sql
+supabase/migrations/20261107191210_preserve_registered_satellite_horse_slot_eligibility.sql
+tests/fixtures/satellite-value-awards/native-diamond-cases.sql
+tests/fixtures/union-statement-availability/bomb-real-rollup-before.sql

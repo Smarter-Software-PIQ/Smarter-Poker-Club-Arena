@@ -1,0 +1,13 @@
+scripts/ci/fixtures/zero-standalone-foreign/original-routing-resolver.sql
+scripts/qualification/fixtures/spin-repair-evidence/race-setup.sql
+scripts/qualification/lightning-slow-join/native.py
+scripts/qualification/spin-expiry-lock-order.sql
+supabase/migrations/20260925210126_a_live_table_keeps_the_boundary_its_movement_reads.sql
+supabase/migrations/20260928032225_owner_accounting_alerts_carry_the_fleet_address.sql
+supabase/migrations/20261010064303_wheel_bonus_reserves_normalize_the_double_down_stake.sql
+supabase/migrations/20261019145751_fact_retention_commits_bounded_cursor_slices_before_timeout.sql
+supabase/migrations/20261102051957_tournament_guarantees_include_funded_bounties.sql
+supabase/migrations/20261107034100_an_unexplained_paused_table_is_reported_at_sixty_seconds.sql
+tests/fixtures/cashier-statements/movement-totals-boundaries.sql
+tests/fixtures/digest-spin-attention-preimage.sql
+tests/fixtures/messenger-inbox-equipment/schema.sql

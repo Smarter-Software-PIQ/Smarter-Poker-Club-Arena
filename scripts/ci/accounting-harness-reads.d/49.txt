@@ -1,0 +1,10 @@
+scripts/ci/fixtures/never-dealt-rebuy/arrival-boundaries.sql
+scripts/ci/fixtures/weekly-quality-current-cover/native-receipt-access-parity.py
+scripts/ci/spin_owner_command_cases.py
+scripts/qualification/spin-positive-fee-entry.py
+supabase/migrations/20260921203512_the_first_step_of_a_bonus_game_never_ruins_it_and_the_floor_.sql
+supabase/migrations/20261025201533_messenger_hides_soft_deleted_counterpart_profiles.sql
+supabase/migrations/20261026213551_club_data_downline_has_no_depth_cutoff.sql
+supabase/migrations/20261031202225_stall_watch_maintenance_is_bounded.sql
+supabase/migrations/20261102022808_halve_unentered_future_tournament_guarantees_except_sunday_2.sql
+supabase/migrations/20261113201841_the_horse_style_read_has_a_live_switch.sql

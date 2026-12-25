@@ -1,0 +1,9 @@
+scripts/ci/fixtures/roster-cash-batch/candidate-reader.sql
+scripts/ci/fixtures/schedule-time-zone/fixture.sql
+scripts/dev/fixtures/departure-clear-seat-function.sql
+scripts/dev/test-stats-facts-phase2-postgres.sh
+scripts/qualification/retirement-native-proof.sql
+supabase/migrations/20260914140459_push_health_uses_exact_database_counts_and_device_receipts.sql
+supabase/migrations/20261103064259_undrawn_spin_cancellation_returns_booked_fees_before_gross_r.sql
+supabase/migrations/20261108154158_capped_frozen_satellite_cohort_awards.sql
+supabase/migrations/20261222170143_a_routine_promo_record_or_a_horse_pair_is_not_chip_dumping.sql

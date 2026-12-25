@@ -17,7 +17,7 @@
  * These are source-level assertions because the failure is an EFFECT ORDERING
  * race: a render test has to lose the race deliberately to see it, and would
  * pass against the broken code on a fast machine. Same reasoning as
- * addTableResolvesClubOnDemand.test.ts.
+ * multiTableFollowups.test.ts.
  */
 
 import { describe, it, expect } from 'vitest';

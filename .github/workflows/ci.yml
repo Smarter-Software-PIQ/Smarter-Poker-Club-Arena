@@ -4521,6 +4521,10 @@ jobs:
       # tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts.
       - name: Every migration driver of the engine shards
         if: matrix.shard == 1
+        # The same settings the drivers have there; without TMPDIR four of them refuse to start.
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/test-hourly-cash-caps-postgres.py
@@ -4533,6 +4537,14 @@ jobs:
           cd server
           python3 -B -m unittest discover -s scripts -p 'test_*public215*.py'
 
+      # Alone first, as shard 2 runs them: both measure a native database.
+      - name: The two native qualifications, before competing workloads
+        if: matrix.shard == 2
+        working-directory: server
+        run: |
+          npm test -- src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- src/engine/RetainedHistoricalCheckpointQualification.test.ts
+
       - name: Every engine test that reads the repository outside server/
         working-directory: server
         env:
@@ -4544,7 +4556,7 @@ jobs:
           export SERVER_TIMING_LAWS=alone
           npm test -- --shard="$SERVER_TEST_SHARD/2" --passWithNoTests
           export SERVER_TIMING_LAWS=apart
-          npm test -- --shard="$SERVER_TEST_SHARD/2"
+          npm test -- --shard="$SERVER_TEST_SHARD/2" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # Preserve the required check name. A cancelled/failed matrix, or an
   # unexplained skip, must never satisfy branch protection through one shard.

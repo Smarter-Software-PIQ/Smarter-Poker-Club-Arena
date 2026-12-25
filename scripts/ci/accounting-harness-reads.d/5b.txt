@@ -1,0 +1,6 @@
+scripts/ci/build-hand-submission-migration.py
+scripts/ci/probes/mtt-dual-capacity-preparation-native.sql
+scripts/ci/test-a-long-outside-snapshot-does-not-stall-the-tables.py
+scripts/ci/test-lightning-zero-payer-settlement.py
+supabase/migrations/20261016230420_cashier_conservation_reads_cutoff_statistics_from_the_baseli.sql
+tests/fixtures/weekly-close-scale/preimage/fn_caller_is_engine.sql

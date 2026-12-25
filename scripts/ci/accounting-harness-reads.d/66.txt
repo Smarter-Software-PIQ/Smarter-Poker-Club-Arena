@@ -1,0 +1,6 @@
+scripts/ci/probes/class4-hand-outcome/catalog-supplement.sql
+supabase/migrations/20261017004440_satellites_seat_bounty_targets.sql
+supabase/migrations/20261023182011_cash_addon_receipt_readback.sql
+supabase/migrations/20261028153553_approved_agent_adjustments_settle_once_from_the_club_bank.sql
+tests/fixtures/dual-eco/weekly-collection-historical.sql
+tests/fixtures/tournament-accounting-provenance/captured-dependencies.json

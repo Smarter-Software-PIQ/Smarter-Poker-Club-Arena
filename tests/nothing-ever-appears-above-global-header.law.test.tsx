@@ -192,18 +192,14 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
       /\.offlineBanner\s*\{[^}]*top:\s*var\(--ca-global-header-height,\s*var\(--ca-header-fallback,\s*0px\)\)/
     );
     expect(HOME_CSS).not.toMatch(/@keyframes offlineSlideIn\s*\{[^}]*translateY\(-100%\)/);
-    expect(MULTI_CSS).toMatch(/\.multi-table-page__quickjoin\s*\{[^}]*var\(--ca-notice-top/);
     expect(MULTI_CSS).toMatch(/\.multi-table-page__session-agg\s*\{[^}]*var\(--ca-notice-top/);
     expect(MULTI_CSS).toMatch(/\.multi-table-page__session-agg\s*\{[^}]*max-height:/);
-    // Quick Join backdrop starts below GlobalHeader and layers strictly below GlobalHeader (390)
+    // Session sheet backdrop starts below GlobalHeader and layers strictly below GlobalHeader (390)
     expect(MULTI_CSS).toMatch(
-      /\.multi-table-page__quickjoin-backdrop\s*\{[^}]*top:\s*var\(--ca-global-header-height/
+      /\.multi-table-page__sheet-backdrop\s*\{[^}]*top:\s*var\(--ca-global-header-height/
     );
     expect(MULTI_CSS).toMatch(
-      /\.multi-table-page__quickjoin-backdrop\s*\{[^}]*z-index:\s*var\(--ca-z-popover-backdrop,\s*385\)/
-    );
-    expect(MULTI_CSS).toMatch(
-      /\.multi-table-page__quickjoin\s*\{[^}]*z-index:\s*var\(--ca-z-popover,\s*386\)/
+      /\.multi-table-page__sheet-backdrop\s*\{[^}]*z-index:\s*var\(--ca-z-popover-backdrop,\s*385\)/
     );
     // NewVersionBanner clears header, ticker, AND action bar (--ca-notice-bar-height)
     const versionBanner = readFileSync(

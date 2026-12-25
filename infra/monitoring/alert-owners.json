@@ -52,6 +52,16 @@
       "verificationCommand": "npx vitest run tests/the-runbook-names-what-it-cites.law.test.ts",
       "incidentClass": "engine_release"
     },
+    "PlatformFreezeRanLong": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/maintenance/freezeState.ts",
+        "server/src/GameServer.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-five-minute-break-never-turns-into-ten.law.test.ts",
+      "incidentClass": "engine_release"
+    },
     "EngineReplacementWatchdogBlind": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -935,6 +945,12 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "WheelReceiptUnreadable": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": ["src/services/DiamondWheelService.ts", "infra/monitoring/alert-rules.yml"],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "client_errors"
+    },
     "WorldHubUnreachableFromMonitoring": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1482,6 +1498,17 @@
         "infra/monitoring/spin-rules.yml"
       ],
       "verificationCommand": "npx vitest run tests/unit/spinLoadedRuleContract.test.ts",
+      "incidentClass": "spin_experience"
+    },
+    "HorseReserveHoldsEveryFreeHorse": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/SpinMetrics.ts",
+        "server/src/services/cashRoomReserve.ts",
+        "server/src/services/TournamentRecurringService.ts",
+        "infra/monitoring/spin-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "spin_experience"
     },
     "SpinSeatFirstBookingRefusedRepeatedly": {

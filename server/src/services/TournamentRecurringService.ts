@@ -19,6 +19,7 @@ import {
 import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { readLightningPrimeRulesCoalesced } from './lightningPrimeTargetsCache.js';
 import { LIGHTNING_SEEDED_POOL_PLAYERS } from './HorseUnionCashPlan.js';
+import { cashRoomReserveSlots, recordHorseReserveAsk } from './cashRoomReserve.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 
 /**
@@ -2482,7 +2483,6 @@ export { SPIN_SEATS };
  * showing 0 is one they scroll past.
  */
 export const CASH_FLOOR_PER_TABLE = 2;
-export const PRIME_TIME_HORSE_RESERVE_SLOTS = 2_500;
 export const LIGHTNING_FEEDER_MIN_PRIME_TARGET = 12;
 export const LIGHTNING_FEEDER_SURGE_BUFFER = 6;
 
@@ -6069,27 +6069,20 @@ export class TournamentRecurringService {
         return null;
       }
 
-      let lightningClusterFloor = 0;
       let lightningFloors = new Map<string, number>();
       try {
         lightningFloors = await readLightningFeederFloorMap();
-        for (const f of lightningFloors.values()) lightningClusterFloor += f;
       } catch {
         /* fail open to table-count floor when cash_games is unavailable in isolated mocks */
       }
-      const classicTableCount =
-        lightningFloors.size > 0
-          ? cashTables.filter((t: any) => !lightningFloors.has(String(t?.cluster_id ?? ''))).length
-          : ids.length;
-      const baseWanted =
-        lightningClusterFloor > 0
-          ? classicTableCount * CASH_FLOOR_PER_TABLE + lightningClusterFloor
-          : ids.length * CASH_FLOOR_PER_TABLE;
-      const wanted =
-        (supabase.from as any)?.mock === undefined && isChicagoPrimeTimeHorseReserveWindow()
-          ? Math.max(baseWanted, PRIME_TIME_HORSE_RESERVE_SLOTS)
-          : baseWanted;
-      return Math.max(0, wanted - seated);
+      // Counted from the live tables alone; see cashRoomReserve.ts for the
+      // flat prime-time number that held back the whole fleet.
+      return cashRoomReserveSlots({
+        tables: cashTables as Array<{ id: string; cluster_id?: string | null }>,
+        lightningFloors,
+        floorPerTable: CASH_FLOOR_PER_TABLE,
+        seated,
+      });
     } catch {
       return null;
     }
@@ -6725,6 +6718,7 @@ export class TournamentRecurringService {
       const reserved = await this.cashRoomReserve(pass);
       const owedToHumans = humanSeatsOwed(this.humanSeatDemand, tournamentId);
       const claimable = Math.max(0, candidates.length - reserved - owedToHumans);
+      recordHorseReserveAsk(candidates.length, Math.max(0, candidates.length - reserved));
       if (claimable < count) {
         console.log(
           `[TournamentRecurring] holding ${reserved} horse(s) back for the cash room` +
@@ -8616,6 +8610,7 @@ export class TournamentRecurringService {
           0,
           nonTicketCandidates.length - effectiveReserveHoldback
         );
+        if (!overlayCover) recordHorseReserveAsk(nonTicketCandidates.length, permittedWalletSlots);
         pool = ticketHolders.concat(nonTicketCandidates.slice(0, permittedWalletSlots));
       }
       const callableFromCash = atLimitNotEntered

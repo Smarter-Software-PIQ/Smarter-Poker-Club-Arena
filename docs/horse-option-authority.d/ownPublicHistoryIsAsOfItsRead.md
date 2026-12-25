@@ -1,6 +1,6 @@
 # ownPublicHistoryIsAsOfItsRead: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/determ21/BARS.md`, option B).
+**State: SHADOW since audit #298, 2026-12-25T02:09:29Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/determ21/BARS.md`, option B).
 
 Built 2026-12-17 by PLO lead-21 worker determ21 (branch `agent/plo-lead21/determinism-inputs`).
 

@@ -1,0 +1,9 @@
+scripts/ci/fixtures/profile-appearance/setup.sql
+scripts/verification-harness/horse-adaptive-membership-set.py
+supabase/migrations/20261002002030_welcome_allocations_use_the_declared_opening_clearing_store.sql
+supabase/migrations/20261003005742_welcome_cleanup_accepts_incremental_exact_board.sql
+supabase/migrations/20261012040542_a_treasury_funded_seat_reads_as_a_club_bank_send.sql
+supabase/migrations/20261031044413_preserve_every_paid_jackpot_reporting_owner_and_wallet_recei.sql
+tests/fixtures/ledger-invariant/suspense-bootstrap.sql
+tests/fixtures/union-weekly-basis/captured-document-dependencies.json
+tests/fixtures/union-weekly-basis/payment-regression.sql

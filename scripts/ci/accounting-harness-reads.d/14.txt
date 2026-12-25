@@ -1,0 +1,14 @@
+scripts/ci/fixtures/existing-transfer-discharge/original-owners.json
+scripts/ci/fixtures/retirement-original/retirement-catalog.sql
+scripts/ci/fixtures/roster-cash-batch/ra-authority.json
+scripts/ci/probes/f06-shared-hand-lane/snapshot_index_qualification.py
+scripts/ci/probes/production-alert-core/core-catalog-supplement.sql
+scripts/ci/test-bug-report-routing.sh
+scripts/ci/test-fixed-sng-satellites.py
+scripts/qualification/spin-expiry-real-funded-fixture.sql
+supabase/migrations/20261002083400_a_table_start_reads_only_the_hands_after_its_settled_mark_an.sql
+supabase/migrations/20261002165000_welcome_reset_indexed_hand_checks.sql
+supabase/migrations/20261027162805_book_memos_follow_paid_player_round.sql
+supabase/migrations/20261029064232_player_name_search_ranks_direct_matches_before_upline.sql
+supabase/migrations/20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql
+tests/fixtures/club-data-report-db/fixture.sql

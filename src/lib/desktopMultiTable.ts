@@ -462,7 +462,7 @@ export function isInteractiveTabFocusTarget(target: EventTarget | null): boolean
   }
   return Boolean(
     el.closest?.(
-      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__popout-blocked, .multi-table-page__quickjoin, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
+      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__popout-blocked, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
     )
   );
 }

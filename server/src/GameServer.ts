@@ -54,6 +54,7 @@ import {
   nearbyMaintenanceWindows,
   MAINTENANCE_FREQUENCY,
 } from './maintenance/maintenanceSchedule.js';
+import { finishBreakHeldSignupChips } from './maintenance/finishBreakHeldSignupChips.js';
 import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
@@ -647,6 +648,17 @@ type DirectTableAdmission =
  * engine restart asks afresh. 2026-09-29.
  */
 const RETAINED_HAND_REFUSAL_RECHECK_MS = 10 * 60_000;
+/**
+ * The FIRST recheck after HAND_SUBMISSION_HANDOFF_STATE_CHANGED (2026-12-25).
+ * When a chair left under a refused hand, the resume door disposes that hand
+ * itself once it is two minutes old (hand_submission_dispose_refused_vacated).
+ * The engine first asks a few seconds after the refusal, so a ten-minute hold
+ * kept six seated players waiting eight minutes for a hand the door could
+ * already have closed (table 3517278a). It is asked once when that disposal is
+ * due; the same answer then means something else holds it, and the ten-minute
+ * clock above applies.
+ */
+const RETAINED_HAND_DISPOSAL_DUE_MS = 2 * 60_000 + 5_000;
 /**
  * `stage_resume` (multi-day, 2026-09-24): a BAGGED event whose next stage is
  * due. The manager claims the stage resume receipt, seats every entitlement,
@@ -2090,9 +2102,13 @@ export class GameServer {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
     const now = Date.now();
+    const recheckMs =
+      !previous && code === 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED'
+        ? RETAINED_HAND_DISPOSAL_DUE_MS
+        : RETAINED_HAND_REFUSAL_RECHECK_MS;
     holds.set(tableId, {
       code,
-      until: now + RETAINED_HAND_REFUSAL_RECHECK_MS,
+      until: now + recheckMs,
       heldSince: previous?.heldSince ?? now,
     });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
@@ -2101,7 +2117,8 @@ export class GameServer {
     reportError(
       new Error(
         `Retained hand refused this cash table's start: ${code}. The table is held, ` +
-          `not rebuilt, and asked again every ${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
+          `not rebuilt, asked again in ${Math.round(recheckMs / 1_000)} seconds, then every ` +
+          `${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
       ),
       'GameServer.retained_hand_refusal_holds_table',
       { tableId, code, previousCode: previous?.code ?? null }
@@ -5277,6 +5294,15 @@ export class GameServer {
           reportError(error, 'GameServer.booked_level_release_failed');
         }
       }
+      // Signup chips this break refused are finished now, off the release path.
+      void finishBreakHeldSignupChips(
+        async () => {
+          const { data, error } = await supabase.rpc('fn_ca_finish_break_held_signup_chips');
+          if (error) throw new Error(error.message);
+          return data;
+        },
+        (error) => reportError(error, 'GameServer.break_held_signup_chips_failed')
+      );
     },
     thaw: bindToProcessRoot(async (request, signal) => {
       const release = await runMaintenanceThawV3(

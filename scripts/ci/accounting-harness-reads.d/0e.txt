@@ -1,0 +1,10 @@
+scripts/ci/probes/spin-expiry/principals.sql
+scripts/ci/satellite_qualifier_fixture.py
+scripts/dev/fixtures/lightning-release-hold-preimage.sql
+scripts/qualification/retained18-correction/fixtures/foundation.sql
+supabase/accounting/credit-reduction-v1/lock-order-source-provenance.json
+supabase/accounting/weekly-v3/components/20260914164500_push_rotation_preserves_current_subscription_ownership.sql
+supabase/migrations/20260918092329_retained_hand_submission_atomic_acknowledgement.sql
+supabase/migrations/20261018230728_lightning_settlement_names_zero_contribution_dealt_players.sql
+supabase/migrations/20261027002505_legacy_rake_data_authorizes_every_club_separately.sql
+tests/fixtures/club-data-fact-db/fixture.sql

@@ -279,7 +279,7 @@ test.describe('GlobalHeader owns viewport y = 0 above ticker, action bar, and ov
     { label: 'ultrawide-2560', width: 2560, height: 1440, safeTop: 0 },
   ];
 
-  test('stacks GlobalHeader -> Ticker -> Action Bar -> QuickJoin/SessionAgg/Progress/OfflineBanner with zero overlap at every viewport extreme', async ({
+  test('stacks GlobalHeader -> Ticker -> Action Bar -> SessionAgg/Progress/OfflineBanner with zero overlap at every viewport extreme', async ({
     page,
   }) => {
     for (const vp of EXTREME_VIEWPORTS) {
@@ -315,8 +315,7 @@ test.describe('GlobalHeader owns viewport y = 0 above ticker, action bar, and ov
           <div class="multi-table-page__lobby-tab">
             <div style="height: 2000px">Lobby Content</div>
           </div>
-          <div class="multi-table-page__quickjoin-backdrop"></div>
-          <div class="multi-table-page__quickjoin" role="dialog"><div style="height: 800px">Quick Join</div></div>
+          <div class="multi-table-page__sheet-backdrop"></div>
           <div class="multi-table-page__session-agg" role="dialog"><div style="height: 800px">Session Agg</div></div>
         </div>
         <div class="mtt-ticker" role="region" aria-label="Tournament Announcements">
@@ -358,8 +357,7 @@ test.describe('GlobalHeader owns viewport y = 0 above ticker, action bar, and ov
           header: box('#global-header'),
           ticker: box('.mtt-ticker'),
           tabBar: box('.multi-table-page__tab-bar-wrapper'),
-          backdrop: box('.multi-table-page__quickjoin-backdrop'),
-          quickJoin: box('.multi-table-page__quickjoin'),
+          backdrop: box('.multi-table-page__sheet-backdrop'),
           sessionAgg: box('.multi-table-page__session-agg'),
           navProgress: box('.nav-progress'),
           offlineBanner: box('.offlineBanner'),
@@ -380,18 +378,11 @@ test.describe('GlobalHeader owns viewport y = 0 above ticker, action bar, and ov
       );
       expect(
         rects.backdrop.top,
-        `${ctx}: QuickJoin backdrop never covers GlobalHeader`
+        `${ctx}: Session backdrop never covers GlobalHeader`
       ).toBeGreaterThanOrEqual(rects.header.bottom - 0.5);
-      expect(rects.backdrop.z, `${ctx}: QuickJoin backdrop layers below GlobalHeader`).toBeLessThan(
+      expect(rects.backdrop.z, `${ctx}: Session backdrop layers below GlobalHeader`).toBeLessThan(
         rects.header.z
       );
-      expect(rects.quickJoin.top, `${ctx}: QuickJoin sits below Action Bar`).toBeGreaterThanOrEqual(
-        rects.tabBar.bottom - 0.5
-      );
-      expect(
-        rects.quickJoin.bottom,
-        `${ctx}: QuickJoin stays inside viewport (scrolls internally)`
-      ).toBeLessThanOrEqual(vp.height + 1);
       expect(
         rects.sessionAgg.top,
         `${ctx}: SessionAgg sits below Action Bar`

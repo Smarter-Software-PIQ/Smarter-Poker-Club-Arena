@@ -1,0 +1,9 @@
+scripts/ci/probes/hand-submission-owner.spec
+scripts/ci/probes/must-be-zero-balance/installed-detector.sql
+scripts/ci/test-midway-weekly-schedule.py
+scripts/ci/test-private-record-credentials-postgres.sh
+supabase/migrations/20260914120926_accounting_agreements_preserve_observed_history.sql
+supabase/migrations/20261018172103_prepare_the_certified_thaw_before_the_advertised_hour.sql
+tests/fixtures/inventory-seal-committed-pages/population.sql
+tests/fixtures/original-unchanged-stack/lineage-preimage.sql
+tests/sql/fixtures/horse-future-purchase-before.sql

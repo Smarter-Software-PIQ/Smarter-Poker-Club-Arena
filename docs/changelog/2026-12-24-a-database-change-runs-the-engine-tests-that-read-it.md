@@ -17,3 +17,7 @@ Law: `tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts`.
 `What changed` holds up every heavy job, and it fetched the whole history with `filter: blob:none`. GitHub spends 52 to 59 seconds working out the trees of 15,000 commits for that; commits alone (`filter: tree:0`) take 2 seconds. The job asks for a merge base and one diff, and the diff fetches the two trees it needs (1.8 seconds). Production Build, the browser harness build and the 20 CSS Beat jobs ask only about ancestry, so they use it too. Compared on a real pull request, both filters give the same merge base, the same changed files, the same commit counts and the same base files. Jobs whose tests read old files keep `blob:none`.
 
 `scripts/qualification/ci-accounting-inputs.json` was regenerated and its ten source pins restamped: in the part of `ci.yml` it projects, only the `What changed` checkout filter and its comment moved. The accounting job, its admission flags and every classification it records are byte for byte the same.
+
+**First live run (2026-12-25).** A throwaway pull request (#14384) sent the new job once before anybody needed it. It had
+the shards' commands without their `TMPDIR`, so four drivers refused to start. The job now carries the same settings and
+runs the two native qualifications alone first, as shard 2 does; the law compares the settings step by step.

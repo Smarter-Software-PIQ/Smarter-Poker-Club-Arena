@@ -1,0 +1,2 @@
+scripts/qualification/fixtures/spin-history-retention/state.sql
+supabase/migrations/20261011143741_cashier_original_operator_can_read_committed_recovery_receip.sql

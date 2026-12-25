@@ -1,0 +1,11 @@
+scripts/ci/fixtures/chip-store-coverage/read-before.sql
+scripts/ci/fixtures/roster-cash-batch/bootstrap.sql
+scripts/dev/fixtures/lightning-canonical-admission-schema.sql
+scripts/dev/qualify-spin-mixed-cutover.py
+scripts/dev/test-dual-eco.sh
+scripts/dev/test-stats-cash-opportunities-postgres.sh
+scripts/qualification/original-flow-eligibility/after-flow.sql
+supabase/accounting/weekly-v3/components/20260914141800_union_close_matches_recorded_earnings_to_every_bank_credit.sql
+supabase/migrations/20260917181739_plinko_per_drop_choices.sql
+supabase/migrations/20261019213557_weekly_rakeback_preserves_every_historical_payer_share.sql
+supabase/migrations/20261219192232_social_messages_conv_live_newest_index.sql

@@ -1,0 +1,12 @@
+scripts/ci/fixtures/fixed-limit-policy/schema.sql
+scripts/ci/fixtures/messenger-notification/live-functions.sql
+scripts/ci/fixtures/satellite-audit-index/installed.sql
+scripts/ci/fixtures/weekly-linked-window-proof/linked-semantic-baseline.sql
+scripts/ci/probes/production-alert-core/notification/provider-check.sql
+scripts/dev/probe-agent-downline-rake-live-pg17.py
+supabase/migrations/20260918232558_mixed_f06_custody_transfer_retains_original_operations.sql
+supabase/migrations/20260927143752_owner_accounting_notifications_routed_to_production_alerts.sql
+supabase/migrations/20261010065859_player_command_note_retries_serialize_on_the_member.sql
+supabase/migrations/20261012112707_the_union_owner_is_a_member_of_every_club.sql
+supabase/migrations/20261218143127_beating_a_horse_never_costs_a_paid_vip_reward.sql
+tests/fixtures/club-data-pacific/preimages.json

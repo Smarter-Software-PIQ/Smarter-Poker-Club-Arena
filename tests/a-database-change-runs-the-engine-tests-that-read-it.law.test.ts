@@ -224,12 +224,28 @@ describe('the workflow', () => {
     for (const driver of drivers) expect(script(readersJob), driver).toContain(driver);
   });
 
+  // The first live run of this job failed: it had the commands and not their TMPDIR (2026-12-25).
+  it('gives each driver the settings it has in the shards', () => {
+    const drivers = /scripts\/ci\/(?:test|check)-[\w-]+\.(?:py|mjs)|test_\*public215\*/;
+    const here = readersJob.steps.find((step: any) => drivers.test(step.run ?? ''));
+    const there = shards.steps.filter((step: any) => drivers.test(step.run ?? ''));
+    expect(there.length).toBeGreaterThan(6);
+    for (const step of there) expect(here.env, step.name).toMatchObject(step.env ?? {});
+  });
+
+  it('leaves nothing out that it does not run on its own first', () => {
+    const last = readersJob.steps.at(-1).run as string;
+    const left = [...last.matchAll(/--exclude (\S+)/g)].map((match) => match[1]);
+    expect(left).toHaveLength(2);
+    for (const file of left) expect(script(readersJob)).toContain(`npm test -- ${file}\n`);
+  });
+
   it('runs both halves of the reader set', () => {
     const step = readersJob.steps.at(-1);
     expect(step.env.SERVER_TEST_SCOPE).toBe('repository-readers');
     expect(readersJob.strategy.matrix.shard).toEqual([1, 2]);
     expect(step.run).toMatch(
-      /export SERVER_TIMING_LAWS=alone\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2" --passWithNoTests\nexport SERVER_TIMING_LAWS=apart\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2"\n$/
+      /export SERVER_TIMING_LAWS=alone\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2" --passWithNoTests\nexport SERVER_TIMING_LAWS=apart\nnpm test -- --shard="\$SERVER_TEST_SHARD\/2"(?: --exclude [\w/.]+)*\n$/
     );
   });
 

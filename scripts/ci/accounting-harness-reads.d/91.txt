@@ -1,0 +1,17 @@
+scripts/ci/fixtures/referral-reward/live-before.sql
+scripts/ci/fixtures/spin-cancellation-reporting/setup.sql
+scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py
+scripts/ci/test-own-agent-financial-postgres.py
+scripts/ci/test-tournament-equal-share.py
+supabase/accounting/weekly-v3/components/20260914163500_messenger_readers_preserve_private_invoices_and_weekly_summaries.sql
+supabase/bootstrap/pokeriq-20261203.sql
+supabase/components/rake-repair-record-evidence.sql
+supabase/migrations/20260909180000_v31_agreement_receipts_bind_the_runtime_cell.sql
+supabase/migrations/20260913173936_horse_identity_triggers_use_canonical_profiles.sql
+supabase/migrations/20261012113806_donkey_cross_flips_a_fair_coin_every_street.sql
+supabase/migrations/20261020005222_lightning_only_on_six_seat_action_and_madness.sql
+supabase/migrations/20261031122201_lightning_settlement_locks_anchors_in_formation_order.sql
+supabase/migrations/20261031231748_public215_sealing_uses_bounded_input_bound_preparation.sql
+supabase/migrations/20261202221439_club_invite_notifies_the_inviter_only_on_join.sql
+supabase/migrations/20261223111445_a_terms_change_never_locks_players_out.sql
+tests/fixtures/weekly-scheduler-timing/managed-cron-role-regression.py
