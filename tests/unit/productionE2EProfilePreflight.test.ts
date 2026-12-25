@@ -281,6 +281,30 @@ describe('authenticated production account preflight', () => {
     expect(fixture.context.newPage).not.toHaveBeenCalled();
   });
 
+  it('names a client that serves other terms as another release, never as a refused player', async () => {
+    const fixture = termsPage(['not_accepted', 'accepted']);
+    const served = { termsRevision: '2099-01-01-0123456789abcdef' };
+    const request = { method: () => 'POST', postDataJSON: () => served };
+    fixture.response.request = () => request as never;
+    fixture.response.json.mockResolvedValue({
+      success: true,
+      ...served,
+      acceptedAt: '2026-12-24T20:00:00Z',
+    });
+    const failure = await ensureAcceptedTerms(fixture.page as unknown as Page).catch((e) => e);
+    expect(failure.message).toContain('PRODUCTION_ADVANCED_DURING_PROOF');
+    expect(failure.message).toContain(served.termsRevision);
+    expect(failure.message).not.toContain('did not confirm');
+    // Granted something other than what the client asked for: that is a defect.
+    fixture.response.json.mockResolvedValue({
+      success: true,
+      termsRevision: TERMS_REVISION,
+      acceptedAt: '2026-12-24T20:00:00Z',
+    });
+    const refused = await ensureAcceptedTerms(fixture.page as unknown as Page).catch((e) => e);
+    expect(refused.message).toContain('did not confirm the exact reviewed Terms revision');
+  });
+
   it.each([
     { profile: [] },
     {

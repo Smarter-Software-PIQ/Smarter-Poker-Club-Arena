@@ -9,6 +9,8 @@ vi.mock('../../src/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: (
 vi.mock('../../src/hooks/useVipMenuOffer', () => ({
   useVipMenuOffer: () => ({ offer: null, localVip: false }),
 }));
+// Its own numbers have their own test (clubPromoNumbers.test.ts).
+vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mock.emit } }));
 vi.mock('../../src/lib/supabase', () => {
   const q: Record<string, unknown> = {};
@@ -179,13 +181,17 @@ it('tells a host the bonus is off, and turns it on only with a number', async ()
     return { data: null };
   });
   page();
-  const panel = await screen.findByRole('region', { name: 'First Deposit Bonus Switch' });
+  // The switch waits on the tools side; the card's own press opens it.
+  await screen.findByRole('button', { name: 'Agent Tools' });
+  expect(screen.queryByRole('region', { name: 'First Deposit Bonus Switch' })).toBeNull();
   const card = screen
     .getAllByText('25% First Deposit Bonus')
     .map((el) => el.closest('button'))
     .find(Boolean)!;
   expect(card.dataset.action).toBe('Turn On');
   expect(card.textContent).toContain('Turn It On And Link Your Mobile Number');
+  fireEvent.click(card);
+  const panel = await screen.findByRole('region', { name: 'First Deposit Bonus Switch' });
   expect(panel.textContent).toContain('Your Downline Do Not See This Bonus Until You Turn It On');
   fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
   expect(await screen.findByText('Enter Your Mobile Number With Its Area Code First')).toBeTruthy();
@@ -225,12 +231,14 @@ it('a player never sees the engine', async () => {
   page();
   await screen.findByText('Midnight Drop');
   expect(screen.queryByRole('region', { name: 'Promo Engine' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Page Side' })).toBeNull();
 });
 
 it('the owner launches a template in two taps and auto builds a week as drafts', async () => {
   engine = { allowed: true, funds: { union: 900 }, campaigns: [], reviews: [], saved: ['new1'] };
   page();
-  const panel = within(await screen.findByRole('region', { name: 'Promo Engine' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Owner Tools' }));
+  const panel = within(screen.getByRole('region', { name: 'Promo Engine' }));
   fireEvent.click(panel.getByRole('button', { name: 'Midnight Drop' }));
   fireEvent.click(panel.getByRole('button', { name: 'Launch Now' }));
   expect(await panel.findByText('Your Promo Is Live On This Page')).toBeTruthy();
@@ -254,7 +262,8 @@ it('the owner launches a template in two taps and auto builds a week as drafts',
 it('a promo that cannot be paid for is refused before it is sent', async () => {
   engine = { allowed: true, funds: { club: 900 }, campaigns: [], reviews: [], saved: [] };
   page();
-  const panel = within(await screen.findByRole('region', { name: 'Promo Engine' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Owner Tools' }));
+  const panel = within(screen.getByRole('region', { name: 'Promo Engine' }));
   fireEvent.click(panel.getByRole('button', { name: 'Midnight Drop' }));
   fireEvent.change(panel.getByLabelText('Chips Per Player'), { target: { value: '900' } });
   fireEvent.click(panel.getByRole('button', { name: 'Launch Now' }));

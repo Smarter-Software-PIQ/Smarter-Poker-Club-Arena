@@ -8,3 +8,4 @@ supabase/migrations/20260921065613_the_tournament_rake_leg_names_the_club_it_was
 supabase/migrations/20261026011138_week_and_month_win_loss_reset_at_chicago_midnight.sql
 tests/fixtures/club-settlement-floor/load.sql
 tests/fixtures/native-alert-event/reader-silence-preimage.sql
+tests/sql/diamond-spins-older-rounds-checked.sql

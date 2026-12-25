@@ -629,6 +629,18 @@ function extractInPlaceRewriteFirstOffsets(code, precomputedBlocks) {
       while ((m = valSigRe.exec(outerBody)) !== null) recordRewrite(m[1], block.closeEnd);
     }
 
+    // 3b. Catalog-row rewrites (e.g. 20261217154650): the definition is read as
+    //     pg_get_functiondef(p.oid) from the pg_proc row named by its signature,
+    //     then changed by EXECUTE replace(...).
+    if (
+      /pg_get_functiondef\s*\(\s*(?:\w+\.)?oid\s*\)/i.test(bodyWithoutMd5Pins) &&
+      /\bexecute\s+(?:pg_catalog\.)?replace\s*\(/i.test(bodyWithoutMd5Pins)
+    ) {
+      const rowRe = /\boid\s*=\s*'([^']+)'\s*::\s*regprocedure/gi;
+      let rm;
+      while ((rm = rowRe.exec(bodyWithoutMd5Pins)) !== null) recordRewrite(rm[1], block.closeEnd);
+    }
+
     // 4. Temp-table-driven in-place rewrites (e.g. 20261211015845 / 20261211232145):
     //    migration inserts signatures into `pg_temp.<tbl>` and this DO block loops
     //    `FROM pg_temp.<tbl>` and rewrites each via pg_get_functiondef + EXECUTE.

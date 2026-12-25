@@ -109,7 +109,7 @@ async function runAudit(mode: Mode, deadline: number, auditScript = AUDIT) {
       '            case "${ESTATE_FIXTURE_MODE:?}" in',
       '              resurrected)',
       '                case "$endpoint" in',
-      "                  *agent-open-pr.yml*) printf 'GUARD_B64_TOKEN\\n' ;;",
+      "                  *agent-trees-audit.sh*) printf 'GUARD_B64_TOKEN\\n' ;;",
       '                  *) not_found ;;',
       '                esac',
       '                ;;',
@@ -155,10 +155,9 @@ async function runAudit(mode: Mode, deadline: number, auditScript = AUDIT) {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ESTATE_INJECT_REPO: 'Smarter-Poker-Diamond-Arena',
-          ESTATE_INJECT_RETIRED_PATH1:
-            '.github/workflows/agent-autopilot.yml|Smarter-Poker-Diamond-Arena|test',
+          ESTATE_INJECT_RETIRED_PATH1: 'scripts/ensure-hooks.sh|Smarter-Poker-Diamond-Arena|test',
           ESTATE_INJECT_RETIRED_PATH2:
-            '.github/workflows/agent-open-pr.yml|Smarter-Poker-Diamond-Arena|test',
+            'scripts/agent-trees-audit.sh|Smarter-Poker-Diamond-Arena|test',
           ...process.env,
           ESTATE_FIXTURE_MODE: mode,
           GH_TOKEN: 'fixture-read-token',
