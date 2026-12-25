@@ -66,4 +66,4 @@ The three rows read 0 changed: the audited node replay installs no lifetime HUD 
 
 ## Off Status
 
-- Off status: booked 2026-12-30. maniac21/job/forward.sh, tried weekly; needs 30 changes against people, 10 without the top person. Its first grade failed B2a, B2b and B10.
+- Off status: needs a test. New bars, written and hashed before any forward hand is read, that price the folds it turns into calls without cards nobody showed. The forward job maniac21/job/forward.sh has been held since 2026-12-22: its bars B2 and B10 price those folds on the person's own cards, which a Horse audit may use only when they were shown. The first grade failed B2a, B2b and B10.
