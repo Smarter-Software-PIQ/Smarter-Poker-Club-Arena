@@ -25,4 +25,6 @@ Dan's list: a real-browser click test on every update, the tournament average st
 
 The last four never shipped: `tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts` found them. The unit law gives each figure a made-up box, so it cannot see something painted over a stack; the browser spec presses the middle of every figure on the real stylesheets, at desktop and two phone widths and in WebKit, and is in the required CSS Beat gate.
 
+After every publish, `production-desktop-table-layout.spec.ts` also clicks a real stack at a live cash table and a live tournament table, signed in as the isolated spectator: chips to BB, kept across a reload, and back.
+
 Display only. No engine or chip change.
