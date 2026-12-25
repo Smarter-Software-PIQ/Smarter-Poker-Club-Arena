@@ -282,7 +282,7 @@ Every publication ships the whole of main, so a newer one contains the older one
 
 ## When the published client locks players out
 
-Put the last good client back with one command, `bash scripts/release/undo-client.sh --by "<who>" --reason "<why>"`, and follow [docs/runbooks/players-locked-out.md](docs/runbooks/players-locked-out.md). It runs inside this same publisher (component `client-undo`), checks the older client's terms and database calls against the live database first, and holds every other publication until one names its fix under lane `client-undo` in `ops/live-check-fixes.json`.
+Put the last good client back with one command, `bash scripts/ops/undo-client.sh --by "<who>" --reason "<why>"`, and follow [docs/runbooks/players-locked-out.md](docs/runbooks/players-locked-out.md). It runs inside this same publisher (component `client-undo`), checks the older client's terms and database calls against the live database first, and holds every other publication until one names its fix under lane `client-undo` in `ops/live-check-fixes.json`.
 
 ## When a live entry check fails
 

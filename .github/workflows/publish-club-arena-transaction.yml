@@ -233,7 +233,7 @@ jobs:
   # GOING BACK (2026-12-25). Serves again a release the origin still holds, for a
   # client that locks players out. The same publisher, lock, host and receipt
   # checks as a publication; no new bytes and no second path to production.
-  # One command and its runbook: scripts/release/undo-client.sh,
+  # One command and its runbook: scripts/ops/undo-client.sh,
   # docs/runbooks/players-locked-out.md.
   undo-client:
     if: >-

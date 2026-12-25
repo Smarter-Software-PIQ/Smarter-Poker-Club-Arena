@@ -7,7 +7,7 @@ Use this when players cannot get in or play and the cause is the client they wer
 From any checkout of current main, signed in to `gh`:
 
 ```bash
-bash scripts/release/undo-client.sh --by "<your name or session>" --reason "<what players are hitting>"
+bash scripts/ops/undo-client.sh --by "<your name or session>" --reason "<what players are hitting>"
 ```
 
 It asks the one publisher (`publish-club-arena.yml`, component `client-undo`) to serve again a release the origin still holds. That run:
@@ -49,7 +49,7 @@ Vercel keeps earlier deployments. The check and the steps are in the World Hub r
 ## Rehearsal
 
 ```bash
-bash scripts/release/undo-client.sh --by "<who>" --reason "Rehearsal of the client undo" --rehearse
+bash scripts/ops/undo-client.sh --by "<who>" --reason "Rehearsal of the client undo" --rehearse
 ```
 
 Players are not changed. The result is an `info` row from `club-arena.client-undo` in Production Alerts.

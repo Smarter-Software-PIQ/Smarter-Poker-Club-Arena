@@ -360,12 +360,12 @@ describe('it is the one publisher, in the right order', () => {
   });
 
   it('the documented command asks for this component and says who and why', () => {
-    const command = read('scripts/release/undo-client.sh');
+    const command = read('scripts/ops/undo-client.sh');
     expect(command).toContain('component:"client-undo"');
     expect(read('docs/runbooks/players-locked-out.md')).toContain(
-      'scripts/release/undo-client.sh --by'
+      'scripts/ops/undo-client.sh --by'
     );
-    const r = spawnSync('bash', [join(ROOT, 'scripts/release/undo-client.sh'), '--rehearse'], {
+    const r = spawnSync('bash', [join(ROOT, 'scripts/ops/undo-client.sh'), '--rehearse'], {
       encoding: 'utf8',
     });
     expect(r.status).toBe(2);

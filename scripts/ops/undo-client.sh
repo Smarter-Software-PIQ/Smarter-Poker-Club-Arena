@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PUT PLAYERS BACK ON THE LAST GOOD CLUB ARENA CLIENT (2026-12-25).
 #
-#   bash scripts/release/undo-client.sh --by "<who>" --reason "<why>" [--to <full sha>] [--rehearse]
+#   bash scripts/ops/undo-client.sh --by "<who>" --reason "<why>" [--to <full sha>] [--rehearse]
 #
 # Asks the one publisher (publish-club-arena.yml) to serve again a release the
 # origin still holds. It checks that release's terms and database calls against
