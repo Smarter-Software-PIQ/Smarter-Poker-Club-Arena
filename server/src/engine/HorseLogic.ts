@@ -32506,6 +32506,9 @@ export class HorseLogic {
     v86NutBlockerBluffPending = false;
     styleRespectFoldPending = false;
     maniacPriceReceiptPending = null;
+    // the VPIP floor's own limp of THIS decision (vpipFloorLimpOnly / lightningVpipFloorLimpOnly): it keeps the seat at
+    // a floored table and is not a poker choice, so omahaMathCore never re-decides it (sweepH, 2026-12-25)
+    let vpipFloorLimpIsThisDecision = false;
     const graph = new HorsePolicyGraph(undefined, tele);
     let decision = graph.run('reference', null, () => {
       let decision: HorseDecision;
@@ -32571,7 +32574,10 @@ export class HorseLogic {
             vpipFloorLimpOnlySelectionFor(gs.gameVariant)
           );
           decision = limpOnly.decision;
-          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') vpipFloorLimpMadePending = true;
+          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
+            vpipFloorLimpMadePending = true;
+            vpipFloorLimpIsThisDecision = true;
+          }
           namedStep('vpip_floor_limp', beforeCallDown, () => decision);
           if (tele && limpOnly.receipt !== null) {
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -32605,7 +32611,10 @@ export class HorseLogic {
                 )
               : { decision, receipt: null };
           decision = limpOnly.decision;
-          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') vpipFloorLimpMadePending = true;
+          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
+            vpipFloorLimpMadePending = true;
+            vpipFloorLimpIsThisDecision = true;
+          }
           if (tele) {
             noteFire('lightning_vpip_floor_limp_only_seen');
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -35402,6 +35411,14 @@ export class HorseLogic {
     };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
+      // The one action the core below never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for
+      // a big blind): folding it, a Horse at a floored table falls under the line and loses the seat.
+      if (
+        opts.omahaMathCore === true &&
+        vpipFloorLimpIsThisDecision &&
+        ruled.decision.action === 'call'
+      )
+        return { decision: ruled.decision };
       return {
         // omahaMathCore (default OFF, lane MATHCORE 2026-11-19): the math-first
         // PLO4/PLO5 cash core is the outermost owner of this node. Every owner

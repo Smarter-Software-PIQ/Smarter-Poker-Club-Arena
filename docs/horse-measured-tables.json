@@ -1181,9 +1181,9 @@
       }
     },
     "src/engine/omahaMathCore/playbookTexture.v2-pooled.json": {
-      "options": ["omahaMathCore"],
+      "options": [],
       "whose": "pooled",
-      "measures": "lane PLAYBOOK board-texture fold table (provenance public_actions), every responder pooled (lane CORE-POOLED)",
+      "measures": "NOT READ since 2026-12-25 (sweepH): no engine module loads it; the math core prices opponents on omahaMathCore/peopleTables.v1.json. Kept on disk because this registry's list of paths is sealed. What it held: lane PLAYBOOK board-texture fold table (provenance public_actions), every responder pooled (lane CORE-POOLED)",
       "fitWindow": {
         "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
       },
@@ -1207,9 +1207,9 @@
       "notMeasured": "Omaha preflop hand strength by enumeration (omahaMathCore v1): no player behaviour"
     },
     "src/engine/omahaMathCore/preflopTables.v2-pooled.json": {
-      "options": ["omahaMathCore"],
+      "options": [],
       "whose": "pooled",
-      "measures": "lane PREFLOP-EV public preflop action frequencies (no hole cards), every player pooled (lane CORE-POOLED)",
+      "measures": "NOT READ since 2026-12-25 (sweepH): no engine module loads it; the math core prices opponents on omahaMathCore/peopleTables.v1.json. Kept on disk because this registry's list of paths is sealed. What it held: lane PREFLOP-EV public preflop action frequencies (no hole cards), every player pooled (lane CORE-POOLED)",
       "fitWindow": {
         "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
       },
@@ -1218,9 +1218,9 @@
       "playChangedBy": ["^(omaha|plo)"]
     },
     "src/engine/omahaMathCore/publicTables.v4-pooled.json": {
-      "options": ["omahaMathCore"],
+      "options": [],
       "whose": "pooled",
-      "measures": "the math core public tables (provenance public_actions / showdown_only), every player pooled (lane CORE-POOLED): response frequencies to wagers, wager frequencies, shown non-value shares, preflop action frequencies, fold facing a raise; no ",
+      "measures": "NOT READ since 2026-12-25 (sweepH): no engine module loads it; the math core prices opponents on omahaMathCore/peopleTables.v1.json. Kept on disk because this registry's list of paths is sealed. What it held: the math core public tables (provenance public_actions / showdown_only), every player pooled (lane CORE-POOLED): response frequencies to wagers, wager frequencies, shown non-value shares, preflop action frequencies, fold facing a raise; no ",
       "fitWindow": {
         "unknown": "the table records its hand counts but no dates and its generator header gives none; it was last generated in the commit of 2026-11-21, so its window ends on or before that day"
       },

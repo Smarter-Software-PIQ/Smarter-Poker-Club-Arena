@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
- *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
+ *     [--arms a=optA+optB,b=optC,c=-optD] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
  *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
  *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>
  *       [--betread-every-hand <dir of q-YYYY-MM-DD.jsonl.gz>]]]

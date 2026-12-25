@@ -1,0 +1,34 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaMathCore",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {},
+  "measuredTables": {
+    "src/engine/omahaMathCore/peopleTables.v1.json": {
+      "options": [
+        "omahaMathCore",
+        "omahaMathCorePreflop",
+        "omahaMathCorePlo4Flop",
+        "omahaMathCorePlo4Turn",
+        "omahaMathCorePlo4River",
+        "omahaMathCorePlo5Flop",
+        "omahaMathCorePlo5Turn",
+        "omahaMathCorePlo5River"
+      ],
+      "whose": "people",
+      "measures": "PLO4 and PLO5 cash, on hands with a person seated, each game apart: PEOPLE's answers to a postflop wager by street, line, size and players, their wager frequency with no wager yet on the street by line and players, the share of their shown first wagers that was not value, their preflop action frequencies by position and level, their answers to a preflop raise by level, size and players, and their fold share by board texture; a cell is written only with 40 or more opportunities from 8 or more people and no person over a third; no action the clock made for a player and no Horse decision is counted in any cell (the Horses at the same keys are in docs/horse-measured-table-records/omaha-math-core-horses.v1.json, which no engine module loads). Read for every opponent, no label",
+      "fitWindow": {
+        "from": "2026-11-01",
+        "to": "2026-12-10",
+        "recorded": "its fitWindow field: 2026-11-01T06:00:00Z .. 2026-12-11T06:00:00Z (Nov 1 00:00 to Dec 10 end, Chicago), declared before any number was read (lane record sweep41/H/DEFS-POP.md); 9,408 PLO4 and 20,831 PLO5 hands, 57 people"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit counts a decision into a cell only when the acting seat's is_horse is false (observationsOfHand / peopleTablesOf of server/scripts/omaha-math-core-people-fit.ts); a Horse's decision at the same key goes to the Horses' record file",
+      "playChangedBy": ["^(omaha|plo)"],
+      "fit": "omaha-math-core-people"
+    }
+  }
+}
