@@ -440,6 +440,9 @@ DECLARE r record;
 BEGIN
   SELECT g.club_id, g.user_id INTO r FROM public.ca_promo_play_through_grants g WHERE g.closed_at IS NULL LIMIT 1;
   IF FOUND THEN PERFORM public.fn_ca_promo_play_through_summary(r.club_id, r.user_id); END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 COMMIT;
