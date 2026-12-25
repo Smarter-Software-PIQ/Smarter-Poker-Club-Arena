@@ -71,10 +71,20 @@ import {
   OPPONENT_RECORD_RECENT_HOURS,
   omahaBetReadEveryHandBuilder,
   omahaBetReadLearn,
+  omahaBetReadLongBuilder,
   omahaBetReadReset,
   type OmahaBetReadHand,
 } from '../engine/HorseOmahaBetRead.js';
-import { holdemBetReadLearn, holdemBetReadReset } from '../engine/HorseHoldemBetRead.js';
+import {
+  holdemBetReadLearn,
+  holdemBetReadLongBuilder,
+  holdemBetReadReset,
+} from '../engine/HorseHoldemBetRead.js';
+import {
+  ownRecordRowOf,
+  ownRecordStoredHandsOf,
+  type OwnRecordRow,
+} from '../engine/HorseOwnRecordLongWindow.js';
 import {
   AsOfOpponentMemory,
   decisionTimeMs,
@@ -210,7 +220,19 @@ export interface PeopleExportDay {
  *  with its own time), the replayed record holds them the way a worker does: a hand later than the installed boot and
  *  strictly before the decision is learned into the record (the live learner), and at each boot the hands of the 72 h
  *  before it go to the every-hand layer, one game at a time, newest first up to its cap
- *  (HorseOmahaBetRead.omahaBetReadEveryHandBuilder), which a decision reads only with that option on. */
+ *  (HorseOmahaBetRead.omahaBetReadEveryHandBuilder), which a decision reads only with that option on.
+ *  A HAND'S SPEED (opt-in, `handSpeeds` given; horse-memory-replay.ts passes the history's own, 2026-12-25 sweepD;
+ *  docs/horse-root-causes.d/the-replayed-bet-read-record-had-no-speed-and-no-long-layer.md): production's learner is told
+ *  each hand's public speed (table or Lightning) at the boot read and at completion, and files the hand into that mode's
+ *  rows too; omahaBetReadIsModeSplit reads only those. The export hand carries no speed, so the replayed mode rows were
+ *  empty and that option read nothing of its own. With the speeds given a timed hand is learned with its speed.
+ *  THE LONG LAYER (opt-in, `longWindow` given with `boots`; horse-memory-replay.ts --betread-long-window): production
+ *  with horse.opponentRecordWindowDays above 3 loads, once per boot, the stored increments of the hands accepted in
+ *  (boot - longDays, boot - 72 h], each at its age weight (workerRuntime.loadOwnRecordLongLayer), which a decision
+ *  reads only with omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow on. Here the stored row of a timed
+ *  export hand is the learner's own (the `sink` of omahaBetReadLearn / holdemBetReadLearn through ownRecordRowOf and
+ *  ownRecordStoredHandsOf: the writer's and the reader's code), computed once, and the layer is rebuilt at each boot
+ *  with the boot as its clock. No table is read and no setting is changed: the window is the caller's. */
 export class AsOfBetRead {
   private readonly days: PeopleExportDay[];
   private at = 0;
@@ -250,12 +272,44 @@ export class AsOfBetRead {
   readonly otherHands: number;
   othersLearnedLive = 0;
   everyHandLayerHands = 0;
+  /** every history hand's public speed, or null (the record of before: pooled rows only) */
+  private readonly handSpeeds: ReadonlyMap<string, 'table' | 'lightning' | null> | null;
+  /** timed hands learned with a known speed (the mode rows hold exactly these) */
+  learnedWithSpeed = 0;
+  /** the long layer's window, or null (no layer: the record of before) */
+  readonly longWindow: { longDays: number; halfLifeDays: number } | null;
+  /** the stored row of each timed hand (ascending by time; null = the hand adds nothing), built once */
+  private longRows: Array<{ atMs: number; row: OwnRecordRow }> | null = null;
+  /** true when the hands' speeds were given */
+  get speedsGiven(): boolean {
+    return this.handSpeeds !== null;
+  }
+  /** the hands in the installed long layer (PLO4/PLO5 and NLH), and how many times it was rebuilt */
+  longLayerOmahaHands = 0;
+  longLayerHoldemHands = 0;
+  longLayerRebuilds = 0;
   constructor(
     days: readonly PeopleExportDay[],
     handTimes: ReadonlyMap<string, number> | null = null,
     boots: readonly number[] | null = null,
-    others: ReadonlyArray<{ h: PeopleExportHand; atMs: number }> | null = null
+    others: ReadonlyArray<{ h: PeopleExportHand; atMs: number }> | null = null,
+    more: {
+      handSpeeds?: ReadonlyMap<string, 'table' | 'lightning' | null> | null;
+      longWindow?: { longDays: number; halfLifeDays: number } | null;
+    } = {}
   ) {
+    this.handSpeeds = more.handSpeeds ?? null;
+    this.longWindow = more.longWindow ?? null;
+    if (this.longWindow !== null) {
+      if (boots === null)
+        throw new Error(
+          'AsOfBetRead: the long layer needs the engine boots (it is loaded once per boot)'
+        );
+      const { longDays, halfLifeDays } = this.longWindow;
+      if (!Number.isInteger(longDays) || longDays * 24 <= OPPONENT_RECORD_RECENT_HOURS)
+        throw new Error('AsOfBetRead: the long window must be whole days above the boot read');
+      if (!(halfLifeDays > 0)) throw new Error('AsOfBetRead: the half-life must be above 0');
+    }
     if (others !== null && boots === null)
       throw new Error('AsOfBetRead: the hands the boot read does not load need the engine boots');
     this.others =
@@ -290,6 +344,60 @@ export class AsOfBetRead {
     this.dayRuleHands = this.days.reduce((n, d) => n + d.hands.length, 0);
     omahaBetReadReset();
     holdemBetReadReset();
+    if (this.longWindow !== null) this.buildLongRows();
+  }
+  /** The hand as the learner is told it: with its time and, when the speeds were given, its public speed. */
+  private learnerHandOf(h: PeopleExportHand, atMs: number | null): OmahaBetReadHand | null {
+    const hand = productionBetReadHandOf(h);
+    if (!hand) return null;
+    const speed = this.handSpeeds?.get(h.id) ?? null;
+    return {
+      ...hand,
+      ...(atMs !== null ? { handTimestampMs: atMs } : {}),
+      ...(speed !== null ? { speed } : {}),
+    };
+  }
+  /** The stored row of every timed hand, once: each hand is learned into a scratch record with the writer's sink and
+   *  the record is reset after (the constructor's state). The rows are what production's writer would have stored. */
+  private buildLongRows(): void {
+    const rows: Array<{ atMs: number; row: OwnRecordRow }> = [];
+    for (const { h, atMs } of this.timed) {
+      const hand = this.learnerHandOf(h, atMs);
+      if (!hand) continue;
+      if (h.gv === 'nlh') {
+        if (h.cc2 === true || h.bomb === true) continue;
+        holdemBetReadLearn(hand, (incs) => {
+          const row = ownRecordRowOf(h.id, 'nlh', atMs, this.handSpeeds?.get(h.id) ?? null, incs);
+          if (row) rows.push({ atMs, row });
+        });
+      } else if (h.gv === 'plo4' || h.gv === 'plo5') {
+        const family = h.gv;
+        omahaBetReadLearn(hand, (incs, speed) => {
+          const row = ownRecordRowOf(h.id, family, atMs, speed, incs);
+          if (row) rows.push({ atMs, row });
+        });
+      }
+    }
+    omahaBetReadReset();
+    holdemBetReadReset();
+    this.longRows = rows;
+  }
+  /** A boot with a long window: the stored hands of (boot - longDays, boot - 72 h] become the long layer of the record
+   *  just reset, weighted by their age at the boot (production's loadOwnRecordLongLayer with the boot as `now`). */
+  private rebuildLongLayer(from: number, bootMs: number): void {
+    const w = this.longWindow!;
+    const since = bootMs - w.longDays * 86_400_000;
+    const stored = ownRecordStoredHandsOf(
+      this.longRows!.filter((x) => x.atMs > since && x.atMs <= from).map((x) => x.row)
+    );
+    const window = { ...w, throughMs: from, nowMs: bootMs };
+    const ob = omahaBetReadLongBuilder(window);
+    const hb = holdemBetReadLongBuilder(window);
+    this.longLayerOmahaHands = ob ? ob.add(stored.omaha) : 0;
+    this.longLayerHoldemHands = hb ? hb.add(stored.holdem) : 0;
+    ob?.commit();
+    hb?.commit();
+    this.longLayerRebuilds++;
   }
   /** A boot: the hands of (from, boot] the boot read does not load become the every-hand layer (the reset dropped the
    *  one before), one game at a time, newest first; the live learner goes on from the boot. */
@@ -320,7 +428,7 @@ export class AsOfBetRead {
     }
   }
   private learnOne(h: PeopleExportHand, atMs: number | null): void {
-    const hand = productionBetReadHandOf(h);
+    const hand = this.learnerHandOf(h, atMs);
     if (!hand) return;
     if (h.gv === 'nlh') {
       // the Hold'em learner of the same worker call (workerRuntime, HorseExploitHydrator.hydrateOmahaBetRead)
@@ -333,10 +441,11 @@ export class AsOfBetRead {
       return;
     }
     this.hands++;
-    if (omahaBetReadLearn(atMs !== null ? { ...hand, handTimestampMs: atMs } : hand)) {
+    if (omahaBetReadLearn(hand)) {
       this.learned++;
       this.inRecord++;
       if (hand.shown.size === 0) this.learnedWithoutAShownCard++;
+      if (hand.speed === 'table' || hand.speed === 'lightning') this.learnedWithSpeed++;
     }
   }
   /** Learn everything due at `tMs`; `excludeHandId` is the hand being decided (hand as-of only: it is never learned
@@ -365,6 +474,7 @@ export class AsOfBetRead {
           while (i < this.timed.length && this.timed[i]!.atMs <= from) i++;
           this.nextTimed = i;
           if (this.others) this.rebuildEveryHand(from, this.bootsMs[b]!);
+          if (this.longWindow !== null) this.rebuildLongLayer(from, this.bootsMs[b]!);
         }
         if (this.bootAt < 0) this.beforeFirstBoot++;
       }
@@ -476,6 +586,10 @@ export interface MemoryMode {
   betReadBoots?: number;
   /** the hands the boot read does not load were given (--betread-every-hand): their count */
   betReadEveryHand?: number;
+  /** the bet-read learner was told each hand's public speed (the mode rows are filled as production fills them) */
+  betReadSpeed?: 'history';
+  /** the long layer was rebuilt at each boot from the export hands (--betread-long-window): its window in days */
+  betReadLongWindowDays?: number;
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -541,6 +655,8 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
   if (inputs.betRead?.bootsMs) mode.betReadBoots = inputs.betRead.bootsMs.length;
   if (inputs.betRead && inputs.betRead.otherHands > 0)
     mode.betReadEveryHand = inputs.betRead.otherHands;
+  if (inputs.betRead?.speedsGiven) mode.betReadSpeed = 'history';
+  if (inputs.betRead?.longWindow) mode.betReadLongWindowDays = inputs.betRead.longWindow.longDays;
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
       'memory-on replay: opponent history and the production bet-read learner are both required (a memory-off grade missed the leaks of 2026-11-28); pass allowMemoryOff to run without them, and the output says so'
