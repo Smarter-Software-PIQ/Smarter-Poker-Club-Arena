@@ -1,3 +1,4 @@
+import { accountingHarnessReadsManifest } from '../../scripts/ci/classify-ci-changes.mjs';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -56,8 +57,8 @@ describe('Phase 1 customization PostgreSQL qualification is protected CI input',
   });
 
   it('retains the maintained client interface in the native input census', () => {
-    const census = JSON.parse(readFileSync('scripts/ci/accounting-harness-reads.json', 'utf8'));
-    expect(census.files).toContain('src/lib/settingsBridge.ts');
-    expect(census.files).toContain('scripts/ci/test-account-settings-contract.mjs');
+    const census = accountingHarnessReadsManifest(process.cwd());
+    expect(census.files.has('src/lib/settingsBridge.ts')).toBe(true);
+    expect(census.files.has('scripts/ci/test-account-settings-contract.mjs')).toBe(true);
   });
 });

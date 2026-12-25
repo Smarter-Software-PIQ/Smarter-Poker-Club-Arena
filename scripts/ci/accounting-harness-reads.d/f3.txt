@@ -1,0 +1,13 @@
+scripts/ci/fixtures/original-paid-custody/hand-postcommit-tables.json
+scripts/dev/fixtures/lightning-six-seat-predecessors.sql
+scripts/qualification/fixtures/tournament-finish-storm/historical-preimage.sql
+scripts/qualification/stable-admin-close-selector/rollback.sql
+supabase/migrations/20260909171644_v31_policy_json_is_canonical.sql
+supabase/migrations/20260916024000_push_health_preserves_addressable_delivery_rate.sql
+supabase/migrations/20260917070000_mtt_dual_satellite_restart_preparation.sql
+supabase/migrations/20261002085447_welcome_certification_retires_idle_orphan_tournaments.sql
+supabase/migrations/20261012040851_tournament_chat_is_off_by_default.sql
+supabase/migrations/20261028195328_horse_scheduled_mtt_purchases_begin_ten_minutes_before_start.sql
+supabase/migrations/20261029004521_keep_generation_recovery_at_the_highest_genuinely_played_lev.sql
+tests/fixtures/messenger-inbox-equipment/assertions.sql
+tests/fixtures/union-weekly-basis/captured-refund-dependencies.sql

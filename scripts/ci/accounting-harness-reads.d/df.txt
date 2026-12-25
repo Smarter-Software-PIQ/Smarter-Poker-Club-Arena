@@ -1,0 +1,10 @@
+scripts/ci/accounting-migration-admission.mjs
+scripts/ci/fixtures/ticket-refund-pnl-cents.sql
+scripts/ci/probes/production-alert-core/notification/inputs/captured-financial-store-policy.sql
+scripts/ci/test-lightning-live-index-maintenance.py
+supabase/migrations/20260917060000_mtt_persisted_format_preparation.sql
+supabase/migrations/20261012055313_the_stranded_satellite_tickets_are_paid_part_2.sql
+supabase/migrations/20261018134944_club_rake_history_follows_the_funding_at_the_hand.sql
+supabase/migrations/20261019194126_lightning_original_pool_custody_certifies_its_hand_outcome.sql
+supabase/migrations/20261101200640_horse_tournament_bankroll_uses_paying_wallet.sql
+tests/fixtures/stats-facts-phase2/bootstrap.sql

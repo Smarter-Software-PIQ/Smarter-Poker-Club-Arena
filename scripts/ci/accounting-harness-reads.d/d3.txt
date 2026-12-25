@@ -1,0 +1,11 @@
+scripts/ci/fixtures/on-time-start/authority.sql
+scripts/ci/test-tournament-opening-blinds.py
+scripts/dev/test-lightning-six-seat-boundary.sh
+scripts/qualification/rake-repair-record-evidence.md
+scripts/qualification/spin-expiry-committed-refund.py
+supabase/components/spin-mixed-basis-evidence.sql
+supabase/migrations/20260926035534_late_registration_closes_at_whichever_of_its_level_or_clock_.sql
+supabase/migrations/20261022134523_club_data_union_reads_count_once.sql
+supabase/migrations/20261115020001_member_history_classifies_cashier_tickets_and_union_promo_fu.sql
+tests/fixtures/cashier-deleted-accounts/roster-rows-preimage.sql
+tests/fixtures/unified-weekly-accounting/preimages.sql

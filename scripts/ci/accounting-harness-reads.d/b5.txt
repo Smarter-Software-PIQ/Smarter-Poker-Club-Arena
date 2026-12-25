@@ -1,0 +1,9 @@
+scripts/ci/fixtures/deleted-weekly-routing/ledger-enrichment-wiring.sql
+scripts/ci/test-certification-vip-grant.sh
+scripts/ci/test-lightning-cash-clock-postgres.py
+scripts/qualification/fixtures/duplicate-structure-record-evidence/preimage.sql
+scripts/qualification/spin-repair-evidence.md
+supabase/migrations/20261027175924_record_call_only_aggression_at_fact_insertion.sql
+supabase/migrations/20261102165142_rabbit_hunt_price_preview_owned_runouts_and_staff_correction.sql
+supabase/migrations/20261116222207_original_flow_refund_proof_keeps_its_original_key_before_own.sql
+tests/fixtures/satellite-single-value-awards/wrapper-unchanged.sql

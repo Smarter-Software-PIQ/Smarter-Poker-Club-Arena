@@ -1,0 +1,12 @@
+scripts/ci/fixtures/f06-movement-admission/current-public-f06.json
+scripts/ci/fixtures/tournament-cancellation-lane/admission.sql
+scripts/ci/fixtures/tournament-cancellation-lane/doctrine.json
+supabase/accounting/weekly-v3/components/20260914133404_routed_invoice_roles_follow_the_recorded_payment.sql
+supabase/migrations/20261016123337_the_weekly_close_proofs_outlive_the_close.sql
+supabase/migrations/20261101174851_equal_share_retirement_preserves_preactivation_mystery_bount.sql
+supabase/migrations/20261117002644_same_transaction_cash_refunds_prove_their_exact_original_rec.sql
+supabase/migrations/20261217060744_a_sealed_stage_plan_is_the_only_door_to_the_multi_day_badge.sql
+tests/fixtures/digest-slot-proof-preimage.sql
+tests/sql/diamond-wheel-quarter-games.sql
+tests/sql/run-diamond-club-commerce-metrics.py
+tests/sql/run-diamond-scheduled-tournaments.py

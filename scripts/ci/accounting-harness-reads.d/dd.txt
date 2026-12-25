@@ -1,0 +1,5 @@
+scripts/ci/fixtures/certification-retirement/qualify-spectator.py
+scripts/ci/fixtures/unpaid-atomic-cash-contract-columns.json
+scripts/qualification/fixtures/spin-history-retention/provider-closure.sql
+supabase/accounting/weekly-v3/components/20260914161000_pending_rakeback_writes_require_accounting_authority.sql
+supabase/migrations/20261205234210_member_daily_rewards_share_one_journal.sql

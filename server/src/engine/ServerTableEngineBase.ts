@@ -190,6 +190,7 @@ import {
   atomicCashout,
   processLeavePending,
   isDepartureCashoutInFlight,
+  isOccupancyCashedOut,
   type KnownLeavingSeat,
   type LeavePendingDealWait,
   invalidateHorseTopUpClusterCache,
@@ -8101,11 +8102,21 @@ export abstract class ServerTableEngineBase {
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
   private seatedHorseIds = new Set<string>();
 
+  /**
+   * A roster read may be answered before a cash-out that has committed since
+   * (2026-12-25). A stay with a cash-out receipt is not on the roster.
+   */
+  private withoutCashedOutStays(roster: SeatedPlayer[]): SeatedPlayer[] {
+    if (this.isTournamentTable()) return roster;
+    return roster.filter((p) => !isOccupancyCashedOut(p.occupancy_id));
+  }
+
   /** Retire departed/replaced cash stays; return only replacements for arrival detection. */
   protected adoptSeatRoster(nextRoster: SeatedPlayer[]): string[] {
     if (!this.lifecycleCanMutate()) return [];
     const previous = new Map(this.seatedPlayers.map((p) => [p.user_id, p.occupancy_id]));
     this.seatedPlayers = nextRoster;
+    this.seatedPlayers = nextRoster = this.withoutCashedOutStays(nextRoster);
     this.reconcileUnconfirmedCashoutsWithLoadedSeats(nextRoster);
     this.hasLoadedSeatRoster = true;
     this.syncSeatAliases();

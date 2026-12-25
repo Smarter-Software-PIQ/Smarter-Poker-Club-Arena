@@ -1,0 +1,12 @@
+scripts/ci/fixtures/mid-hand-add-on/seed.sql
+scripts/ci/fixtures/profile-account/cases.sql
+scripts/dev/lightning-retire-occupancies.sql
+scripts/dev/test-lightning-phase13-rollout-drain.sh
+scripts/qualification/fixtures/hand-history-incident-identity/preimages.sql
+scripts/qualification/fixtures/horse-cash-november/pre-adoption-guarantees.sql
+scripts/qualification/fixtures/spin-receipt-lane/state.sql
+supabase/migrations/20260914135625_terminal_bounty_residual_requires_complete_candidate_coverage.sql
+supabase/migrations/20260925145748_the_union_send_door_credits_one_owner_and_the_squareup_check.sql
+supabase/migrations/20261223203314_december_free_25_signup_chips_plus_vip_25_chips.sql
+tests/fixtures/scope-weekly-accounting/regression.sql
+tests/sql/poker-arena-access.sql

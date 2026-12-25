@@ -1,0 +1,10 @@
+scripts/ci/owner_terminal_native_cases.py
+scripts/ci/probes/horse-commitment-audit/original-r1-function.sql
+scripts/qualification/spin-repair-evidence.sql
+supabase/migrations/20260927150637_stranded_player_audit_examines_history_only_after_excluding_.sql
+supabase/migrations/20261027063331_reporting_rollups_share_one_bounded_day_fact_read.sql
+supabase/migrations/20261031032915_diamond_arena_owner_boundary_closure_without_refunds.sql
+supabase/migrations/20261109202657_satellite_recovery_returns_the_full_canonical_receipt.sql
+tests/fixtures/club-data-player-totals/screen-before.sql
+tests/fixtures/tournament-accounting-provenance/new-authority.sql
+tests/fixtures/union-weekly-basis/raked-regression.sql

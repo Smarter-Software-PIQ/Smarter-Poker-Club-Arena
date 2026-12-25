@@ -1,0 +1,16 @@
+scripts/ci/check-mtt-payout-publication.mjs
+scripts/ci/fixtures/mtt-format-preparation/projection-tables-20260917.sql
+scripts/ci/test-horse-tournament-paying-wallet.py
+scripts/ci/test-satellite-refund-admitted-club-postgres.py
+scripts/ci/test-tournament-staged-create-request.py
+scripts/qualification/fixtures/spin-history-retention/provider-authority.json
+supabase/migrations/20261003140344_stats_cash_opportunity_facts.sql
+supabase/migrations/20261029064404_continuation_waits_for_a_bounded_maintenance_lane.sql
+supabase/migrations/20261107032642_stall_watch_measures_a_table_from_the_maintenance_thaw.sql
+supabase/migrations/20261107210000_a_freeze_refusal_is_counted_by_name.sql
+supabase/migrations/20261110023808_donkey_cross_favors_early_streets_and_rewards_progress.sql
+tests/fixtures/cashier-deleted-accounts/downline.sql
+tests/fixtures/ev-cashout-lifecycle/player-session-access.sql
+tests/fixtures/messenger-private-accounting/messenger-private-readers-regression.sql
+tests/fixtures/mixed-rake-period/schema.sql
+tests/fixtures/stranded-satellite-part5-before-witness.sql

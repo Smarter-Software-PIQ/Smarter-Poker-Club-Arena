@@ -1,0 +1,5 @@
+scripts/ci/probes/spin-expiry/inputs/entry-provider-supplement.sql
+scripts/ci/test-private-record-bootstrap-linux.sh
+scripts/qualification/fixtures/spin-history-retention/provider-supplement.sql
+supabase/migrations/20261010074515_player_downline_read_access_requires_a_signed_in_caller.sql
+tests/fixtures/satellite-value-awards/archived-journal-columns.json

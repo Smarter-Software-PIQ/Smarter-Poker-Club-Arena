@@ -1,0 +1,12 @@
+scripts/ci/test-hand-wallet-requests-postgres.py
+scripts/dev/fixtures/lightning-canonical-transition-schema.sql
+scripts/dev/test-midway-union-cash-host.sh
+scripts/qualification/fixtures/cash-pot-failed-run-intake/reader-source.sql
+scripts/qualification/spin-receipt-lane.sql
+supabase/migrations/20261002073521_welcome_certification_retires_unmaterialized_schedule_claims.sql
+supabase/migrations/20261011155910_lightning_worker_off_requires_completed_drain.sql
+supabase/migrations/20261101060819_horse_mtt_free_six_hours_paid_one_hour.sql
+tests/fixtures/accounting-agreement-history/eco-regression.sql
+tests/fixtures/dual-eco/weekly-collection-predecessors.sql
+tests/fixtures/original-unchanged-stack/schema-additions.sql
+tests/fixtures/stats-game-mode/archive-predecessor.sql

@@ -1,0 +1,16 @@
+scripts/ci/fixtures/hand-submission/current-lease-policy-20260918.json
+scripts/ci/fixtures/midway-weekly/clock-helpers.sql
+scripts/ci/satellite_qualifier_concurrency.py
+scripts/ci/test-cashier-conservation-bank-entity-postgres.py
+scripts/qualification/fixtures/horse-cash-november/cutover-guarantees.sql
+scripts/qualification/fixtures/tournament-opening-blinds/preimage.json
+scripts/qualification/lightning-rejoin/installed-pool-owners.sql
+supabase/migrations/20260917064000_mtt_recorded_format_seat_consumers_preparation.sql
+supabase/migrations/20261005230230_the_final_table_cleanup_seals_its_completed_transition.sql
+supabase/migrations/20261010215612_player_data_hides_deleted_members.sql
+supabase/migrations/20261023124157_a_seated_players_stranded_game_offer_reads_seated.sql
+supabase/migrations/20261031040028_member_win_loss_includes_paid_jackpot_shares.sql
+tests/fixtures/cash-source-refusals/preimages.sql
+tests/fixtures/cashier-document-authority/regression.sql
+tests/fixtures/satellite-value-awards/global-owners.json
+tests/sql/diamond-wheel-balance-entry.sql

@@ -1,0 +1,8 @@
+scripts/ci/fixtures/launch-reset/maintenance-write-admission/qualify.py
+scripts/ci/probes/settlement-suspense-restatement/installed-quick-reconcile.sql
+scripts/qualification/fixtures/spin-history-retention/completed-start-input.sql
+supabase/migrations/20260825184056_agent_wallet_send_claim_back_and_admin_pull.sql
+supabase/migrations/20261003021809_welcome_reset_complete_package_graph.sql
+supabase/migrations/20261003214510_retire_stats_fact_repair_door.sql
+supabase/migrations/20261217184427_the_database_disk_wait_names_its_cause.sql
+tests/fixtures/routed-accounting/central-delivery-triggers.sql

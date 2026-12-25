@@ -1,0 +1,14 @@
+scripts/ci/final-table-cleanup-batches.mjs
+scripts/ci/fixtures/horse-refund-parity/pinned-set.json
+scripts/ci/probes/production-alert-core/notification/inputs/access.sql
+scripts/ci/test-tournament-entry-boundary.py
+scripts/dev/fixtures/lightning-phase2-remediation-schema.sql
+scripts/dev/test-lightning-template-boundary.sh
+supabase/migrations/20260917190616_protect_event_owned_engine_recovery_windows_from_ddl.sql
+supabase/migrations/20260920172736_lightning_phase_1_the_cash_session_knows_its_cluster.sql
+supabase/migrations/20261007024757_horse_accepted_roster_at_settlement.sql
+supabase/migrations/20261012112753_lightning_integrity_telemetry_operator_control.sql
+supabase/migrations/20261018140249_activate_funded_member_record_daily_facts_without_repeated_r.sql
+supabase/migrations/20261027142826_digest_attention_reads_critical_history_once.sql
+supabase/migrations/20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql
+tests/fixtures/rakeback-write-authority/preactivation-regression.sql

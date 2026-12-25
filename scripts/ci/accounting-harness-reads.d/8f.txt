@@ -1,0 +1,7 @@
+scripts/ci/fixtures/certification-retirement/baseline.json
+scripts/qualification/fixtures/horse-cash-november/cash-variants-restored-proof.sql
+scripts/qualification/spin-expiry-lock-order.md
+supabase/migrations/20261018135943_fact_retention_reads_a_bounded_source_page.sql
+supabase/migrations/20261105174453_horse_stats_basis_accepts_horse_rollups.sql
+tests/fixtures/cashier-document-authority/captured-preimages.sql
+tests/fixtures/rabbit-hunt-authority/bootstrap.sql

@@ -1,0 +1,6 @@
+scripts/ci/probes/mtt-registration-admission-lock.spec
+scripts/qualification/spin-history-retention.manifest.json
+supabase/migrations/20260921202827_diamond_spins_prize_legs_keep_their_ledger_rows_and_issue_no.sql
+supabase/migrations/20261012200734_inventory_seal_pages_commit_before_their_immutable_header.sql
+supabase/migrations/20261101061213_member_statistics_use_chicago_calendar_boundaries.sql
+tests/fixtures/union-weekly-basis/regression.sql
