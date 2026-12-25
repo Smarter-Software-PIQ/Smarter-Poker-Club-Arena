@@ -7,7 +7,8 @@
 - Defect: his fold was the bare equilibrium anchor (the bettor's own break-even), his lifetime record of turn and river folds by size was never read, and his raise was not priced. On real turn nodes after a flop wager the option bluffed a player with 0 folds of 60 recorded turn bets. Root cause: `docs/horse-root-causes.d/the-opening-bluff-read-no-people-and-no-sized-record.md`.
 - Now: the anchor branch is deleted. In every line the two live options (`holdemTurnBluffIsPricedOnPeople`, `holdemRiverBluffIsPricedOnPeople`) do not own, this option runs their price: people's measured fold by line and size, then his own sized record, and the bet must clear the check by the error of that fold; on the turn also by the equity people's measured raise share takes away. Blockers or the range advantage are still required. With both live options on, its only spot is the turn after a flop wager.
 - Always-caller with no record ever (heads-up, 100 bb, 6,000 deals, live switch rows of 2026-12-25, same deals): old code -14.32 +/- 6.17 bb/100 (265 bluffs), repaired -3.26 +/- 1.79 (29 bluffs). A bluff at somebody who never folds and has no record always costs something; what is left are the few sizes people measurably over-fold.
-  @@MEM@@- Cost law: 2.91 times the same decisions off (limit 16). Law: `anOpeningBluffReadsPeopleAndHisOwnRecord.law.test.ts` (fails on the old code).
+  - The same card with memory on: 0 of 6,000 deals changed. The always-caller's own first answers shut the bluff off.
+- Cost law: 2.91 times the same decisions off (limit 16). Law: `anOpeningBluffReadsPeopleAndHisOwnRecord.law.test.ts` (fails on the old code).
 - The sections below describe the old price where they say "anchor": his fold there is replaced by the reads above.
 
 ## What It Does
