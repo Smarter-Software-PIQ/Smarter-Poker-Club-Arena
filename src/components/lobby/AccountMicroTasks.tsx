@@ -3,10 +3,11 @@ import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
 import {
   NO_TASKS,
   readPlayerTasks,
+  starterReason,
   visibleStarters,
   type EarnFeedState,
 } from '../../lib/earnDiamondsFeed';
-import FirstTaskCard from './FirstTaskCard';
+import MicroTaskCard from './MicroTaskCard';
 import MicroTasksDoor from './MicroTasksDoor';
 import MicroTasksSection from './MicroTasksSection';
 import type { PromoView } from './ClubPromotions';
@@ -16,7 +17,8 @@ import './MicroTasksGuide.css';
 const FAILED: EarnFeedState = { ...NO_TASKS, status: 'error' };
 
 /** MICRO TASKS WITHOUT A CLUB. They are paid to the account in Diamonds, so a
- *  player who has not joined one can do them. Nothing here names or asks a club. */
+ *  player who has not joined one can do them. Nothing here names or asks a club.
+ *  The first task leads here only: a club page opens in Dan's own order. */
 export default function AccountMicroTasks({
   userId,
   view,
@@ -76,10 +78,11 @@ export default function AccountMicroTasks({
     >
       <h2 className="arena-section-title">{starter ? 'Best For You Now' : 'Earn Diamonds'}</h2>
       {starter && (
-        <FirstTaskCard
+        <MicroTaskCard
           offer={starter}
-          onOpen={(id) => {
-            setOpenTask(id);
+          reason={starterReason(starter)}
+          onStart={(task) => {
+            setOpenTask(task.id);
             onView('micro');
           }}
         />

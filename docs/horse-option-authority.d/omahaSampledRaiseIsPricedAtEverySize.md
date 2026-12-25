@@ -73,4 +73,4 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 
 ## Off Status
 
-- Off status: needs a test. A price-indexed raise cell has to be built first, then a league and a replay; its file requires both.
+- Off status: dead. It acts only inside omahaDrawRaiseIsPriced and omahaPressureIsPriced, both dead (their evaluations were NOT MET).

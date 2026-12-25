@@ -64,8 +64,11 @@ export function frameSeats(model: ReplayModel): number[] {
   return model.players.map((p) => Number(p.seat)).filter((s) => Number.isFinite(s) && s > 0);
 }
 
-export function buildReplayFrames(model: ReplayModel): ReplayFrame[] {
-  const money = moneyForHand(model);
+export function buildReplayFrames(
+  model: ReplayModel,
+  /** How the captions print an amount; chips unless the watcher is reading BB. */
+  money: (amount: number) => string = moneyForHand(model)
+): ReplayFrame[] {
   const frames: ReplayFrame[] = [];
   const seats = frameSeats(model);
   const committed: Record<number, number> = {};

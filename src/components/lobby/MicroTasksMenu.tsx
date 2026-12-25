@@ -68,7 +68,7 @@ export interface MicroTasksMenuProps {
   onAssignOut?: (href: string) => void;
   /** The page's one search box. Without it the menu shows its own. */
   search?: { query: string; onQuery: (query: string) => void };
-  /** Opens this task as the menu appears (Best For You Now). */
+  /** Opens this task as the menu appears (the first task on the page with no club). */
   openOfferId?: string | null;
   onOpenedOffer?: () => void;
 }
@@ -730,7 +730,7 @@ export default function MicroTasksMenu({
     setQuery('');
   };
 
-  // Best For You Now asked for one task: open it as if it had been pressed here.
+  // A card outside the menu asked for one task: open it as if it had been pressed here.
   const wanted = openOfferId ? feed.offers.find((offer) => offer.id === openOfferId) : undefined;
   useEffect(() => {
     if (!wanted) return;

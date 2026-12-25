@@ -190,7 +190,7 @@ it('keeps all explanations behind the tappable question mark and retains only th
   expect(
     document
       .getElementById(help.getAttribute('aria-controls')!)
-      ?.contains(screen.getByText(/Each Quarter You Pay Unlocks A Quarter Of Them/))
+      ?.contains(screen.getByText(/They Unlock In Equal Steps As You Pay/))
   ).toBe(true);
   expect(
     Array.from(view.container.querySelector('section')!.children)

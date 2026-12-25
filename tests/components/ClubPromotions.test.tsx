@@ -177,13 +177,16 @@ it('puts what can be taken now first and the retry last', async () => {
     data: { ...ready, verify_phone: true, bonus_spin: true, failed: ['wheel'] },
   });
   page();
-  // The spin leads the page as Best For You Now (2026-12-25), so it is not listed again.
-  const best = within(await screen.findByRole('region', { name: 'Best For You Now' }));
-  expect(best.getByText('Free Bonus Spin')).toBeTruthy();
-  expect(screen.getAllByText('Free Bonus Spin')).toHaveLength(1);
-  const first = within(screen.getByRole('region', { name: 'Ready For You' }));
-  expect(first.getByText('Get 500 Diamonds')).toBeTruthy();
+  const first = within(await screen.findByRole('region', { name: 'Ready For You' }));
+  expect(await first.findByText('Free Bonus Spin')).toBeTruthy();
   expect(first.queryByText('Try Again')).toBeNull();
+  // Verify Your Phone leads the page, above Ready For You (Dan, 2026-12-25).
+  const top = screen.getByRole('region', { name: 'Start Here' });
+  expect(within(top).getByText('Get 500 Diamonds')).toBeTruthy();
+  expect(
+    top.compareDocumentPosition(screen.getByRole('region', { name: 'Ready For You' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   const more = screen.getByRole('region', { name: 'More Ways To Earn' });
   expect(more.lastElementChild?.textContent).toContain('Try Again');
 });
@@ -329,12 +332,12 @@ it('counts on the lobby button exactly the rewards the page lists, and never a f
   cleanup();
   page();
   const list = await screen.findByRole('region', { name: 'Ready For You' });
-  // Two rewards: the spin in Best For You Now, and the phone under it.
+  // The spin is listed here and the phone at the top of the page: two rewards.
   await waitFor(() =>
     expect(within(list).getByRole('heading').textContent).toBe('Ready For You 1')
   );
   expect(
-    within(screen.getByRole('region', { name: 'Best For You Now' })).getByText('Free Diamond Spin')
+    within(screen.getByRole('region', { name: 'Start Here' })).getByText('Verify Your Phone')
   ).toBeTruthy();
   cleanup();
   // A reward used from the page is gone from the lobby's next count.

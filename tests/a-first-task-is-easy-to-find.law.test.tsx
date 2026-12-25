@@ -47,6 +47,7 @@ import { useState } from 'react';
 import ClubPromotions, { type PromoView } from '../src/components/lobby/ClubPromotions';
 import AccountMicroTasks from '../src/components/lobby/AccountMicroTasks';
 import MicroTasksMenu from '../src/components/lobby/MicroTasksMenu';
+import { masterBus } from '../src/core/MasterBus';
 import { clearClubPromoReady } from '../src/lib/clubPromoReady';
 import {
   firstPayoutLine,
@@ -405,44 +406,80 @@ it('says the next goal and the newest real payout, and nothing when there is non
   );
 });
 
-it('puts one best card first: a claim, then a free spin, then a first task', async () => {
-  const claim = { id: 'c1', kind: 'chip_drop', title: 'Midnight Drop', state: 'open', reward: 5 };
-  const lead = {
-    id: 'dep',
-    kind: 'deposit_match',
-    title: 'First Deposit Bonus',
-    state: 'deposit',
-    match_percent: 25,
-  };
-  const best = async () => within(await screen.findByRole('region', { name: 'Best For You Now' }));
-  promo = { ...ready, welcome_spin: true, campaigns: [lead, claim] };
-  const one = render(<Page />);
-  expect((await best()).getByText('Midnight Drop')).toBeTruthy();
-  expect(screen.getAllByText('Midnight Drop')).toHaveLength(1);
-  expect(screen.getByText('Free Diamond Spin')).toBeTruthy();
-  // The First Deposit Bonus stays the first banner on the page (Dan, 2026-12-22).
-  const names = Array.from(document.querySelectorAll('.promo-card__name')).map(
-    (el) => el.textContent
+const claim = { id: 'c1', kind: 'chip_drop', title: 'Midnight Drop', state: 'open', reward: 5 };
+const survey = offer('survey', 'Smarter.Poker Player Survey', 1000, {
+  id: 'smarterpoker:player-survey',
+  provider: 'smarterpoker',
+  category: 'surveys',
+  clickUrl: '/hub/player-survey',
+  featured: true,
+});
+const withSurvey = () =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ ...payload, featured: survey }));
+    })
   );
-  expect(names.slice(0, 2)).toEqual(['25% First Deposit Bonus', 'Midnight Drop']);
-  one.unmount();
 
-  clearClubPromoReady();
-  promo = { ...ready, welcome_spin: true };
-  const two = render(<Page start="active" />);
-  expect((await best()).getByText('Free Diamond Spin')).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Ready For You' })).toBeNull();
-  two.unmount();
-
-  clearClubPromoReady();
-  promo = ready;
+it("leaves a club page in Dan's order, with no card of its own on top", async () => {
+  promo = { ...ready, welcome_spin: true, campaigns: [claim] };
   render(<Page />);
-  fireEvent.click((await best()).getByText('Weather Now'));
-  expect(await screen.findByRole('dialog', { name: 'Weather Now' })).toBeTruthy();
+  const mine = within(await screen.findByRole('region', { name: 'Ready For You' }));
+  expect(await mine.findByText('Midnight Drop')).toBeTruthy();
+  expect(mine.getByText('Free Diamond Spin')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
+  expect(screen.queryByText('Weather Now')).toBeNull();
+});
+
+it('has one Start Here in any view', async () => {
+  withSurvey();
+  promo = { ...ready, verify_phone: true };
+  render(<Page />);
+  // The club's own first promos (Dan, 2026-12-25).
+  const club = await screen.findAllByRole('region', { name: 'Start Here' });
+  expect(club).toHaveLength(1);
+  expect(within(club[0]).getByText('Verify Your Phone')).toBeTruthy();
+  fireEvent.click(screen.getByText('Micro Tasks', { selector: '.promo-card__name' }));
+  await screen.findByRole('region', { name: 'Micro Tasks' });
+  const tasks = screen.getAllByRole('region', { name: 'Start Here' });
+  expect(tasks).toHaveLength(1);
+  expect(within(tasks[0]).getByText('Weather Now')).toBeTruthy();
+});
+
+it('opens our own survey from its card with its start sent', async () => {
+  withSurvey();
+  document.body.setAttribute('data-ca-live-tables', '1');
+  try {
+    render(<Page />);
+    fireEvent.click(
+      await screen.findByText('Smarter.Poker Player Survey', { selector: '.promo-card__name' })
+    );
+    expect(masterBus.emit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
+      path: '/hub/player-survey',
+      requestedBy: 'me',
+    });
+    await waitFor(() =>
+      expect(posts).toContainEqual({
+        path: '/api/offerwall/activity',
+        body: expect.objectContaining({ offerId: 'smarterpoker:player-survey', event: 'start' }),
+      })
+    );
+  } finally {
+    document.body.removeAttribute('data-ca-live-tables');
+  }
 });
 
 it('finds every card on the page by its name, from one box', async () => {
-  promo = { ...ready, bonus_spin: true, verify_phone: true, verify_email: true };
+  withSurvey();
+  promo = {
+    ...ready,
+    bonus_spin: true,
+    verify_phone: true,
+    verify_email: true,
+    campaigns: [claim],
+  };
   const view = render(<Page />);
   const box = (await screen.findByLabelText(
     'Search Promos, Free Events And Tasks'
@@ -450,7 +487,8 @@ it('finds every card on the page by its name, from one box', async () => {
   const names = Array.from(document.querySelectorAll('.promo-card__name')).map(
     (el) => el.textContent!
   );
-  expect(names.length).toBeGreaterThan(8);
+  for (const name of ['Verify Your Phone', 'Smarter.Poker Player Survey', 'Midnight Drop'])
+    expect(names).toContain(name);
   for (const name of names.filter((n) => n !== 'Micro Tasks')) {
     fireEvent.change(box, { target: { value: name } });
     const hit = within(screen.getByRole('list', { name: 'Search Results' })).getAllByRole(
