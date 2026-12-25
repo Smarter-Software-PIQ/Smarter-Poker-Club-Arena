@@ -84,9 +84,9 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
   if (!isOpen) return null;
   const goTo = (path: string) => {
     close();
-    navigate(`/clubs/${clubId}/${path}`);
+    navigate(path);
   };
-  const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo('wheel') };
+  const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo(`/clubs/${clubId}/wheel`) };
   if (offer) {
     const { campaign, textHref } = offer;
     return (
@@ -149,11 +149,15 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         <button
           type="button"
           className="diamond-bust-prompt__earn"
-          onClick={() => goTo('earn-diamonds')}
+          onClick={() => goTo(`/clubs/${clubId}/earn-diamonds`)}
         >
           Earn Diamonds Daily
         </button>
-        <button type="button" className="diamond-bust-prompt__earn" onClick={() => goTo('cashier')}>
+        <button
+          type="button"
+          className="diamond-bust-prompt__earn"
+          onClick={() => goTo(`/clubs/${clubId}/cashier`)}
+        >
           Request Chips From Your Agent
         </button>
       </SpadeConsole>
