@@ -35,7 +35,6 @@ const PLATE = readFileSync(resolve(__dirname, '../src/components/vip/VipSignupPl
 const PRICE: Record<string, number | null> = {
   intro: 100,
   verify: null,
-  comeback: 1000,
   regular: 2000,
   update_card: null,
   member: null,
