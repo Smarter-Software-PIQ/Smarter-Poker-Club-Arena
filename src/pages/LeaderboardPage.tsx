@@ -12,11 +12,12 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 
 import { PlayerNoteMarker } from '../components/common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../hooks/useNoteMarkerLookup';
-import { Virtuoso } from 'react-virtuoso';
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { masterBus } from '../core/MasterBus';
+import { haptic } from '../utils/haptic';
 
 import type {
   LeaderboardSettings,
@@ -46,7 +47,9 @@ import {
   PrizeTrophyIcon,
   HeaderChevronWing,
   RankShield,
+  RefreshSpinIcon,
   SearchGlassIcon,
+  ShareBadgeIcon,
   StandingSparkline,
   TrophyCrestIcon,
 } from '../components/leaderboard/LeaderboardIcons';
@@ -332,9 +335,58 @@ export default function LeaderboardPage() {
 
   // Option #2 Pro Analytics & Standings UI state
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [standingExpanded, setStandingExpanded] = useState(true);
   const [prizeDrawerOpen, setPrizeDrawerOpen] = useState(false);
   const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  const [pulsedUserIds, setPulsedUserIds] = useState<Set<string>>(() => new Set());
+  const previousValuesRef = useRef<Map<string, number>>(new Map());
+  const virtuosoRef = useRef<VirtuosoHandle | null>(null);
+  const urlInitAppliedRef = useRef(false);
+
+  // Honor shared deep-link query params (?period=...&metric=...&tab=...) on initial arrival.
+  useEffect(() => {
+    if (urlInitAppliedRef.current) return;
+    urlInitAppliedRef.current = true;
+    const params = new URLSearchParams(location.search);
+    const urlPeriod = params.get('period') as LeaderboardPeriod | null;
+    if (urlPeriod && PERIOD_OPTIONS.some((opt) => opt.value === urlPeriod)) {
+      setPeriod(urlPeriod);
+    }
+    const urlMetric = params.get('metric') as LeaderboardMetric | null;
+    if (urlMetric && METRIC_OPTIONS.some((opt) => opt.value === urlMetric)) {
+      metricChosenRef.current = true;
+      chooseMetric(urlMetric);
+    }
+    const urlTab = params.get('tab');
+    if (urlTab === 'tournaments') {
+      setActiveTab('tournaments');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Pulse rows whose real value changed on a live poll or HAND_COMPLETED refresh.
+  useEffect(() => {
+    if (entries.length === 0) return;
+    const prev = previousValuesRef.current;
+    const changed = new Set<string>();
+    if (prev.size > 0) {
+      for (const entry of entries) {
+        const prior = prev.get(entry.userId);
+        if (prior !== undefined && prior !== entry.value) {
+          changed.add(entry.userId);
+        }
+      }
+    }
+    const nextMap = new Map<string, number>();
+    for (const entry of entries) nextMap.set(entry.userId, entry.value);
+    previousValuesRef.current = nextMap;
+    if (changed.size > 0) {
+      setPulsedUserIds(changed);
+      const timer = setTimeout(() => setPulsedUserIds(new Set()), 1400);
+      return () => clearTimeout(timer);
+    }
+  }, [entries]);
 
   useEffect(() => {
     const id = setInterval(() => setCountdownNow(Date.now()), 60000);
@@ -1239,9 +1291,12 @@ export default function LeaderboardPage() {
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredEntries = useMemo(() => {
     if (!normalizedSearch) return entries;
-    return entries.filter((entry) =>
-      leaderboardDisplayName(entry.username).toLowerCase().includes(normalizedSearch)
-    );
+    const rankDigits = normalizedSearch.replace(/^#/, '');
+    const isRankSearch = /^\d+$/.test(rankDigits);
+    return entries.filter((entry) => {
+      if (isRankSearch && String(entry.rank) === rankDigits) return true;
+      return leaderboardDisplayName(entry.username).toLowerCase().includes(normalizedSearch);
+    });
   }, [entries, normalizedSearch]);
 
   const filteredTournamentStats = useMemo(() => {
@@ -1286,8 +1341,16 @@ export default function LeaderboardPage() {
       // so the row reports the RPC's `qualified` verdict rather than the number.
       bits.push('Too Few Hands - Unranked');
     }
-    if (bits.length === 0) return null;
-    return <span className="entry-subline">{bits.join(' \u00B7 ')}</span>;
+    const prizeNode = renderPrizeBadge(entry);
+    const changeNode = renderChangeBadge(entry.change);
+    if (bits.length === 0 && !prizeNode && !changeNode) return null;
+    return (
+      <span className="entry-subline">
+        {bits.length > 0 && <span>{bits.join(' \u00B7 ')}</span>}
+        {prizeNode}
+        {changeNode}
+      </span>
+    );
   };
 
   // Rows are clickable; make them operable from the keyboard too.
@@ -1337,9 +1400,10 @@ export default function LeaderboardPage() {
   const renderPodiumPlace = (entry: LeaderboardEntry) => {
     const displayName = leaderboardDisplayName(entry.username);
     const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
+    const isPulsed = pulsedUserIds.has(entry.userId);
     return (
       <div
-        className={`podium-place podium-rank-${entry.rank} ${entry.userId === user?.id ? 'current-user' : ''}`}
+        className={`podium-place podium-rank-${entry.rank} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
         data-rank={entry.rank}
         onClick={() => navigate(`/profile/${entry.userId}`)}
         onKeyDown={rowKeyActivate(entry.userId)}
@@ -1380,8 +1444,6 @@ export default function LeaderboardPage() {
             {metric === 'profit' && entry.value > 0 ? '+' : ''}
             {formatValue(entry.value, metric)}
           </span>
-          {renderPrizeBadge(entry)}
-          {renderChangeBadge(entry.change)}
         </div>
       </div>
     );
@@ -1430,9 +1492,10 @@ export default function LeaderboardPage() {
   );
 
   const standingProgress = useMemo(() => {
+    const paidSpots = scope === 'my-clubs' && activePrizes.length > 0 ? activePrizes.length : 0;
     if (!userRank) {
       return {
-        label: 'Top 10 Progress',
+        label: paidSpots > 0 ? `Top ${paidSpots} Prize Bubble` : 'Top 10 Progress',
         pct: 0,
         caption: 'Play Hands To Enter The Ranked Field',
       };
@@ -1444,8 +1507,18 @@ export default function LeaderboardPage() {
         caption: 'Holding #1 On This Leaderboard',
       };
     }
-    const targetRank = userRank.rank > 10 ? 10 : userRank.rank > 3 ? 3 : 1;
-    const targetLabel = targetRank === 1 ? 'Top Spot Progress' : `Top ${targetRank} Progress`;
+    const bubbleTarget = paidSpots > 0 && userRank.rank > paidSpots ? paidSpots : null;
+    const targetRank = bubbleTarget ?? (userRank.rank > 10 ? 10 : userRank.rank > 3 ? 3 : 1);
+    const targetPrize =
+      bubbleTarget != null
+        ? activePrizes.find((prize) => prize.rank === bubbleTarget)?.amount || 0
+        : 0;
+    const targetLabel =
+      bubbleTarget != null
+        ? `Top ${bubbleTarget} Prize Bubble`
+        : targetRank === 1
+          ? 'Top Spot Progress'
+          : `Top ${targetRank} Progress`;
     const targetEntry =
       entries.find((entry) => entry.rank <= targetRank && entry.rank === targetRank) ||
       entries[Math.min(targetRank - 1, entries.length - 1)];
@@ -1453,19 +1526,54 @@ export default function LeaderboardPage() {
       const gap = Math.max(0, targetEntry.value - userRank.value);
       // Behind the target is never 100%, however close.
       const pct = Math.min(99, Math.round((Math.max(0, userRank.value) / targetEntry.value) * 100));
+      const prizeSuffix = targetPrize > 0 ? ` · ${compactChips(targetPrize)} Chips Prize` : '';
       return {
         label: targetLabel,
         pct,
-        caption: `Need +${formatValue(gap, metric)} To Reach Top ${targetRank}`,
+        caption: `Need +${formatValue(gap, metric)} To Reach Top ${targetRank}${prizeSuffix}`,
       };
     }
     const rankPct = Math.round((targetRank / Math.max(userRank.rank, targetRank)) * 100);
     return {
       label: targetLabel,
       pct: rankPct,
-      caption: `Rank #${userRank.rank} Of ${userRank.total.toLocaleString('en-US')}`,
+      caption: `Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')}`,
     };
-  }, [entries, metric, userRank]);
+  }, [activePrizes, entries, metric, scope, userRank]);
+
+  const jumpToMyRank = () => {
+    if (!user?.id) return;
+    haptic('light');
+    const restIndex = rest.findIndex((entry) => entry.userId === user.id);
+    if (restIndex >= 0 && virtuosoRef.current) {
+      virtuosoRef.current.scrollToIndex({ index: restIndex, align: 'center', behavior: 'smooth' });
+      return;
+    }
+    const selfRow = document.querySelector<HTMLElement>('.leaderboard-page .current-user');
+    selfRow?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const shareMyStanding = async () => {
+    haptic('light');
+    const params = new URLSearchParams();
+    if (scope === 'my-clubs' && selectedClubCode) params.set(CLUB_CONTEXT_PARAM, selectedClubCode);
+    params.set('period', period);
+    params.set('metric', metric);
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    const summary = userRank
+      ? `${selectedClubDisplayName || 'Club Arena'} Leaderboard · Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')} (${formatValue(userRank.value, metric)})`
+      : `${selectedClubDisplayName || 'Club Arena'} Leaderboard`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(`${summary} ${shareUrl}`);
+        toast.success('Standing Link Copied');
+      } else {
+        toast.info(summary);
+      }
+    } catch {
+      toast.info(summary);
+    }
+  };
 
   const standingDisplayName = currentUserEntry
     ? leaderboardDisplayName(currentUserEntry.username)
@@ -1561,62 +1669,93 @@ export default function LeaderboardPage() {
     const displayName = leaderboardDisplayName(entry.username);
     const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
     const isTop3 = entry.rank >= 1 && entry.rank <= 3;
+    const isPulsed = pulsedUserIds.has(entry.userId);
+    const paidCutoffRank =
+      !normalizedSearch && scope === 'my-clubs' && activePrizes.length > 0
+        ? activePrizes.length
+        : 0;
+    const showPaidCutoffAfter =
+      paidCutoffRank > 3 && entry.rank === paidCutoffRank && index < rest.length - 1;
     return (
-      <div
-        key={entry.userId}
-        className={`leaderboard-entry ${isTop3 ? `podium-rank-${entry.rank}` : ''} ${entry.userId === user?.id ? 'current-user' : ''}`}
-        data-rank={entry.rank}
-        onClick={() => navigate(`/profile/${entry.userId}`)}
-        onKeyDown={rowKeyActivate(entry.userId)}
-        role="button"
-        tabIndex={0}
-        aria-label={`${getRankLabel(entry.rank)} ${displayName}, ${formatValue(entry.value, metric)}`}
-        style={{ ...rankingRowAnimationStyle(index), cursor: 'pointer' }}
-      >
-        <span className={`entry-rank ${isTop3 ? 'top-3' : ''}`}>
-          <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
-        </span>
-        <div className="entry-avatar">
-          <img
-            src={getAvatarWithFallback(entry.avatar, entry.userId, displayName || '?', 36)}
-            alt=""
-            loading="lazy"
-            onError={handleAvatarImageError}
-          />
-        </div>
-        <div className="entry-info">
-          <span className="entry-name">
-            {noteMark(entry.userId)}
-            {displayName}
-            {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
-            {entry.change != null && entry.change >= 3 && (
-              <span className="hot-streak-badge" title="Hot Streak: Climbing Fast">
-                Rising
-              </span>
-            )}
+      <React.Fragment key={entry.userId}>
+        <div
+          className={`leaderboard-entry ${isTop3 ? `podium-rank-${entry.rank}` : ''} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
+          data-rank={entry.rank}
+          onClick={() => navigate(`/profile/${entry.userId}`)}
+          onKeyDown={rowKeyActivate(entry.userId)}
+          role="button"
+          tabIndex={0}
+          aria-label={`${getRankLabel(entry.rank)} ${displayName}, ${formatValue(entry.value, metric)}`}
+          style={{ ...rankingRowAnimationStyle(index), cursor: 'pointer' }}
+        >
+          <span className={`entry-rank ${isTop3 ? 'top-3' : ''}`}>
+            <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
           </span>
-          {renderRowContext(entry)}
-        </div>
-        <div className="entry-rate" aria-hidden="true">
-          <div className="lb-rate-track">
-            <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
+          <div className="entry-avatar">
+            <img
+              src={getAvatarWithFallback(entry.avatar, entry.userId, displayName || '?', 36)}
+              alt=""
+              loading="lazy"
+              onError={handleAvatarImageError}
+            />
           </div>
-          <span className="lb-rate-pct">{barPct}%</span>
+          <div className="entry-info">
+            <span className="entry-name">
+              {noteMark(entry.userId)}
+              {displayName}
+              {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
+              {entry.change != null && entry.change >= 3 && (
+                <span className="hot-streak-badge" title="Hot Streak: Climbing Fast">
+                  Rising
+                </span>
+              )}
+            </span>
+            {renderRowContext(entry)}
+          </div>
+          <div className="entry-rate" aria-hidden="true">
+            <div className="lb-rate-track">
+              <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
+            </div>
+            <span className="lb-rate-pct">{barPct}%</span>
+          </div>
+          <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
+            <span className="entry-value-main">
+              {metric === 'profit' && entry.value > 0 ? '+' : ''}
+              {formatValue(entry.value, metric)}
+            </span>
+          </div>
         </div>
-        <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
-          <span className="entry-value-main">
-            {metric === 'profit' && entry.value > 0 ? '+' : ''}
-            {formatValue(entry.value, metric)}
-          </span>
-          {renderPrizeBadge(entry)}
-          {renderChangeBadge(entry.change)}
-        </div>
-      </div>
+        {showPaidCutoffAfter && (
+          <div className="lb-paid-cutoff" role="separator">
+            <span>Prize Cutoff · Top {paidCutoffRank} Paid</span>
+          </div>
+        )}
+      </React.Fragment>
     );
   };
 
+  const renderLoadingSkeleton = (message: string) => (
+    <div className="lb-loading" role="status" aria-live="polite">
+      <span className="lb-loading-label">{message}</span>
+      <div className="lb-skeleton-rows" aria-hidden="true">
+        {[1, 2, 3, 4, 5, 6, 7].map((slot) => (
+          <div key={slot} className="lb-skeleton-row">
+            <span className="lb-skel-shield" />
+            <span className="lb-skel-avatar" />
+            <div className="lb-skel-lines">
+              <span className="lb-skel-name" />
+              <span className="lb-skel-sub" />
+            </div>
+            <span className="lb-skel-bar" />
+            <span className="lb-skel-val" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   const showStickyPrizeBar =
-    activeTab === 'rankings' && scope === 'my-clubs' && Boolean(selectedClubId);
+    activeTab === 'rankings' && scope === 'my-clubs' && Boolean(selectedClubId) && !searchFocused;
 
   return (
     <div
@@ -1702,18 +1841,54 @@ export default function LeaderboardPage() {
                 <section className="lb-standing-card lb-metallic-panel">
                   <div className="lb-standing-head">
                     <span className="lb-standing-kicker">Your Standing</span>
-                    <button
-                      type="button"
-                      className="lb-standing-toggle"
-                      aria-expanded={standingExpanded}
-                      aria-controls="lb-standing-body"
-                      aria-label={
-                        standingExpanded ? 'Collapse Your Standing' : 'Expand Your Standing'
-                      }
-                      onClick={() => setStandingExpanded((open) => !open)}
-                    >
-                      <ChevronIcon direction={standingExpanded ? 'down' : 'up'} />
-                    </button>
+                    <div className="lb-standing-head-actions">
+                      {currentUserEntry && (
+                        <button
+                          type="button"
+                          className="lb-standing-mini-btn"
+                          onClick={jumpToMyRank}
+                          title="Jump To Your Row"
+                        >
+                          Jump
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="lb-standing-icon-btn"
+                        onClick={() => void shareMyStanding()}
+                        aria-label="Share Standing"
+                        title="Share Standing"
+                      >
+                        <ShareBadgeIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className={`lb-standing-icon-btn ${isRefreshing ? 'is-spinning' : ''}`}
+                        onClick={() => {
+                          haptic('light');
+                          retryCurrentView();
+                        }}
+                        aria-label="Refresh Leaderboard"
+                        title="Refresh Leaderboard"
+                      >
+                        <RefreshSpinIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className="lb-standing-toggle"
+                        aria-expanded={standingExpanded}
+                        aria-controls="lb-standing-body"
+                        aria-label={
+                          standingExpanded ? 'Collapse Your Standing' : 'Expand Your Standing'
+                        }
+                        onClick={() => {
+                          haptic('light');
+                          setStandingExpanded((open) => !open);
+                        }}
+                      >
+                        <ChevronIcon direction={standingExpanded ? 'down' : 'up'} />
+                      </button>
+                    </div>
                   </div>
 
                   <div
@@ -1772,6 +1947,15 @@ export default function LeaderboardPage() {
                           </div>
                         </div>
                         <span className="lb-progress-caption">{standingProgress.caption}</span>
+                        {!userRank && !loading && !clubsLoading && (
+                          <button
+                            type="button"
+                            className="lb-enter-field-btn"
+                            onClick={() => navigate('/')}
+                          >
+                            Find A Table
+                          </button>
+                        )}
                       </div>
 
                       {userRankError && (
@@ -1792,6 +1976,9 @@ export default function LeaderboardPage() {
                         points={weekTrend}
                         formattedValue={weekFormattedValue}
                         note={weekNote}
+                        formatPointValue={(v) =>
+                          `${metric === 'profit' && v > 0 ? '+' : ''}${formatValue(v, metric)}`
+                        }
                       />
                     </div>
                   </div>
@@ -1850,6 +2037,9 @@ export default function LeaderboardPage() {
                     points={weekTrend}
                     formattedValue={weekFormattedValue}
                     note={weekNote}
+                    formatPointValue={(v) =>
+                      `${metric === 'profit' && v > 0 ? '+' : ''}${formatValue(v, metric)}`
+                    }
                   />
                 </div>
               </section>
@@ -1867,9 +2057,16 @@ export default function LeaderboardPage() {
                   className="lb-search-input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Players..."
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  placeholder="Search Players Or #Rank..."
                   aria-label="Search Players"
                 />
+                {normalizedSearch && (
+                  <span className="lb-search-count" aria-live="polite">
+                    {filteredEntries.length} Of {entries.length}
+                  </span>
+                )}
                 {searchQuery && (
                   <button
                     type="button"
@@ -1891,6 +2088,7 @@ export default function LeaderboardPage() {
                       className={`lb-filter-chip ${metric === opt.value ? 'active' : ''}`}
                       title={opt.description}
                       onClick={() => {
+                        haptic('light');
                         metricChosenRef.current = true;
                         chooseMetric(opt.value);
                       }}
@@ -1912,6 +2110,7 @@ export default function LeaderboardPage() {
                         className={`lb-timeframe-btn ${period === opt.value ? 'active' : ''}`}
                         aria-label={opt.ariaLabel}
                         onClick={() => {
+                          haptic('light');
                           setPeriod(opt.value);
                           setPeriodOffset(0);
                         }}
@@ -1957,9 +2156,7 @@ export default function LeaderboardPage() {
               }
             >
               {clubsLoading && scope === 'my-clubs' ? (
-                <p className="lb-loading" role="status">
-                  Loading Your Clubs...
-                </p>
+                renderLoadingSkeleton('Loading Your Clubs...')
               ) : scope === 'my-clubs' && clubsError ? (
                 <div className="empty-state lb-error-state" role="alert">
                   <p>Your Club List Could Not Be Loaded.</p>
@@ -1979,9 +2176,7 @@ export default function LeaderboardPage() {
                   </button>
                 </div>
               ) : activeTab === 'rankings' && loading ? (
-                <p className="lb-loading" role="status">
-                  Loading Rankings...
-                </p>
+                renderLoadingSkeleton('Loading Rankings...')
               ) : activeTab === 'rankings' && loadError && entries.length === 0 ? (
                 <div className="empty-state lb-error-state" role="alert">
                   <p>Rankings Could Not Be Loaded.</p>
@@ -2006,9 +2201,7 @@ export default function LeaderboardPage() {
                   </button>
                 </div>
               ) : activeTab === 'tournaments' && tournamentsLoading ? (
-                <p className="lb-loading" role="status">
-                  Loading Tournament Stats...
-                </p>
+                renderLoadingSkeleton('Loading Tournament Stats...')
               ) : activeTab === 'tournaments' && tournamentError && tournamentStats.length === 0 ? (
                 <div className="empty-state lb-error-state" role="alert">
                   <p>Tournament Stats Could Not Be Loaded.</p>
@@ -2040,6 +2233,15 @@ export default function LeaderboardPage() {
                     </div>
                   )}
 
+                  {!normalizedSearch &&
+                    scope === 'my-clubs' &&
+                    activePrizes.length === 3 &&
+                    rest.length > 0 && (
+                      <div className="lb-paid-cutoff" role="separator">
+                        <span>Prize Cutoff · Top 3 Paid</span>
+                      </div>
+                    )}
+
                   {/* Show top 3 as list rows if less than 3 total */}
                   {top3.length > 0 &&
                     top3.length < 3 &&
@@ -2047,6 +2249,7 @@ export default function LeaderboardPage() {
 
                   {/* ── REMAINING RANKINGS (4th+) ── */}
                   <Virtuoso
+                    ref={virtuosoRef}
                     useWindowScroll
                     data={rest}
                     // Without this the first frame draws no rows at all, and
@@ -2370,7 +2573,21 @@ export default function LeaderboardPage() {
                       <PrizeTrophyIcon className="lb-prize-trophy-sm" />
                       {activePrizePeriod === 'monthly' ? 'Monthly Prize Pool' : 'Weekly Prize Pool'}
                     </span>
-                    <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+                    <div className="lb-standing-head-actions">
+                      {canManagePrizes && settings && (
+                        <button
+                          type="button"
+                          className="lb-standing-mini-btn"
+                          onClick={() => {
+                            setEditingSettings(settings);
+                            setShowSettings(true);
+                          }}
+                        >
+                          Manage
+                        </button>
+                      )}
+                      <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+                    </div>
                   </div>
                   <div className="lb-prize-pool-total">
                     <strong>{compactChips(activePrizeTotal)} Chips</strong>
@@ -2640,7 +2857,22 @@ export default function LeaderboardPage() {
                     {selectedClubDisplayName || 'Active Club'} · Ranked By {programMetricLabel}
                   </span>
                 </div>
-                <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+                <div className="lb-standing-head-actions">
+                  {period !== 'all_time' && (
+                    <button
+                      type="button"
+                      className="lb-standing-mini-btn"
+                      onClick={() => {
+                        haptic('light');
+                        setPeriodOffset((curr) => (curr === -1 ? 0 : -1));
+                        setPrizeDrawerOpen(false);
+                      }}
+                    >
+                      {periodOffset === -1 ? 'Current' : 'Last Period'}
+                    </button>
+                  )}
+                  <span className="lb-prize-countdown">{remainingTimeLabel}</span>
+                </div>
               </div>
               {activePrizes.length > 0 ? (
                 <ol className="lb-prize-payout-list">
@@ -2691,7 +2923,10 @@ export default function LeaderboardPage() {
             className="lb-sticky-prize-bar"
             aria-expanded={prizeDrawerOpen}
             aria-controls="lb-sticky-prize-drawer"
-            onClick={() => setPrizeDrawerOpen((open) => !open)}
+            onClick={() => {
+              haptic('light');
+              setPrizeDrawerOpen((open) => !open);
+            }}
           >
             <span className="lb-sticky-prize-left">
               <PrizeTrophyIcon className="lb-sticky-prize-icon" />
