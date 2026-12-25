@@ -271,7 +271,7 @@ function definitiveCashoutRefusal(
   }
   if (code === '42501' && token === 'cashier_promo_only_owner_required') {
     return new CashoutRefusedError(
-      'Promo-Only Cashouts Need Club Owner Or Admin Approval.',
+      'Promo Cashouts Need Club Owner Or Admin Approval.',
       code,
       token,
       context

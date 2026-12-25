@@ -46,7 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
-import { promoPayoutLabel } from '../../utils/promoPayoutGate';
+import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -603,6 +603,10 @@ function CashoutRequestContent({
         : null;
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
   const approver = isPromoOnlyPlayer ? 'The Club Owner' : 'Your Agent';
+  /** A depositor with unlocked promo money: more than this waits for the owner and the 15th. */
+  const ownCashableNow = timeline?.ownCashableNow ?? null;
+  const promoPartDay = promoPayoutDay(timeline?.promoPartOpensAt);
+  const capLiftsAt = timeline?.promoCapLiftsAtDeposit ?? null;
   const showEligibilitySummary =
     hasPromoLocked || isPromoOnlyPlayer || effectiveMinCashout !== null;
   const cashableShortfall =
@@ -787,10 +791,12 @@ function CashoutRequestContent({
               </div>
             )}
           </dl>
-          {(hasPromoLocked || isPromoOnlyPlayer) && (
+          {(hasPromoLocked || isPromoOnlyPlayer || ownCashableNow !== null) && (
             <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
               {isPromoOnlyPlayer &&
                 'Promo-Only Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. '}
+              {ownCashableNow !== null &&
+                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'On The 15th'}. `}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
           )}
@@ -1148,7 +1154,11 @@ function CashoutRequestContent({
                     {promoCapRemaining > 0 ? 'Pass' : 'Blocked'}
                   </span>
                   <span className="cro-checklist__text">
-                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit`}
+                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit${
+                      capLiftsAt !== null && capLiftsAt > 25
+                        ? `. It Ends Once You Have Deposited ${formatWalletChips(capLiftsAt)}`
+                        : ''
+                    }`}
                   </span>
                 </li>
               )}

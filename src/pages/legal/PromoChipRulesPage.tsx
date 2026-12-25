@@ -134,8 +134,9 @@ export default function PromoChipRulesPage() {
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
                 Locked Free Chips Expire After 30 Days. Maintenance Time Does Not Count Against You.
-                If You Have Deposited 25 Chips Or More, Locked Winnings Do Not Expire. If You Have
-                Not, They Expire After 30 Days Without Playing.
+                Locked Winnings Expire After 30 Days Without Playing, Even If You Have Deposited.
+                Free Chips Your Club Or Agent Sends From December 28 Go Back After 7 Days If You Do
+                Not Play A Hand Or Event.
               </p>
             </details>
             <details>
@@ -169,12 +170,30 @@ export default function PromoChipRulesPage() {
               </p>
             </details>
             <details>
-              <summary className="arena-ledger-row">What If I Have Not Deposited?</summary>
+              <summary className="arena-ledger-row">Does A Deposit End The Promo Rules?</summary>
               <p>
-                With Less Than 25 Chips Deposited You Can Still Cash Out What You Unlock. Until Your
-                Free Chips Are Unlocked You Play Stakes Up To 0.25/0.50. Your Cashouts Can Total 10
-                Times The Free Chips You Were Given, The Club Owner Approves Them, And They Are
-                Collected On The 15th Of Every Month.
+                No. The Rules Stay On Your Free Chips And What You Win With Them. Until They Unlock,
+                Free Chips Play Stakes Up To 0.25/0.50 And Events Up To 50 Chips. Once You Have
+                Deposited 25 Chips, Your Own Chips Can Play Anything.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">How Much Can I Cash Out?</summary>
+              <p>
+                Up To 10 Times The Free Chips You Were Given, Plus What You Deposited. Once You Have
+                Deposited 100 Chips, That Limit Is Gone.
+              </p>
+              <p>
+                <strong>Example</strong> · You Get 25 Free Chips. You Can Cash Out Up To 250.
+                Deposit 50 And It Is 300. Deposit 100 And There Is No Limit.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">When Do I Get Paid?</summary>
+              <p>
+                Money From Free Chips Needs The Club Owner's Approval And Is Paid On The 15th Of
+                Every Month. Your Own Deposits Do Not Wait For The 15th. With Less Than 25 Chips
+                Deposited, Every Cashout Waits For The 15th.
               </p>
             </details>
           </section>

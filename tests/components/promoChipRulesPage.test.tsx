@@ -22,7 +22,9 @@ describe('Promo Chip Rules', () => {
     expect(doc.querySelector('.promo-steps')).toHaveTextContent('Then Your Winnings');
     expect(doc.textContent).not.toMatch(/[24]×|Principal|Qualifying/);
     expect(doc.textContent).toContain('Your First Cashout Opens 14 Days After You Signed Up');
-    expect(doc.textContent).toContain('Collected On The 15th Of Every Month.');
+    expect(doc.textContent).toContain('Paid On The 15th Of Every Month.');
+    expect(doc.textContent).toContain('Deposited 100 Chips, That Limit Is Gone.');
+    expect(doc.textContent).toContain('No. The Rules Stay On Your Free Chips');
     expect(doc.querySelector('a[href$="/legal/tos#promo-play-through"]')).toBeTruthy();
   });
   it('unlocks 5% of the free chips for each 5% of the 4x, then winnings for 2x', () => {
