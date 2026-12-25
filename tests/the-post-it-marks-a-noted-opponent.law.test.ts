@@ -235,8 +235,13 @@ describe('the post-it marks a noted opponent', () => {
     expect(webkit).toContain('the-post-it-is-never-under-the-plate');
     expect(webkit).toContain("devices['iPhone 13']");
     const ci = read('.github/workflows/ci.yml');
-    const beat = ci.split('\n').find((line) => line.includes('css-beats-report.json')) ?? '';
-    expect(beat).toContain('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
+    const named = 'tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts';
+    const beat =
+      ci
+        .split('\n')
+        .find((line) => line.includes('ui-test-selection.mjs browser ') && line.includes(named)) ??
+      '';
+    expect(beat).toContain('css-beats-report.json');
     expect(beat).toContain('--project=chromium --project=webkit-footer');
     const spec = read('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
     expect(spec).toContain("import { noteMarkerMarkup } from '../support/noteMarkerMarkup';");

@@ -40,6 +40,7 @@ describe('browser qualification parallel delivery', () => {
               'build',
               'live-e2e',
               'css-beats-e2e',
+              'css-beats-components',
               'diamond-playfield-e2e',
               'playwright_browser_cache',
             ].includes(name)) ||
