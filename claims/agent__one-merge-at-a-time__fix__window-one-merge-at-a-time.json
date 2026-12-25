@@ -1,0 +1,8 @@
+{
+  "branch": "agent/one-merge-at-a-time/fix/window-one-merge-at-a-time",
+  "feature": "merge window opens one auto-merge at a time",
+  "holder": "one-merge-at-a-time",
+  "claimedAt": "2026-12-25T16:49:21.896Z",
+  "renewedAt": "2026-12-25T16:49:21.896Z",
+  "expiresAt": "2026-12-25T20:49:21.896Z"
+}
