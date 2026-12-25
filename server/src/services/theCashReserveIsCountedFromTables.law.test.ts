@@ -68,7 +68,7 @@ describe('the cash reserve is counted from tables', () => {
     (svc as unknown as { pickFreeHorses: (c: number) => Promise<string[]> }).pickFreeHorses(count);
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T01:50:00Z') });
     // The night it happened: 124 cash tables, 111 cash seats, 1,000 horses.
     cashTables = Array.from({ length: 124 }, (_, n) => ({ id: uuid(n + 5000), cluster_id: null }));
     cashGames = [];
