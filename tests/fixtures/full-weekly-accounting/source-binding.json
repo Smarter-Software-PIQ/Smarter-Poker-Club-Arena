@@ -762,7 +762,7 @@
     "scripts/ci/test-commission-club-history-postgres.py": "599055bb43ca0137bdde9c9d60dca9a4e8c6f1cf729ff849190ca74ff90b8bf3",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc"
+    "scripts/qualification/ci-accounting-inputs.json": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -9411,6 +9411,19 @@
         "kind": "sha256",
         "previous": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0",
         "current": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aFetchThatGoesSilentIsAskedForAgain_20261225": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs in three places of ci.yml. The workflow gains two git transfer variables (GIT_HTTP_LOW_SPEED_LIMIT 1, GIT_HTTP_LOW_SPEED_TIME 120) with a comment, so a fetch that receives nothing for two minutes is abandoned and asked for again by actions/checkout; and the checkout steps of the accounting job and of the What changed job each gain timeout-minutes 10. The checked out commit, every accounting command, assertion, matrix, deadline, historical result and certification are unchanged; source identity only, no financial recertification.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
+        "current": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
       }
     ],
     "financialRecertification": false,

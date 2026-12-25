@@ -1038,6 +1038,47 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
     {
+      // Added 2026-12-25 (a failed run ends at once): every checkout has a time
+      // limit, git gives up on a silent connection, seven jobs cancel their own
+      // run when the job they wait for failed, and the client build runs on
+      // !cancelled() with its required name carried by build_gate. Pin their
+      // exact shape, then normalize them away so every prior fingerprint below
+      // stays as reviewed. tests/a-failed-run-ends-at-once.law.test.ts.
+      expect(normalized.env).toEqual({
+        GIT_HTTP_LOW_SPEED_LIMIT: '1',
+        GIT_HTTP_LOW_SPEED_TIME: '120',
+      });
+      delete normalized.env;
+      for (const job of Object.values(normalized.jobs) as any[])
+        for (const step of job.steps ?? [])
+          if (String(step.uses ?? '').startsWith('actions/checkout@')) {
+            expect(step['timeout-minutes']).toBe(10);
+            delete step['timeout-minutes'];
+          }
+      const added = Object.keys(normalized.jobs).filter(
+        (name) => name === 'build_gate' || name.startsWith('stop_on_')
+      );
+      expect(added).toEqual([
+        'build_gate',
+        'stop_on_compilation',
+        'stop_on_credential',
+        'stop_on_chip_journal',
+        'stop_on_fleet_throughput',
+        'stop_on_native_fixture',
+        'stop_on_unit',
+        'stop_on_build',
+      ]);
+      expect(
+        fingerprint(Object.fromEntries(added.map((name) => [name, normalized.jobs[name]])))
+      ).toBe('a540c43afbba54f10d8cc2c220fb36c27a9cb4170be3f5a224234f0b547c16fe');
+      for (const name of added) delete normalized.jobs[name];
+      const { build } = normalized.jobs;
+      expect(build.name).toBe('Client build, bundle and performance checks');
+      build.name = 'Production Build';
+      expect(build.if).toMatch(/^!cancelled\(\) && /);
+      build.if = build.if.replace('!cancelled()', 'always()');
+    }
+    {
       // Added 2026-12-11 (security lane X2): two dependency-free guardrail
       // steps before any install. Pin their exact shape, then normalize them
       // away so every prior fingerprint below stays as reviewed.
@@ -1914,7 +1955,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // `server` requires this job instead. No command, budget or permission changed in any
       // of them (tests/a-listed-client-file-runs-only-the-server-tests-that-read-it.law.test.ts).
       server_listed_client_tests:
-        '5183aaef65b3f5ce23185a434eb15f6b97180d788dca67a61de4eab5a41d510f',
+        'd41f669073cb9bde95480484273488707c47230bb48d7cf4024d17f0eec30565',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
@@ -1923,7 +1964,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
       server: '3d1cadfba58f2dc07ea65dd32117e76d626efaf2a0309b6fc53a3a0696e751c2',
-      verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
+      verdict: 'e04b81f40a6383c62a505c09420fda6d9f0c90456392438655fd26abb1cbfc1b',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
       build: '3c2abbcf04d04b9197d74684eeba3ad1822d0b309eb700b3de015ce849140b60',
       'live-e2e': '507be6a583b15b98f631644534cb71419537dfeaea290a3a0d77bf7a747b666d',

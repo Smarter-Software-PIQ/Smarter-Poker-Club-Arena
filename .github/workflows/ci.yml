@@ -115,6 +115,20 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
+# A FETCH THAT GOES SILENT IS ABANDONED AND ASKED FOR AGAIN (2026-12-25).
+#
+# Run 51824541460, accounting shard 4: `git fetch` sent its request at 17:51:16
+# and received nothing until a person cancelled the run at 18:30:25. git waits
+# for ever on a connection that is open and silent. With these two variables it
+# gives up on a transfer that has moved less than one byte a second for two
+# minutes, and actions/checkout, which retries a failed fetch twice, asks
+# again. Every checkout below also carries its own time limit, so no fetch can
+# hold a job for longer whatever the reason. A normal checkout takes 25 to 90
+# seconds. tests/a-failed-run-ends-at-once.law.test.ts.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
   # WHICH CHECKS CAN THIS DIFF ACTUALLY BREAK?
@@ -169,6 +183,7 @@ jobs:
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -258,6 +273,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
@@ -295,6 +311,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -340,6 +357,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No bare stubs — TODO and FIXME must have issue references
@@ -390,6 +408,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -436,6 +455,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 10
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           persist-credentials: false
@@ -487,6 +507,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The new-migration gate diffs this branch against its base, so it
@@ -1451,6 +1472,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1507,6 +1529,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1628,6 +1651,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1857,6 +1881,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -4327,6 +4352,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The retained-original qualification compiles one exact historical
@@ -4506,6 +4532,7 @@ jobs:
         shard: [1, 2]
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Some of these tests read a file as an older commit had it.
@@ -4607,7 +4634,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        timeout-minutes: 8
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -4666,6 +4693,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           persist-credentials: false
       - name: Setup Node 22
@@ -4701,6 +4729,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           persist-credentials: false
       - name: Restore BuildKit cache for server/Dockerfile
@@ -4878,6 +4907,7 @@ jobs:
     needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        timeout-minutes: 10
         with:
           sparse-checkout: docs/agent-policy
           sparse-checkout-cone-mode: false
@@ -4923,6 +4953,8 @@ jobs:
               echo "fast gates ran; the heavy matrix ran for the head that"
               echo "replaced it. Required checks are evaluated against that head."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$UNIT" = "failure" ] || [ "$SERVER" = "failure" ] || [ "$TYPECHECK" = "failure" ]; then
+            echo "::notice title=NOT VERIFIED::A required suite did not pass. When a required job fails the rest of the run is cancelled, so a suite shown as failed here may only have been stopped: the jobs marked failed, not those marked cancelled, are the cause."
           elif [ "$UNIT" = "skipped" ] && [ "$SERVER" = "skipped" ]; then
             echo "::warning title=NO TESTS RAN::This run executed neither test suite. It is green because nothing was checked, not because everything passed. On a push to main that is expected - every job here is gated on pull_request - and it is exactly why the daily scheduled run against main exists."
             {
@@ -4962,20 +4994,27 @@ jobs:
     # shown all green doing it. That is precisely the silent failure this estate
     # exists to prevent, introduced by the change meant to save money.
     #
-    # `always()` makes the job evaluate even when `changes` did not succeed, and
-    # `needs.changes.result != 'success'` then RUNS it. An undetermined diff is
-    # treated as "could break anything", never as "nothing to do".
+    # `!cancelled()` makes the job evaluate even when `changes` did not succeed,
+    # and `needs.changes.result != 'success'` then RUNS it. An undetermined diff
+    # is treated as "could break anything", never as "nothing to do".
+    #
+    # It was `always()`, and carried the required name `Production Build`
+    # itself, until 2026-12-25: a job on `always()` ignores the cancellation of
+    # its run and kept a stopped run open for its remaining eight minutes. The
+    # required name and `always()` moved to `build_gate` below, which reads
+    # this job's result and is red when it was cancelled or skipped.
     if: >-
-      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
-    name: Production Build
+    name: Client build, bundle and performance checks
     # Its locked performance-browser installer also requires the proven image.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5167,6 +5206,203 @@ jobs:
         if: success()
         run: npm run test:a11y
 
+  # The required check `Production Build`. It carries the name and the verdict
+  # of `build` above, admitted exactly when that job is, and stays on
+  # `always()` so that a stopped run reports red here, never skipped-as-green.
+  build_gate:
+    needs: [changes, build]
+    if: >-
+      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.head_current != 'false' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
+    name: Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The client build and its budgets passed
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          echo "Client build, bundle and performance checks: $BUILD_RESULT"
+          if [ "$BUILD_RESULT" != success ]; then
+            echo "::error title=Production Build::the client build did not pass ($BUILD_RESULT). Open the job 'Client build, bundle and performance checks'."
+            exit 1
+          fi
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  #  A RUN THAT CAN NO LONGER PASS ENDS AT ONCE (2026-12-25)
+  # ═══════════════════════════════════════════════════════════════════════════
+  #
+  # A required job that failed settles the run, but the other 40 to 60 jobs ran
+  # on, and GitHub refuses to re-run a failed job while its run is still going.
+  # Of the last 74 failed runs, 39 failed first in one of the seven jobs named
+  # here (21 of them in compilation) and then went on for a median of 23 more
+  # minutes and 249 machine minutes, at most 54 and 557.
+  #
+  # Each job below waits for ONE of those jobs. It does nothing, and takes no
+  # machine, unless that job failed; then it asks GitHub to cancel this run and
+  # no other. Jobs on `!cancelled()` stop. The required checks are on
+  # `always()`, so they still report, and red: a cancelled suite is not a pass
+  # in any of them. "Re-run failed jobs" then runs the failed and the cancelled
+  # jobs again and keeps what had passed.
+  #
+  # It waits for `changes` too, so the jobs that depend on it have been admitted
+  # and are cancelled, never skipped. The matrices that hold accounting and the
+  # engine shards are not here: a failure there comes last (8 machine minutes
+  # were left, at the median), and their other shards are often the second half
+  # of the diagnosis.
+  #
+  # The write token is this job's alone. It checks out nothing, runs no code of
+  # the pull request and reads no secret, and a fork's run never gets here.
+  # tests/a-failed-run-ends-at-once.law.test.ts.
+  stop_on_compilation:
+    needs: [changes, typecheck_compile]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_compile.result == 'failure'
+    name: End this run (compilation failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript compilation and repository checks
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_credential:
+    needs: [changes, credential_gate]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.credential_gate.result == 'failure'
+    name: End this run (credential failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: No live credential in the change
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_chip_journal:
+    needs: [changes, typecheck_chip_journal]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_chip_journal.result == 'failure'
+    name: End this run (chip journal failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript runtime probe (Chip journal)
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_fleet_throughput:
+    needs: [changes, typecheck_fleet_throughput]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.typecheck_fleet_throughput.result == 'failure'
+    name: End this run (fleet throughput failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: TypeScript runtime probe (Fleet throughput)
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_native_fixture:
+    needs: [changes, fixture_native]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.fixture_native.result == 'failure'
+    name: End this run (native fixture failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Native fixture prerequisites
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_unit:
+    needs: [changes, unit_shards]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.unit_shards.result == 'failure'
+    name: End this run (unit failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Client Unit Tests
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
+  stop_on_build:
+    needs: [changes, build]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.result == 'success' && needs.build.result == 'failure'
+    name: End this run (build failed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the rest of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED_JOB: Client build, bundle and performance checks
+        run: |
+          echo "::notice title=RUN ENDED EARLY::'$FAILED_JOB' failed, so this run cannot pass. Its remaining jobs are cancelled; that is not a finding about them. Fix the cause and push, or use Re-run failed jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||
+            echo "::warning title=RUN NOT ENDED::GitHub did not accept the cancellation; the remaining jobs run to their end."
+
   # ───────────────────────────────────────────────────────────────────────────
   # LIVE PRODUCTION E2E (split out of `Production Build` 2026-08-22).
   #
@@ -5206,6 +5442,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -5461,6 +5698,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5682,6 +5920,7 @@ jobs:
           df -h /
 
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -6177,6 +6416,7 @@ jobs:
 
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Node 20
@@ -6320,6 +6560,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
+        timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
