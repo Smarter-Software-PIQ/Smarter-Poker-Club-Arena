@@ -70,6 +70,7 @@ import PageBar from '../components/help/PageBar';
 import { ArenaReadings, ArenaRow, ArenaState } from '../components/ops/ArenaOps';
 import './AgentDashboardPage.css';
 import AgentScoreCard from '../components/agent/AgentScoreCard';
+import { AgentFollowUpCase } from '../components/agent/AgentFollowUpCase';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useToast } from '../components/common/Toast';
@@ -1600,6 +1601,7 @@ function AgentDashboardContent() {
       </nav>
 
       {/* ══════ TAB: OVERVIEW ══════ */}
+      {tab === 'overview' && clubId && <AgentFollowUpCase clubId={clubId} />}
       {tab === 'overview' && (
         <section className="arena-case arena-ops-case" aria-label="Overview">
           <ArenaReadings
