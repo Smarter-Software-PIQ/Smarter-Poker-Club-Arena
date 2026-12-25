@@ -1053,7 +1053,7 @@
         "to": "2026-12-11T06:00:00.000Z"
       },
       "windowHow": "declared before any number was read (lane record sweep41/H/DEFS-POP.md): Nov 1 00:00 to Dec 10 end, Chicago; reproduced with --reproduce on the 80 twelve-hour pages of kind plo-raw (30,239 hands with a person seated: 9,408 PLO4, 20,831 PLO5; 57 people)",
-      "storedSha256": "48fe23a9809b47e94d2df4bfec8a725b3c4eab23d2bf47319174a73d4e6b7176",
+      "storedSha256": "47497f15625890f0f80c7149ef0c86cb322d806c273f363719ed5e4eb33ecd49",
       "status": "reproduced",
       "cells": 329,
       "equal": 329,
