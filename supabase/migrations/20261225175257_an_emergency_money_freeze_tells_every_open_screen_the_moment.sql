@@ -21,7 +21,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE FUNCTION smarter_private.fn_publish_emergency_money_freeze()
 RETURNS trigger
