@@ -389,8 +389,28 @@ hq_eta_note() {
   printf ', about %s min (a heavy job typically runs %s min)' "$(( (typ * waves + 59) / 60 ))" "$(( (typ + 59) / 60 ))"
 }
 
+# When process $1 started, as something that never changes while it lives.
+# On Linux that is the kernel's own counter (field 22 of /proc/<pid>/stat,
+# ticks since boot). `ps -o lstart` there is the wall clock worked out again at
+# every call from the boot time, so a clock correction moves it: a live holder
+# read one second "later" was taken for a new process, declared dead and lost
+# its slot (2026-12-25). macOS stores the wall-clock start with the process.
 hq_pid_start() {
+  local stat
+  if stat=$(cat "/proc/$1/stat" 2>/dev/null) && [ -n "$stat" ]; then
+    # The command name (field 2) may hold spaces and parentheses: read after it.
+    printf '%s\n' "${stat##*) }" | awk '{ print "ticks " $20 }'
+    return 0
+  fi
+  hq_pid_lstart "$1"
+}
+hq_pid_lstart() {
   ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'
+}
+
+# The start of process $1 in the form recorded start $2 was written in.
+hq_pid_start_like() {
+  case "$2" in 'ticks '*) hq_pid_start "$1" ;; *) hq_pid_lstart "$1" ;; esac
 }
 
 hq_field() {
@@ -409,7 +429,7 @@ hq_ticket_alive() {
     # EPERM (another user's live process) is alive; ESRCH is gone.
     ps -p "$pid" >/dev/null 2>&1 || return 1
   }
-  now=$(hq_pid_start "$pid")
+  now=$(hq_pid_start_like "$pid" "$start")
   if [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]; then return 1; fi
   return 0
 }
@@ -436,7 +456,7 @@ hq_is_queue_job() {
   start=$(hq_field "$t" start)
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
   [ -n "$start" ] || return 1
-  now=$(hq_pid_start "$pid")
+  now=$(hq_pid_start_like "$pid" "$start")
   [ -n "$now" ] && [ "$now" = "$start" ] || return 1
   hq_is_self_or_ancestor "$pid" && return 1
   cmd=$(ps -o command= -p "$pid" 2>/dev/null | awk '{ $1 = $1; print }')

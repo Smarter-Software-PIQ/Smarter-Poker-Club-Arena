@@ -135,9 +135,19 @@ fi
 
 # "pid|start" for each listed pid that exists, from one ps call. The start is
 # ps's lstart with its spacing normalised: it tells a process from a later one
-# that reused its pid.
+# that reused its pid. On Linux the start is the kernel's own counter instead:
+# lstart there moves with a clock correction (hq_pid_start in
+# scripts/lib/heavy-queue.sh, 2026-12-25), and a live step would read as gone.
 starts_of() {
   [ "$#" -gt 0 ] || return 0
+  if [ -r "/proc/$$/stat" ]; then
+    local p stat
+    for p in "$@"; do
+      stat=$(cat "/proc/$p/stat" 2>/dev/null) && [ -n "$stat" ] || continue
+      printf '%s\n' "${stat##*) }" | awk -v p="$p" '{ print p "|ticks " $20 }'
+    done
+    return 0
+  fi
   local IFS=,
   ps -o pid= -o lstart= -p "$*" 2>/dev/null |
     awk '{ p = $1; $1 = ""; sub(/^ /, ""); print p "|" $0 }'
