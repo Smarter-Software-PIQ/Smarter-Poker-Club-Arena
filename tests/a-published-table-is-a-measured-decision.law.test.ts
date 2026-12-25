@@ -154,6 +154,7 @@ describe('a published table is a measured decision', () => {
       fs.writeFileSync(path.join(root, file), body, mode ? { mode } : undefined);
     };
     put(DETECTOR, DETECTOR_SRC);
+    put('scripts/ci/realtime-published-tables.json', '{"tables":["notifications"]}');
     put('src/a.ts', "on('postgres_changes', { table: 'notifications' })");
     put(
       'server/src/GameServer.ts',
