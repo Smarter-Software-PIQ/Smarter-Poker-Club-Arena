@@ -12472,11 +12472,11 @@ function ppnrNodeFor(player: SeatPlayer, gs: HorseGameStateV2, opts: HorseDecide
 /** The HorsePreflop context of the priced frame: the node, its receipts, and the PLO elite 3-bet price. */
 function ppnrCtxFor(player: SeatPlayer, gs: HorseGameStateV2, opts: HorseDecideOpts) {
   const node = ppnrNodeFor(player, gs, opts);
-  let plo: boolean | null = null;
-  if (node.hand.game === 'plo' && node.raiserGroup !== null) {
-    const potTo = potLimitRaiseTo(gs.pot, gs.currentBet, node.toCall);
-    plo = ppnrPloThreeBetPrice(node, potTo);
-  }
+  // The price is two seeded Omaha equities and only the elite 3-bet mix site reads it: its inputs are fixed here (the
+  // node and the pot-limit raise are plain values of this moment), the pricing waits for that read (2026-12-25).
+  const pricesPlo = node.hand.game === 'plo' && node.raiserGroup !== null;
+  const potTo = pricesPlo ? potLimitRaiseTo(gs.pot, gs.currentBet, node.toCall) : 0;
+  const plo = (): boolean | null => (pricesPlo ? ppnrPloThreeBetPrice(node, potTo) : null);
   let quantile: number | null = null;
   if (node.hand.game === 'plo') {
     const vi = variantInfo(gs.gameVariant);
