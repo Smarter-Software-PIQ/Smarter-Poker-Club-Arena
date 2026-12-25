@@ -8,6 +8,7 @@
 #       slot past the maximum ticket age, terminating a still-running holder
 #       it can positively identify as a queue job (every waiter does this by
 #       itself as well; each reap is logged to <queue>/reaped.log).
+#       Then the same for the LIGHT LINE (light pushes; scripts/lib/heavy-queue.sh).
 #   bash scripts/heavy-queue.sh run [--label <text>] -- <command> [args...]
 #       Wait FIFO for a slot, run the command, give the slot back. Returns the
 #       command's own exit code. Nothing about the command changes.
@@ -27,7 +28,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/lib/heavy-queue.sh"
 
 usage() {
-  sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -53,9 +54,11 @@ cmd_status() {
   q=$(hq_dir) || { echo "heavy-job queue: UNAVAILABLE (no writable queue directory); heavy jobs run unqueued."; return 0; }
   slots=$(hq_slots)
   now=$(date +%s)
-  echo "heavy-job queue: $q"
+  local noun=heavy-job
+  [ "$(hq_class)" = light ] && noun=light-push
+  echo "$noun queue: $q"
   [ -n "${HQ_DIR_NOTE:-}" ] && echo "  note: $HQ_DIR_NOTE"
-  echo "  slots: $slots concurrent heavy jobs ($(hq_cores) cores); load averages: $(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ $1 = $1; print }')"
+  echo "  slots: $slots concurrent ${noun}s ($(hq_cores) cores); load averages: $(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ $1 = $1; print }')"
   echo "  load ceiling: $(hq_load_ceiling) (a free slot waits while the 1-minute load is above it and a heavy job runs; 0 = off)"
   local typ
   if typ=$(hq_typical_run "$q"); then
@@ -146,7 +149,13 @@ cmd_npm_ci() {
 }
 
 case "${1:-}" in
-  status) shift; cmd_status "$@" ;;
+  status)
+    shift
+    cmd_status "$@"
+    # The light line (pushes that run static guards and related tests only).
+    echo
+    HQ_CLASS=light cmd_status "$@"
+    ;;
   run) shift; cmd_run "$@" ;;
   npm-ci) shift; cmd_npm_ci "$@" ;;
   *) usage ;;
