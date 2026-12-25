@@ -5183,6 +5183,20 @@ export abstract class TournamentManagerBase {
     this.requestUrgentEliminationSweepAfter(dueIn);
   }
 
+  /**
+   * A REBUY TAKEN INSIDE THE ADD-ON BREAK IS OFFERED ITS ADD-ON AT ONCE (2026-12-25).
+   *
+   * A Horse that busts on the last hand holds no chips when the field is read,
+   * so the offer cannot name it. It rebuys seconds later and then waited out
+   * the 20 s retry cadence. In the breaks of December 23 to 25 its add-on came
+   * up to 48 s after the rebuy, and a break that ends first gives it none. Nothing counted that one as unserved, because it was
+   * never listed. A pass still running is not disturbed: the next one is due
+   * the moment it ends.
+   */
+  protected offerAddOnAfterRebuy(): void {
+    if (this.addOnOfferWindowOpen(Date.now())) this.requestAddOnDeadlineRetry(0);
+  }
+
   /** Re-drive one failed close through the shared scheduler, never a manager-local poll. */
   private requestAddOnDeadlineRetry(delayMs: number): void {
     if (!this.running || !this.addOnPeriodTriggered || this.prizePoolFinalized) return;
