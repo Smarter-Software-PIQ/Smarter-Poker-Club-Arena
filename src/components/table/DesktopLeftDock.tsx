@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { formatBigBlinds } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { sessionStatsService, type SessionStats } from '../../services/SessionStatsService';
 import type { TournamentHudSnapshot } from '../tournament/TournamentHUD';
@@ -332,7 +333,12 @@ export function DesktopLeftDock({
 
           <div className="desktop-left-dock__row">
             <span className="desktop-left-dock__label">Current Pot</span>
-            <span className="desktop-left-dock__value">{formatChips(pot)}</span>
+            <span className="desktop-left-dock__value">
+              {formatChips(pot)}
+              {pot > 0 && resolvedBigBlind > 0
+                ? ` (${formatBigBlinds(pot, resolvedBigBlind)})`
+                : ''}
+            </span>
           </div>
 
           {safeHandNumber > 0 && (

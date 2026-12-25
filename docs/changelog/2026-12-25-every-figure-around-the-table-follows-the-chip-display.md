@@ -1,0 +1,15 @@
+# 2026-12-25 - every figure around the table follows chips / BB
+
+A full audit of the chips / BB switch after Dan asked for "any and all bugs, gaps, stubs, errors, regressions or wiring issues" in it.
+
+| What was wrong                                                                                                                                               | Why                                                                       | What holds it now                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| With the table in BB, chips flying to and from the pot, the winner's rising "+N", run it twice, the refused-bet hint and the spoken turn printed chip totals | Each printed through its own chip formatter and nothing told it the unit  | TablePage works out one number, `shownBigBlind` (0 for chips), and hands it to all of them; the law renders each one in both units |
+| The pot on a table's tab, and Call / Raise / All In on a grid tile, printed chips                                                                            | They live in `MultiTablePage`, which cannot see the setting or the blinds | The table reports `shownBigBlind` with the rest of its tab                                                                         |
+| A replay kept one answer for cash and tournaments, on the device, and ignored the account: a player whose tables read BB opened every hand in chips          | The replay was built with a device flag before the choices were separated | It reads and saves the same two account settings the tables do; signed out, one answer per kind on the device                      |
+| A live stack or ante under a twentieth of a big blind read "0 BB", like a player who is out                                                                  | Rounded to a tenth                                                        | "<0.1 BB"                                                                                                                          |
+| "Reset To Defaults" still carried a chips / BB branch that could never run, and the panel was handed the cash answer at tournaments                          | The panel's own toggle was removed long ago and its wiring was left       | Deleted end to end; the law refuses it coming back                                                                                 |
+
+Bounties and insurance payouts are money, not chips in play, so they never read BB. That is marked on the flight itself and survives a shared replay. The desktop info dock already prints chips with BB beside them; its pot now does too.
+
+Display only. No engine or chip change.

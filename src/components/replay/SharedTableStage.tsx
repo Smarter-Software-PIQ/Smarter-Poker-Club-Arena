@@ -557,6 +557,7 @@ export default function SharedTableStage({
           {appearance?.chips && (
             <RecordedChips
               chips={appearance.chips}
+              bigBlind={showStackInBB ? model.bigBlind : 0}
               scaler={scaler}
               playing={playing}
               rate={rate}

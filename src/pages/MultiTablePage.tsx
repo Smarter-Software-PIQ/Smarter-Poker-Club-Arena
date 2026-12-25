@@ -3,6 +3,7 @@ import {
   isRetiredTournament,
   isRetiredTournamentTable,
 } from '../lib/retiredTournamentVisibility';
+import { formatBigBlinds } from '../utils/format';
 import PlayerFollowSubscription, {
   type FollowDestination,
 } from '../components/table/PlayerFollowSubscription';
@@ -238,6 +239,8 @@ interface TableInstance {
   turnStartMs?: number;
   actionContext?: string;
   pot: number;
+  /** The big blind this table prints its figures against, 0 when it prints chips. */
+  shownBigBlind?: number;
   /** Public hand identity follows this table, including spectator updates. */
   handNumber?: number;
   /**
@@ -930,6 +933,7 @@ function buildTabInfos(tables: TableInstance[], nowMs: number): TabInfo[] {
       timeRemaining,
       turnProgress,
       pot: t.pot,
+      shownBigBlind: t.shownBigBlind,
       handNumber: t.handNumber,
       holeCards: t.holeCards,
       heroInHand: t.heroInHand,
@@ -6475,7 +6479,8 @@ export default function MultiTablePage() {
                       const unit = sliderUnitFor(!!table.isTournament, bb, bb / 2 || 0.01);
                       const step = betSliderStep(minTo, maxTo, unit);
                       const fmt = (n: number) =>
-                        Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
+                        formatBigBlinds(n, table.shownBigBlind) ??
+                        (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2));
                       return (
                         <div
                           className="multi-table-grid__band"
@@ -6591,7 +6596,7 @@ export default function MultiTablePage() {
                                   disabled={pending}
                                   onClick={() => handleTileAction(table.id, 'call')}
                                 >
-                                  Call {toCall.toLocaleString('en-US')}
+                                  Call {fmt(toCall)}
                                 </button>
                               </>
                             ) : (
