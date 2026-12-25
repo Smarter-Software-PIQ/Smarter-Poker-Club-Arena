@@ -34,7 +34,9 @@
  * identical to the bug it was meant to fix.
  */
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { sliceDollarQuoted } from './helpers/sourceWindow';
 
@@ -141,6 +143,45 @@ describe('a published table is a measured decision', () => {
     expect(reason, `${table}'s reason must carry the measurement that decided it`).toMatch(
       /\d{1,3}(,\d{3})+/
     );
+  });
+
+  it('the detector reads the engine too, and names an engine table that is not published', () => {
+    // Two unpublished tables in one engine channel silenced the weekly payout wake (2026-12-24).
+    // The real detector, on a small tree: it finds its root from its own place.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'realtime-publication-'));
+    const put = (file: string, body: string, mode?: number) => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), body, mode ? { mode } : undefined);
+    };
+    put(DETECTOR, DETECTOR_SRC);
+    put('src/a.ts', "on('postgres_changes', { table: 'notifications' })");
+    put(
+      'server/src/GameServer.ts',
+      `log({ table: 'not_a_subscription' });
+       supabase.channel('weekly')
+         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, wake)
+         .on('postgres_changes', { event: '*', schema: 'public', table: 'ca_operator_floor_hold' }, wake);`
+    );
+    const run = (published: string) => {
+      put('psql', `#!/bin/sh\necho '${published}'\n`, 0o755);
+      return spawnSync(process.execPath, [path.join(root, DETECTOR)], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SUPABASE_DB_URL: 'postgres://unused',
+          PSQL_BIN: path.join(root, 'psql'),
+        },
+      });
+    };
+    try {
+      const refused = run('notifications');
+      expect(refused.status, refused.stdout + refused.stderr).toBe(1);
+      expect(refused.stderr).toContain('ca_operator_floor_hold   (server/src/GameServer.ts)');
+      expect(refused.stderr).not.toContain('not_a_subscription');
+      expect(run('notifications\nca_operator_floor_hold').status).toBe(0);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('every baseline entry says why, because an unexplained one is just a mute', () => {

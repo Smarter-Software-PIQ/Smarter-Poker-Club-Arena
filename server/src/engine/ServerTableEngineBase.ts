@@ -1484,39 +1484,14 @@ export abstract class ServerTableEngineBase {
   // Across ALL tables, at most one extra read outstanding. Never applied
   // to a write, command, startup probe, idle table or already parked table.
   private static floorReadOverlap = false;
-  static readonly OPERATOR_FLOOR_VERIFIED_CLEAN_TTL_MS = 30_000;
   private preparedOperatorFloor: Promise<void> | null = null;
   protected preparedOperatorFloorAtMs: number | null = null;
   private preparedOperatorFloorSequence: number | null = null;
-  protected lastCleanOperatorFloorAtMs: number | null = null;
-  public forceVerifiedCleanOperatorFloorForTest = false;
   protected operatorCloseRequest: {
     operation_id: string;
     actor_id: string;
     reason: string;
   } | null = null;
-
-  public invalidateOperatorFloorCache(): void {
-    this.lastCleanOperatorFloorAtMs = null;
-    this.clearPreparedOperatorFloor();
-  }
-
-  public hasVerifiedCleanOperatorFloor(now = Date.now()): boolean {
-    if (
-      this.operatorFloorPaused ||
-      this.operatorFloorHoldRead ||
-      this.operatorCloseRequest !== null ||
-      this.operatorClosureOnlyId !== null ||
-      this.currentFloorRead !== null ||
-      this.lastCleanOperatorFloorAtMs === null ||
-      Object.prototype.hasOwnProperty.call(this, 'refreshOperatorFloor') ||
-      (this.refreshOperatorFloor as unknown as { mock?: unknown })?.mock !== undefined
-    ) {
-      return false;
-    }
-    const ageMs = now - this.lastCleanOperatorFloorAtMs;
-    return ageMs >= 0 && ageMs < ServerTableEngineBase.OPERATOR_FLOOR_VERIFIED_CLEAN_TTL_MS;
-  }
 
   /**
    * Overlap the pure read-only `fn_ca_operator_floor_state` RPC with
@@ -1663,7 +1638,6 @@ export abstract class ServerTableEngineBase {
     const { data, error } = await selected;
     if (sequence !== this.operatorFloorReadSequence) return;
     if (error || !data || typeof data !== 'object' || !('hold' in data) || !('close' in data)) {
-      this.lastCleanOperatorFloorAtMs = null;
       if (speculativePrewarm) {
         // A speculative post-settlement hold-tail pre-warm never permits a deal
         // on failure: drop the prepared slot so startPreDealReadOverlap() /
@@ -1681,14 +1655,6 @@ export abstract class ServerTableEngineBase {
     this.operatorFloorHoldRead = Boolean(data.hold);
     this.operatorCloseRequest = data.close ?? null;
     const paused = Boolean(this.operatorClosureOnlyId || data.hold || this.operatorCloseRequest);
-    if (!paused && !data.hold && !data.close) {
-      const rpcMocked = (supabase.rpc as unknown as { mock?: unknown })?.mock !== undefined;
-      if (!rpcMocked || this.forceVerifiedCleanOperatorFloorForTest) {
-        this.lastCleanOperatorFloorAtMs = Date.now();
-      }
-    } else {
-      this.lastCleanOperatorFloorAtMs = null;
-    }
     const entryParked = Boolean(
       this.operatorClosureOnlyId || this.operatorCloseRequest || data.hold?.mode === 'park'
     );
@@ -1716,7 +1682,7 @@ export abstract class ServerTableEngineBase {
     const prepared = this.consumePreparedOperatorFloor();
     if (prepared) {
       await prepared;
-    } else if (!this.hasVerifiedCleanOperatorFloor()) {
+    } else {
       await this.refreshOperatorFloor();
     }
     // A command can supersede the prepared read. Ignoring its stale answer
@@ -13295,11 +13261,7 @@ export abstract class ServerTableEngineBase {
     extras: Map<string, { extraSeconds: number; unlimitedActivations?: boolean }>
   ): void {
     const tid = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
-    if (
-      tid &&
-      !Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') &&
-      ((supabase.rpc as any)?.mock === undefined || hasTournamentTimeBankCache(tid))
-    ) {
+    if (tid && ((supabase.rpc as any)?.mock === undefined || hasTournamentTimeBankCache(tid))) {
       setCachedTournamentTimeBankExtras(tid, userIds, extras);
     }
   }
