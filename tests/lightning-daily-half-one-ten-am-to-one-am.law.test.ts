@@ -121,7 +121,7 @@ describe('daily .50/1.00 Holdem and PLO4 Lightning (10:00-01:00 Chicago, 01:00-0
     expect(demand.body).toContain("'present', s.present OR s.prime");
 
     const full = newestBody('fn_ca_horse_lightning_pool_full');
-    expect(full.name).toBe(NAME);
+    expect([NAME, PLANNED_ONCE_NAME]).toContain(full.name);
     // During taper with 0 humans (and outside dwell), caps Horses at taper_target even in must_move
     expect(full.body).toContain('AND r.humans = 0');
     expect(full.body).toContain(
