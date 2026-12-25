@@ -442,14 +442,14 @@ const normalizeTournamentCreateRequest = (job: { steps: Array<Record<string, unk
 
 const cashDecisionGate = {
   name: 'Cash street decision and board image gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 3',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts',
 };
 
 const lightningHeroCardsGate = {
   name: 'Lightning hero cards gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 1',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts',
 };
@@ -467,7 +467,7 @@ const normalizeLightningHeroCardsAddition = (job: { steps: Array<Record<string, 
 
 const tournamentRebuyHeroCardsGate = {
   name: 'Tournament rebuy hero cards gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 1',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/tournament-rebuy-hero-cards.pw.ts --project=chromium',
 };
@@ -489,7 +489,7 @@ const normalizeTournamentRebuyHeroCardsAddition = (job: {
 
 const phoneTableLayoutGate = {
   name: 'Phone table bottom row, hero seat and notch gate',
-  if: "matrix.partition == 'general' && matrix.shard == 3",
+  if: 'matrix.shard == 3',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium',
 };
@@ -508,7 +508,7 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
 
 const movedSeatGate = {
   name: 'Moved seat never flashes gate',
-  if: "matrix.partition == 'general' && matrix.shard == 2",
+  if: 'matrix.shard == 2',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium',
 };
@@ -1703,25 +1703,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     // Require the added Report regression exactly once, preserving every
     // historical command and gate fingerprint after this single addition.
     const reportBeat = browserJob.steps.find((step: { id?: string }) => step.id === 'css-beats');
-    expect(reportBeat.env.PLAYWRIGHT_WORKERS).toBe(
-      "${{ matrix.partition == 'general' && matrix.shard == 7 && '2' || '' }}"
+    expect(reportBeat.env.PLAYWRIGHT_WORKERS).toBeUndefined();
+    // 2026-12-25: the specs that need no built client, this one among them, and
+    // the reload probe run in css-beats-components. Its whole job is pinned
+    // below; the probe keeps its own reviewed pin here.
+    const componentsJob = normalized.jobs['css-beats-components'];
+    const componentsBeat = componentsJob.steps.find(
+      (step: { id?: string }) => step.id === 'css-beats'
     );
-    delete reportBeat.env.PLAYWRIGHT_WORKERS;
     const reportSpec = 'tests/e2e/css/club-data-report.spec.ts ';
-    expect(reportBeat.run.split(reportSpec)).toHaveLength(2);
-    reportBeat.run = reportBeat.run.replace(reportSpec, '');
+    expect(componentsBeat.run.split(reportSpec)).toHaveLength(2);
+    expect(reportBeat.run).not.toContain(reportSpec);
     // Preserve the historical gate fingerprint after checking this exact addition.
-    const install = browserJob.steps.findIndex(
+    const install = componentsJob.steps.findIndex(
       (step: { name: string }) => step.name === 'Install Chromium and WebKit'
     );
-    const reloadProbe = browserJob.steps[install + 1];
+    const reloadProbe = componentsJob.steps[install + 1];
     expect(reloadProbe.name).toBe('Verify bounded table reloads in Linux WebKit');
     // Repinned 2026-12-17: the probe now qualifies main's worker on the daily
     // run, which has no base to compare (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-    expect(createHash('sha256').update(JSON.stringify(reloadProbe)).digest('hex')).toBe(
-      '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
-    );
-    browserJob.steps.splice(install + 1, 1);
+    // 2026-12-25: its shard is the first of the components job; every other byte keeps its pin.
+    expect(reloadProbe.if).toBe('matrix.shard == 1');
+    expect(
+      createHash('sha256')
+        .update(
+          JSON.stringify({
+            ...reloadProbe,
+            if: "matrix.partition == 'general' && matrix.shard == 1",
+          })
+        )
+        .digest('hex')
+    ).toBe('5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1');
     normalizeMovedSeatAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
@@ -1977,9 +1989,12 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
       // 2026-12-25: and the real clicks on every chip amount
       // (tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts).
-      'css-beats-e2e': '2f59534576a33f466e06f595d5bd170114f33a37cab9239d6540813829f594d8',
+      'css-beats-e2e': 'ab84a304f053201629de15aca22d0cf7e7d859aa9b8511155cc08501c96962a7',
+      // Added 2026-12-25: the 24 specs that need no built client, dealt to eight machines by
+      // measured time; css-beats-e2e keeps the nine that open it, and the step gates, on four.
+      'css-beats-components': '5ab3af8f6a55e9e8dfcac320510bb74ef436cd4b21920db5061a7a01552e2373',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
-      'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
+      'css-beats-gate': 'c5e87c58fa61b72a244e3b9d187d2871d7257479e5b2f092cc1a928a9bd7ff09',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
       // diamond-playfield-e2e restore the Playwright browsers and Ubuntu
       // packages this scheduled job saves on main; install commands unchanged.
@@ -2001,7 +2016,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         [steps[start - 1], steps[start]] = [steps[start], steps[start - 1]];
       },
       (steps: Array<Record<string, unknown>>, start: number) => {
-        steps[start].if = "matrix.partition == 'portrait' && matrix.shard == 1";
+        steps[start].if = 'matrix.shard == 1';
       },
       (steps: Array<Record<string, unknown>>, start: number) => {
         steps[start].env = { LIVE_TURN_DIST: 'other-dist' };

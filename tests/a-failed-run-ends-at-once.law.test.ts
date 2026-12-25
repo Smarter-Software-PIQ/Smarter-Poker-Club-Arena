@@ -187,7 +187,11 @@ describe('an ended run is still red', () => {
 
   it('the browser and client suites refuse a cancelled suite', () => {
     const [browser] = jobs['css-beats-gate'].steps;
-    const both = { BEATS_RESULT: 'success', PLAYFIELD_RESULT: 'success' };
+    const both = {
+      BEATS_RESULT: 'success',
+      COMPONENTS_RESULT: 'success',
+      PLAYFIELD_RESULT: 'success',
+    };
     expect(verdict(browser.run, both)).toBe(0);
     for (const result of ['cancelled', 'skipped'])
       expect(verdict(browser.run, { ...both, BEATS_RESULT: result }), result).toBe(1);

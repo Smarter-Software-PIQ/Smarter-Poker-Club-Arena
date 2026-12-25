@@ -151,6 +151,7 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
     'accounting_postgres',
     'server_shards',
     'css-beats-e2e',
+    'css-beats-components',
     'diamond-playfield-e2e',
   ];
 

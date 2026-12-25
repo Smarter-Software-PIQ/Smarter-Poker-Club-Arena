@@ -33,10 +33,13 @@ describe('the CSS Beat runs on main daily', () => {
     expect((ci.on.schedule ?? []).map((s) => s.cron)).toContain('35 6 * * *');
   });
 
-  it.each(['css-beats-e2e', 'diamond-playfield-e2e'])('%s is admitted on the daily run', (job) => {
-    expect(squash(ci.jobs[job].if)).toMatch(/^!cancelled\(\) && \(/);
-    expect(squash(ci.jobs[job].if)).toContain(`(${DAILY} ||`);
-  });
+  it.each(['css-beats-e2e', 'css-beats-components', 'diamond-playfield-e2e'])(
+    '%s is admitted on the daily run',
+    (job) => {
+      expect(squash(ci.jobs[job].if)).toMatch(/^!cancelled\(\) && \(/);
+      expect(squash(ci.jobs[job].if)).toContain(`(${DAILY} ||`);
+    }
+  );
 
   it('the required gate reports on the daily run too, so a red half is seen', () => {
     expect(squash(ci.jobs['css-beats-gate'].if)).toMatch(/^always\(\) && \(/);
@@ -44,7 +47,7 @@ describe('the CSS Beat runs on main daily', () => {
   });
 
   it('the reload probe qualifies main when there is no base to compare', () => {
-    const probe = ci.jobs['css-beats-e2e'].steps?.find(
+    const probe = ci.jobs['css-beats-components'].steps?.find(
       (step) => step.name === 'Verify bounded table reloads in Linux WebKit'
     );
     const run = probe?.run ?? '';

@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 // merged with the browser job SKIPPED - its own regression never ran in CI.
 //
 // So the job is read instead of restated: every tests/e2e spec named in the
-// css-beats-e2e block of ci.yml, plus the spec each `npm run test:e2e:*` there
+// css-beats-e2e and css-beats-components blocks of ci.yml, plus the spec each `npm run test:e2e:*` there
 // selects through every statically chained npm script and Playwright config, plus the
 // directories those specs read at run time. Adding a spec to the job admits it
 // here with no second list to forget.
@@ -31,11 +31,17 @@ export function cssBeatJobInputs(root = REPO_ROOT) {
   const read = (file) => readFileSync(resolve(root, file), 'utf8');
   try {
     const workflow = read('.github/workflows/ci.yml');
-    const start = workflow.search(/^  css-beats-e2e:\s*$/m);
-    if (start < 0) return null;
-    const rest = workflow.slice(start + 1);
-    const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
-    const block = next < 0 ? rest : rest.slice(0, next);
+    const jobBlock = (name) => {
+      const start = workflow.search(new RegExp(`^  ${name}:\\s*$`, 'm'));
+      if (start < 0) return null;
+      const rest = workflow.slice(start + 1);
+      const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
+      return next < 0 ? rest : rest.slice(0, next);
+    };
+    const builtClient = jobBlock('css-beats-e2e');
+    if (builtClient === null) return null;
+    // The specs that need no built client run in their own job (2026-12-25).
+    const block = `${builtClient}\n${jobBlock('css-beats-components') ?? ''}`;
     const specs = new Set(block.match(/tests\/[A-Za-z0-9_./-]+\.(?:spec|pw)\.ts/g) || []);
     const matchers = [];
     const scripts = JSON.parse(read('package.json')).scripts || {};
@@ -308,6 +314,11 @@ export function engineSuiteChanged(paths) {
 // so a change to any of the three runs the eight shards and the client suite.
 const LISTED_CLIENT_ROUTING =
   /^scripts\/ci\/(?:server-tests-client-inputs\.(?:json|mjs)|run-listed-client-server-tests\.mjs)$/;
+// What deals the browser cases to the machines, and judges their report
+// (2026-12-25): a change runs the browser suite it deals and the client suite
+// that holds its law.
+const CSS_BEAT_DEAL =
+  /^scripts\/ci\/(?:css-beat-(?:shards\.mjs|weights\.json)|playwright-flaky-summary\.mjs)$/;
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -833,6 +844,7 @@ function classifyPaths(paths, serverReadsClientPath) {
   const devMatches = (pattern) => devPaths.some((p) => pattern.test(p));
   return {
     src:
+      matches(CSS_BEAT_DEAL) ||
       broadClient ||
       cashLobbyBrowser ||
       paths.some(cssBeatInput) ||
@@ -925,6 +937,7 @@ function classifyPaths(paths, serverReadsClientPath) {
       matches(certificationPlayerIndex),
     tests:
       matches(LISTED_CLIENT_ROUTING) ||
+      matches(CSS_BEAT_DEAL) ||
       // The existing Horse study wrapper discovers these Python regressions.
       // Source-only edits must execute it, not merely a skipped unit gate.
       matches(/^scripts\/ops\/(?:(?:test_)?horse[-_][^/]+|(?:test_)?omaha_reference)\.py$/) ||

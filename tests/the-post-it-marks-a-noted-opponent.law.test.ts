@@ -218,10 +218,12 @@ describe('the post-it marks a noted opponent', () => {
     expect(plateAt).toBeGreaterThan(dotAt);
   });
 
-  it('bounds general shard 9 while the live seat scenes share the browser runner', () => {
-    const config = read('playwright.config.ts');
-    expect(config).toContain("process.argv.includes('--shard=9/10')");
-    expect(config).toMatch(/isCI && cssBeatImageShard\s*\? 2/);
+  it('runs the live WebKit seat scenes two at a time, on whichever machine they are dealt to', () => {
+    // Until 2026-12-25 this was bound to one shard number, and most of the
+    // scenes ran on another (scripts/ci/css-beat-shards.mjs deals them now).
+    const { cases } = JSON.parse(read('scripts/ci/css-beat-weights.json'));
+    expect(cases['webkit-footer support/thePostItSeat/sceneCases.ts'].workers).toBe(2);
+    expect(read('scripts/ci/css-beat-shards.mjs')).toContain('`--workers=${mine.workers}`');
   });
 
   it('the browser spec runs in WebKit as well as Chromium, on the markup the real seat renders', () => {

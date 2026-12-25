@@ -1,0 +1,151 @@
+/**
+ * LAW: a browser case waits for a build of the client only if it opens one,
+ * and the cases are dealt to the machines by how long they take.
+ *
+ * Until 2026-12-25 every CSS Beat case ran on one of 20 machines, and each
+ * machine first built the whole client (337 to 454 seconds on #14417). 24 of
+ * the 33 specs never open it. The cases were cut into equal counts, so one
+ * machine carried 811 seconds of them and another 55, and that one machine set
+ * the finish time of every client pull request (20.7 minutes).
+ *
+ * Pinned here: the components job has no build and nothing to serve; a spec
+ * that reads the built client is not in it; the deal gives every case to
+ * exactly one machine and none to nobody; the weights only balance; and a
+ * change to the deal runs the suite it deals.
+ */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+// @ts-expect-error ESM CI script tested through its public exports.
+import { deal, parseList, readWeights, weightKey } from '../scripts/ci/css-beat-shards.mjs';
+// @ts-expect-error ESM CI script tested through its public exports.
+import { classifyChangedPaths, cssBeatJobInputs } from '../scripts/ci/classify-ci-changes.mjs';
+
+const ROOT = resolve(__dirname, '..');
+const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+const ci = parse(read('.github/workflows/ci.yml'));
+const built = ci.jobs['css-beats-e2e'];
+const components = ci.jobs['css-beats-components'];
+const beats = (job: any) => job.steps.find((step: any) => step.id === 'css-beats');
+const specsOf = (job: any): string[] => beats(job).run.match(/tests\/e2e\/[\w./-]+\.spec\.ts/g);
+
+/** What a spec says when it opens the built client: its address, a page of it, or its files. */
+const OPENS_THE_CLIENT =
+  /process\.env\.(?:ARENA_BASE_URL|BASE_URL)|\.goto\(\s*['"`](?:\.?\/|[a-z-]+\/)|resolve\(\s*['"`]dist\//;
+
+describe('only a case that opens the built client waits for one', () => {
+  it('the components job builds nothing, downloads nothing and serves nothing', () => {
+    expect(components.needs).toBe('changes');
+    for (const step of components.steps) {
+      expect(step.run ?? '', step.name).not.toMatch(/npm run build|vite (?:build|preview)/);
+      expect(step.uses ?? '', step.name).not.toContain('download-artifact');
+    }
+  });
+
+  it('a spec that opens the built client is in the job that has one, and the others are not', () => {
+    const open = (spec: string) => OPENS_THE_CLIENT.test(read(spec));
+    expect(specsOf(components).filter(open)).toEqual([]);
+    expect(specsOf(built).filter((spec) => !open(spec))).toEqual([]);
+  });
+
+  it('a spec put in the wrong job fails instead of testing the deployed site', () => {
+    // Those specs fall back to https://smarter.poker when no address is given.
+    for (const name of ['ARENA_BASE_URL', 'BASE_URL'])
+      expect(beats(components).env[name]).toMatch(/^http:\/\/127\.0\.0\.1:9\//);
+  });
+
+  it('every spec of both jobs admits the browser suite when it changes', () => {
+    const input = cssBeatJobInputs(ROOT);
+    for (const spec of [...specsOf(built), ...specsOf(components)])
+      expect(input(spec), spec).toBe(true);
+  });
+});
+
+describe('the deal', () => {
+  const weights = {
+    default: 1,
+    cases: {
+      'webkit slow.spec.ts': { seconds: 24, workers: 2 },
+      'chromium mid.spec.ts': { seconds: 6 },
+    },
+  };
+  const line = (project: string, file: string, i: number) =>
+    `[${project}] › ${file}:${i}:3 › group › case ${i}`;
+  const cases = [
+    ...Array.from({ length: 30 }, (_, i) => line('webkit', 'slow.spec.ts', i + 1)),
+    ...Array.from({ length: 50 }, (_, i) => line('chromium', 'mid.spec.ts', i + 1)),
+    ...Array.from({ length: 400 }, (_, i) => line('chromium', 'new.spec.ts', i + 1)),
+  ];
+
+  it('gives every case to exactly one machine, the same on every machine', () => {
+    for (const total of [2, 3, 8, 12]) {
+      const machines = deal(cases, total, weights);
+      expect(machines).toHaveLength(total);
+      expect(machines.flatMap((m: any) => m.cases).sort()).toEqual([...cases].sort());
+      for (const machine of machines) expect(machine.cases.length).toBeGreaterThan(0);
+      expect(deal(cases, total, weights)).toEqual(machines);
+    }
+  });
+
+  it('ends all machines close together, where equal counts did not', () => {
+    const seconds = deal(cases, 8, weights).map((m: any) => m.seconds);
+    const mean = (30 * 24 + 50 * 6 + 400) / 8;
+    expect(Math.max(...seconds)).toBeLessThan(mean * 1.25);
+    // Equal counts put all thirty slow cases on one machine.
+    expect(30 * 24).toBeGreaterThan(mean * 3);
+  });
+
+  it('runs the heavy cases two at a time and nothing else that way', () => {
+    for (const machine of deal(cases, 8, weights)) {
+      const slow = machine.cases.some((c: string) => weightKey(c) === 'webkit slow.spec.ts');
+      expect(machine.workers).toBe(slow ? 2 : null);
+      if (slow) for (const c of machine.cases) expect(weightKey(c)).toBe('webkit slow.spec.ts');
+    }
+  });
+
+  it('still deals everything when no case has a weight, or all are heavy', () => {
+    for (const w of [
+      { default: 1, cases: {} },
+      { default: 1, cases: { 'webkit slow.spec.ts': { seconds: 9, workers: 2 } } },
+    ]) {
+      const some = cases.slice(0, 30);
+      expect(
+        deal(some, 8, w)
+          .flatMap((m: any) => m.cases)
+          .sort()
+      ).toEqual([...some].sort());
+    }
+  });
+
+  it('refuses to give a machine nothing, and a list it cannot read', () => {
+    expect(() => deal(cases.slice(0, 5), 8, weights)).toThrow(/Cannot deal 5 cases/);
+    const listed = `Listing tests:\n  ${cases[0]}\n  ${cases[1]}\nTotal: 2 tests in 1 file\n`;
+    expect(parseList(listed)).toEqual(cases.slice(0, 2));
+    expect(() => parseList(listed.replace('2 tests', '3 tests'))).toThrow(/cleanly/);
+    expect(() => parseList(listed.replace(cases[1], cases[0]))).toThrow(/cleanly/);
+    expect(() => parseList('')).toThrow(/cleanly/);
+  });
+
+  it('checks what Playwright selected against what was dealt before it runs', () => {
+    const source = read('scripts/ci/css-beat-shards.mjs');
+    const check = source.indexOf('cases of the ${mine.cases.length} dealt');
+    expect(check).toBeGreaterThan(-1);
+    expect(source.indexOf("stdio: 'inherit'")).toBeGreaterThan(check);
+  });
+
+  it('names real files in the weights, and a change to the deal runs the suite', () => {
+    const { cases: weighed } = readWeights();
+    expect(Object.keys(weighed).length).toBeGreaterThan(20);
+    for (const [key, weight] of Object.entries<any>(weighed)) {
+      expect(() => read(`tests/e2e/${key.split(' ')[1]}`), key).not.toThrow();
+      expect(weight.seconds, key).toBeGreaterThan(0);
+    }
+    for (const path of ['scripts/ci/css-beat-shards.mjs', 'scripts/ci/css-beat-weights.json'])
+      expect(classifyChangedPaths([path]), path).toMatchObject({
+        src: true,
+        tests: true,
+        server: false,
+      });
+  });
+});
