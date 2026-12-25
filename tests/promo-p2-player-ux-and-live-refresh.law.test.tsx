@@ -392,6 +392,44 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
   });
 
+  it('tells a limited depositor about the 15th without calling him promo-only', async () => {
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
+      if (fn === 'fn_ca_my_cashout_timeline')
+        return makeRpcQuery(makeTimelinePayload({ is_promo_limited: true, own_deposits_left: 40 }));
+      return makeRpcQuery({ success: true });
+    });
+    render(
+      <MemoryRouter>
+        <CashoutRequestModal
+          isOpen
+          onClose={vi.fn()}
+          playerId={PLAYER_ID}
+          clubId={CLUB_ID}
+          currentBalance={500}
+          minCashout={50}
+        />
+      </MemoryRouter>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('cashout-payout-day-note').textContent).toContain(
+        'Paid On The 15th Of Every Month'
+      )
+    );
+    const note = screen.getByTestId('cashout-payout-day-note').textContent ?? '';
+    expect(note).toContain('40.00 Chips Of Your Own Deposits Any Time');
+    expect(note).not.toContain('Never Deposited');
+  });
+
+  it('reads the promo limit fields and never invents them', async () => {
+    mocks.rpc.mockReturnValueOnce(makeRpcQuery(makeTimelinePayload({ own_deposits_left: 'x' })));
+    const missing = await readMyCashoutTimeline(CLUB_ID);
+    expect(missing.isPromoLimited).toBe(false);
+    expect(missing.ownDepositsLeft).toBeNull();
+    mocks.rpc.mockReturnValueOnce(makeRpcQuery(makeTimelinePayload({ is_promo_only: true })));
+    expect((await readMyCashoutTimeline(CLUB_ID)).isPromoLimited).toBe(true);
+  });
+
   it("never blocks a depositor's own chips over a promo that is still locked", async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());

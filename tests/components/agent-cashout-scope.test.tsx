@@ -367,3 +367,13 @@ it('gives the owner Approve once the payout date has come', async () => {
   await readyApprove();
   expect(screen.queryByTestId('acp-owner-gate-request-a')).toBeNull();
 });
+
+it('treats a payout date as the marker of a promo cashout, whoever deposited', async () => {
+  state.read.mockResolvedValue([
+    { ...row(), isPromoOnly: false, canDecide: false, payoutOpensAt: '2099-01-15T06:00:00Z' },
+  ]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  const note = await screen.findByTestId('acp-owner-gate-request-a');
+  expect(note).toHaveTextContent('Owner Approval Required');
+  expect(screen.queryByText(/0 Deposits/)).toBeNull();
+});

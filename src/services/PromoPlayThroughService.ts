@@ -69,6 +69,10 @@ export interface PlayerCashoutTimeline {
   pendingCount: number;
   hasPendingRequest: boolean;
   isPromoOnly?: boolean;
+  /** Deposits do not yet match the promo chips received; includes promo-only. */
+  isPromoLimited?: boolean;
+  /** Own deposits still free of the promo payout rules; null when not sent. */
+  ownDepositsLeft?: number | null;
   accountCreatedAt?: string | null;
   accountAgeEligibleAt?: string | null;
   promoOnlyMaxCap?: number | null;
@@ -298,6 +302,8 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     pendingCount,
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
     isPromoOnly,
+    isPromoLimited: row.is_promo_limited === true || isPromoOnly,
+    ownDepositsLeft: parseOptionalFiniteNumber(row.own_deposits_left),
     accountCreatedAt,
     accountAgeEligibleAt,
     promoOnlyMaxCap,

@@ -955,12 +955,14 @@ function AgentCashoutContent({
                                 {formatWalletChips(v.pendingRakeback)}
                               </span>
                             </span>
-                            {v.isPromoOnly && (
+                            {(v.isPromoOnly || cashout.payoutOpensAt || v.payoutOpensAt) && (
                               <span
                                 className="acp-verify-cell"
                                 data-testid={`acp-promo-only-badge-${cashout.id}`}
                               >
-                                <span className="acp-verify-label">Promo-Only (0 Deposits)</span>
+                                <span className="acp-verify-label">
+                                  {v.isPromoOnly ? 'Promo-Only (0 Deposits)' : 'Promo Cashout'}
+                                </span>
                                 <span className="acp-verify-val">
                                   {promoPayoutLabel(cashout.payoutOpensAt ?? v.payoutOpensAt)}
                                 </span>

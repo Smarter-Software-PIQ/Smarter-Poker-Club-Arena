@@ -604,7 +604,9 @@ function CashoutRequestContent({
       : balanceAvailable
         ? currentBalance
         : null;
-  const showEligibilitySummary = hasPromoLocked || effectiveMinCashout !== null;
+  const promoLimited = timeline?.isPromoLimited === true || timeline?.isPromoOnly === true;
+  const ownDepositsLeft = timeline?.ownDepositsLeft ?? null;
+  const showEligibilitySummary = hasPromoLocked || promoLimited || effectiveMinCashout !== null;
   const cashableShortfall =
     effectiveMinCashout !== null &&
     availableCashable !== null &&
@@ -792,10 +794,17 @@ function CashoutRequestContent({
               </div>
             )}
           </dl>
-          {hasPromoLocked && (
-            <p className="cro-note cashout-page__rules">
-              {timeline?.isPromoOnly === true &&
-                'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month. '}
+          {(hasPromoLocked || promoLimited) && (
+            <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
+              {timeline?.isPromoOnly === true
+                ? 'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month. '
+                : promoLimited
+                  ? `${
+                      ownDepositsLeft !== null && ownDepositsLeft > 0
+                        ? `You Can Cash Out ${formatWalletChips(ownDepositsLeft)} Chips Of Your Own Deposits Any Time. `
+                        : ''
+                    }Promo Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. `
+                  : null}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
           )}
