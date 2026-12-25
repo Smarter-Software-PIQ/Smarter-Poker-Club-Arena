@@ -258,6 +258,7 @@ import { TournamentMetrics } from './services/TournamentMetrics.js';
 import { HorseFleetMetrics } from './services/HorseFleetMetrics.js';
 import { seatFirstPrecheckPrometheusLines } from './services/seatFirstPrecheckMetrics.js';
 import { dbReplyPrometheusLines } from './services/supabase/dbReplyMetrics.js';
+import { lateReplyPrometheusLines } from './services/supabase/lateReplyAskAgain.js';
 import { SpinMetrics } from './services/SpinMetrics.js';
 import { ReplicationMetrics } from './services/ReplicationMetrics.js';
 import { HandOutboxListener } from './services/supabase/handOutboxListener.js';
@@ -7828,6 +7829,7 @@ export class GameServer {
       // DatabaseRepliesLost / DatabaseWriteRetriesExhausted. See
       // services/supabase/dbReplyMetrics.ts.
       ...dbReplyPrometheusLines(),
+      ...lateReplyPrometheusLines(),
       // ── EVENT DATABASE BULKHEAD ──────────────────────────────────────
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.

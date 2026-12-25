@@ -558,6 +558,35 @@ export abstract class ServerTableEngineBase {
     }
   }
 
+  /**
+   * WHAT A CLOSEOUT HOLD WAS, SAID BY WHOEVER LIFTED IT (2026-12-25).
+   *
+   * A satellite parks every table at a bust until the authority says whether
+   * the field has reached its tickets. The park carried no kind of its own, so
+   * its wait was graded under whatever label an earlier pause had left on the
+   * table: 'scheduled_break' from the 11 PM break (forgiven: table 7f90507b's
+   * 10.6 s, 11:36:59 PM CST December 24) or 'balance_park' from an earlier
+   * seat move (charged). Only the manager knows which it was, and it knows at
+   * the release. Read once, by the gate the closeout alone was holding.
+   */
+  private closeoutHoldKind: HandRuleHoldKind | null = null;
+
+  public setCloseoutHoldKind(kind: HandRuleHoldKind): void {
+    this.closeoutHoldKind = kind;
+  }
+
+  /** Whether the closeout is the one owner holding this table at its gate. */
+  private isHeldOnlyByTerminalCloseout(): boolean {
+    return (
+      this.terminalCloseoutPaused &&
+      !this.handForHandPaused &&
+      !this.maintenancePaused &&
+      !this.finalTableDealPaused &&
+      this.weeklyPayoutPauseOwners.size === 0 &&
+      this.tournamentMovePauseOwners.size === 0
+    );
+  }
+
   protected resolveCurrentRuleHoldKind(): HandRuleHoldKind {
     if (this.activeTournamentRuleHoldKind !== null) {
       return this.activeTournamentRuleHoldKind;
@@ -12820,6 +12849,8 @@ export abstract class ServerTableEngineBase {
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`
     );
     const pauseKindAtEntry = this.resolveCurrentRuleHoldKind();
+    const closeoutAloneAtEntry = this.isHeldOnlyByTerminalCloseout();
+    this.closeoutHoldKind = null;
     const pauseGateEnteredAtMs = Date.now();
     await new Promise<void>((resolve) => {
       this.handForHandResolve = resolve;
@@ -12934,9 +12965,12 @@ export abstract class ServerTableEngineBase {
     });
     const waitedPauseMs = Math.max(0, Date.now() - pauseGateEnteredAtMs);
     this.recordObservedRuleHold(
-      this.activeTournamentRuleHoldKind ?? pauseKindAtEntry,
+      (closeoutAloneAtEntry ? this.closeoutHoldKind : null) ??
+        this.activeTournamentRuleHoldKind ??
+        pauseKindAtEntry,
       waitedPauseMs
     );
+    this.closeoutHoldKind = null;
     /**
      * THE CLOCK STARTS WHEN THE PARK ENDS, WHOEVER ENDED IT (2026-10-19).
      *
