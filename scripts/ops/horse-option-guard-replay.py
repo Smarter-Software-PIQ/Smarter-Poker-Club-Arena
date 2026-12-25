@@ -820,6 +820,11 @@ def value(a):
         SC['own_vpip_prefield'] = dict(builds=sorted(PREFIELD), nodes=sum(PREFIELD.values()), last_old_hand=last_old,
                                        first_hand_with_ov=later[0] if later else None)
     SC['own_vpip_unreadable'] = sum(1 for r in JR if r.get('ownVpip') == 'unreadable')
+    # BY GAME (replay33; report only, the verdict above is unchanged): the family cell pools PLO4, PLO5 and PLO6, cash and
+    # tournaments, and one game's gap fails it for all (Dec 21-25, after the fixes: PLO5 cash +0.7%, PLO6 cash +0.7%, PLO4
+    # cash +2.8%, tournaments +3.4% to +6.1%). The same statistic per game and format says which one carries the excess.
+    game = lambda r: EXT[r['hand']]['variant'] + (' trn' if EXT[r['hand']].get('tournamentId') else ' cash')
+    SC['by_game'] = self_check(JR, LA, {f"{game(r)} {r['street']}" for r in JR if _acted(r)}, floored, game)['cells']
     res['self_check'] = SC
     res['memory_arm'] = MARM
     res['solver_store_missing'] = NOSTORE
@@ -833,6 +838,11 @@ def value(a):
                  + '; '.join(f"{c} {100 * SC['cells'][c]['excess']:+.1f}% +/- {100 * (SC['cells'][c]['se'] or 0):.1f} (n {SC['cells'][c]['n']})" for c in sorted(SC['scope'])))
     for nm in SC['named']:
         lines.append(f"    {nm['cell']}: the excess sits with '{nm['input']}' ({100 * nm['excess']:+.1f}%, n {nm['n']})")
+    if SC['status'] == 'FAIL' and SC.get('by_game'):
+        fams = {c.split(' ')[0] for c in SC['failing']}; sts = {c.split(' ')[-1] for c in SC['failing']}
+        parts = [f"{c} {100 * f['excess']:+.1f}% +/- {100 * (f['se'] or 0):.1f} (n {f['n']})" for c, f in sorted(SC['by_game'].items())
+                 if f['n'] >= SELF_CHECK_MIN_NODES and c.split(' ')[-1] in sts and any(c.startswith(x) for x in fams)]
+        if parts: lines.append('    by game and format (report only): ' + '; '.join(parts))
     if SC.get('own_vpip_prefield'):
         pf = SC['own_vpip_prefield']
         lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
