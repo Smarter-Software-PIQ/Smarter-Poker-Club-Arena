@@ -592,6 +592,15 @@ export const horseDecisionWorkerReady: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_ready',
   '1 only while the sole live HorseLogic worker is READY; 0 while starting, stopping, stopped, or failed.'
 );
+/**
+ * Horse decision journal writers (one per shard) that are not capturing now. From the 2026-12-24
+ * 22:00Z release all four were paused or failed and nothing said so: the state was only in
+ * /health, which nothing scrapes. Read by HorseBrainJournalStopped in alert-rules.yml.
+ */
+export const horseJournalWritersStopped: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_journal_writers_stopped',
+  'Horse decision journal writers that are not capturing (paused, failed or starting); 0 when every shard captures or no journal is configured.'
+);
 export const horseDecisionWorkerQueueDepth: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_queue_depth',
   'Accepted live horse-decision operations either queued or actively computing in the process-wide FIFO.'

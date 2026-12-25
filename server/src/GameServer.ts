@@ -34,6 +34,7 @@ import {
 import {
   horseDecisionJournalHealth,
   horseDecisionJournalWorkerMemories,
+  horseJournalStoppedWriters,
 } from './services/HorseDecisionJournal.js';
 import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
@@ -312,6 +313,7 @@ import {
   horseDecisionWorkerLastComputeMs,
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
+  horseJournalWritersStopped,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -7947,6 +7949,7 @@ export class GameServer {
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
+        horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
         horseDecisionWorkerRecoverableRequestErrors.set(worker.recoverableRequestErrors);
         horseDecisionWorkerActiveJobAgeMs.set(worker.activeJobAgeMs ?? 0);

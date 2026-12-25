@@ -1474,6 +1474,15 @@ function combinedRelayedHealth(): HorseJournalHealth {
     publishers: { total: reports.length, byMode },
   });
 }
+/** Pure. How many of the journal's writers are not capturing. A report without the per-shard tally
+ * is one writer; no report is no journal here. */
+export function horseJournalStoppedWriters(
+  health: Pick<HorseJournalHealth, 'mode' | 'publishers'> | null
+): number {
+  if (!health) return 0;
+  if (health.publishers) return health.publishers.total - (health.publishers.byMode.ready ?? 0);
+  return health.mode === 'ready' ? 0 : 1;
+}
 /** Validated V8 isolate memory samples from all active Horse journal writer worker threads. */
 export function horseDecisionJournalWorkerMemories(): IsolateMemorySample[] {
   if (publisher) {
