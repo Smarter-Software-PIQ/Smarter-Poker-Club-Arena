@@ -234,6 +234,25 @@ export async function loadTableFile(file, scratchDir) {
 }
 
 // --------------------------------------------------- the short-stack re-shove table (fitfix24, 2026-12-21)
+/** HorseHoldemClosingRaiseRange.json: the density of each region, its error with a player as one observation. */
+export function closingRaiseCells(m) {
+  const { players, topPlayerShare, raises } = m.fit;
+  return Object.fromEntries(
+    m.density.map((value, i) => [
+      m.regions.names[i],
+      {
+        value,
+        n: raises,
+        players,
+        se: m.densitySE[i],
+        unit: 'person',
+        topShare: topPlayerShare,
+        dominated: topPlayerShare > ONE_PLAYER_SHARE_MAX,
+      },
+    ])
+  );
+}
+
 /** HorseHoldemTournamentShortStackReshoveOverCalls.data.ts as one number per cell: a fold / call / realisation rate
  *  (count: its events or calls), a range's share of each hand class (count: the cell's hands), and each multiway
  *  share (computed: count 1). */
@@ -1389,6 +1408,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (m) => reshoveOcCells(m),
     recent: (ctx, refit, cells) =>
       reshoveOcRecent(cells, JSON.parse(readFileSync(join(ctx.work, 'fit22.json'), 'utf8'))),
+  },
+  'holdem-closing-raise': {
+    table: 'src/engine/HorseHoldemClosingRaiseRange.json',
+    kind: 'nlh-closing-raise',
+    unit: 'person (the region of holdings shown for the raise: each player once)',
+    generator: 'server/scripts/holdem-closing-raise-fit/fit.py',
+    originalWindow: {
+      from: '2026-11-01T05:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'declared by the fit (raisefold24, 2026-12-22): Nov 1 00:00 to Dec 22 00:00 Chicago; hands without a person exist only for the last 8 days of it',
+    },
+    steps: (ctx) => [
+      {
+        cwd: 'root',
+        cmd: process.env.PYTHON ?? 'python3',
+        args: [
+          'server/scripts/holdem-closing-raise-fit/fit.py',
+          ctx.pages,
+          join(ctx.work, 'out.json'),
+        ],
+      },
+    ],
+    output: 'out.json',
+    cells: (m) => closingRaiseCells(m),
+    recent: (ctx, refit) => closingRaiseCells(refit),
   },
   'holdem-tournament-reraised-opener-all-in': {
     table: 'src/engine/HorseHoldemTournamentReraisedOpenerAllIn.data.ts',

@@ -1,0 +1,3 @@
+# server/src/engine/aHoldemClosingRaiseCallIsPriced.law.test.ts
+
+With `holdemFlopTurnClosingRaiseCallIsPriced` on (default OFF), a fold or a call of the first raise over the Horse's own NLH cash flop or turn wager, when a call closes the betting and the hand beats 85% of holdings or more, is decided by one price against people's shown closing raises clearing one standard error. The law holds the price (reproducible, ordered, both verdicts, its margin and rake), the table (30 players or more, each once, shown cards only), folds that become calls, never a raise, one answer for every seed and opponent id, every edge of the scope unchanged, off is off, receipts registered, and the cost (at most 3x the option-off decision).

@@ -1,0 +1,58 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaPairedBoardFoldPricesTheCallTheHorseCanMake",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker hupair31 2026-12-25 (owner: a cheap all-in call is priced, never folded by a blanket rule; no blanket rules). PLO4/PLO5/PLO6, cash and tournaments, one board, high only; default off (read === true). The paired-board fold (ploPairedBoardMustFold) leaves a call priced under 15% to the brain, but it read that price on the whole bet faced: a Horse with under two big blinds offered 13 to 1 for its last chips read as facing an expensive call and folded (cheapfold21 forward read, Dec 17-23: 36 such folds, calling worth +120.7 bb). On, the line reads the call the Horse can make (the bet faced capped at its stack) over the pot that call can win. Under the line the fold stands aside and the decision the brain priced stands; at or over it the fold runs as before. A bet within the Horse's stack is the same number either way. It never turns a call into a fold and never acts outside Omaha.",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "omaha_paired_board_fold_callable_price_stood_aside",
+        "consumer": "HorseLogic.pairedBoardFold (HorsePloPairedBoardFold.pairedBoardCallablePrice, omahaPairedBoardFoldPricesTheCallTheHorseCanMake)",
+        "note": "default-off omahaPairedBoardFoldPricesTheCallTheHorseCanMake: the paired-board fold stood aside because the call the Horse can make is priced under the rule's 15% line (the whole bet faced was at or over it)",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_paired_board_fold_callable_price_changed"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "input",
+    "why": "the price the paired-board fold's under-15% line reads: the chips the Horse can put in (the bet faced capped at its stack) over the pot those chips can win (the unmatched part of every other bet left out); arithmetic on public chip counts, an input of that rule's own comparison. It decides no action: under the line the decision the brain already priced stands, at or over it the fold runs as before"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_paired_board_fold_callable_price_stood_aside": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the price the paired-board fold's under-15% line reads: the chips the Horse can put in (the bet faced capped at its stack) over the pot those chips can win (the unmatched part of every other bet left out); arithmetic on public chip counts, an input of that rule's own comparison. It decides no action: under the line the decision the brain already priced stands, at or over it the fold runs as before"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "a price input of the paired-board fold, not a rule: the under-15% line reads the call the Horse can make over the pot it can win (default OFF)"
+  },
+  "costLaw": "engine/aPairedBoardFoldPricesTheCallTheHorseCanMake.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["omaha_paired_board_fold_callable_price_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_paired_board_fold_prices_the_call_the_horse_can_make",
+      "variants": ["plo4", "plo5", "plo6"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaPairedBoardFoldPricesTheCallTheHorseCanMake": true
+      },
+      "b": {}
+    }
+  ],
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["flop", "turn", "river"],
+    "companions": []
+  }
+}

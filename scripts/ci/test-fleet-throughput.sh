@@ -29,6 +29,8 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # ends at its daily hour does not page as a lost shard and a real drop still does.
 # release-gate-daily-window.test.yml (2026-12-24) proves the release gate alarm
 # stays quiet between daily openings and fires when a whole day is missed.
+# cash-pass-after-a-break.test.yml (2026-12-25) proves a cash pass lost right
+# after a break fires once and a clean break does not.
 # monitoring-host-isolation.test.yml (2026-12-18) proves the road-down alarm
 # names which side failed: engine-01 without internet, or smarter.poker.
 # hand-memory-domain-missing.test.yml (2026-11-12, HVH2D-EXE-002) proves the
@@ -49,7 +51,7 @@ docker run --rm --network none --read-only \
     name-and-certificate-expiry.test.yml \
     monitoring-host-isolation.test.yml \
     seat-operation-latency.test.yml table-count-follows-the-schedule.test.yml \
-    release-gate-daily-window.test.yml
+    release-gate-daily-window.test.yml cash-pass-after-a-break.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the

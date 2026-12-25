@@ -1,0 +1,5 @@
+{
+  "_owner": "20261225055136, a deposit cashed out unplayed is no deposit. In the same pull request.",
+  "functions": ["fn_ca_unplayed_cashouts"],
+  "columns": { "ca_promo_only_policy": ["unplayed_cashouts_count_from"] }
+}

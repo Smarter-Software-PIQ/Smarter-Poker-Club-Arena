@@ -1195,6 +1195,7 @@ export function evaluatePreflight(input) {
     perOptionStageCounters = false,
     sourceFix = null,
     staleTables = null,
+    refutedPooling = null,
     preemption = null,
   } = input;
 
@@ -1380,6 +1381,20 @@ export function evaluatePreflight(input) {
           reason: `${row.reason}. Read its drift first (node scripts/ops/horse-measured-table-drift.mjs --table ${row.table}), then pass --ack-stale-table ${row.table} to switch on what that read showed`,
         });
     }
+  }
+
+  // 11e. A TABLE THAT POOLS WHAT THE DATA SAY DIFFERS (engine27, 2026-12-23; docs/horse-fitted-shades.json
+  // openRefutations, aFittedShadeDeclaresWhatItPools.law.test.ts E). Such a table is on record as refuted and waits for
+  // a table that replaces it. Until then every option that prices on it stays off: no acknowledgement opens it. An
+  // unreadable record is a warning, as in 11c. Off is always free.
+  if (refutedPooling && targetState !== 'off') {
+    if (refutedPooling.unreadable)
+      warnings.push({ code: 'REFUTED_POOLINGS_UNREADABLE', reason: refutedPooling.unreadable });
+    for (const row of refutedPooling.rows ?? [])
+      failures.push({
+        code: 'TABLE_POOLS_WHAT_DIFFERS',
+        reason: `${row.table} pools ${row.what}, and the data refute it (${row.found}). It opens with: ${row.closes}`,
+      });
   }
 
   // 11d. AN OPTION THAT ACTS BEFORE ANOTHER ON THE SAME DECISION (dead24, 2026-12-21; horse-option-preemption-lib.mjs,

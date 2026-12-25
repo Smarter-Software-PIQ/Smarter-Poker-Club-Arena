@@ -1,0 +1,5 @@
+{
+  "_owner": "20261225060936, promo unlocks counted again from the raw fees (Dan 2026-12-24).",
+  "functions": ["fn_ca_promo_recount_unlocks", "fn_ca_promo_unlock_says_since_when"],
+  "tables": []
+}

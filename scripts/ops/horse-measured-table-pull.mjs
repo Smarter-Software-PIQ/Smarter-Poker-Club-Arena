@@ -185,6 +185,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 3,
     cards: 'horse-own',
   },
+  'nlh-closing-raise': {
+    what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-closing-raise-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'shown',
+  },
   'nlh-tournament-reraise': {
     what: "NLH tournament hands, 3+ dealt, preflop folds, a first-in raise, folds, a second raise: compact public rows, per-seat results and a Horse's own class and cards only (server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql; people's cards never selected)",
     sql: (a, b) => reraiseSql(a, b),
