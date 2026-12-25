@@ -6,12 +6,17 @@ import {
   campaignPath,
   campaignShows,
   claimWords,
+  depositTextHref,
   draftFrom,
   engineError,
   normaliseCampaigns,
+  normalisePayouts,
+  normaliseRequests,
+  normaliseResults,
   PROMO_TEMPLATES,
   promoPayload,
   promoProblem,
+  requestStatusWords,
   type EngineCampaign,
 } from '../../src/lib/promoCampaigns';
 import { PROMO_BANNERS } from '../../src/lib/promoArt';
@@ -139,4 +144,122 @@ it('shows the operator the server own words and nothing raw', () => {
 it('opens a page of the club the player is in', () => {
   expect(campaignPath('jackpot', 'c1')).toBe('/clubs/c1?bbj=1');
   expect(campaignPath('rakeback', 'c1')).toBe('/rakeback?club=c1');
+});
+
+it('says both play through numbers, and only the ones the server sent', () => {
+  expect(campaignLine(one({ winnings_play_through: 2 }))).toContain(
+    '4x Play Through, 2x On Winnings'
+  );
+  expect(campaignLine(one({}))).not.toContain('On Winnings');
+  expect(campaignLine(one({ play_through: null, winnings_play_through: null }))).not.toContain(
+    'Play Through'
+  );
+});
+
+it('says a phone is needed before the deposit, and when a used-up week returns', () => {
+  const ask = one({ contact_phone: '+17085550100', needs_phone: true });
+  expect(campaignLine(ask)).toMatch(/^Verify Your Phone First .* Text 708-555-0100/);
+  expect(campaignLine(one({ contact_phone: '+17085550100' }))).not.toContain('Verify');
+  const gone = one({ state: 'gone', reason: 'budget', resets_at: '2026-12-28T06:00:00Z' });
+  expect(campaignLine(gone)).toMatch(/All Claimed\. More (Sun|Mon)/);
+  expect(
+    claimWords({ state: 'gone', reason: 'budget', resets_at: '2026-12-28T06:00:00Z' })
+  ).toEqual({
+    paid: false,
+    words: campaignLine(gone).split(' · ')[0],
+  });
+  expect(campaignLine(one({ state: 'gone', reason: 'fund' }))).toContain('Check Back Soon');
+});
+
+it('a reload bonus reads as what it is and texts the host', () => {
+  const reload = one({
+    kind: 'deposit_reload',
+    title: 'Weekly Reload Bonus',
+    match_percent: 10,
+    max_bonus: 100,
+    min_deposit: 20,
+    cadence: 'weekly',
+    contact_phone: '+17085550100',
+  });
+  const line = campaignLine(reload);
+  for (const words of [
+    'Text 708-555-0100 To Make A Deposit',
+    'Up To 100 Promo Chips',
+    'Your First Deposit Each Week',
+    'Deposit 20 Or More',
+    'Recent Cash Outs Come Off Your Deposit',
+  ])
+    expect(line).toContain(words);
+  expect(line).not.toContain('First Deposit Only');
+  expect(decodeURIComponent(depositTextHref(reload, '77')!)).toBe(
+    'sms:+17085550100?&body=Hi, I Would Like To Make A Deposit And Get The 10% Weekly Reload Bonus. I Am Player 77 On Smarter.Poker.'
+  );
+  expect(decodeURIComponent(depositTextHref(one({ contact_phone: '+17085550100' }))!)).toContain(
+    'Make My First Deposit And'
+  );
+  expect(campaignLine({ ...reload, state: 'claimed' })).toContain('Back Next Week');
+});
+
+it('sends an audience, a held-out share and a reload the server accepts', () => {
+  const draft = (key: string) => PROMO_TEMPLATES.find((x) => x.key === key)!.draft;
+  expect(promoPayload(draft('reload'))).toMatchObject({
+    kind: 'deposit_reload',
+    cadence: 'weekly',
+    min_deposit: 20,
+    audience: 'all',
+    holdout_percent: 0,
+  });
+  expect(promoPayload(draft('winback'))).toMatchObject({ kind: 'chip_drop', audience: 'quiet_14' });
+  expect(promoPayload(draft('deposit'))).toMatchObject({ min_deposit: 1, cadence: 'once' });
+  for (const holdout_percent of ['51', '-1', '2.5', ''])
+    expect(promoProblem({ ...draft('deposit'), holdout_percent }), holdout_percent).not.toBeNull();
+  const sent = promoPayload({ ...draft('reload'), id: 'r', holdout_percent: '10' });
+  expect(
+    promoPayload(
+      draftFrom({
+        ...sent,
+        id: 'r',
+        kind: 'deposit_reload',
+        fund: 'club',
+      } as unknown as EngineCampaign)
+    )
+  ).toEqual(sent);
+  expect(autoWeek('club', []).some((d) => d.kind.startsWith('deposit'))).toBe(false);
+});
+
+it('reads requests, results and payouts, and drops what it cannot read', () => {
+  expect(normaliseRequests({ allowed: false })).toBeNull();
+  const asked = { id: 'q', player: 'Ann', player_number: 77, asked_at: 'a', times: 2 };
+  const read = normaliseRequests({
+    allowed: true,
+    scope: 'agent',
+    waiting: 1,
+    requests: [
+      { ...asked, status: 'waiting' },
+      { ...asked, status: 'lost' },
+    ],
+  })!;
+  expect(read.requests).toHaveLength(1);
+  expect(read.requests[0]).toMatchObject({ playerNumber: '77', lastAskedAt: 'a', times: 2 });
+  expect(requestStatusWords(read.requests[0])).toBe('Waiting For You');
+  expect(normaliseResults({ allowed: false })).toBeNull();
+  const [r] = normaliseResults({
+    allowed: true,
+    campaigns: [
+      {
+        id: 'a',
+        kind: 'deposit_match',
+        status: 'live',
+        shown: 30,
+        first_deposits: 6,
+        held_out: { players: 10, first_deposits: 1 },
+      },
+    ],
+  })!;
+  expect([r.shown.players, r.shown.firstDeposits]).toEqual([30, 6]);
+  expect([r.heldOut.players, r.heldOut.firstDeposits]).toEqual([10, 1]);
+  expect(
+    normalisePayouts({ payouts: [{ amount: 5, title: 'Drop', paid_at: 'x' }, { amount: 0 }] })
+  ).toEqual([{ amount: 5, title: 'Drop', paidAt: 'x' }]);
+  expect(normalisePayouts(null)).toEqual([]);
 });

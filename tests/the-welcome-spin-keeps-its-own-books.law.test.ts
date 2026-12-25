@@ -54,7 +54,10 @@ const books = latest('the_welcome_spin_keeps_its_own_books');
 
 /** Whichever migration currently declares each of these is the one that governs. */
 const coreFile = inForce('fn_wheel_spin_core');
-const resultFile = inForce('fn_wheel_spin_result');
+// Since 20261224113124 the receipt is this body, kept whole as fn_wheel_spin_record,
+// with the odds taken out on its way to a player.
+const resultFile = latest('diamond_wheel_twelve_prizes_and_funded_game_awards');
+const strippedFile = inForce('fn_wheel_spin_result');
 const metricsFile = inForce('fn_wheel_metrics');
 const paidDoor = inForce('fn_wheel_spin');
 const welcomeDoor = inForce('fn_wheel_welcome_spin');
@@ -67,6 +70,12 @@ describe('a welcome spin says that it is one', () => {
     // `free` was the retired daily spin's word. A payload that still said it
     // would be describing a feature that no longer exists.
     expect(result).not.toContain("'free',");
+    expect(strippedFile.sql).toContain(
+      "replace(body,'FUNCTION public.fn_wheel_spin_result(','FUNCTION public.fn_wheel_spin_record(')"
+    );
+    expect(body(strippedFile.sql, 'fn_wheel_spin_result')).toContain(
+      'public.fn_wheel_spin_record(s)'
+    );
     // It is the same function the history is built from, so a past welcome
     // spin is labelled wherever it is shown.
     expect(books.sql).toContain('a spin still does not say whether it was the welcome one');

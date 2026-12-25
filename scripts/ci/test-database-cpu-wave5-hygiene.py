@@ -65,7 +65,10 @@ def extract_live_proof(sql_text: str) -> str:
 
 def main():
     pg_bin = find_pg_bin()
-    if pg_bin is None or (hasattr(os, "geteuid") and os.geteuid() == 0):
+    # PostgreSQL refuses to run as root, so root needs binaries that drop to
+    # another user. Naming them in PG_BIN says so; a wrong one fails, not skips.
+    is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+    if pg_bin is None or (is_root and not os.environ.get("PG_BIN")):
         print("SKIP: local non-root PostgreSQL binaries not available")
         return 0
 

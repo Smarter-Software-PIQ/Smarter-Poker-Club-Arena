@@ -18,6 +18,7 @@ import { jointPolicyFixture } from '../../engine/multiway/JointRangeFixture.test
 import { encodeHorseDecisionReads } from '../../engine/HorseDecisionReadFrame.js';
 import { HorseMind } from '../../engine/HorseMind.js';
 import { channelHub } from '../../hub/ChannelHub.js';
+import { WAIT_BUDGET_MS } from '../waitBudget.js';
 const api = { ...records, ...binding, ...review, ...lifecycle };
 afterAll(() => channelHub.close());
 const table = '12345678-abcd-4321-abcd-123456789abc',
@@ -200,7 +201,7 @@ it('admits the closed accepted-all-in metadata through the actual existing encod
       '--encode-reference-cases',
       source,
     ],
-    { input: JSON.stringify(f.input), encoding: 'utf8', timeout: 5000 }
+    { input: JSON.stringify(f.input), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
   );
   expect(r.status, r.stderr).toBe(0);
   expect(JSON.parse(Buffer.from(r.stdout.trim(), 'base64').toString())).toEqual(f.input);
@@ -427,7 +428,7 @@ function sanitize(f: any, result: any) {
       "import json,runpy,sys;a=json.load(sys.stdin);m=runpy.run_path(sys.argv[1]);print(json.dumps(m['sanitize_accepted_all_in_result'](a['result'],a['input'])))",
       resolve('../scripts/ci/inspect-tournament-refill.py'),
     ],
-    { input: JSON.stringify({ input: f.input, result }), encoding: 'utf8', timeout: 5000 }
+    { input: JSON.stringify({ input: f.input, result }), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
   );
 }
 it('uses the real Python sanitizer and refuses private or fabricated fields', () => {
@@ -493,7 +494,7 @@ it('refuses extra input, wrong source, coordinate, ordinal, actor, boolean and e
         '--encode-reference-cases',
         source,
       ],
-      { input: JSON.stringify(input), encoding: 'utf8', timeout: 5000 }
+      { input: JSON.stringify(input), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
     );
   for (const bad of [
     { ...f.input, cards: ['private-secret'] },
@@ -526,7 +527,11 @@ it('uses the existing bounded child transport and closed v6 output', () => {
   const r = spawnSync(
     'python3',
     ['-B', '-c', program, resolve('../scripts/ci/inspect-tournament-refill.py')],
-    { input: JSON.stringify({ input: f.input, result: out }), encoding: 'utf8', timeout: 5000 }
+    {
+      input: JSON.stringify({ input: f.input, result: out }),
+      encoding: 'utf8',
+      timeout: WAIT_BUDGET_MS,
+    }
   );
   expect(r.status, r.stderr).toBe(0);
   expect(JSON.parse(r.stdout)).toEqual(out);
