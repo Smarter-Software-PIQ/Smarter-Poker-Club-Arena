@@ -27,6 +27,18 @@ let retentionReplies: Array<{ data: unknown; error: unknown } | Error> = [];
 const receiptWrites: { rows: Record<string, unknown>[]; options: unknown }[] = [];
 let receiptWriteReply: { error: unknown } | Error | 'hang' = { error: null };
 
+const { lifetimeHands, playerHudHands } = vi.hoisted(() => ({
+  lifetimeHands: [] as unknown[],
+  playerHudHands: [] as unknown[][],
+}));
+vi.mock('../OpponentHudStore.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../OpponentHudStore.js')>()),
+  opponentHudOnAcceptedHand: (row: unknown) => void lifetimeHands.push(row),
+}));
+vi.mock('../playerHud/PlayerHudFormatStore.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../playerHud/PlayerHudFormatStore.js')>()),
+  playerHudOnAcceptedHand: (...args: unknown[]) => void playerHudHands.push(args),
+}));
 vi.mock('./client.js', () => ({
   supabase: {
     from: (table: string) => {
@@ -2849,6 +2861,10 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
   const settle = async () => {
     for (let turn = 0; turn < 5; turn++) await Promise.resolve();
   };
+  beforeEach(() => {
+    lifetimeHands.length = 0;
+    playerHudHands.length = 0;
+  });
   const resume = async () => {
     const out = await resumeRetainedHandSubmission(TABLE, 'successor', 'successor-lease');
     await settle();
@@ -2884,6 +2900,18 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
     expect(calls.map((c) => c.table)).not.toContain('hand_history');
     expect(total(handMemoryDomainLoggedTotal) - loggedAll).toBe(1);
     expect(total(handMemoryDomainMissingTotal) - missingAll).toBe(1);
+  });
+
+  it('feeds the hand it handed off to the lifetime profiles and the player HUD once, as stored', async () => {
+    terminalRead = { data: null, error: null };
+    const stored = { id: historyId, game_variant: 'nlh', ended_at: '2026-12-24T04:13:21.983Z' };
+    storedHandRead = { data: stored, error: null };
+    for (const handoff of [true, false, undefined]) {
+      resumeReply = { data: receipt(handoff), error: null };
+      await resume();
+    }
+    expect(lifetimeHands).toEqual([stored]);
+    expect(playerHudHands).toEqual([[stored, historyId]]);
   });
 
   it('files a handed-off tournament hand with its valid domain under tournament, with no omission', async () => {
