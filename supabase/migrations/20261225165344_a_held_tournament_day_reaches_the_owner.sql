@@ -117,7 +117,8 @@ BEGIN
         'summary', left(format('%s is held: every table is paused and nothing is dealing. Reason: %s. The engine asks again on its next start; the board shows Needs Attention.',
                                v_label, v_reason), 500),
         'tournament_id', p_tournament_id, 'stage_no', p_stage_no, 'day_no', v_day,
-        'reason', p_facts ->> 'reason', 'block_receipt_id', p_receipt_id));
+        'reason', p_facts ->> 'reason', 'block_receipt_id', p_receipt_id,
+        'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
     RETURN v_id;
   END IF;
 
@@ -129,7 +130,8 @@ BEGIN
     v_id := public.fn_record_operational_alert(
       'tournament-stage-watch', v_key, 'TournamentDayHeld', 'resolved', 'critical',
       jsonb_build_object('summary', left(format('%s reopened: the engine is asking the bag again.', v_label), 500),
-                         'resolved_at', clock_timestamp(), 'unblock_receipt_id', p_receipt_id));
+                         'resolved_at', clock_timestamp(), 'unblock_receipt_id', p_receipt_id,
+                         'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
   END LOOP;
   RETURN v_id;
 END
