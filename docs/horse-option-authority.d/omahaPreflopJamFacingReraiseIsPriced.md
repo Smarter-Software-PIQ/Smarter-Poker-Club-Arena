@@ -72,4 +72,4 @@ The evaluation declared in `repairs/CALL-OR-RAISE-2/EVAL-DECLARATION-JAM.md` ran
 
 ## Off Status
 
-- Off status: needs a test. Its declared evaluation ran on 2026-11-19 and failed on bar C5 (12 of 38 added folds gave up a positive continue); the fold was then taken out of the option, and the option as it stands since 2026-11-20 has not been graded on fresh hands with a person.
+- Off status: dead. Closed by the lane lead on 2026-12-25 as it stands: on development hands it holds two opposite halves. With every card known (Horses only) its moves upward earn and its re-raises turned into calls lose 24.6 +/- 2.6 bb each (31 decisions); against people the same moves read -16.7 +/- 2.8 bb (50 decisions, 3 people), which is inside the 17.8 bb the estimator can hide. A successor that never turns a re-raise into a call is to be measured first.

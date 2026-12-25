@@ -65,6 +65,8 @@ on the streets to come, and the Horse's own policy answering them.
 
 ## Calibration gate
 
+The gate asks for an error within one standard error, so it says how likely a bias is, not how large one could be: a noisy estimator passes easily. On PLO4 / PLO5 hands of 2026-12-08 to 2026-12-21 the preflop lines passed at +1.8 +/- 4.5 bb (raise, n 504) and -3.4 +/- 4.4 bb (call, n 582), which still leaves room for 17.8 bb between a raise and a call (the difference of the two errors plus two standard errors of it). A preflop gain smaller than that figure is not shown by this page, whatever its own standard error (sweepC, 2026-12-25).
+
 Before any verdict, the estimator (with the measured play after the line) is checked on known ground. Known ground is every Horse decision against one person
 that really took a line (call, check, bet, raise, all_in; preflop kept apart), in the replay's base file of people
 hands. The check is predicted minus realised, in big blinds per decision. A line type is **calibrated** when that mean

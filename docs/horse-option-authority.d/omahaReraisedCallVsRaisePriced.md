@@ -76,4 +76,4 @@ The held-out set H (2026-11-17 18:30Z to 11-19 01:17Z) is after the audited wind
 
 ## Off Status
 
-- Off status: needs a test. A chip grade of call against raise on fresh re-raised PLO4/PLO5 hands with a person. The evidence so far is one fixed-input counterfactual on one table population.
+- Off status: booked 2027-01-26. Its grade job is built (sweep41/C) on the lane common bars, which the lane lead ruled replace its declaration of 2026-11-18 (never run: it needs cards a person did not show). The gain must also exceed what the estimator can hide.
