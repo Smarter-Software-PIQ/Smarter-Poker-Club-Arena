@@ -21,6 +21,8 @@ import {
   readClubPromoReady,
   readyOffers,
   readyRewardCount,
+  recordCampaignOpened,
+  recordDepositRequest,
   recordOfferTap,
   referLine,
   type ClubPromoReady,
@@ -37,6 +39,7 @@ import {
   campaignIsReady,
   campaignShows,
   claimWords,
+  isDepositKind,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
 import { freeBuyBanner } from '../../lib/promoArt';
@@ -47,6 +50,7 @@ import {
 } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu from './MicroTasksMenu';
 import ClubBBJModal from '../bbj/ClubBBJModal';
+import { useClubPromoNumbers, type PromoNumbers } from '../../hooks/useClubPromoNumbers';
 import './ClubPromotions.css';
 
 interface Props {
@@ -61,6 +65,8 @@ interface Props {
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   view?: PromoView;
+  /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
+  onView?: (view: PromoView) => void;
   /** Written into the text a player sends to make a first deposit. */
   playerNumber?: string | null;
 }
@@ -113,6 +119,7 @@ export default function ClubPromotions({
   onTournament,
   onSummary,
   view = 'all',
+  onView,
   playerNumber,
 }: Props) {
   const navigate = useNavigate();
@@ -126,6 +133,18 @@ export default function ClubPromotions({
   const [engineUnread, setEngineUnread] = useState(false);
   const [showBBJInfo, setShowBBJInfo] = useState(false);
   const [hostUnread, setHostUnread] = useState(false);
+  /* THE OWNER'S TOOLS HAVE THEIR OWN SIDE (Dan, 2026-12-24). They sat in the
+     middle and at the foot of a player's page. The server decides who has any. */
+  const [allowed, setAllowed] = useState({ host: false, engine: false, referral: false });
+  const allow = useRef({
+    host: (yes: boolean) => setAllowed((a) => (a.host === yes ? a : { ...a, host: yes })),
+    engine: (yes: boolean) => setAllowed((a) => (a.engine === yes ? a : { ...a, engine: yes })),
+    referral: (yes: boolean) =>
+      setAllowed((a) => (a.referral === yes ? a : { ...a, referral: yes })),
+  }).current;
+  const [tools, setTools] = useState(false);
+  const hasTools = allowed.host || allowed.engine || allowed.referral;
+  const showTools = tools && hasTools;
   const hostSwitch = useRef<HTMLElement>(null);
   const busy = useRef(false);
   const latest = useRef(0);
@@ -234,6 +253,10 @@ export default function ClubPromotions({
     return taken;
   }
 
+  const numbers = useClubPromoNumbers(clubId, userId, round);
+  const live = (key: keyof PromoNumbers) =>
+    numbers[key] ? <b className="promo-card__live">{numbers[key]}</b> : null;
+
   const go = (name: string, to: string) => () => {
     recordOfferTap(clubId, name);
     navigate(to);
@@ -255,7 +278,7 @@ export default function ClubPromotions({
   const campaigns = (ready?.campaigns ?? [])
     .filter(campaignShows)
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
-  const lead = campaigns.filter((c) => c.kind === 'deposit_match' && c.state !== 'soon');
+  const lead = campaigns.filter((c) => isDepositKind(c.kind) && c.state !== 'soon');
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
   const feed = data?.feed ?? {
     status: 'loading' as const,
@@ -282,10 +305,16 @@ export default function ClubPromotions({
         recordOfferTap(clubId, 'jackpot');
         setShowBBJInfo(true);
       }}
+      onOpened={() => recordCampaignOpened(clubId, c.id)}
+      onText={() => recordDepositRequest(clubId, c.id)}
       playerNumber={playerNumber}
       onSetup={() => {
-        hostSwitch.current?.scrollIntoView({ block: 'center' });
-        hostSwitch.current?.querySelector('input')?.focus({ preventScroll: true });
+        setTools(true);
+        // The panel is mounted but hidden until the tools side is drawn.
+        requestAnimationFrame(() => {
+          hostSwitch.current?.scrollIntoView({ block: 'center' });
+          hostSwitch.current?.querySelector('input')?.focus({ preventScroll: true });
+        });
       }}
     />
   );
@@ -333,7 +362,7 @@ export default function ClubPromotions({
         href={triviaHref}
         onClick={() => recordOfferTap(clubId, 'trivia')}
       >
-        <PromoArt banner="fallback" icon="free-buy-ticket" />
+        <PromoArt banner="club-trivia" icon="free-buy-ticket" />
         <span className="promo-card__name">Club Trivia Freerolls</span>
         <small>Private Club Trivia Nights, Free To Enter</small>
       </a>
@@ -358,9 +387,12 @@ export default function ClubPromotions({
       data-action="Open"
       onClick={go('challenges', withClubContext('/challenges', clubId))}
     >
-      <PromoArt banner="free-buy-tickets" icon="claim-reward" />
+      <PromoArt banner="daily-challenges" icon="claim-reward" />
       <span className="promo-card__name">Daily Challenges</span>
-      <small>Complete Daily, Weekly And Monthly Missions For Rewards</small>
+      <small>
+        {live('challenges')}
+        Complete Daily, Weekly And Monthly Missions For Rewards
+      </small>
     </button>,
     ready?.bankrollChallenge && (
       <button
@@ -370,11 +402,12 @@ export default function ClubPromotions({
         data-action="Open"
         onClick={go('bankroll_challenge', withClubContext('/bankroll-challenge', clubId))}
       >
-        <PromoArt banner="fallback" icon="claim-reward" />
+        <PromoArt banner="bankroll-challenge" icon="claim-reward" />
         <span className="promo-card__name">
           {BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge
         </span>
         <small>
+          {live('bankroll_challenge')}
           Turn {BANKROLL_CHALLENGE.startAmount} Signup Chips Into{' '}
           {BANKROLL_CHALLENGE.targetAmount.toLocaleString()} Within{' '}
           {BANKROLL_CHALLENGE.timeLimitDays} Days For A{' '}
@@ -394,7 +427,10 @@ export default function ClubPromotions({
     >
       <PromoArt banner="bad-beat-jackpot" icon="bad-beat-jackpot" />
       <span className="promo-card__name">Bad Beat Jackpot</span>
-      <small>View Live Jackpot Pool, Qualifying Hands And Recent Winners</small>
+      <small>
+        {live('jackpot')}
+        See The Pool, Qualifying Hands And Recent Winners
+      </small>
     </button>,
     <button
       key="rakeback"
@@ -405,7 +441,10 @@ export default function ClubPromotions({
     >
       <PromoArt banner="weekly-rakeback" icon="rakeback" />
       <span className="promo-card__name">Weekly Rakeback</span>
-      <small>Track Your Rakeback. Paid Automatically Every Monday</small>
+      <small>
+        {live('rakeback')}
+        Track Your Rakeback. Paid Automatically Every Monday
+      </small>
     </button>,
     <button
       key="achievements"
@@ -414,7 +453,7 @@ export default function ClubPromotions({
       data-action="Open"
       onClick={go('achievements', withClubContext('/achievements', clubId))}
     >
-      <PromoArt banner="fallback" icon="claim-reward" />
+      <PromoArt banner="achievements" icon="claim-reward" />
       <span className="promo-card__name">Achievements &amp; Badges</span>
       <small>Unlock Badges And Streak Milestones. Select Badges Pay Diamonds</small>
     </button>,
@@ -425,9 +464,12 @@ export default function ClubPromotions({
       data-action="Open"
       onClick={go('leaderboards', withClubContext('/leaderboard', clubId))}
     >
-      <PromoArt banner="fallback" icon="bad-beat-jackpot" />
+      <PromoArt banner="leaderboards" icon="bad-beat-jackpot" />
       <span className="promo-card__name">Leaderboards</span>
-      <small>Compete In Club And Arena Rankings</small>
+      <small>
+        {live('leaderboards')}
+        Compete In Club And Arena Rankings
+      </small>
     </button>,
   ].filter(Boolean);
   /* EACH PILL COUNTS THE CARDS IT SHOWS. Active counted only what could be
@@ -446,184 +488,221 @@ export default function ClubPromotions({
 
   return (
     <>
-      {/* The first deposit bonus is the first banner on the page (Dan, 2026-12-22). */}
-      {showNow && lead.length > 0 && (
-        <section
-          className="arena-case arena-ops-case club-offers-list"
-          aria-label="First Deposit Bonus"
-        >
-          {lead.map(card)}
-        </section>
+      {hasTools && (
+        <div className="arena-switch" role="group" aria-label="Page Side">
+          <button type="button" aria-pressed={!showTools} onClick={() => setTools(false)}>
+            Player Page
+          </button>
+          <button type="button" aria-pressed={showTools} onClick={() => setTools(true)}>
+            {allowed.engine || allowed.referral ? 'Owner Tools' : 'Agent Tools'}
+          </button>
+        </div>
       )}
-      {/* The owner's or agent's switch sits under the bonus it turns on. */}
-      <PromoDepositSetup
-        ref={hostSwitch}
-        clubId={clubId}
-        round={round}
-        onRead={setHostUnread}
-        onSaved={() => void reload()}
-      />
-      {(notice || (showNow && (!data || waiting.length + claimable.length > 0))) && (
-        <section
-          className="arena-case arena-ops-case club-offers-list"
-          aria-label="Ready For You"
-          aria-busy={!data || undefined}
-        >
-          <h2 className="arena-section-title">
-            Ready For You {count > 0 && <small>{count}</small>}
-          </h2>
-          {notice && <div role="status">{notice}</div>}
-          {!data && <div role="status">Checking Available Rewards</div>}
-          {showNow && claimable.map(card)}
-          {showNow && referral?.claim && (
-            <button
-              type="button"
-              className="promo-card"
-              data-action="Claim"
-              disabled={claiming}
-              onClick={() => referral.claim && void claim(referral.claim)}
-            >
-              <PromoArt banner="refer-a-friend" icon="claim-reward" />
-              <span className="promo-card__name">Claim {amount} Chips</span>
-              <small>Verified Friend Referral</small>
-            </button>
-          )}
-          {showNow && waiting.includes('welcome_spin') && (
-            <button
-              type="button"
-              className="promo-card"
-              data-action="Spin"
-              onClick={go('welcome_spin', path + '/wheel')}
-            >
-              <PromoArt banner="welcome-back" icon="welcome-back" />
-              <span className="promo-card__name">Free Diamond Spin</span>
-              <small>Use Your One-Time Welcome Spin</small>
-            </button>
-          )}
-          {showNow && waiting.includes('bonus_spin') && (
-            <button
-              type="button"
-              className="promo-card promo-card--strip"
-              data-action="Spin"
-              onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
-            >
-              <PromoArt banner="fallback" icon="welcome-back" />
-              <span className="promo-card__name">Free Bonus Spin</span>
-              <small>Use Your Daily Bonus Ticket</small>
-            </button>
-          )}
-          {showNow && waiting.includes('verify_phone') && (
-            <a
-              className="promo-card promo-card--strip"
-              data-action="Verify"
-              href={
-                '/hub/verify-phone?next=' +
-                encodeURIComponent(window.location.pathname + window.location.search)
-              }
-              onClick={() => recordOfferTap(clubId, 'verify_phone')}
-            >
-              <PromoArt banner="fallback" icon="claim-reward" />
-              <span className="promo-card__name">Verify Your Phone</span>
-              <small>Get 500 Diamonds</small>
-            </a>
-          )}
-          {showNow && waiting.includes('verify_email') && (
-            <VerifyEmailOffer onTap={() => recordOfferTap(clubId, 'verify_email')} />
-          )}
-        </section>
-      )}
+      <div hidden={!showTools}>
+        <PromoDepositSetup
+          ref={hostSwitch}
+          clubId={clubId}
+          round={round}
+          onRead={setHostUnread}
+          onAllowed={allow.host}
+          onSaved={() => void reload()}
+        />
+        <PromoEngine
+          clubId={clubId}
+          round={round}
+          onRead={setEngineUnread}
+          onAllowed={allow.engine}
+          onSaved={() => void reload()}
+        />
+        <ReferralOwnerControls
+          round={round}
+          onRead={setOwnerUnread}
+          onAllowed={allow.referral}
+          onSaved={() => void reload()}
+        />
+      </div>
+      <div hidden={showTools}>
+        {/* The first deposit bonus is the first banner on the page (Dan, 2026-12-22). */}
+        {showNow && lead.length > 0 && (
+          <section
+            className="arena-case arena-ops-case club-offers-list"
+            aria-label="First Deposit Bonus"
+          >
+            {lead.map(card)}
+          </section>
+        )}
+        {(notice || (showNow && (!data || waiting.length + claimable.length > 0))) && (
+          <section
+            className="arena-case arena-ops-case club-offers-list"
+            aria-label="Ready For You"
+            aria-busy={!data || undefined}
+          >
+            <h2 className="arena-section-title">
+              Ready For You {count > 0 && <small>{count}</small>}
+            </h2>
+            {notice && <div role="status">{notice}</div>}
+            {!data && <div role="status">Checking Available Rewards</div>}
+            {showNow && claimable.map(card)}
+            {showNow && referral?.claim && (
+              <button
+                type="button"
+                className="promo-card"
+                data-action="Claim"
+                disabled={claiming}
+                onClick={() => referral.claim && void claim(referral.claim)}
+              >
+                <PromoArt banner="refer-a-friend" icon="claim-reward" />
+                <span className="promo-card__name">Claim {amount} Chips</span>
+                <small>Verified Friend Referral</small>
+              </button>
+            )}
+            {showNow && waiting.includes('welcome_spin') && (
+              <button
+                type="button"
+                className="promo-card"
+                data-action="Spin"
+                onClick={go('welcome_spin', path + '/wheel')}
+              >
+                <PromoArt banner="welcome-back" icon="welcome-back" />
+                <span className="promo-card__name">Free Diamond Spin</span>
+                <small>Use Your One-Time Welcome Spin</small>
+              </button>
+            )}
+            {showNow && waiting.includes('bonus_spin') && (
+              <button
+                type="button"
+                className="promo-card promo-card--strip"
+                data-action="Spin"
+                onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
+              >
+                <PromoArt banner="fallback" icon="welcome-back" />
+                <span className="promo-card__name">Free Bonus Spin</span>
+                <small>Use Your Daily Bonus Ticket</small>
+              </button>
+            )}
+            {showNow && waiting.includes('verify_phone') && (
+              <a
+                className="promo-card promo-card--strip"
+                data-action="Verify"
+                href={
+                  '/hub/verify-phone?next=' +
+                  encodeURIComponent(window.location.pathname + window.location.search)
+                }
+                onClick={() => recordOfferTap(clubId, 'verify_phone')}
+              >
+                <PromoArt banner="fallback" icon="claim-reward" />
+                <span className="promo-card__name">Verify Your Phone</span>
+                <small>Get 500 Diamonds</small>
+              </a>
+            )}
+            {showNow && waiting.includes('verify_email') && (
+              <VerifyEmailOffer onTap={() => recordOfferTap(clubId, 'verify_email')} />
+            )}
+          </section>
+        )}
 
-      {view !== 'micro' && (
-        <section
-          className="arena-case arena-ops-case club-offers-list"
-          aria-label="More Ways To Earn"
-        >
-          <h2 className="arena-section-title">More Ways To Earn</h2>
-          <div className="promo-grid">
-            {showNow && openNow.map(card)}
-            {showEvents && opening.map(card)}
-            {showNow && invites}
-            {showEvents &&
-              data?.events.map((t) => (
+        {view !== 'micro' && (
+          <section
+            className="arena-case arena-ops-case club-offers-list"
+            aria-label="More Ways To Earn"
+          >
+            <h2 className="arena-section-title">More Ways To Earn</h2>
+            <div className="promo-grid">
+              {showNow && openNow.map(card)}
+              {showEvents && opening.map(card)}
+              {showNow && invites}
+              {showEvents &&
+                data?.events.map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    className="promo-card"
+                    data-action="Register"
+                    onClick={() => {
+                      recordOfferTap(clubId, 'freeroll');
+                      onTournament(t.id);
+                    }}
+                  >
+                    <PromoArt banner={freeBuyBanner(t.name)} icon="free-buy-ticket" />
+                    <span className="promo-card__name">{titleCase(t.name)}</span>
+                    <small>{freerollLine(t)}</small>
+                  </button>
+                ))}
+              {showNow && standing}
+              {view === 'all' && microCount > 0 && (
                 <button
                   type="button"
-                  key={t.id}
                   className="promo-card"
-                  data-action="Register"
-                  onClick={() => {
-                    recordOfferTap(clubId, 'freeroll');
-                    onTournament(t.id);
-                  }}
+                  data-action="See All"
+                  onClick={() => onView?.('micro')}
                 >
-                  <PromoArt banner={freeBuyBanner(t.name)} icon="free-buy-ticket" />
-                  <span className="promo-card__name">{titleCase(t.name)}</span>
-                  <small>{freerollLine(t)}</small>
+                  <PromoArt banner="micro-tasks" icon="claim-reward" />
+                  <span className="promo-card__name">Micro Tasks</span>
+                  <small>
+                    <b className="promo-card__live">
+                      {microCount.toLocaleString('en-US')} Tasks And Surveys Open Now
+                    </b>
+                    Finish One On A Partner Site And Earn Diamonds
+                  </small>
                 </button>
-              ))}
-            {showNow && standing}
-          </div>
-          {showNow && referral && <ReferralProgress referral={referral} />}
-          {(data?.partial || ownerUnread || engineUnread || hostUnread) && (
-            <div className="club-offers-retry">
-              Some Offers Could Not Be Checked
-              <button type="button" onClick={() => void reload()}>
-                Try Again
-              </button>
+              )}
             </div>
-          )}
-        </section>
-      )}
-      {(view === 'micro' || view === 'all') && (
-        <section
-          className="arena-case arena-ops-case club-offers-list"
-          aria-label="Micro Tasks"
-          aria-busy={feed.status === 'loading' || undefined}
-        >
-          <h2 className="arena-section-title">
-            Micro Tasks
-            {feed.status !== 'loading' && <small>{microCount}</small>}
-          </h2>
-          {feed.status === 'loading' && !data && <div role="status">Reading Micro Tasks</div>}
-          {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
-          {feed.status === 'error' && (
-            <div className="club-offers-retry">
-              {feed.error || 'Micro Tasks Could Not Be Loaded'}
-              <button type="button" onClick={() => void reload()}>
-                Try Again
-              </button>
-            </div>
-          )}
-          {feed.status !== 'loading' &&
-            feed.status !== 'signed_out' &&
-            feed.status !== 'error' &&
-            microCount === 0 &&
-            feed.inProgressOffers.length === 0 &&
-            feed.completedOffers.length === 0 && (
-              <div role="status">No Micro Tasks Available Yet</div>
+            {showNow && referral && <ReferralProgress referral={referral} />}
+            {(data?.partial || ownerUnread || engineUnread || hostUnread) && (
+              <div className="club-offers-retry">
+                Some Offers Could Not Be Checked
+                <button type="button" onClick={() => void reload()}>
+                  Try Again
+                </button>
+              </div>
             )}
-          {feed.status !== 'signed_out' &&
-            feed.status !== 'error' &&
-            (feedOffers.length > 0 ||
-              feed.inProgressOffers.length > 0 ||
-              feed.completedOffers.length > 0) && (
-              <MicroTasksMenu
-                userId={userId}
-                feed={feed}
-                extraCount={tasks.length}
-                onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
-                onRefresh={reloadTasks}
-              />
+          </section>
+        )}
+        {view === 'micro' && (
+          <section
+            className="arena-case arena-ops-case club-offers-list"
+            aria-label="Micro Tasks"
+            aria-busy={feed.status === 'loading' || undefined}
+          >
+            <h2 className="arena-section-title">
+              Micro Tasks
+              {feed.status !== 'loading' && <small>{microCount}</small>}
+            </h2>
+            {feed.status === 'loading' && !data && <div role="status">Reading Micro Tasks</div>}
+            {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
+            {feed.status === 'error' && (
+              <div className="club-offers-retry">
+                {feed.error || 'Micro Tasks Could Not Be Loaded'}
+                <button type="button" onClick={() => void reload()}>
+                  Try Again
+                </button>
+              </div>
             )}
-          {tasks.map(card)}
-        </section>
-      )}
-      <PromoEngine
-        clubId={clubId}
-        round={round}
-        onRead={setEngineUnread}
-        onSaved={() => void reload()}
-      />
-      <ReferralOwnerControls round={round} onRead={setOwnerUnread} onSaved={() => void reload()} />
+            {feed.status !== 'loading' &&
+              feed.status !== 'signed_out' &&
+              feed.status !== 'error' &&
+              microCount === 0 &&
+              feed.inProgressOffers.length === 0 &&
+              feed.completedOffers.length === 0 && (
+                <div role="status">No Micro Tasks Available Yet</div>
+              )}
+            {feed.status !== 'signed_out' &&
+              feed.status !== 'error' &&
+              (feedOffers.length > 0 ||
+                feed.inProgressOffers.length > 0 ||
+                feed.completedOffers.length > 0) && (
+                <MicroTasksMenu
+                  userId={userId}
+                  feed={feed}
+                  extraCount={tasks.length}
+                  onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
+                  onRefresh={reloadTasks}
+                />
+              )}
+            {tasks.map(card)}
+          </section>
+        )}
+      </div>
       <ClubBBJModal
         isOpen={showBBJInfo}
         onClose={() => setShowBBJInfo(false)}

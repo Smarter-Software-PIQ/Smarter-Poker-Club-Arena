@@ -6,7 +6,17 @@
  * to be a fixed sentence and six separate reads, which could not agree.
  */
 import { supabase } from './supabase';
-import { campaignIsReady, normaliseCampaigns, type PromoCampaign } from './promoCampaigns';
+import {
+  campaignIsReady,
+  normaliseCampaigns,
+  normalisePayouts,
+  normaliseRequests,
+  normaliseResults,
+  type DepositRequests,
+  type PromoCampaign,
+  type PromoResult,
+  type RecentPayout,
+} from './promoCampaigns';
 
 export type ReferralState =
   | 'paid'
@@ -189,6 +199,48 @@ export function recordOfferTap(clubId: string, offer: string): void {
   void Promise.resolve(
     supabase.rpc('fn_club_promo_offer_tap', { p_club_id: clubId, p_offer: offer })
   ).catch(() => undefined);
+}
+
+/** Sends a count or a request without ever delaying or breaking the press it is about. */
+function sendQuietly(door: string, args: Record<string, unknown>): void {
+  try {
+    void Promise.resolve(supabase.rpc(door, args)).catch(() => undefined);
+  } catch {
+    // The press has already done its work.
+  }
+}
+
+/** The player opened one offer's card. */
+export const recordCampaignOpened = (clubId: string, campaignId: string) =>
+  sendQuietly('fn_club_promo_opened', { p_club_id: clubId, p_campaign_id: campaignId });
+
+/** Text Now was pressed: the host sees who asked, whether or not the text is sent. */
+export const recordDepositRequest = (clubId: string, campaignId: string) =>
+  sendQuietly('fn_club_promo_deposit_request', { p_club_id: clubId, p_campaign_id: campaignId });
+
+/** Who asked this host to deposit. `dismiss` puts one request away first. */
+export async function readDepositRequests(
+  clubId: string,
+  dismiss?: string
+): Promise<DepositRequests | null> {
+  const { data, error } = await supabase.rpc('fn_club_promo_deposit_requests', {
+    p_club_id: clubId,
+    p_dismiss: dismiss ?? null,
+  });
+  if (error) throw error;
+  return normaliseRequests(data);
+}
+
+export async function readPromoResults(clubId: string): Promise<PromoResult[] | null> {
+  const { data, error } = await supabase.rpc('fn_club_promo_results', { p_club_id: clubId });
+  if (error) throw error;
+  return normaliseResults(data);
+}
+
+export async function readRecentPayouts(clubId: string): Promise<RecentPayout[]> {
+  const { data, error } = await supabase.rpc('fn_club_promo_recent_payouts', { p_club_id: clubId });
+  if (error) throw error;
+  return normalisePayouts(data);
 }
 
 const WAITING: Partial<Record<ReferralFriend['state'], string>> = {

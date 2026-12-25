@@ -4,7 +4,7 @@
 // red and visible when another route fails, while making this receipt depend
 // on exact, first-attempt evidence from every affected customization surface.
 import { appendFileSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const contracts = [
@@ -91,10 +91,37 @@ export function inspectPhase1CustomizationReports(paths) {
   return { complete: missing.length === 0, missing };
 }
 
+/** Suites the runner proved to be a release change or a missing fixture, never a defect. */
+const NON_VERDICT_FILES = ['superseded-non-verdicts.txt', 'fixture-non-verdicts.txt'];
+
+/** True only when EVERY incomplete journey is one of those, by its exact report name. */
+export function incompleteIsNonVerdict(result, dir) {
+  if (result.complete || result.missing.length === 0) return false;
+  const named = new Set();
+  for (const file of NON_VERDICT_FILES) {
+    try {
+      for (const line of readFileSync(join(dir, file), 'utf8').split('\n')) named.add(line.trim());
+    } catch {
+      /* the runner writes the file only when it has a non-verdict */
+    }
+  }
+  return result.missing.every((reason) =>
+    contracts.some(
+      ({ report }) =>
+        named.has(report) && reason === `${report} did not contain its one exact first-attempt pass`
+    )
+  );
+}
+
 function main() {
-  const result = inspectPhase1CustomizationReports(process.argv.slice(2));
+  const paths = process.argv.slice(2);
+  const result = inspectPhase1CustomizationReports(paths);
+  const nonVerdict = incompleteIsNonVerdict(result, dirname(paths[0] ?? '.'));
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `complete=${result.complete}\n`);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `complete=${result.complete}\nnon_verdict=${nonVerdict}\n`
+    );
   }
   const message = result.complete
     ? 'All three required Phase 1 customization journeys passed exactly once on their first attempt.'

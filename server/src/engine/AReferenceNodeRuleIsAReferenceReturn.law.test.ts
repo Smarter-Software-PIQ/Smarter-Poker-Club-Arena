@@ -140,6 +140,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced (default OFF): turn and river only, heads-up NLH cash after a checked flop, facing the turn's first bet or that bettor's river bet after a called stab; returns the decision it was given unless the option is on, the decision is a fold and the river plan prices the call (aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts)",
   },
   {
+    owner: 'holdemRiverFacingBetOnRecentPeople',
+    kind: 'postflop',
+    proof:
+      "holdemRiverFacingBetPriorIsRecentPeopleMeasured (default OFF): river only, heads-up NLH cash, facing the river's first bet; returns the decision it was given unless the option is on, the decision is a fold and the call clears its error on people's recent river bets (aHoldemRiverFacingBetPriorIsRecentPeopleMeasured.law.test.ts)",
+  },
+  {
     owner: 'holdemRiverFacingBetOnPeople',
     kind: 'postflop',
     proof:

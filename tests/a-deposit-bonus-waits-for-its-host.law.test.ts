@@ -27,11 +27,16 @@ const read = (path: string) => readFileSync(path, 'utf8');
 
 it('hides a deposit bonus until its host is on, and caps it at the host figure', () => {
   const verdict = latest('smarter_private.promo_campaign_verdict');
-  expect(verdict).toContain('promo_deposit_host(c.id, c.max_bonus, p_user, p_club, v_role)');
+  const rules = latest('smarter_private.promo_campaign_rules');
+  expect(rules).toContain('promo_deposit_host(c.id, c.max_bonus, p_user, p_club, v_role)');
   expect(verdict).toContain(
-    "IF NOT (v_host ->> 'on')::boolean THEN RETURN jsonb_build_object('state', 'hidden'); END IF;"
+    "IF NOT (v_host ->> 'on')::boolean THEN RETURN jsonb_build_object('state', 'hidden', 'reason', 'host_off'"
   );
-  expect(verdict).toContain('c.max_bonus, v_cap)');
+  expect(rules).toContain('c.max_bonus, v_cap)');
+  // Why it is hidden never leaves the server.
+  expect(latest('public.fn_club_promo_claim')).toContain(
+    "IF v ->> 'state' = 'hidden' THEN RETURN jsonb_build_object('state', 'hidden'); END IF;"
+  );
   const host = latest('smarter_private.promo_deposit_host');
   // A downline player needs the club's switch and the agent's.
   expect(host).toContain('COALESCE(v_club.enabled, false) AND COALESCE(v_agent.enabled, false)');
