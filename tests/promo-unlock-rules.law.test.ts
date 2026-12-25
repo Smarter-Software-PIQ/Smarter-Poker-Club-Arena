@@ -379,14 +379,22 @@ describe('every unlock is counted again from the raw fees', () => {
 
   beforeAll(() => {
     // The lab keeps its cash fees in one table; production keeps them here.
-    s.play(`create table lab_incidents(source text,dedupe_key text,short numeric,member uuid);
+    // The store's own rules on what it accepts (ca_drift_incidents, read 2026-12-25),
+    // and its own answer to a row it refuses: NULL, no error. A stand-in that took
+    // anything let an alert ship that production refused.
+    s.play(`create table lab_incidents(source text,dedupe_key text,short numeric,member uuid,
+        layer text check (layer in ('ledger','projection','cache','reporting','settlement','unknown')),
+        severity text check (severity in ('critical','warning','info')), refuse boolean check (refuse is not true));
+      create table lab_store(refuses boolean); insert into lab_store values(false);
       create or replace function fn_ca_raise_drift_incident(p_source text,p_classification text,p_severity text,p_dedupe_key text,
         p_discrepancy numeric default null,p_expected numeric default null,p_actual numeric default null,p_layer text default null,
         p_entity_type text default null,p_entity_id uuid default null,p_club_id uuid default null,p_suspected_cause text default null,
-        p_metadata jsonb default null) returns uuid language sql as
-        $$insert into lab_incidents values(p_source,p_dedupe_key,p_discrepancy,p_entity_id) returning gen_random_uuid()$$;
+        p_metadata jsonb default null) returns uuid language plpgsql as $$begin
+          insert into lab_incidents select p_source,p_dedupe_key,p_discrepancy,p_entity_id,p_layer,p_severity,refuses from lab_store;
+          return gen_random_uuid(); exception when others then return null; end$$;
       truncate rake_attributions;`);
     s.migrate('_every_promo_unlock_is_counted_again_from_the_raw_fees.sql');
+    s.migrate('_a_promo_recount_alert_reaches_the_store_and_never_on_a_false.sql');
     s.play(`create or replace function l_paid(l text,a numeric,seen numeric default null) returns void language sql as $$
       select l_fee(l,a);
       insert into rake_attributions(player_id,club_id,rake_amount,created_at)
@@ -424,6 +432,26 @@ describe('every unlock is counted again from the raw fees', () => {
     expect(
       s.play(`select source||' '||round(short,2) from lab_incidents where member=lu('rc4');`)
     ).toBe('promo_job:unlock_recount 100.00');
+  });
+
+  it('one unlock run that closes an old and a new promo is one period, not a shortfall', () => {
+    s.play(`select l_new('rc7'); select l_promo('rc7',1); select l_paid('rc7',0.5); select l_promo('rc7',0.5);
+      select l_paid('rc7',8.59); select l_settle('rc7');`);
+    expect(
+      s.play(`select count(*)||' '||count(distinct pool_from) from ca_promo_unlock_receipts u
+        join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('rc7') and u.pool_fees=9.09;`)
+    ).toMatch(/^[3-9] 1$/);
+    expect(recount()).toEqual({ checked: 1, short: 0 });
+  });
+
+  it('a shortfall the store will not take stops the step and is counted again', () => {
+    s.play(`select l_new('rc8'); select l_promo('rc8',100); select l_paid('rc8',200,100); select l_settle('rc8');
+      update lab_store set refuses=true;`);
+    expect(s.refusal(`select fn_ca_promo_recount_unlocks(500);`)).toContain(
+      'promo_unlock_shortfall_not_filed'
+    );
+    s.play(`update lab_store set refuses=false;`);
+    expect(recount()).toEqual({ checked: 1, short: 1 });
   });
 
   it('a writer cannot choose the period or mark its own work as checked', () => {
