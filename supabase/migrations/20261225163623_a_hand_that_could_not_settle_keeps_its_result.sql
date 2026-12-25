@@ -140,7 +140,6 @@ REVOKE ALL ON FUNCTION public.fn_lightning_abandoned_instance_voids_its_hand() F
 
 -- @probe-for: public.fn_lightning_keep_unsettled_hand
 -- @probe-for: smarter_private.lightning_voided_hand_owed
--- @probe-for: public.fn_lightning_abandoned_instance_voids_its_hand
 DO $probe$
 DECLARE
   v_nobody uuid := gen_random_uuid();
@@ -152,5 +151,8 @@ BEGIN
      OR EXISTS (SELECT 1 FROM smarter_private.lightning_unsettled_hands) THEN
     RAISE EXCEPTION 'an unknown hand was kept or owed';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 COMMIT;
