@@ -515,7 +515,7 @@ function PromotionsAccount({
           <ArenaState
             tone="empty"
             title="Open A Club To See Its Offers"
-            message="Deposit Bonuses, Micro Tasks And Free Events Belong To A Club."
+            message="Deposit Bonuses And Free Events Belong To A Club."
             actions={
               <button type="button" onClick={() => navigate('/')}>
                 My Clubs
