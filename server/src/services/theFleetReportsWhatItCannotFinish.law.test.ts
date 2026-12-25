@@ -90,7 +90,8 @@ describe('the fleet reports what it cannot finish', () => {
   it('a collector that has never read reports a day of staleness, not a row of zeroes', () => {
     const lines = new HorseFleetMetrics().toPrometheus();
     expect(gauge(lines, 'poker_horse_fleet_metrics_stale_seconds')).toBe(86_400);
-    expect(gauge(lines, 'poker_tournaments_decided_unfinished')).toBe(0);
+    expect(lines).toContain('# TYPE poker_tournaments_decided_unfinished gauge');
+    expect(lines.some((l) => l.startsWith('poker_tournaments_decided_unfinished '))).toBe(false);
   });
 
   it('a collector that has never read publishes no deadlock count, so a restart is not a spike', async () => {

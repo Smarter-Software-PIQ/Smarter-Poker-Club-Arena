@@ -40,7 +40,10 @@
  */
 
 import { supabase } from './supabase.js';
-import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 export interface TournamentMetricsSnapshot {
@@ -225,7 +228,8 @@ export class TournamentMetrics {
    */
   async refresh(): Promise<void> {
     if (this.refreshing || this.stopped) return;
-    return runInBackgroundDbLane('TournamentMetrics', async () => {
+    const isInitialBootRead = this.snapshot.collectedAt === 0 && this.lateness.collectedAt === 0;
+    const executeRefresh = async (): Promise<void> => {
       const generation = this.generation;
       this.refreshing = true;
       try {
@@ -295,7 +299,10 @@ export class TournamentMetrics {
       } finally {
         this.refreshing = false;
       }
-    });
+    };
+    return isInitialBootRead
+      ? runOutsideBackgroundDbLane(executeRefresh)
+      : runInBackgroundDbLane('TournamentMetrics', executeRefresh);
   }
 
   /**
@@ -370,8 +377,10 @@ export class TournamentMetrics {
     }
   ): string[] {
     const s = this.snapshot;
-    const staleSeconds =
-      s.collectedAt === 0 ? 86_400 : Math.max(0, Math.round((Date.now() - s.collectedAt) / 1000));
+    const snapshotKnown = s.collectedAt !== 0;
+    const staleSeconds = snapshotKnown
+      ? Math.max(0, Math.round((Date.now() - s.collectedAt) / 1000))
+      : 86_400;
 
     const late = this.lateness;
     const latenessKnown = late.collectedAt !== 0;
@@ -396,13 +405,16 @@ export class TournamentMetrics {
       '# HELP poker_tournament_fleet_unserved 1 when this leader, past boot and on a fresh snapshot, owns NO manager while the database says tournaments are RUNNING. Never set on a standby, a booting instance, or a stale read.',
       '# TYPE poker_tournament_fleet_unserved gauge',
       `poker_tournament_fleet_unserved ${unserved}`,
+      // HELP/TYPE always, sample only once the database has answered: before that
+      // the count is unknown (CLAUDE.md 10.86 rule 1), and an invented zero would
+      // falsely resolve active firing alerts across an engine restart/cutover.
       '# HELP poker_mtt_stalled_running RUNNING MTTs with no recent hand for their own event, excluding active breaks, add-ons and startup grace.',
       '# TYPE poker_mtt_stalled_running gauge',
-      `poker_mtt_stalled_running ${s.stalledRunning}`,
+      ...(snapshotKnown ? [`poker_mtt_stalled_running ${s.stalledRunning}`] : []),
       // Published only when the database answered it. MttFleetNotDealing reads
       // progressing / (progressing + stalled); an absent series leaves that rule
       // silent rather than firing on an invented zero.
-      ...(s.progressingRunning === null
+      ...(!snapshotKnown || s.progressingRunning === null
         ? []
         : [
             '# HELP poker_mtt_progressing_running RUNNING MTTs in the same eligible population as poker_mtt_stalled_running that DID produce a hand for their own event in the window.',
@@ -411,28 +423,28 @@ export class TournamentMetrics {
           ]),
       '# HELP poker_mtt_overdue_breaks MTTs still on break beyond their persisted break or add-on deadline and grace period.',
       '# TYPE poker_mtt_overdue_breaks gauge',
-      `poker_mtt_overdue_breaks ${s.overdueBreaks}`,
+      ...(snapshotKnown ? [`poker_mtt_overdue_breaks ${s.overdueBreaks}`] : []),
       '# HELP poker_tournaments_running Tournaments the database says are RUNNING',
       '# TYPE poker_tournaments_running gauge',
-      `poker_tournaments_running ${s.running}`,
+      ...(snapshotKnown ? [`poker_tournaments_running ${s.running}`] : []),
       '# HELP poker_tournaments_registering Tournaments open for registration',
       '# TYPE poker_tournaments_registering gauge',
-      `poker_tournaments_registering ${s.registering}`,
+      ...(snapshotKnown ? [`poker_tournaments_registering ${s.registering}`] : []),
       `# HELP poker_tournaments_overdue_start MTTs whose start time passed over ${OVERDUE_START_MINUTES}m ago and which nobody started. MTT only: a seat-first SNG/Spin waiting for seats is not overdue.`,
       '# TYPE poker_tournaments_overdue_start gauge',
-      `poker_tournaments_overdue_start ${s.overdueStart}`,
+      ...(snapshotKnown ? [`poker_tournaments_overdue_start ${s.overdueStart}`] : []),
       `# HELP poker_tournaments_stuck_completing Tournaments in COMPLETING for over ${STUCK_COMPLETING_MINUTES}m - the recovery watchdog should have settled them`,
       '# TYPE poker_tournaments_stuck_completing gauge',
-      `poker_tournaments_stuck_completing ${s.stuckCompleting}`,
+      ...(snapshotKnown ? [`poker_tournaments_stuck_completing ${s.stuckCompleting}`] : []),
       '# HELP poker_tournament_seatless_phantoms Entrants in a RUNNING event holding chips with no open seat anywhere in it',
       '# TYPE poker_tournament_seatless_phantoms gauge',
-      `poker_tournament_seatless_phantoms ${s.seatlessPhantoms}`,
+      ...(snapshotKnown ? [`poker_tournament_seatless_phantoms ${s.seatlessPhantoms}`] : []),
       `# HELP poker_tournaments_unpaid_completed Tournaments COMPLETED in the last ${UNPAID_LOOKBACK_HOURS}h with a prize pool and not one prize payment`,
       '# TYPE poker_tournaments_unpaid_completed gauge',
-      `poker_tournaments_unpaid_completed ${s.unpaidCompleted}`,
+      ...(snapshotKnown ? [`poker_tournaments_unpaid_completed ${s.unpaidCompleted}`] : []),
       '# HELP poker_tournaments_seat_first_waiting SNG/Spin open past a nominal start time. Their ordinary resting state - informational, do NOT alert on it.',
       '# TYPE poker_tournaments_seat_first_waiting gauge',
-      `poker_tournaments_seat_first_waiting ${s.seatFirstWaiting}`,
+      ...(snapshotKnown ? [`poker_tournaments_seat_first_waiting ${s.seatFirstWaiting}`] : []),
       // Launch lateness. HELP/TYPE always, a sample only once the database has
       // answered: before that the count is unknown, and an invented zero would
       // read as "every MTT started on time".
