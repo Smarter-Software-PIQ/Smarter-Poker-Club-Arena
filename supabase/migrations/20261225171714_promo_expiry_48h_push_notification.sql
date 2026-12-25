@@ -242,4 +242,11 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+DO $postimage$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_promo_send_expiry_reminders(integer)'::regprocedure)) IS DISTINCT FROM '979be777e710b2b5a7774603c1f204c8' THEN
+    RAISE EXCEPTION 'promo-expiry-48h-push-20261225: post-image drift on fn_ca_promo_send_expiry_reminders';
+  END IF;
+END $postimage$;
+
 COMMIT;
