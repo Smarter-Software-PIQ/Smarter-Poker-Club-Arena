@@ -12,7 +12,15 @@
  * that the required check refuses every way of running neither.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -174,7 +182,20 @@ describe('the tests that read the repository', () => {
 
   it('a test that reads the repository without being known fails, and is told what to add', () => {
     const name = 'src/testing/zzUnknownReader.test.ts';
-    const path = join(SERVER, name);
+    // In its own copy of the server's test setup, never in the real tree: another
+    // law lists server/src while this runs, and failed on a file that was gone
+    // before it could be read (#14391, 2026-12-25).
+    const root = mkdtempSync(join(tmpdir(), 'unknown-reader-'));
+    const server = join(root, 'server');
+    writeFileSync(join(root, 'package.json'), '{}'); // what the probe reads
+    for (const kept of ['package.json', 'tsconfig.json', 'vitest.config.ts', 'src/testing'])
+      cpSync(join(SERVER, kept), join(server, kept), { recursive: true });
+    const linked = readdirSync(join(SERVER, 'src'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'testing')
+      .map((entry) => join('src', entry.name));
+    for (const dir of ['node_modules', ...linked])
+      symlinkSync(join(SERVER, dir), join(server, dir), 'dir');
+    const path = join(server, name);
     const body = (mark: string) => `${mark}
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -184,7 +205,7 @@ it('reads', () => expect(readFileSync([up, 'package.json'].join('/'), 'utf8')).t
     const run = (mark: string) => {
       writeFileSync(path, body(mark));
       return spawnSync('npx', ['vitest', 'run', name], {
-        cwd: SERVER,
+        cwd: server,
         encoding: 'utf8',
         env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
       });
@@ -195,7 +216,7 @@ it('reads', () => expect(readFileSync([up, 'package.json'].join('/'), 'utf8')).t
       expect(unknown.stdout + unknown.stderr).toContain(`// ${READER_MARK}`);
       expect(run(`// ${READER_MARK}`).status).toBe(0);
     } finally {
-      rmSync(path, { force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
 
