@@ -50,7 +50,8 @@ export default defineConfig({
     setupFiles: ['tests/setup.ts'],
     // Says once, before any file, when a local run has no owned SSD TMPDIR
     // (tests/helpers/ownedScratch.ts).
-    globalSetup: ['tests/helpers/ownedScratch.ts'],
+    // The second reads the migrations from a cold drive before any test's limit starts.
+    globalSetup: ['tests/helpers/ownedScratch.ts', 'tests/helpers/migrationDiskWarm.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

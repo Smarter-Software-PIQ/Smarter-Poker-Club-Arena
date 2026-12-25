@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sliceBetween } from './helpers/sourceWindow';
 
-const rtHandlers: Array<{ table: string; cb: () => void }> = [];
+const rtHandlers: Array<{ kind: string; event: string; cb: () => void }> = [];
+const rtChannels: Array<{ name: string; options: unknown }> = [];
 const mockState = vi.hoisted(() => ({
   now: 1_798_100_000_000,
   entryGuard: false as boolean,
@@ -29,11 +30,12 @@ vi.mock('../src/lib/supabase', () => ({
       }
       return { data: null, error: null };
     },
-    channel: (_name: string) => {
+    channel: (name: string, options?: unknown) => {
       if (mockState.channelThrows) throw new Error('realtime_unavailable');
+      rtChannels.push({ name, options });
       const ch = {
-        on: (_type: string, filter: { table?: string }, cb: () => void) => {
-          rtHandlers.push({ table: filter.table ?? '', cb });
+        on: (kind: string, filter: { event?: string }, cb: () => void) => {
+          rtHandlers.push({ kind, event: filter.event ?? '', cb });
           return ch;
         },
         subscribe: () => ch,
@@ -43,6 +45,7 @@ vi.mock('../src/lib/supabase', () => ({
     removeChannel: (...args: unknown[]) => mockState.removeChannel(...args),
   },
 }));
+vi.mock('../src/lib/subscribeRealtime', () => ({ subscribeRealtime: async () => undefined }));
 vi.mock('../src/utils/serverClock', () => ({ serverNow: () => mockState.now }));
 vi.mock('../src/services/RealtimeChannelService', () => ({
   realtimeChannelService: { subscribeToLobby: () => () => undefined },
@@ -51,6 +54,8 @@ vi.mock('../src/services/RealtimeChannelService', () => ({
 import {
   __resetEntryFreezeForTests,
   BREAK_EXPIRED_RESYNC_EVENT,
+  EMERGENCY_FREEZE_EVENT,
+  EMERGENCY_FREEZE_TOPIC,
   getEntryFreeze,
   readEntryFreeze,
   subscribeEntryFreeze,
@@ -76,6 +81,7 @@ const src = (path: string) => readFileSync(path, 'utf8');
 beforeEach(() => {
   vi.clearAllMocks();
   rtHandlers.length = 0;
+  rtChannels.length = 0;
   __resetEntryFreezeForTests();
   mockState.now = 1_798_100_000_000;
   mockState.entryGuard = false;
@@ -188,25 +194,28 @@ describe('2. Proactive top-of-page maintenance countdown strip', () => {
 });
 
 describe('3. Instant push unlock via Supabase Realtime in useEntryFreeze', () => {
-  it('subscribes to ca_emergency_money_freeze and maintenance_windows and unlocks immediately on row change', async () => {
-    mockState.entryGuard = true;
-    mockState.remainingMs = 180_000;
-
+  it('holds the doors the moment an emergency money freeze opens, and lifts it the moment it clears', async () => {
     const unsub = subscribeEntryFreeze(() => undefined);
+    await vi.waitFor(() => expect(mockState.rpcCalls).toBeGreaterThan(0));
+    expect(getEntryFreeze().frozen).toBe(false);
+
+    // One private topic. Never a table: neither one the page used to name is
+    // published, so those listeners could not fire.
+    expect(rtChannels).toEqual([
+      { name: EMERGENCY_FREEZE_TOPIC, options: { config: { private: true } } },
+    ]);
+    expect(rtHandlers.map(({ kind, event }) => [kind, event])).toEqual([
+      ['broadcast', EMERGENCY_FREEZE_EVENT],
+    ]);
+    const signal = rtHandlers[0].cb;
+
+    // An emergency freeze is one the entry guard itself does not report.
+    mockState.platformFrozen = true;
+    await act(async () => signal());
     await vi.waitFor(() => expect(getEntryFreeze().frozen).toBe(true));
 
-    const subscribedTables = rtHandlers.map((h) => h.table);
-    expect(subscribedTables).toContain('ca_emergency_money_freeze');
-    expect(subscribedTables).toContain('maintenance_windows');
-
-    // Simulate instant Realtime row update clearing the freeze.
-    mockState.entryGuard = false;
-    mockState.remainingMs = null;
-    const freezeHandler = rtHandlers.find((h) => h.table === 'ca_emergency_money_freeze');
-    expect(freezeHandler).toBeDefined();
-    await act(async () => {
-      freezeHandler!.cb();
-    });
+    mockState.platformFrozen = false;
+    await act(async () => signal());
     await vi.waitFor(() => expect(getEntryFreeze().frozen).toBe(false));
 
     unsub();

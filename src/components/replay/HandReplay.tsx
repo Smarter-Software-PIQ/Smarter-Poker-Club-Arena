@@ -68,17 +68,25 @@ import {
   type ReplayRate,
 } from '../../utils/replayMotion';
 import { madeLabelFor, perRunHandLabel } from '../../utils/replayLabels';
-import { blindLabel, gameTypeLabel, moneyForHand, stamp } from '../../utils/handFormat';
+import { blindLabel, gameTypeLabel, moneyOrBB, stamp } from '../../utils/handFormat';
 import { recordedFrameOffsets } from '../../lib/sharedBoardTiming';
 import { getAnimationSpeed } from '../../utils/animationSpeed';
 import { soundService } from '../../services/SoundService';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useChipDisplaySwitch } from '../../hooks/useChipDisplaySwitch';
+import { readCachedSettings, saveUserTableSetting } from '../../hooks/useUserTableSettings';
+import { readDeviceFlag, writeDeviceFlag } from '../../utils/deviceFlag';
 import { reportError } from '../../utils/errorReporter';
 import { fitClipRate, type ClipFit } from '../../lib/clipMode';
 import { shareLink } from '../../lib/share';
 import SharedTableStage from './SharedTableStage';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
 import './HandReplay.css';
+
+/** The chips / BB choice made in a replay, for the next replay on this device. */
+const REPLAY_BB_KEY = 'ca.replay.showsBB';
+/** Whether a signed-out watcher is still asked before a switch. */
+const GUEST_ASKS_KEY = 'ca.replay.asksBeforeSwitch';
 
 /**
  * A HAND THIS COMPONENT CAN RENDER, whatever it arrived on.
@@ -363,6 +371,7 @@ function Felt({
   heroId,
   privateOwnerTag,
   cardBack,
+  showBB,
 }: {
   model: ReplayModel;
   frame: ReplayFrame;
@@ -373,8 +382,9 @@ function Felt({
   /** The tag on the hero's unshown cards: "Yours", or the sender's name on a shared replay. */
   privateOwnerTag: string;
   cardBack?: string;
+  showBB: boolean;
 }) {
-  const money = moneyForHand(model);
+  const money = moneyOrBB(model, showBB);
   const seats = useMemo(() => frameSeats(model), [model]);
   const hero = model.players.find((p) => p.userId === heroId);
   const heroSeat = hero?.seat ?? null;
@@ -728,7 +738,6 @@ export default function HandReplay({
   }, [propSource, handData, authId]);
 
   const model = source?.model ?? null;
-  const money = moneyForHand(model);
   /* The seat this replay is read FROM. The signed-in viewer on their own
      hand; the sharer on a hand that arrived in a link. */
   const heroId = source?.viewerId ?? null;
@@ -743,6 +752,46 @@ export default function HandReplay({
   const privateOwnerTag = propSource && heroName ? `${heroName}'s` : 'Yours';
   const frames = useMemo(() => (model ? buildReplayFrames(model) : []), [model]);
   const appearance = source?.sharedTable;
+  /* A click on a chip amount switches chips / BB, same as the live table (Dan
+     2026-12-25). A replay opens as it was recorded until the watcher has
+     chosen; after that every replay on this device opens their way. A clip is
+     filmed, so nothing in it is ever switched. */
+  const [chosenBB, setChosenBB] = useState(() => readDeviceFlag(REPLAY_BB_KEY));
+  const showBB = (clipMode ? null : chosenBB) ?? appearance?.showStackInBB ?? false;
+  const money = moneyOrBB(model, showBB);
+  /* "Don't Ask Again" is the account's, so it holds at the table too. Somebody
+     watching a shared link signed out keeps it on this device. */
+  const [stoppedAsking, setStoppedAsking] = useState(false);
+  const askFirst = useMemo(
+    () =>
+      !stoppedAsking &&
+      (authId
+        ? readCachedSettings(authId).confirm_bb_switch
+        : (readDeviceFlag(GUEST_ASKS_KEY) ?? true)),
+    [authId, stoppedAsking]
+  );
+  const chipDisplaySwitch = useChipDisplaySwitch({
+    showBB,
+    askFirst,
+    onSwitch: () => {
+      setChosenBB(!showBB);
+      writeDeviceFlag(REPLAY_BB_KEY, !showBB);
+    },
+    onStopAsking: () => {
+      setStoppedAsking(true);
+      if (authId) saveUserTableSetting(authId, 'confirm_bb_switch', false);
+      else writeDeviceFlag(GUEST_ASKS_KEY, false);
+    },
+  });
+  /* The caption prints amounts too. Only its words are rebuilt: the frames the
+     clock plays through never change under it. */
+  const captionsInBB = useMemo(
+    () =>
+      model && showBB
+        ? buildReplayFrames(model, moneyOrBB(model, true)).map((f) => f.caption)
+        : null,
+    [model, showBB]
+  );
   const offsets = useMemo(
     () =>
       appearance
@@ -772,6 +821,11 @@ export default function HandReplay({
   const last = Math.max(0, frames.length - 1);
   const at = Math.min(step, last);
   const frame = frames[at] ?? null;
+  const captionInBB = captionsInBB?.[at];
+  const shownFrame = useMemo(
+    () => (frame && captionInBB ? { ...frame, caption: captionInBB } : frame),
+    [frame, captionInBB]
+  );
   /* The frame before this one: always available for "what was this seat
      facing", but motion and sound read it only when we stepped here. */
   const prevFrame = at > 0 ? frames[at - 1] : null;
@@ -1220,15 +1274,17 @@ export default function HandReplay({
               onTouchStart={!clipMode ? onStageTouchStart : undefined}
               onTouchEnd={!clipMode ? onStageTouchEnd : undefined}
               onClick={!clipMode ? onStageClick : undefined}
+              {...(!clipMode ? chipDisplaySwitch.handlers : null)}
             >
               {isSharedStage ? (
                 <SharedTableStage
                   model={model}
-                  frame={frame}
+                  frame={shownFrame ?? frame}
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
                   appearance={source.sharedTable ?? null}
+                  showStackInBB={showBB}
                   playing={isPlaying}
                   rate={rate}
                   offset={
@@ -1241,12 +1297,13 @@ export default function HandReplay({
               ) : (
                 <Felt
                   model={model}
-                  frame={frame}
+                  frame={shownFrame ?? frame}
                   prev={prevFrame}
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
                   cardBack={propCardBack ?? source.sharedTable?.cardBack}
+                  showBB={showBB}
                 />
               )}
               {isSharedStage && !hasInteracted && !isPlaying && at === 0 && frames.length > 1 && (
@@ -1274,7 +1331,7 @@ export default function HandReplay({
             return (
               <div className="hand-replay__caption" aria-live="polite">
                 <span className="hand-replay__caption-street">{frame?.streetLabel}</span>
-                <span className="hand-replay__caption-text">{frame?.caption}</span>
+                <span className="hand-replay__caption-text">{shownFrame?.caption}</span>
                 {stageFacing && (
                   <span
                     className="hand-replay__caption-facing"
@@ -1428,6 +1485,7 @@ export default function HandReplay({
           </div>
         </div>
       )}
+      {chipDisplaySwitch.prompt}
     </div>
   );
 }

@@ -2938,7 +2938,10 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
 
               {/* Spin prize pool, or average stack for longer tournament formats. */}
               {stackOrPrizeText !== null && (
-                <div className="tournament-dock__seg tournament-dock__seg--chips">
+                <div
+                  /* --avg is a chip figure a click switches to BB; a Spin's prize is not. */
+                  className={`tournament-dock__seg tournament-dock__seg--chips${spinPrizePool === undefined ? ' tournament-dock__seg--avg' : ''}`}
+                >
                   <span className="tournament-dock__label">
                     {spinPrizePool !== undefined ? 'Prize' : 'Avg'}
                   </span>

@@ -24,7 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { TEST_TIMEOUT_MS, WAIT_BUDGET_MS, WAIT_POLL_MS } from './waitBudget.js';
+import { HOOK_TIMEOUT_MS, TEST_TIMEOUT_MS, WAIT_BUDGET_MS, WAIT_POLL_MS } from './waitBudget.js';
 
 const SERVER_ROOT = join(__dirname, '..', '..');
 const SRC = join(SERVER_ROOT, 'src');
@@ -136,5 +136,39 @@ describe('the wait budget fits under the test ceiling', () => {
     await expect(waitForEvent([{ type: 'HAND_COMPLETE' }], 'HAND_COMPLETE', 60)).resolves.toEqual({
       type: 'HAND_COMPLETE',
     });
+  });
+
+  it('a setup hook that imports the engine is not failed by a busy machine (2026-12-25)', () => {
+    // An idle import takes 7 to 8 s; vitest's default of 10 s failed whole files under load.
+    expect(HOOK_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
+    const config = readFileSync(join(process.cwd(), 'vitest.config.ts'), 'utf8');
+    expect(config).toMatch(/^\s*hookTimeout: HOOK_TIMEOUT_MS,$/m);
+  });
+
+  it('no setup hook gives itself less time than the suite gives it (2026-12-25)', () => {
+    // Hand-set 60 s limits failed three healthy files at once when several agents pushed together.
+    const short: string[] = [];
+    const visit = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) visit(path);
+        else if (name.endsWith('.test.ts')) {
+          let indent: string | null = null;
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, i) => {
+              const open = /^(\s*)(?:before|after)(?:All|Each)\(/.exec(line);
+              if (open && !/\);\s*$/.test(line)) indent = open[1]!;
+              const close = /^(\s*)\}(?:, ?([\d_]+))?\);/.exec(line);
+              if (indent === null || !close || close[1] !== indent) return;
+              indent = null;
+              if (close[2] && Number(close[2].replaceAll('_', '')) < HOOK_TIMEOUT_MS)
+                short.push(`${path}:${i + 1}`);
+            });
+        }
+      }
+    };
+    visit(join(process.cwd(), 'src'));
+    expect(short).toEqual([]);
   });
 });
