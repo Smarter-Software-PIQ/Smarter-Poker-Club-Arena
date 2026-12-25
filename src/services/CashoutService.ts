@@ -1,3 +1,4 @@
+import { parsePayoutOpensAt, promoPayoutDay } from '../utils/promoPayoutGate';
 import { formatBelowMinCashoutMessage, formatCooldownActiveMessage } from '../lib/clubMinCashout';
 import { cashoutNote } from '../utils/cashoutNote';
 import { formatWalletChips } from '../utils/format';
@@ -249,6 +250,22 @@ function definitiveCashoutRefusal(
         : CASHOUT_DEFINITIVE_23514.cashier_promo_only_max_cap,
       code,
       token,
+      context
+    );
+  }
+  // Raised by the cashout row's own trigger, so the whole approval rolled back.
+  if (
+    code === 'P0001' &&
+    typeof error.hint === 'string' &&
+    error.hint.trim() === 'cashier_promo_payout_not_open'
+  ) {
+    const day = promoPayoutDay(typeof error.details === 'string' ? error.details.trim() : null);
+    return new CashoutRefusedError(
+      day
+        ? `This Promo Cashout Can Be Approved From ${day}. You Can Still Decline It Now.`
+        : 'This Promo Cashout Can Be Approved From The 15th. You Can Still Decline It Now.',
+      code,
+      'cashier_promo_payout_not_open',
       context
     );
   }
@@ -757,6 +774,9 @@ export interface CashoutRequest {
   isEscalated?: boolean;
   canDecide?: boolean;
   canEscalate?: boolean;
+  /** Promo-funded request: the owner decides it, on the promo payout date. */
+  isPromoOnly?: boolean;
+  payoutOpensAt?: string | null;
   noticeId?: string;
   approvalDestination?: 'club_bank' | 'agent_wallet';
   createdAt: string;
@@ -831,6 +851,8 @@ function readCashoutRow(value: unknown): CashoutRequest {
     isEscalated: value.is_escalated === true,
     canDecide: value.can_decide === true,
     canEscalate: value.can_escalate === true,
+    isPromoOnly: value.is_promo_only === true,
+    payoutOpensAt: parsePayoutOpensAt(value.payout_opens_at),
     noticeId: typeof value.notice_id === 'string' ? value.notice_id : undefined,
     approvalDestination: value.approval_destination === 'club_bank' ? 'club_bank' : 'agent_wallet',
     playerName:

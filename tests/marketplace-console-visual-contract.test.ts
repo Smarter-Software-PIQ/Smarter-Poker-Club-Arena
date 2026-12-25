@@ -386,7 +386,9 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUpCss).not.toMatch(/(?:linear|radial)-gradient/i);
     expect(topUpCss).not.toContain(':hover');
 
-    expect(wallet).toContain('crest="flat"');
+    // The transfer sheet wears the Cashier dialog since 2026-12-24.
+    expect(wallet).toContain('<CashierDialogFrame');
+    expect(wallet).not.toContain('SpadeConsole');
     expect(wallet).toContain('Balance {tx.balance_after.toLocaleString()}');
     expect(wallet).not.toContain('ICON_GLYPHS');
     expect(wallet).not.toContain('iconGlyph');

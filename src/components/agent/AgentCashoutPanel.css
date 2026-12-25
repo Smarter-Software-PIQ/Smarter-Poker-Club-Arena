@@ -211,6 +211,27 @@
   outline-offset: -1cqw;
 }
 
+.acp-gate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4cqw 3cqw;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 2.4cqw 0 0;
+  padding: 2cqw 0.5cqw;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  color: #45adff;
+  font:
+    700 3.4cqw/1.35 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.acp-gate strong {
+  color: #f4f7fb;
+}
+
 .acp-escrow {
   padding: 2.4cqw 0.5cqw 0;
   font-size: 2.8cqw;

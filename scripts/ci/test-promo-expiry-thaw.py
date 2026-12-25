@@ -6,6 +6,7 @@ import json
 import re
 import tempfile
 import subprocess
+import time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 def module(name, file):
@@ -17,7 +18,7 @@ def module(name, file):
 ot = module('promo_thaw_original', 'test-on-time-maintenance-thaw.py')
 rt = module('promo_thaw_retired', 'test-thaw-preserves-retired-clubs.py')
 MIG = ROOT / 'supabase/migrations/20261116163448_promo_expiry_keeps_its_full_play_through_time_across_mainten.sql'
-MANY = ROOT / 'supabase/migrations/20261224221502_a_thaw_of_many_promo_grants_ends_on_time.sql'
+BATCH = ROOT / 'supabase/migrations/20261224221502_a_thaw_of_many_promo_grants_ends_on_time.sql'
 CHECKS = []
 def check(value, message):
     CHECKS.append({'check': message, 'ok': bool(value)})
@@ -171,26 +172,51 @@ CREATE TABLE public.test_promo_before AS SELECT * FROM public.ca_promo_play_thro
                     r=ot.call(c)
                     if r.get('complete'): break
                 check(r.get('complete') and r['shifted']['promo_expires_at'] == 0, 'zero-grant thaw completes through same owner')
-                # 2026-12-24: 16,519 open grants needed 83 calls of 200, and the 16:05 break ended 5 m 32 s late.
-                slowest = [0]
-                def many():
-                    slowest[0] = 0
-                    c.psql('TRUNCATE public.ca_promo_play_through_grants; DROP TABLE IF EXISTS public.test_promo_before')
-                    ot.reset(c, 270)
-                    c.psql("INSERT INTO public.ca_promo_play_through_grants(club_id,expires_at) SELECT 'c1000000-0000-4000-8000-000000000001',freeze_start+interval '1 day' FROM public.test_parameters CROSS JOIN generate_series(1,16519); CREATE TABLE public.test_promo_before AS SELECT * FROM public.ca_promo_play_through_grants")
-                    for n in range(1, 41):
-                        r = ot.call(c); slowest[0] = max(slowest[0], float(r.get('elapsed_ms') or 0))
-                        if r.get('complete'): return n
-                    return None
-                check(many() is None, 'before: 16,519 grants are not finished after forty calls')
-                # A production cutover runs with no break open.
-                c.psql('TRUNCATE public.engine_maintenance_break, public.engine_maintenance_thaws,public.engine_maintenance_thaw_targets,public.test_parameters')
-                c.psql(MANY.read_text())
-                n = many()
-                print('Thaw calls for 16,519 grants: %s, slowest %s ms' % (n, slowest[0]), flush=True)
-                check(n is not None and n <= 10, 'after: 16,519 grants finish within ten calls')
-                check(slowest[0] < 4000, 'after: no call outlasts the worker\'s own four-second budget')
-                check(c.val("SELECT count(*)||':'||bool_and(a.expires_at=b.expires_at+make_interval(secs=>x.credited_seconds)) FROM public.ca_promo_play_through_grants a JOIN public.test_promo_before b USING(id) JOIN public.engine_maintenance_thaw_targets x ON x.target_id=a.id AND x.step='promo_expires_at'") == '16519:true', 'every grant is credited once, by exactly its receipt')
+                # A FIVE-MINUTE BREAK STOPS TURNING INTO TEN (2026-12-24, 22:00Z:
+                # 16,519 open grants, 83 batches, held 632 s instead of 300).
+                def crowded(grants, seconds_in):
+                    c.psql('TRUNCATE public.ca_promo_play_through_grants')
+                    ot.reset(c, seconds_in)
+                    c.psql("INSERT INTO public.ca_promo_play_through_grants(club_id,expires_at) SELECT 'c1000000-0000-4000-8000-000000000001',freeze_start+interval '30 days' FROM public.test_parameters CROSS JOIN generate_series(1,%d)" % grants)
+                    c.psql('DROP TABLE IF EXISTS public.test_promo_before; CREATE TABLE public.test_promo_before AS SELECT * FROM public.ca_promo_play_through_grants')
+                def calls_until_released(limit):
+                    for n in range(1, limit + 1):
+                        r = ot.call(c)
+                        if r.get('complete'):
+                            return n, r
+                    return None, r
+                held = "SELECT round(frozen_seconds) FROM public.engine_maintenance_thaws WHERE contract_version=3"
+                exact = "SELECT bool_and(a.expires_at=b.expires_at+make_interval(secs=>(SELECT frozen_seconds FROM public.engine_maintenance_thaws))) FROM public.ca_promo_play_through_grants a JOIN public.test_promo_before b USING(id)"
+                # The engine makes about one call a second and may start 90 s
+                # before the end, so more than 80 calls cannot finish on time.
+                crowded(16519, 215)
+                c.psql('ANALYZE public.ca_promo_play_through_grants')
+                check(calls_until_released(80)[0] is None, 'before: 16,519 grants are not credited in the 80 calls a break has')
+                c.psql('TRUNCATE public.engine_maintenance_break, public.engine_maintenance_thaws, public.engine_maintenance_thaw_targets')
+                worker = "'public.fn_credit_maintenance_thaw_targets(timestamptz,numeric)'::regprocedure"
+                acl = "SELECT proowner::text||':'||proacl::text||':'||proconfig::text FROM pg_proc WHERE oid=" + worker
+                acl_before, thaw_md5 = c.val(acl), c.val("SELECT md5(pg_get_functiondef('%s'::regprocedure))" % thaw_sig)
+                c.psql(guarded(BATCH.read_text()))
+                check(c.val(acl) == acl_before, 'the larger batch keeps the owner, privileges and settings')
+                check(c.val("SELECT md5(pg_get_functiondef('%s'::regprocedure))" % thaw_sig) == thaw_md5 == new_hash,
+                      'the release function the engine proof pins is untouched')
+                c.psql(guarded(BATCH.read_text()), error='migration_preimage_mismatch')
+                crowded(16519, 215)
+                n, r = calls_until_released(20)
+                check(n is not None, 'after: 16,519 grants release within 20 calls')
+                check(c.val(held) == '300', 'after: the release is the advertised five minutes')
+                check(c.val(exact) == 't', 'after: every grant is moved by exactly the freeze, once')
+                crowded(50000, 215)
+                slowest, released = 0, False
+                for _ in range(40):
+                    started = time.monotonic()
+                    released = bool(ot.call(c).get('complete'))
+                    slowest = max(slowest, time.monotonic() - started)
+                    if released: break
+                check(released and c.val(held) == '300', 'after: 50,000 grants still release on time')
+                # No ANALYZE has seen these receipts, as at a real break. A call
+                # is allowed 8 s; joining them to the batch took about 10 s.
+                check(slowest < 4, 'after: no call is slow when the receipts have no statistics')
             finally:
                 c.stop()
     finally:
