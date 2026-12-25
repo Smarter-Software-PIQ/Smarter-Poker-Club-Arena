@@ -76,6 +76,34 @@ describe('the card', () => {
     expect(screen.getByTestId('promo-report-7d')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it.each(['club', 'union'] as const)('never says Human on the %s card', async (scopeType) => {
+    Object.assign(roi, {
+      promo_players: 1,
+      fees_paid: 1,
+      returned_to_fund: 1,
+      promo_cashed_out: 1,
+      became_depositors: 1,
+    });
+    roi.buckets = [{ bucket: 'freeroll', granted: 5, human_players: 1 }];
+    due = { ok: true, count: 0, total: 0, requests: [] };
+    const { container } = render(<OperatorPromoHealthCard scopeType={scopeType} scopeId={CLUB} />);
+    const says = () => {
+      const labels = [...container.querySelectorAll('[aria-label],[title]')].map(
+        (el) => `${el.getAttribute('aria-label')} ${el.getAttribute('title')}`
+      );
+      return `${container.textContent} ${labels.join(' ')}`;
+    };
+    fireEvent.click(await screen.findByTestId('operator-promo-roi-toggle'));
+    expect(says()).not.toMatch(/human|horse/i);
+    fireEvent.click(screen.getByTestId('health-human-expiring-7d'));
+    expect(says()).not.toMatch(/human|horse/i);
+    await screen.findByTestId('promo-report-fees-paid');
+    await screen.findByText('No Promo Chips Expire Within 7 Days.');
+    expect(says()).toContain('Promo Chips Locked');
+    expect(says()).toContain('Promo Winnings Locked');
+    expect(says()).not.toMatch(/human|horse/i);
+  });
+
   it('lists what is due, flags linked accounts but not a shared address, and opens the queue', async () => {
     const row = (id: string, signals: string[]) => ({
       cashout_id: id,
@@ -213,6 +241,7 @@ describe('the figures', () => {
     expect(message).toMatch(
       /^Kings Last 7 Days: .* Promo Chips To 3 Players\. Fees They Paid: 12\.34\./
     );
+    expect(message).not.toMatch(/human|horse/i);
     const job = story.play(
       `select prosrc from pg_proc where oid='public.fn_ca_promo_send_rule_notices(integer)'::regprocedure;`
     );

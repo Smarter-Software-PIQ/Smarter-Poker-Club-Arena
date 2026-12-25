@@ -7,7 +7,8 @@
  * clickable 7-day expiring human drill-down (linking to per-player forensic
  * drawer), Promo ROI breakdown by source bucket, one-click Audit CSV export,
  * promo cashouts due on the payout day, and pending cashouts for Club Staff &
- * Union Operators. #SmarterDesign: chrome readouts and ledger rows.
+ * Union Operators. Figures leave horses out, and no text here may say so: the
+ * word "Human" never reaches the reader. #SmarterDesign: chrome readouts and ledger rows.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { formatWalletChips } from '../../utils/format';
@@ -225,7 +226,7 @@ export default function OperatorPromoHealthCard({
 
       <div className="promo-health__meters">
         <div className="arena-meter" data-testid="health-human-locked-principal">
-          <span className="promo-health__label">Human Locked Principal</span>
+          <span className="promo-health__label">Promo Chips Locked</span>
           <strong>{formatWalletChips(summary.humanLockedPrincipal)}</strong>
           <small>
             {summary.humanOpenGrants} Open {summary.humanOpenGrants === 1 ? 'Grant' : 'Grants'}
@@ -233,7 +234,7 @@ export default function OperatorPromoHealthCard({
         </div>
 
         <div className="arena-meter" data-testid="health-human-profit-locked">
-          <span className="promo-health__label">Human Profit Locked</span>
+          <span className="promo-health__label">Promo Winnings Locked</span>
           <strong>{formatWalletChips(summary.humanProfitLocked)}</strong>
           <small>4x / 2x Play-Through Gate</small>
         </div>
@@ -252,7 +253,7 @@ export default function OperatorPromoHealthCard({
             {formatWalletChips(summary.humanExpiring7dAmount)}
           </strong>
           <small>
-            {summary.humanExpiring7dGrants} Human{' '}
+            {summary.humanExpiring7dGrants}{' '}
             {summary.humanExpiring7dGrants === 1 ? 'Grant' : 'Grants'}
           </small>
         </button>
@@ -277,11 +278,11 @@ export default function OperatorPromoHealthCard({
 
       {expiringOpen && (
         <div className="promo-health__section" data-testid="health-expiring-drilldown">
-          <h4>Humans With Promo Principal Expiring In 7 Days</h4>
+          <h4>Promo Chips Expiring In 7 Days</h4>
           {expiringLoading ? (
-            <p>Loading Expiring Human Grants...</p>
+            <p>Loading Expiring Promo Chips...</p>
           ) : expiringPlayers.length === 0 ? (
-            <p>No Human Players Have Promo Principal Expiring Within 7 Days.</p>
+            <p>No Promo Chips Expire Within 7 Days.</p>
           ) : (
             expiringPlayers.map((player) => (
               <button
@@ -373,9 +374,7 @@ export default function OperatorPromoHealthCard({
 
       {roiOpen && (
         <div className="promo-health__section" data-testid="health-promo-roi-section">
-          <h4>
-            Promo Report <small>Humans Only</small>
-          </h4>
+          <h4>Promo Report</h4>
           <div className="arena-switch" role="group" aria-label="Report Window">
             {REPORT_DAYS.map((days) => (
               <button
