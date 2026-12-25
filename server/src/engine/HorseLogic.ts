@@ -32506,6 +32506,9 @@ export class HorseLogic {
     v86NutBlockerBluffPending = false;
     styleRespectFoldPending = false;
     maniacPriceReceiptPending = null;
+    // the VPIP floor's own limp of THIS decision (vpipFloorLimpOnly / lightningVpipFloorLimpOnly): it keeps the seat at
+    // a floored table and is not a poker choice, so omahaMathCore never re-decides it (sweepH, 2026-12-25)
+    let vpipFloorLimpIsThisDecision = false;
     const graph = new HorsePolicyGraph(undefined, tele);
     let decision = graph.run('reference', null, () => {
       let decision: HorseDecision;
@@ -32571,7 +32574,10 @@ export class HorseLogic {
             vpipFloorLimpOnlySelectionFor(gs.gameVariant)
           );
           decision = limpOnly.decision;
-          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') vpipFloorLimpMadePending = true;
+          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
+            vpipFloorLimpMadePending = true;
+            vpipFloorLimpIsThisDecision = true;
+          }
           namedStep('vpip_floor_limp', beforeCallDown, () => decision);
           if (tele && limpOnly.receipt !== null) {
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -32605,7 +32611,10 @@ export class HorseLogic {
                 )
               : { decision, receipt: null };
           decision = limpOnly.decision;
-          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') vpipFloorLimpMadePending = true;
+          if (limpOnly.receipt === 'vpip_floor_limp_only_limp') {
+            vpipFloorLimpMadePending = true;
+            vpipFloorLimpIsThisDecision = true;
+          }
           if (tele) {
             noteFire('lightning_vpip_floor_limp_only_seen');
             // Literal keys: the ledger contract finds each receipt by its noteFire call.
@@ -35414,9 +35423,14 @@ export class HorseLogic {
         // by cent / chip-unit rounding only (omahaMathCoreExactLegalize), never by
         // this.legalize's near-pot snap, 92% / 95% stack jam or whole-dollar
         // rounding: the size the core priced is the size the table plays.
-        decision: omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
-          omahaMathCoreExactLegalize(d, player, gs)
-        ),
+        // The one action it never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for a big
+        // blind): with the core folding it, a Horse at a floored table folds its way under the line and loses the seat.
+        decision:
+          vpipFloorLimpIsThisDecision && ruled.decision.action === 'call'
+            ? ruled.decision
+            : omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
+                omahaMathCoreExactLegalize(d, player, gs)
+              ),
       };
     }).decision;
     // Forced-phase authority (2026-11-07): an owner wager rule above may replace
