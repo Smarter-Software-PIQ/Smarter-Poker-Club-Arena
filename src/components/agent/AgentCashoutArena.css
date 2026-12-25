@@ -229,3 +229,23 @@
     flex: 0 1 14rem;
   }
 }
+
+/* Who decides a promo cashout and when it pays, before any key is tapped. */
+.arena-workspace .acp--arena .acp-gate {
+  gap: 2px 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  background: var(--arena-tile);
+  box-shadow: none;
+  color: #74dfff;
+  font:
+    700 14px/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.arena-workspace .acp--arena .acp-gate strong {
+  color: #f1f5fc;
+}

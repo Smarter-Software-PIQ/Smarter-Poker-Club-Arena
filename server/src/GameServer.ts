@@ -54,6 +54,7 @@ import {
   nearbyMaintenanceWindows,
   MAINTENANCE_FREQUENCY,
 } from './maintenance/maintenanceSchedule.js';
+import { finishBreakHeldSignupChips } from './maintenance/finishBreakHeldSignupChips.js';
 import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
@@ -5277,6 +5278,15 @@ export class GameServer {
           reportError(error, 'GameServer.booked_level_release_failed');
         }
       }
+      // Signup chips this break refused are finished now, off the release path.
+      void finishBreakHeldSignupChips(
+        async () => {
+          const { data, error } = await supabase.rpc('fn_ca_finish_break_held_signup_chips');
+          if (error) throw new Error(error.message);
+          return data;
+        },
+        (error) => reportError(error, 'GameServer.break_held_signup_chips_failed')
+      );
     },
     thaw: bindToProcessRoot(async (request, signal) => {
       const release = await runMaintenanceThawV3(

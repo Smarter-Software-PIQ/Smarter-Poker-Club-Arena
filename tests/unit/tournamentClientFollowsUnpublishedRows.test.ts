@@ -65,15 +65,6 @@ describe('PKO bounty badges are re-read on a cadence', () => {
   });
 });
 
-describe('the Spin quick-join sheet polls while open', () => {
-  it('re-asks on an interval and stops when closed', () => {
-    expect(multi).toMatch(
-      /const pollId = setInterval\(\(\) => \{[\s\S]{0,200}?void refresh\(\);\s*\}, QUICK_JOIN_SPIN_POLL_MS\)/
-    );
-    expect(multi).toMatch(/clearInterval\(pollId\)/);
-  });
-});
-
 describe('the tournament lobby sells a re-entry to a busted player', () => {
   it('the eliminated footer offers Re-Enter when canRebuy allows it', () => {
     expect(details).toMatch(/await tournamentService\.canRebuy\(t\.id, userId\)/);

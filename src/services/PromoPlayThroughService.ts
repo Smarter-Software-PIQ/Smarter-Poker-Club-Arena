@@ -23,9 +23,7 @@ export interface PromoPlayThroughSummary {
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
   profit_percent?: number;
-  /** Fees to the next quarter, the chips it frees, and what is free already. */
-  next_unlock_fees?: number;
-  next_unlock_chips?: number;
+  /** Chips of the open promos already freed. */
   unlocked_so_far?: number;
   expired_locked?: number;
   integrity_available?: boolean;
@@ -34,6 +32,9 @@ export interface PromoPlayThroughSummary {
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
+  /** Fees left to the next quarter and the chips it frees; null when not sent. */
+  next_unlock_fees?: number | null;
+  next_unlock_chips?: number | null;
   open_grants: number;
   fee_target: number;
   fee_progress: number;
@@ -58,6 +59,7 @@ export interface CashoutTimelineItem {
   completedAt: string | null;
   cancelledAt: string | null;
   updatedAt: string | null;
+  payoutOpensAt?: string | null;
 }
 
 export interface PlayerCashoutTimeline {
@@ -77,6 +79,7 @@ export interface PlayerCashoutTimeline {
   promoOnlyMaxCap?: number | null;
   promoOnlyRemainingCap?: number | null;
   payoutSchedule?: '15th_of_month' | 'standard';
+  payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];
 }
 
@@ -144,6 +147,9 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     }
     result[key] = Number(value);
   }
+  for (const key of ['next_unlock_fees', 'next_unlock_chips'] as const) {
+    result[key] = parseOptionalFiniteNumber(row[key]);
+  }
   for (const key of ['override_available', 'integrity_review_available'] as const) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean')
       throw new Error('Promo Support Is Unavailable');
@@ -165,8 +171,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     'profit_fee_progress',
     'profit_fee_remaining',
     'profit_percent',
-    'next_unlock_fees',
-    'next_unlock_chips',
     'unlocked_so_far',
   ] as const) {
     // Missing position-specific fields never borrow aggregate grant custody.
@@ -277,6 +281,7 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
       completedAt: parseOptionalTimestamp(item.completed_at),
       cancelledAt: parseOptionalTimestamp(item.cancelled_at),
       updatedAt: parseOptionalTimestamp(item.updated_at),
+      payoutOpensAt: parseOptionalTimestamp(item.payout_opens_at),
     });
   }
 
@@ -307,6 +312,7 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     promoOnlyMaxCap,
     promoOnlyRemainingCap,
     payoutSchedule,
+    payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
     items,
   };
 }

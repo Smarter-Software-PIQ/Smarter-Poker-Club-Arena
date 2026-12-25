@@ -1415,7 +1415,19 @@ export function scoreOmahaHiOfIdsOnRun(
       thrice |= twice & bitB;
       twice |= once & bitB;
       once |= bitB;
-      const sc = fiveCardScoreOfMasks(once, twice, thrice, four, pairSuit === runTripleSuit[t]);
+      const flush = pairSuit === runTripleSuit[t];
+      // WORTH NO MORE THAN WHAT IS HELD: skipped before its kickers are read (2026-12-24). No flush here: one pair (never
+      // a straight, four ranks at most) is under two pair, and five ranks apart are under one pair unless they run.
+      if (best >= 0x200000 && !flush && thrice === 0) {
+        if (twice === 0) {
+          if (
+            (once & (once >> 1) & (once >> 2) & (once >> 3) & (once >> 4)) === 0 &&
+            (once & 0x403c) !== 0x403c
+          )
+            continue;
+        } else if (best >= 0x300000 && (twice & (twice - 1)) === 0) continue;
+      }
+      const sc = fiveCardScoreOfMasks(once, twice, thrice, four, flush);
       if (sc > best) {
         best = sc;
         if (best > stopAbove) return best;

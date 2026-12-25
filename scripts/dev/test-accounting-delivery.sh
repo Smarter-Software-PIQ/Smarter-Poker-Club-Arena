@@ -579,3 +579,7 @@ bash "$root/scripts/dev/test-diamond-spins-pool-race.sh" "$fixture/socket" 55487
 "${diamond_psql[@]}" -f "$root/supabase/migrations/20261224210457_diamond_spins_older_rounds_say_what_the_server_checked.sql"
 DIAMOND_HISTORICAL_ROUNDS="$diamond/historical-rounds-20261223.json" \
   "${diamond_psql[@]}" -f "$root/tests/sql/diamond-spins-older-rounds-checked.sql"
+# A history of older receipts reads fast again, byte for byte what it was (2026-12-25).
+"${diamond_psql[@]}" -f "$(ls "$root"/supabase/migrations/*_a_diamond_spins_history_reads_fast_again.sql)"
+DIAMOND_WHEEL_RECEIPTS="$diamond/wheel-receipts-20261224.json" \
+  "${diamond_psql[@]}" -f "$diamond/history-reads-fast.sql"
