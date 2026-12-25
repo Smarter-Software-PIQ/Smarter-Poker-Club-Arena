@@ -1915,10 +1915,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ppnrC) {
       ppnrC.note('plo-3bet-mix');
       // priced; out of position or from an early seat also inside the class share the mix already gave (owner's cap)
+      // the cap is two comparisons, the price two seeded Omaha equities: the cap is asked first, the price only if it holds
       return (
-        ppnrC.ploThreeBet === true &&
         (!ppnrC.capApplies ||
-          (ppnrC.ploEliteQuantile !== null && ppnrC.ploEliteQuantile >= 1 - mix))
+          (ppnrC.ploEliteQuantile !== null && ppnrC.ploEliteQuantile >= 1 - mix)) &&
+        ppnrC.ploThreeBet() === true
       );
     }
     if (!det) return (ctx.plo3BetRoll ?? 0.4) < mix;

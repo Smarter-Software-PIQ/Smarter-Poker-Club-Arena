@@ -552,8 +552,13 @@ export interface PpnrCtx {
   note: (site: PpnrSite) => void;
   size: (type: PpnrRaiseType, build: (u: number) => number) => number;
   fires: (mix: PpnrMix, raiseTo?: number, cap?: PpnrCap) => boolean;
-  /** PLO elite 3-bet price, computed in HorseLogic (null: no price, the mix does not fire) */
-  ploThreeBet: boolean | null;
+  /**
+   * PLO elite 3-bet price (null: no price, the mix does not fire). Priced on the first read and kept: two seeded Omaha
+   * equities, which only the elite 3-bet mix site reads. Until 2026-12-25 it was priced for every Omaha decision facing
+   * a raise before the site was reached, which was over half of an option-on decision's time (root cause:
+   * docs/horse-root-causes.d/the-priced-preflop-frame-priced-the-plo-three-bet-nobody-read.md).
+   */
+  ploThreeBet: () => boolean | null;
   /** the owner's out-of-position / early-seat cap applies at this node */
   capApplies: boolean;
   /** the hand's place inside its own Omaha elite class (the cap's order for the PLO 3-bet mix), null if none */
@@ -573,12 +578,20 @@ export function ppnrInsideCap(cap: PpnrCap): boolean {
 export function makePpnrCtx(
   node: PpnrNode,
   note: (site: PpnrSite) => void,
-  ploThreeBet: boolean | null,
+  ploThreeBetPrice: () => boolean | null,
   ploEliteQuantile: number | null = null
 ): PpnrCtx {
+  let priced = false;
+  let price: boolean | null = null;
   return {
     note,
-    ploThreeBet,
+    ploThreeBet: () => {
+      if (!priced) {
+        price = ploThreeBetPrice();
+        priced = true;
+      }
+      return price;
+    },
     capApplies: !node.ipVsRaiser || node.group === 'early',
     ploEliteQuantile,
     size: (type, build) => {
