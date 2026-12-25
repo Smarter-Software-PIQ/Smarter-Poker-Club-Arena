@@ -671,6 +671,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "cluster_controller"
     },
+    "ClusterPassLostAfterBreak": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "supabase/migrations/20261225011619_the_feeder_question_reads_only_the_newest_fleet_heartbeat.sql",
+        "server/src/cluster/ClusterController.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/the-feeder-question-reads-only-the-newest-fleet-heartbeat.law.test.ts",
+      "incidentClass": "cluster_controller"
+    },
     "ClusterTickingNothing": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [

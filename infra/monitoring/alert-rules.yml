@@ -2068,6 +2068,35 @@ groups:
             pass reaches this in under a minute of passes; check that game's
             cash_cluster_events for the last thing it did.
 
+      # THE FIRST PASS AFTER A BREAK WAS THROWN AWAY (2026-12-25).
+      #
+      # Every rule in this group is muted for six minutes after a break, and
+      # one lost pass is far below ClusterPassErrors' ten. So nothing said
+      # that the first pass after nearly every engine break was cancelled at
+      # the 8 s statement limit: nine times in the 7 breaks from 2026-12-24
+      # 04:10Z to 2026-12-25 01:10Z that show one. A single game's failure is
+      # counted here too, and there were none in the 30 hours measured, so one
+      # is enough. No break guard: it is about the break. A pass inside a
+      # break skips as frozen and counts no error.
+      - alert: ClusterPassLostAfterBreak
+        expr: |
+          sum(increase(poker_cluster_pass_errors_total[5m])) > 0
+          and on() max_over_time(poker_maintenance_break_active[10m]) == 1
+        labels:
+          severity: warning
+          component: cluster
+        annotations:
+          summary: 'A cash table pass failed just after a maintenance break'
+          description: |
+            The controller's pass is one transaction, so when it is cancelled
+            all of its work is lost and no feeder opens and no move is planned
+            until a later pass finishes. Read postgres_logs for sqlstate 57014
+            with fn_cash_clusters_tick_all_uncapped in the context: the first
+            line of the context names the function that was slow. On
+            2026-12-24 it was fn_cash_hourly_feeder_admissible reading every
+            fleet heartbeat because none was recent (migration 20261225011619).
+          runbook: 'docs/runbooks/cash-pass-after-a-break.md'
+
       # Nothing ticks at all while there is work. Distinct from the stall:
       # passes complete, on time, and every one of them fails.
       - alert: ClusterTickingNothing
