@@ -436,6 +436,7 @@ import {
   omahaPeopleNonTop20Reference,
   omahaPeopleNonTop20 as omahaOwnRecordPeopleShareOf,
   omahaPeoplePriorShare,
+  omahaPeoplePriorTurnAddIsCarriedByHisRecord,
   omahaPeoplePriorTurnCallIsOpenToTwoStreets,
   omahaRiverOnlyPeoplePriorActs,
   type OmahaPeoplePriorShare,
@@ -22335,6 +22336,13 @@ function omahaFacingBetEvRule(
       );
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
+      // omahaPeoplePriorTurnAddNeedsHisOwnShownBets: per hand, whether the bettor's own record carried the added turn call
+      if (ev.peopleTurnOwnEvidence)
+        noteFire(
+          ev.peopleTurnOwnEvidence.refused
+            ? 'omaha_people_prior_turn_add_own_record_refused'
+            : 'omaha_people_prior_turn_add_own_record_kept'
+        );
       // omahaPeoplePriorTurnCallIsPricedOverTwoStreets: per hand, whether the added turn call stood
       if (ev.peopleTurnTwoStreet)
         noteFire(
@@ -22657,6 +22665,9 @@ type OmahaFacingBetEvAnswer = {
   /** omahaPeoplePriorTurnCallIsPricedOverTwoStreets: a turn call the people share added was priced over two streets
    *  (refused: the two-street price did not carry it and the fold before the share stood) */
   peopleTurnTwoStreet?: { refused: boolean };
+  /** omahaPeoplePriorTurnAddNeedsHisOwnShownBets: a turn call the people share added was asked for the bettor's own
+   *  shown turn bets (refused: under the count, the fold before the share stood) */
+  peopleTurnOwnEvidence?: { refused: boolean };
   /** omahaObservedManiacBetIsPricedOnHisOwnRecord: his own record changed the served verdict (offCall: the served one) */
   observedManiac?: { changed: true; offCall: boolean };
   /** omahaTurnCallAgainstAnAllInIsFinal: pricing the turn call as final (every other live player all in) changed the
@@ -22895,6 +22906,7 @@ let omahaFacingBetEvCountMemo: {
   /** omahaTurnBetPriorIsPotTypeSplit */
   turnPotSplit: boolean;
   peopleTurnTwoStreet: boolean;
+  peopleTurnOwnEvidence: boolean;
   /** omahaOwnRecordIsRecencyWeighted */
   recencyOwnRecord: boolean;
   /** omahaFacingBetOwnRecordPricesBothWays */
@@ -23327,6 +23339,13 @@ function omahaFacingBetEvCount(
     opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default off): acts only on a turn call the people-measured share adds
+  // (its parent on; PLO4/PLO5 cash)
+  const peopleTurnOwnEvidence =
+    opts.omahaPeoplePriorTurnAddNeedsHisOwnShownBets === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaMultiwayRiverBetPriorIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const riverMultiwayPeople =
     opts.omahaMultiwayRiverBetPriorIsPeopleMeasured === true &&
@@ -23382,6 +23401,7 @@ function omahaFacingBetEvCount(
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
     memo.peopleTurnTwoStreet === peopleTurnTwoStreet &&
+    memo.peopleTurnOwnEvidence === peopleTurnOwnEvidence &&
     memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
     memo.riverMuckedBets === riverMuckedBets &&
     memo.hiddenGiveUps === hiddenGiveUps &&
@@ -24209,6 +24229,26 @@ function omahaFacingBetEvCount(
           // verdict still calls with the call's realization read river by river from the hand's own exact counts
           // (HorseOmahaRunoutRealization: can it call a river bet there?). Where it does not, the verdict before the
           // share (the fold) stands. Call -> fold only; the river, a final call and every other read are untouched.
+          // omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default off): it answers FIRST on the same added turn call. The
+          // pooled people cell alone does not add a heads-up turn call with chips behind: the bettor's own shown turn bets
+          // of this size and line must number at least the weight the share gives the pool against them. Under that count
+          // the fold before the share stands (and the two-street price below is not asked: one owner per decision).
+          let peopleTurnOwnEvidenceAnswer: { refused: boolean } | null = null;
+          if (
+            peopleTurnOwnEvidence &&
+            equilibriumAnchored !== null &&
+            omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot) &&
+            verdict?.call === true
+          ) {
+            const before = verdictOf(spot, readBeforeAnchor);
+            if (before && !before.call) {
+              const carried = omahaPeoplePriorTurnAddIsCarriedByHisRecord(
+                (equilibriumAnchored as OmahaPeoplePriorShare).shown
+              );
+              peopleTurnOwnEvidenceAnswer = { refused: !carried };
+              if (!carried) verdict = before;
+            }
+          }
           let peopleTurnTwoStreetAnswer: { refused: boolean } | null = null;
           if (
             peopleTurnTwoStreet &&
@@ -24551,6 +24591,8 @@ function omahaFacingBetEvCount(
             answer = { ...answer, deepTurnRealization: deepTurnRealizationAnswer };
           if (answer && peopleTurnTwoStreetAnswer)
             answer = { ...answer, peopleTurnTwoStreet: peopleTurnTwoStreetAnswer };
+          if (answer && peopleTurnOwnEvidenceAnswer)
+            answer = { ...answer, peopleTurnOwnEvidence: peopleTurnOwnEvidenceAnswer };
           if (answer && owfAnswer) answer = { ...answer, owf: owfAnswer };
         }
         return answer;
@@ -24822,6 +24864,7 @@ function omahaFacingBetEvCount(
     checkedFlopRecord,
     turnPotSplit,
     peopleTurnTwoStreet,
+    peopleTurnOwnEvidence,
     recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     riverMuckedBets,
     hiddenGiveUps,
