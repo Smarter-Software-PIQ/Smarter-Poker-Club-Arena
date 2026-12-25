@@ -417,7 +417,7 @@ describe('CashoutRequestModal Track C UX', () => {
       )
     );
     const note = screen.getByTestId('cashout-payout-day-note').textContent ?? '';
-    expect(note).toContain('40.00 Chips Of Your Own Deposits Any Time');
+    expect(note).toContain('40.00 Chips Of Your Own Deposits Do Not Wait For The 15th');
     expect(note).not.toContain('Never Deposited');
   });
 

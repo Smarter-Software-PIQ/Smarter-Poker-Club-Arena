@@ -801,7 +801,7 @@ function CashoutRequestContent({
                 : promoLimited
                   ? `${
                       ownDepositsLeft !== null && ownDepositsLeft > 0
-                        ? `You Can Cash Out ${formatWalletChips(ownDepositsLeft)} Chips Of Your Own Deposits Any Time. `
+                        ? `${formatWalletChips(ownDepositsLeft)} Chips Of Your Own Deposits Do Not Wait For The 15th. `
                         : ''
                     }Promo Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. `
                   : null}
