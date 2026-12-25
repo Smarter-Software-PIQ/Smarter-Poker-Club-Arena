@@ -1,0 +1,8 @@
+{
+  "branch": "claude/alerts-held-tables-reread-every-second",
+  "feature": "a table held for its start does not re-read every second",
+  "holder": "production-alerts-primary",
+  "claimedAt": "2026-12-25T02:35:17.866Z",
+  "renewedAt": "2026-12-25T02:35:17.866Z",
+  "expiresAt": "2026-12-25T06:35:17.866Z"
+}
