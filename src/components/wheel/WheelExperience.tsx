@@ -14,6 +14,8 @@ const inventoryNames: Record<string, string> = {
 export function wheelPrizeTitle(prize: WheelSpinResult['outcome']): string {
   if (prize.kind === 'bonus' && prize.game) return diamondGameTitle(prize.game, prize.multiplier);
   if (prize.kind === 'upgrade') return 'Bonus Upgrade';
+  // Half of a one-diamond spin is half a cent, and may round to nothing.
+  if (prize.kind === 'chips' && prize.amount === 0) return 'No Chips This Spin';
   const amount = prize.amount.toLocaleString(undefined, { maximumFractionDigits: 2 });
   if (prize.kind === 'chips') return `${amount} ${prize.amount === 1 ? 'Chip' : 'Chips'}`;
   if (prize.kind === 'diamonds') return `${amount} ${prize.amount === 1 ? 'Diamond' : 'Diamonds'}`;
@@ -152,6 +154,7 @@ export function WheelExperience({
     event.preventDefault();
     startUpgradeSpin();
   };
+  const underACent = prize?.kind === 'chips' && prize.amount === 0;
   return (
     <>
       <div
@@ -231,6 +234,8 @@ export function WheelExperience({
           prize={prize}
           reserved={prize.kind === 'chips' && receipt.chip_prize_reserved}
           title={cardDetail ? 'Diamond Cards' : wheelPrizeTitle(prize)}
+          eyebrow={underACent ? prize.label : undefined}
+          silent={underACent}
           openLabel={cardDetail ? 'Pick Your Card' : undefined}
           holdOpen={Boolean(cardDetail)}
           detail={
@@ -250,7 +255,9 @@ export function WheelExperience({
                           )
                           .join(' + ') + ' Added To Your Account.'
                       : prize.kind === 'chips'
-                        ? 'Paid To Your Club Balance.'
+                        ? underACent
+                          ? 'This Prize Was Worth Less Than One Cent And Rounded To Nothing.'
+                          : 'Paid To Your Club Balance.'
                         : 'Your Prize Has Been Added To Your Account.'
           }
           onOpen={() => {

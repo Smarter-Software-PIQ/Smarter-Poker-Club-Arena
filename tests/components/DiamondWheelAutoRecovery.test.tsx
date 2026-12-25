@@ -2,6 +2,7 @@ vi.mock('../../src/hooks/useLiveBonusGuard', () => ({ useLiveBonusGuard: () => (
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import receipts from '../fixtures/diamond-wheel-v2-receipts.json';
+import underACent from '../fixtures/diamond-spins/wheel-under-a-cent-receipts.json';
 import {
   readWheelPending,
   saveWheelPending,
@@ -58,7 +59,7 @@ vi.mock('../../src/services/SoundService', () => ({
 }));
 vi.mock('../../src/services/HapticService', () => ({ triggerHaptic: vi.fn() }));
 import DiamondWheelPage from '../../src/pages/DiamondWheelPage';
-import DiamondWheelService from '../../src/services/DiamondWheelService';
+import DiamondWheelService, { parseWheelSpinReceipt } from '../../src/services/DiamondWheelService';
 import { selfHealDoor } from '../../src/hooks/useSelfHeal';
 import {
   WheelBatchService,
@@ -369,6 +370,52 @@ describe('the wheel says recovering only when it is one', () => {
     expect(backend.commit).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Recovering Spin' })).toBeInTheDocument();
     expect(screen.getByText('Recovering Your Previous Spin.')).toBeInTheDocument();
+  });
+});
+
+/* 2026-12-21: a one-diamond spin on 0.5x was worth half a cent and rounded to nothing. The
+   page refused that receipt on every visit, so the saved spin was never let go. The receipt
+   is production's, under contract 6, with its ids replaced. */
+describe('a saved spin whose prize rounded to nothing', () => {
+  it('is shown for what it is, let go, and does not come back on the next visit', async () => {
+    const raw = underACent[0];
+    const spin = parseWheelSpinReceipt(raw);
+    saveWheelPending({
+      userId: 'player',
+      clubId: raw.club_id,
+      mode: 'paid',
+      commitId: raw.fairness.commit_id,
+      commitHash: raw.fairness.server_seed_hash,
+      clientSeed: raw.fairness.client_seed,
+      ticketId: null,
+      contractVersion: 6,
+      entryDiamonds: 1,
+    });
+    backend.spin.mockResolvedValue(spin);
+    vi.useFakeTimers();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    await tick(0);
+    expect(backend.spin).toHaveBeenCalledTimes(1);
+    await landPressed();
+    const reveal = screen.getByRole('dialog');
+    expect(reveal).toHaveTextContent('No Chips This Spin');
+    expect(reveal).toHaveTextContent('Worth Less Than One Cent And Rounded To Nothing');
+    expect(reveal).not.toHaveTextContent('Paid To Your Club Balance');
+    expect(reveal).not.toHaveTextContent('You Won');
+    await act(async () => {
+      fireEvent.click(within(reveal).getByRole('button', { name: 'Continue' }));
+    });
+    await tick(0);
+    expect(screen.getByText('No Prize This Spin')).toBeInTheDocument();
+    expect(readWheelPending('player', raw.club_id)).toBeNull();
+    // The next visit sends nothing, and the wheel is open.
+    cleanup();
+    render(<DiamondWheelPage />);
+    await tick(0);
+    await tick(0);
+    expect(backend.spin).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /^Spin / })).toBeEnabled();
   });
 });
 

@@ -50,6 +50,11 @@ import {
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import {
+  SETTLE_NEAR_LIMIT,
+  settledCostLine,
+  unsettledCostMessage,
+} from '../testing/settledCost.js';
 import { KNOCKOUT_HEAD_OWNERS_OFF } from './testing/knockoutHeadSwitchStates.js';
 import type { SeatPlayer } from '../types.js';
 
@@ -473,7 +478,32 @@ describe('through HorseLogic.decide', () => {
     const cost = measureRelativeCost(runAll({ [OPT]: true }), runAll({}), {
       warmupRounds: 3,
       rounds: 15,
+      settle: SETTLE_NEAR_LIMIT,
     });
+    console.info(settledCostLine('aPricedAllInAnswerStandsOverUnpricedRules', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
     expect(cost.ratio).toBeLessThanOrEqual(1.1);
+  }, 300_000);
+
+  it('a real cost fails it: a quarter of the option-off decisions made once more on the option\u2019s side', () => {
+    const specs = HOLDEM_CLASSES.filter((_, i) => i % 12 === 0).flatMap((cls) => [
+      rejamClosed(12, 15, comboOf(cls)),
+      rejam(12, 40, comboOf(cls)),
+      firstIn(13, 11.5, comboOf(cls)),
+    ]);
+    const quarter = specs.filter((_, i) => i % 4 === 0);
+    const cost = measureRelativeCost(
+      () => {
+        for (const spec of specs) run(spec, true, { [OPT]: true });
+        for (const spec of quarter) run(spec, true, {});
+      },
+      () => {
+        for (const spec of specs) run(spec, true, {});
+      },
+      { warmupRounds: 3, rounds: 15, settle: SETTLE_NEAR_LIMIT }
+    );
+    console.info(settledCostLine('aPricedAllInAnswerStandsOverUnpricedRules, added cost', cost));
+    expect(cost.settled, unsettledCostMessage(cost)).toBe(true);
+    expect(cost.ratio).toBeGreaterThan(1.1);
   }, 300_000);
 });

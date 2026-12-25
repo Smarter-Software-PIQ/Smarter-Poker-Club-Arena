@@ -24,7 +24,13 @@ it('keeps every owner panel on the tools side', () => {
     page.indexOf('<div hidden={!showTools}>'),
     page.indexOf('<div hidden={showTools}>')
   );
-  for (const panel of ['<PromoDepositSetup', '<PromoEngine', '<ReferralOwnerControls']) {
+  for (const panel of [
+    '<PromoDepositSetup',
+    '<DepositRequestsPanel',
+    '<PromoEngine',
+    '<PromoResultsPanel',
+    '<ReferralOwnerControls',
+  ]) {
     expect(tools).toContain(panel);
     expect(page.split(panel)).toHaveLength(2);
   }

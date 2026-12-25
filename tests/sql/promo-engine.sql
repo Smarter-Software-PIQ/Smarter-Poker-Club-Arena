@@ -405,6 +405,75 @@ BEGIN
  ASSERT m LIKE '3.5 Free Chips From Plinko Are Now Unlocked. The 3 You Won With Your Promo Chips Unlocks After 2x That In Fees, 6 In All.%', m;
 END $$;
 
+-- 7c. A REFERRAL REWARD sends one notice too (2026-12-24). The real payer runs over the same real transfer,
+-- grant and notice, first as it was installed (a person is told twice), then as its migration leaves it.
+CREATE TABLE smarter_private.midway_referral_campaign(singleton boolean, amount numeric);
+INSERT INTO smarter_private.midway_referral_campaign VALUES(true,10);
+CREATE TABLE smarter_private.midway_referral_receipts(referee_id uuid,attribution_id uuid UNIQUE,inviter_id uuid,club_id uuid,phone_hash text,op_id uuid,transaction_id uuid,amount numeric);
+CREATE TABLE smarter_private.midway_referral_devices(device_hash text,referee_id uuid);
+CREATE TABLE test_referral(attribution_id uuid,referee_id uuid,inviter_id uuid,club_id uuid);
+CREATE TABLE test_name(name text, broken boolean);
+INSERT INTO test_name VALUES('Sam',false);
+CREATE OR REPLACE FUNCTION fn_player_display_name(uuid) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN broken THEN (1/(length(name)-length(name)))::text ELSE name END FROM public.test_name $$;
+CREATE FUNCTION smarter_private.midway_referral_closed(uuid) RETURNS text LANGUAGE sql AS $$ SELECT NULL::text $$;
+CREATE FUNCTION smarter_private.midway_referral_verdict(p uuid) RETURNS TABLE(state text,reason text,referee_id uuid,inviter_id uuid,club_id uuid,phone_hash text,devices text[]) LANGUAGE sql AS $$
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM smarter_private.midway_referral_receipts r WHERE r.attribution_id=p) THEN 'paid' ELSE 'earned' END,
+  NULL::text,t.referee_id,t.inviter_id,t.club_id,t.referee_id::text,ARRAY[t.referee_id::text] FROM public.test_referral t WHERE t.attribution_id=p $$;
+SELECT substring(pg_read_file(:'ready_file') from '(?s)CREATE FUNCTION smarter_private.midway_referral_pay\(.*?\$fn\$;') \gexec
+-- Pays one referral for x and answers how many notices x now has.
+CREATE FUNCTION t_refer(c uuid, x uuid) RETURNS text LANGUAGE plpgsql AS $$ DECLARE a uuid := gen_random_uuid(); before numeric; BEGIN
+ SELECT chip_balance INTO before FROM club_members WHERE user_id=x;
+ INSERT INTO test_referral VALUES(a,gen_random_uuid(),x,c);
+ PERFORM set_config('request.jwt.claim.sub','the friend',true);
+ IF smarter_private.midway_referral_pay(a)<>'paid' OR smarter_private.midway_referral_pay(a)<>'already_paid' THEN RAISE EXCEPTION 'not paid once'; END IF;
+ IF (SELECT chip_balance FROM club_members WHERE user_id=x)<>before+10 THEN RAISE EXCEPTION 'wrong chips'; END IF;
+ IF current_setting('request.jwt.claim.sub')<>'the friend' OR COALESCE(current_setting('app.promo_campaign_title',true),'')<>'' OR COALESCE(current_setting('app.promo_campaign_told',true),'')<>''
+ THEN RAISE EXCEPTION 'the payment left its settings behind'; END IF;
+ RETURN a::text; END $$;
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); a uuid := t_player(c); h uuid := t_player(c,NULL,true,true);
+BEGIN
+ PERFORM t_refer(c,a), t_refer(c,h);
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a)=2, 'the double notice is not real on the installed payer';
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a AND type='promo_play_through' AND title='Promo Chips Received' AND message LIKE 'You Got 10 Free Chips. Pay 40 In Fees %')=1;
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a AND type='bonus' AND title='10 Chips Added For Your Referral')=1;
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=h)=1;
+ PERFORM set_config('t.horse_was',(SELECT row(type,title,message,action_url,data-'op_id'-'referee_id')::text FROM notifications WHERE user_id=h),false);
+END $$;
+SELECT pg_read_file(:'referral_file') AS referral_mig \gset
+:referral_mig
+DO $$
+DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); a uuid := t_player(c); h uuid := t_player(c,NULL,true,true); b uuid := t_player(c); d uuid := t_player(c); m text;
+BEGIN
+ -- A person: one notice, naming the friend, with the fees the cash out asks for.
+ PERFORM t_refer(c,a);
+ SELECT message INTO STRICT m FROM notifications WHERE user_id=a;
+ ASSERT m='You Got 10 Free Chips From Your Referral Of Sam. Pay 40 In Fees To Cash Them Out, Then 2x In Fees On What You Win With Them.', m;
+ -- The next promo chips are not called a referral, and a second referral says it is on the same bill.
+ INSERT INTO chip_ledger(from_type,to_type,to_entity_id,amount,category,club_id) VALUES('union_wallet','player_wallet',a,1,'promo',c);
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a AND message NOT LIKE '%Referral%')=1;
+ PERFORM t_refer(c,a);
+ ASSERT (SELECT count(*) FROM notifications WHERE user_id=a)=3 AND (SELECT count(*) FROM notifications WHERE user_id=a AND message LIKE '%From Your Referral Of Sam. Pay 40 In Fees, On Top Of What You Still Owe %')=1;
+ -- A horse: paid the same, told exactly what it was told before.
+ PERFORM t_refer(c,h);
+ ASSERT (SELECT row(type,title,message,action_url,data-'op_id'-'referee_id')::text FROM notifications WHERE user_id=h)=current_setting('t.horse_was');
+ -- No name to read: paid, and told once without one.
+ UPDATE test_name SET broken=true; PERFORM t_refer(c,b); UPDATE test_name SET broken=false;
+ SELECT message INTO STRICT m FROM notifications WHERE user_id=b;
+ ASSERT m LIKE 'You Got 10 Free Chips From Your Referral. Pay 40 In Fees %', m;
+ -- No grant notice was written: the payer's own notice is still sent.
+ ALTER TABLE chip_ledger DISABLE TRIGGER test_grant; PERFORM t_refer(c,d); ALTER TABLE chip_ledger ENABLE TRIGGER test_grant;
+ SELECT title INTO STRICT m FROM notifications WHERE user_id=d;
+ ASSERT m='10 Chips Added For Your Referral', m;
+ -- And when that one cannot be written, the chips still move (t_refer checks them).
+ DELETE FROM notifications WHERE user_id=d;
+ ALTER TABLE notifications ADD CONSTRAINT no_referral CHECK (data->>'source' IS DISTINCT FROM 'midway_referral') NOT VALID;
+ ALTER TABLE chip_ledger DISABLE TRIGGER test_grant; PERFORM t_refer(c,d); ALTER TABLE chip_ledger ENABLE TRIGGER test_grant;
+ ALTER TABLE notifications DROP CONSTRAINT no_referral;
+ ASSERT NOT EXISTS(SELECT 1 FROM notifications WHERE user_id=d);
+END $$;
+CREATE OR REPLACE FUNCTION fn_player_display_name(uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'Player'::text $$;
+
 -- 8. THE BUDGET: gone with its return time, told at 80% and when it is used up, once each.
 DO $$
 DECLARE c uuid := (SELECT club_id FROM union_clubs LIMIT 1); dep uuid := (SELECT id FROM smarter_private.promo_campaigns WHERE kind='deposit_match');

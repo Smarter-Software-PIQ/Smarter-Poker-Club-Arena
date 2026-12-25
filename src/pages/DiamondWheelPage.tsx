@@ -106,7 +106,7 @@ function prizeLabel(seg: WheelSpinResult['outcome']): string {
 
 function outcomeHeadline(result: WheelSpinResult): string {
   const o = result.secondary?.outcome ?? result.outcome;
-  if (o.kind === 'nothing') return 'No Prize This Spin';
+  if (o.kind === 'nothing' || o.amount === 0) return 'No Prize This Spin';
   return result.welcome ? `Welcome Spin: You Won ${prizeLabel(o)}` : `You Won ${prizeLabel(o)}`;
 }
 
@@ -284,6 +284,7 @@ export default function DiamondWheelPage() {
   const [lastResult, setLastResult] = useState<WheelSpinResult | null>(null);
   const [spinKey, setSpinKey] = useState(0);
   const [history, setHistory] = useState<WheelSpinResult[]>([]);
+  const [unreadSpins, setUnreadSpins] = useState(0);
   const [verdict, setVerdict] = useState<WheelFairnessVerdict | null>(null);
   const [verifying, setVerifying] = useState(false);
   /**
@@ -388,8 +389,15 @@ export default function DiamondWheelPage() {
            wheel_free_spins and a merge; that table has not been written to
            since the welcome spin moved onto the real wheel, so the second read
            was a round trip for an empty array on every load. */
-        const spins = await DiamondWheelService.history(uuid, 25);
-        if (live() && scopeRef.current === scope) setHistory(spins);
+        let unread = 0;
+        const spins = await DiamondWheelService.history(uuid, 25, (error) => {
+          unread += 1;
+          reportError(error, 'DiamondWheelPage.historyRow');
+        });
+        if (live() && scopeRef.current === scope) {
+          setHistory(spins);
+          setUnreadSpins(unread);
+        }
       } catch (err) {
         reportError(err, 'DiamondWheelPage.history');
       }
@@ -2123,7 +2131,15 @@ export default function DiamondWheelPage() {
         {clubUuid && <BonusReplayLibrary clubId={clubUuid} />}
 
         <SpadeConsole eyebrow="Your Spins" title="History" foot="foot">
-          {history.length === 0 ? (
+          {unreadSpins > 0 ? (
+            <p className="sc-copy sc-copy--center sc-ink--muted">
+              {unreadSpins === 1
+                ? 'One Spin Could Not Be Shown And Has Been Reported.'
+                : `${unreadSpins} Spins Could Not Be Shown And Have Been Reported.`}{' '}
+              What It Paid Is In Your Wallet.
+            </p>
+          ) : null}
+          {history.length === 0 && unreadSpins === 0 ? (
             <p className="sc-copy sc-copy--center sc-ink--muted">No Spins Yet.</p>
           ) : (
             <div className={`${styles.rows} ${styles.rowsCompact}`}>

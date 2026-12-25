@@ -390,17 +390,46 @@ describe('LAW: a short stack first in prices all three of fold, small open and s
     expect(Math.abs(gap({ payoutPct: flat }, 'far') - gap({}, 'far'))).toBeGreaterThan(0.001);
   });
 
-  it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts)', () => {
+  /**
+   * The quotient of the same decisions, options on (plus `more` real work) against off, measured until both minima have
+   * settled (relativeCost.ts `settle`, 2026-12-24: one block of 15 rounds read a true 1.3 as 1.50 inside this file and
+   * refused two switch preflights). Not settled at the cap is a failure, never a pass.
+   */
+  const settledCost = (name: string, more: () => void): number => {
     const specs = [...HANDS.map((h) => spotAt(7, 17, 13.5, h, 'far'))].concat(
       HANDS.map((h) => spotAt(4, 14, 30, h, 'far'))
     );
     const all = (opts: Record<string, unknown>) => () => {
       for (const spec of specs) run(spec, opts);
     };
-    const cost = measureRelativeCost(all({ ...BASE, [A]: true, [B]: true }), all(BASE), {
-      warmupRounds: 3,
-      rounds: 15,
+    const on = all({ ...BASE, [A]: true, [B]: true });
+    const cost = measureRelativeCost(
+      () => {
+        on();
+        more();
+      },
+      all(BASE),
+      { warmupRounds: 5, rounds: 15, settle: { tolerance: 0.02, maxBlocks: 20, maxMs: 240_000 } }
+    );
+    console.info(
+      `[short stack first in, ${name}] on ${cost.subjectMs.toFixed(2)} ms, off ${cost.referenceMs.toFixed(2)} ms, ratio ${cost.ratio.toFixed(3)}, ${cost.blocks} blocks, settled ${cost.settled}`
+    );
+    expect(
+      cost.settled,
+      `not settled after ${cost.blocks} blocks (the cap): the minima were still falling, so ${cost.ratio.toFixed(3)} is a reading of the machine. Not a pass: run the file again alone.`
+    ).toBe(true);
+    return cost.ratio;
+  };
+
+  it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts)', () => {
+    expect(settledCost('both options', () => {})).toBeLessThanOrEqual(1.5);
+  }, 600_000);
+
+  it('a real cost fails it: half of the option-off decisions made once more on the option side', () => {
+    const again = HANDS.map((h) => spotAt(7, 17, 13.5, h, 'far'));
+    const ratio = settledCost('half as much again', () => {
+      for (const spec of again) run(spec, BASE);
     });
-    expect(cost.ratio).toBeLessThanOrEqual(1.5);
+    expect(ratio).toBeGreaterThan(1.5);
   }, 600_000);
 });

@@ -92,7 +92,7 @@ it('the winnings play through on the card is the one the cashout enforces', () =
   const shown = /SELECT (\d+)::numeric/.exec(
     latest('smarter_private.promo_winnings_play_through')
   )![1];
-  const enforced = /v_total_profit_target := round\(v_total_profit_held \* (\d+), 2\)/.exec(
+  const enforced = /v_winnings_target := round\(v_winnings \* (\d+), 2\)/.exec(
     latest('public.fn_ca_promo_shared_fee_state_live')
   )![1];
   expect(shown).toBe(enforced);

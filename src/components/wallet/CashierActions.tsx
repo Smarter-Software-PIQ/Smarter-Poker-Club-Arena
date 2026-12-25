@@ -110,15 +110,17 @@ export default function CashierActions({
   );
 }
 
-function CashierActionHeader({
+export function CashierActionHeader({
   title,
   titleId,
   onClose,
+  closeDisabled,
   help,
 }: {
   title: string;
   titleId?: string;
   onClose?: () => void;
+  closeDisabled?: boolean;
   help: string;
 }) {
   return (
@@ -140,7 +142,14 @@ function CashierActionHeader({
           <h2 id={titleId}>{title}</h2>
         </div>
         {onClose && (
-          <button type="button" className={styles.close} aria-label="Close" onClick={onClose}>
+          <button
+            type="button"
+            className={`${styles.close} sc__close`}
+            aria-label="Close"
+            data-testid="sc-close"
+            disabled={closeDisabled}
+            onClick={onClose}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m6 6 12 12M18 6 6 18" />
             </svg>
@@ -160,6 +169,12 @@ function CashierActionHeader({
 const formHelp: Record<string, string> = {
   'Send Out': 'Review The Recipient, Destination Wallet, And Chip Amount Before Sending.',
   'Claim Back': 'Review The Source Wallet, Return Wallet, And Chip Amount Before Claiming.',
+  'Send Diamonds':
+    'Enter The Diamond Amount, Then Review The Recipient Before Sending. Only One Player Can Be Sent Diamonds At A Time.',
+  'Request Chips':
+    'Enter How Many Chips You Need. Your Agent Or The Club Owner Decides The Request.',
+  'Transaction Receipt':
+    'This Is The Recorded Ledger Entry For One Chip Movement. Copy It To Share The Exact Record.',
   'Send Ticket': 'Choose A Funding Wallet And Ticket Value, Then Review The Recipients.',
 };
 
