@@ -1734,3 +1734,27 @@
     700 11px/1.3 Inter,
     sans-serif;
 }
+
+/* ── Promo Results: one block of readouts for each promo. ──────────────── */
+.club-offers-owner .promo-result + .promo-result {
+  margin-top: 14px;
+}
+.promo-engine .promo-engine__list b.promo-card__live {
+  color: #74dfff;
+}
+/* One line for each player who asked: the words, then a small key. */
+.promo-engine .promo-asks li {
+  display: flex;
+  align-items: center;
+}
+.promo-engine .promo-asks li > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.promo-engine .promo-asks li > span:last-child:not(:first-child) {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.promo-engine .promo-asks .arena-switch > button {
+  padding: 6px 14px;
+}

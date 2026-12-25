@@ -60,17 +60,25 @@ export function isLightningLaneFunction(fn: string): fn is LightningLaneFunction
   return Object.prototype.hasOwnProperty.call(LIGHTNING_LANE_OPERATIONS, fn);
 }
 
+/**
+ * Each function's operation name exactly as smarter_private.fn_engine_f06_lane
+ * knows it. A name the wrapper does not know is refused and shuts the lane for
+ * the life of the engine, so a function the wrapper does not serve
+ * (fn_f06_claim_hand_continuation) is not listed and stays on PostgREST.
+ * Until 2026-12-24 the engine sent the full function name first and learned the
+ * short one from the refusal; four first calls together at a release were four
+ * refusals, and the second of them closed the lane.
+ */
 export const F06_LANE_OPERATIONS = {
-  fn_f06_allocate_hand_numbers_batch: 'fn_f06_allocate_hand_numbers_batch',
-  fn_f06_allocate_hand_number: 'fn_f06_allocate_hand_number',
-  fn_f06_hand_number_state: 'fn_f06_hand_number_state',
-  fn_f06_begin_and_retain_hand: 'fn_f06_begin_and_retain_hand',
-  fn_f06_begin_hand: 'fn_f06_begin_hand',
-  fn_f06_retain_hand_continuation: 'fn_f06_retain_hand_continuation',
-  fn_f06_claim_hand_continuation: 'fn_f06_claim_hand_continuation',
-  fn_f06_cancel_prepared_hand: 'fn_f06_cancel_prepared_hand',
-  fn_f06_cancel_retained_prepared_hand: 'fn_f06_cancel_retained_prepared_hand',
-  fn_f06_finish_hand: 'fn_f06_finish_hand',
+  fn_f06_allocate_hand_numbers_batch: 'allocate_hand_numbers_batch',
+  fn_f06_allocate_hand_number: 'allocate_hand_number',
+  fn_f06_hand_number_state: 'hand_number_state',
+  fn_f06_begin_and_retain_hand: 'begin_and_retain_hand',
+  fn_f06_begin_hand: 'begin_hand',
+  fn_f06_retain_hand_continuation: 'retain_hand_continuation',
+  fn_f06_cancel_prepared_hand: 'cancel_prepared_hand',
+  fn_f06_cancel_retained_prepared_hand: 'cancel_retained_prepared_hand',
+  fn_f06_finish_hand: 'finish_hand',
 } as const;
 export type F06LaneFunction = keyof typeof F06_LANE_OPERATIONS;
 
@@ -167,11 +175,10 @@ interface LaneConfig<TError> {
   probeFirstThenRest: boolean;
   countUnreadyRefusal: boolean;
   probeRetryMs: number;
-  supportsAliasFallback: boolean;
   unknownErr: TError;
   rolledBackErr: (sqlState: string) => TError;
   isSupported: (fn: string) => boolean;
-  resolveOp: (fn: string, shortAlias: boolean) => string;
+  resolveOp: (fn: string) => string;
 }
 
 function createSharedPgLane<
@@ -199,8 +206,6 @@ function createSharedPgLane<
   let ready = false;
   let disabled = false;
   let awaitingWrapperInstall = false;
-  let shortAlias = false;
-  let retriedAlias = false;
   let loggedUnavail = false;
   let active = 0;
   let committed = 0;
@@ -381,7 +386,7 @@ function createSharedPgLane<
       dispatched = true;
       const begun = connection.query(BEGIN_SQL);
       const statement = connection.query(cfg.callSql, [
-        cfg.resolveOp(fn, shortAlias),
+        cfg.resolveOp(fn),
         JSON.stringify(args),
         JSON.stringify(headers),
       ]);
@@ -395,24 +400,13 @@ function createSharedPgLane<
         } catch (refused) {
           const done = await commit;
           if (hasSqlState(refused) && done.command === 'ROLLBACK' && !expired) {
-            const r = refused as { code?: unknown; message?: unknown };
-            if (
-              cfg.supportsAliasFallback &&
-              !retriedAlias &&
-              r?.code === '22023' &&
-              String(r?.message ?? '').includes('OPERATION_INVALID')
-            ) {
-              retriedAlias = true;
-              shortAlias = !shortAlias;
-              return null;
-            }
             rolledBack++;
             if (isTournamentManagerFencedError(refused)) notifyTournamentManagerFenced(authority);
             if (laneDefinitionRefusal(refused, cfg.refusalPrefix))
               disable('the lane wrapper refused the call');
             return {
               data: null,
-              error: cfg.rolledBackErr(String(r.code)),
+              error: cfg.rolledBackErr(String((refused as { code?: unknown }).code)),
             } as TResult;
           }
           throw refused;
@@ -537,7 +531,6 @@ export function createLightningLaneSession(deps: {
       probeFirstThenRest: false,
       countUnreadyRefusal: true,
       probeRetryMs: 0,
-      supportsAliasFallback: false,
       unknownErr: { message: 'lightning_lane_outcome_unknown', code: 'LIGHTNING_LANE_UNKNOWN' },
       rolledBackErr: (sqlState) => ({
         message: 'lightning_lane_rolled_back',
@@ -579,7 +572,6 @@ export function createF06LaneSession(deps: {
       probeFirstThenRest: true,
       countUnreadyRefusal: false,
       probeRetryMs: deps.probeRetryMs ?? F06_LANE_PROBE_RETRY_MS,
-      supportsAliasFallback: true,
       unknownErr: { message: 'f06_lane_outcome_unknown', code: 'F06_LANE_UNKNOWN' },
       rolledBackErr: (sqlState) => ({
         message: 'f06_lane_rolled_back',
@@ -587,10 +579,7 @@ export function createF06LaneSession(deps: {
         sqlState,
       }),
       isSupported: isF06LaneFunction,
-      resolveOp: (fn, short) => {
-        const canonical = F06_LANE_OPERATIONS[fn as F06LaneFunction];
-        return short ? canonical.replace(/^fn_f06_/, '') : canonical;
-      },
+      resolveOp: (fn) => F06_LANE_OPERATIONS[fn as F06LaneFunction],
     },
     deps
   );

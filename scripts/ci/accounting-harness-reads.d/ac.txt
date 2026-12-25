@@ -10,4 +10,5 @@ tests/fixtures/correction-document-authority/captured-preimages.sql
 tests/fixtures/full-weekly-accounting/source-binding.json
 tests/fixtures/ledger-invariant/setup.sql
 tests/fixtures/satellite-value-awards/postimages.json
+tests/fixtures/signup-chips-20261224/before.sql
 tests/sql/diamond-wheel-quarter-legacy-seed.sql

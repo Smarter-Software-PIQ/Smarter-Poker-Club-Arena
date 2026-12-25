@@ -382,6 +382,14 @@
   justify-content: space-between;
 }
 
+.cro-payout {
+  color: #74dfff;
+  font:
+    700 15px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
 .cro-row--plain {
   min-width: 0;
 }

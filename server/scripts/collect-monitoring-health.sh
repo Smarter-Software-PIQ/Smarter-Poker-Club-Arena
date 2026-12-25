@@ -811,6 +811,46 @@ PY
 RENDERED="$RENDERED
 $TERMS_RENDERED"
 
+# ── Players whose wheel cannot be read (2026-12-24) ──────────────────────
+# One player's page refused one receipt on every visit from 2026-12-21 to 24. It is
+# kept on the device and sent again, so the player cannot spin until it is fixed, and
+# one player never reaches ClientErrorSpike's ten. Distinct players in the last 60
+# minutes, for WheelReceiptUnreadable. NOT fail closed, like the reads above.
+WHEEL_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+WHEEL_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id&code=eq.WheelReceiptUnverified&automated=is.false&received_at=gte.$WHEEL_SINCE&limit=1000" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || WHEEL_BODY=''
+WHEEL_RENDERED=$(python3 - "$WHEEL_BODY" <<'PY'
+import json, sys
+
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError(f"expected rows, got {str(rows)[:200]}")
+    users = len({row["user_id"] for row in rows if row["user_id"]})
+    lines = [
+        "# HELP poker_wheel_receipt_unread_users_60m Distinct players whose Diamond Spins page could not read a wheel receipt, in the last 60 minutes.",
+        "# TYPE poker_wheel_receipt_unread_users_60m gauge",
+        f"poker_wheel_receipt_unread_users_60m {users}",
+    ]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: wheel receipt gauge skipped: {exc}\n")
+    collected = 0
+lines += [
+    "# HELP poker_wheel_receipt_unread_collect_ok 1 when the wheel receipt gauge was read this run, else 0.",
+    "# TYPE poker_wheel_receipt_unread_collect_ok gauge",
+    f"poker_wheel_receipt_unread_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || WHEEL_RENDERED='poker_wheel_receipt_unread_collect_ok 0'
+RENDERED="$RENDERED
+$WHEEL_RENDERED"
+
 # ── Repeatedly failing pg_cron jobs (2026-11-07) ─────────────────────────
 # pg_cron job 117 failed every run for hours while the fleet gauge above only
 # said "N failures in the last hour". public.fn_cron_failing_jobs() names each

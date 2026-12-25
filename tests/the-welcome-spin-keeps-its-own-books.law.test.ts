@@ -70,7 +70,7 @@ describe('a welcome spin says that it is one', () => {
     // `free` was the retired daily spin's word. A payload that still said it
     // would be describing a feature that no longer exists.
     expect(result).not.toContain("'free',");
-    expect(strippedFile.sql).toContain(
+    expect(latest('diamond_spins_send_no_odds_under_any_contract').sql).toContain(
       "replace(body,'FUNCTION public.fn_wheel_spin_result(','FUNCTION public.fn_wheel_spin_record(')"
     );
     expect(body(strippedFile.sql, 'fn_wheel_spin_result')).toContain(

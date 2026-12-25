@@ -46,6 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
+import { promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -553,6 +554,11 @@ function CashoutRequestContent({
      what the master's gold ink is for. Only rows this scope has verified
      count; a stale scope's rows are not shown and not counted. */
   const heldCount = visiblePendingCashouts.length;
+  /** The date stamped on this request, else the club-wide one. */
+  const payoutOpensAt = (id: string): string | null =>
+    timeline?.items.find((item) => item.id === id)?.payoutOpensAt ??
+    timeline?.payoutOpensAt ??
+    null;
   const effectiveMinCashout =
     typeof minCashout === 'number' && Number.isFinite(minCashout) && minCashout > 0
       ? minCashout
@@ -598,7 +604,10 @@ function CashoutRequestContent({
       : balanceAvailable
         ? currentBalance
         : null;
-  const showEligibilitySummary = hasPromoLocked || effectiveMinCashout !== null;
+  const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
+  const approver = isPromoOnlyPlayer ? 'The Club Owner' : 'Your Agent';
+  const showEligibilitySummary =
+    hasPromoLocked || isPromoOnlyPlayer || effectiveMinCashout !== null;
   const cashableShortfall =
     effectiveMinCashout !== null &&
     availableCashable !== null &&
@@ -786,10 +795,10 @@ function CashoutRequestContent({
               </div>
             )}
           </dl>
-          {hasPromoLocked && (
-            <p className="cro-note cashout-page__rules">
-              {timeline?.isPromoOnly === true &&
-                'Promo-Only Players Who Have Never Deposited Collect Approved Cashouts On The 15th Of Every Month. '}
+          {(hasPromoLocked || isPromoOnlyPlayer) && (
+            <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
+              {isPromoOnlyPlayer &&
+                'Promo-Only Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. '}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
           )}
@@ -917,7 +926,7 @@ function CashoutRequestContent({
                   </button>
                 </div>
                 <p className="cro-note">
-                  Your Chips Will Be Locked Until Your Agent Approves The Cashout. You Can Cancel
+                  Your Chips Will Be Locked Until {approver} Approves The Cashout. You Can Cancel
                   Anytime Before Approval.
                 </p>
               </div>
@@ -959,6 +968,11 @@ function CashoutRequestContent({
                           {titleCase(formatRelativeShort(cashout.createdAt))}
                         </span>
                       </div>
+                      {payoutOpensAt(cashout.id) && (
+                        <span className="cro-payout" data-testid="cashout-payout-opens">
+                          {promoPayoutLabel(payoutOpensAt(cashout.id))}
+                        </span>
+                      )}
                       <CashoutStepTracker status={cashout.status} />
                       <button
                         type="button"
@@ -974,7 +988,7 @@ function CashoutRequestContent({
                     </div>
                   ))}
                   <p className="cro-note cro-ink--blue">
-                    These Chips Are Locked Until Your Agent Processes The Request Or You Cancel.
+                    These Chips Are Locked Until {approver} Processes The Request Or You Cancel.
                   </p>
                 </div>
               )}

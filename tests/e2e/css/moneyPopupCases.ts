@@ -42,6 +42,11 @@ const ACTIONS: Record<string, string[]> = {
   withdraw: ['Done'],
   'chip-mint': ['Cancel Chip Mint', 'Mint Chips'],
   'wallet-cashier': ['Close The Cashier', 'Send Chips'],
+  // A statement: its Close word ends the rows, the X is checked below.
+  'player-wallet': [],
+  'diamond-wallet': ['Buy Diamonds', 'Send Diamonds'],
+  'diamond-send': ['Back', 'Buy Diamonds'],
+  'union-send': ['Back', 'Send To Fixture Club'],
   'chip-transfer': ['Close', 'Confirm Transfer'],
   'union-wallet': ['Close', 'Pull Back - Pick A Club', 'Send Out - Pick A Member Or Club'],
   // A shop shelf: the packs scroll by design, the way out never does.
@@ -53,6 +58,7 @@ const ACTIONS: Record<string, string[]> = {
   'second-factor': ['Cancel', 'Turn On Two-Factor'],
   'seat-buy-in': ['Cancel', 'Buy In'],
   'trade-dialog': ['Cancel', 'Send Request'],
+  'cashier-dialog': ['Close', 'Cancel', 'Buy Diamonds'],
   // One row per request, each with its own buttons: the rows scroll.
   'trade-cash-out-queue': ['Close'],
   'trade-send': ['Cancel', 'Send 25,000 Chips'],
@@ -164,6 +170,13 @@ export function registerMoneyPopupCases(): void {
             } catch (error) {
               failures.push(`${popup}: "${name}" ${String(error).split('\n')[0]}`);
             }
+          }
+          // A Cashier dialog's X sits in the held header, so it is always in view.
+          const frame = page.locator('[data-cashier-dialog-frame]').last();
+          if (await frame.count()) {
+            await expect(frame.getByTestId('sc-close'))
+              .toBeInViewport({ ratio: 0.99, timeout: 1500 })
+              .catch((error) => failures.push(`${popup}: "X" ${String(error).split('\n')[0]}`));
           }
           if (crashes.length) failures.push(`${popup}: ${crashes.splice(0).join('; ')}`);
         }

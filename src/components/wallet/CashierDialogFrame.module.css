@@ -1,0 +1,154 @@
+/* The Cashier dialog: CashierActions.module.css paints the case, the vault
+   header, the status strip and the keys. This sheet only holds the head and
+   the foot still and sizes the header to the dialog and to short screens. */
+
+.frame.frame.frame.frame {
+  /* The arena workspace rims, for the rows, keys and fields the dialogs print. */
+  --cashier-row: url('../lobby/console-art/chrome-row.webp');
+  --cashier-key: url('../lobby/console-art/chrome-stat.webp');
+  --cashier-lit: url('../lobby/console-art/chrome-active.webp');
+  --cashier-well: #081625;
+
+  /* The case's own rim, not the console's painted chrome slice. */
+  max-width: none;
+  max-height: 100%;
+  gap: 0;
+  padding: 8px 8px 10px;
+  border: 2px solid transparent;
+  border-image: none;
+  background:
+    linear-gradient(155deg, #13263c, #060e19 60%, #0a192c) padding-box,
+    linear-gradient(165deg, #d4ebff, #5288b8 14%, #212f44 58%, #72a1c9 87%, #19263e) border-box;
+}
+
+.frame.frame.frame.frame > .head {
+  display: block;
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border: 0 !important;
+}
+
+.head h2 {
+  font-size: clamp(22px, 7.6cqw, 44px);
+}
+
+.head .status {
+  min-height: 42px;
+}
+
+.status strong {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.status small {
+  color: #c5d8ec;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status [data-tone='blue'] {
+  color: #9ae5ff;
+}
+
+.frame.frame.frame.frame > .body {
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 2px 4px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #45adff #07111c;
+}
+
+.frame > .body > * {
+  flex-shrink: 0;
+}
+
+/* The body scrolls, so a ring drawn outside a key would be cut off. */
+.body :is(button, input, select, textarea):focus-visible {
+  outline-offset: -2px !important;
+}
+
+.body :global(.sc-label) {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+  white-space: normal;
+}
+
+.body :global(.sc-copy) {
+  font-size: 14px;
+  text-shadow: none;
+}
+
+.frame.frame.frame.frame > .foot {
+  flex: none;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0;
+}
+
+.foot .label {
+  max-width: 100%;
+  font-size: inherit;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A laptop or a sideways phone gives its height to the rows, not the picture. */
+@media (max-height: 760px) {
+  .head > header {
+    min-height: 72px;
+    align-items: center;
+    padding: 8px 118px 8px 10px;
+  }
+
+  .head > header > span {
+    width: 46px;
+  }
+
+  .head h2 {
+    font-size: clamp(19px, 5.4cqw, 30px);
+  }
+
+  .head > details > summary {
+    top: 22px;
+  }
+
+  .frame .head > header > button:last-child:last-child:last-child:last-child:last-child {
+    top: 14px;
+  }
+}
+
+@media (max-height: 480px) {
+  .head > header {
+    min-height: 56px;
+    padding-block: 4px;
+  }
+
+  .head > header > span {
+    width: 38px;
+  }
+
+  .head > details > summary {
+    top: 14px;
+  }
+
+  .frame .head > header > button:last-child:last-child:last-child:last-child:last-child {
+    top: 5px;
+  }
+
+  .head .status {
+    min-height: 34px;
+    margin-top: 5px;
+    padding-block: 4px;
+  }
+}

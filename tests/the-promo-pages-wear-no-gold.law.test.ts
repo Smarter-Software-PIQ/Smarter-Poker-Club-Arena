@@ -49,4 +49,9 @@ describe('the promo pages wear no gold', () => {
     if (file.endsWith('.tsx'))
       expect(source).not.toMatch(/sc-ink--gold|(?:pill|ink|pillInk)[:=]\s*["']gold["']/);
   });
+  it('draws club offers with chrome icons, not the gold throwables', () => {
+    expect(readFileSync(join(process.cwd(), 'src/pages/PromotionsPage.tsx'), 'utf8')).not.toContain(
+      'ThrowableImage'
+    );
+  });
 });

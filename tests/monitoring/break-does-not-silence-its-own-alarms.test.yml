@@ -172,6 +172,60 @@
           "exp_samples": []
         }
       ]
+    },
+    {
+      "name": "An ordinary seven-minute break did not run long",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "poker_maintenance_break_active{job=\"engine_game_server\",instance=\"engine\"}",
+          "values": "0x39 1x27 0x60"
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "count(ALERTS{alertname=\"PlatformFreezeRanLong\",alertstate=\"firing\"})",
+          "eval_time": "16m45s",
+          "exp_samples": []
+        },
+        {
+          "expr": "count(ALERTS{alertname=\"PlatformFreezeRanLong\",alertstate=\"firing\"})",
+          "eval_time": "18m",
+          "exp_samples": []
+        }
+      ]
+    },
+    {
+      "name": "The 2026-12-24 22:00Z cutover ran long and says so, then clears",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "poker_maintenance_break_active{job=\"engine_game_server\",instance=\"engine\"}",
+          "values": "0x39 1x9 _x8 1x30 0x60"
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "count(ALERTS{alertname=\"PlatformFreezeRanLong\",alertstate=\"firing\"})",
+          "eval_time": "17m",
+          "exp_samples": []
+        },
+        {
+          "expr": "count(ALERTS{alertname=\"PlatformFreezeRanLong\",alertstate=\"firing\"})",
+          "eval_time": "20m",
+          "exp_samples": [
+            {
+              "labels": "{}",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "expr": "count(ALERTS{alertname=\"PlatformFreezeRanLong\",alertstate=\"firing\"})",
+          "eval_time": "24m",
+          "exp_samples": []
+        }
+      ]
     }
   ]
 }

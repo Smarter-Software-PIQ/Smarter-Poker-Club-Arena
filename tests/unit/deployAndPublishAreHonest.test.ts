@@ -51,6 +51,9 @@ describe('the required server check joins independent accounting and engine work
   const prerequisites = [
     'changes',
     'server_shards',
+    // The engine tests that read files outside server/, run in place of the
+    // shards when nothing under server/ changed (2026-12-24).
+    'server_repository_readers',
     'accounting_postgres',
     'native_qualification_image',
     'server_dockerfile_smoke',

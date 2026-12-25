@@ -599,7 +599,7 @@ describe('OperatorPromoHealthCard clickable expiring-7d drill-down, forensic dra
 });
 
 describe('AgentCashoutPanel SLA aging, shared device/IP farming pill, rescue escalate & forensic drawer', () => {
-  it('renders SLA >24h badge, Shared Device/IP High pill, rescue escalation button, and Forensic View', async () => {
+  it('renders Waiting Over 24 Hours badge, Shared Device/IP High pill, rescue escalation button, and Forensic View', async () => {
     const overdueCreatedAt = new Date(Date.now() - 26 * 3_600_000).toISOString();
     const spy = vi.spyOn(cashoutService, 'getAgentPendingCashouts').mockResolvedValue([
       {
@@ -702,7 +702,7 @@ describe('AgentCashoutPanel SLA aging, shared device/IP farming pill, rescue esc
     try {
       render(<AgentCashoutPanel clubId={CLUB_ID} />);
       const slaBadge = await screen.findByTestId('acp-sla-badge-req-overdue');
-      expect(slaBadge.textContent).toContain('SLA >24h');
+      expect(slaBadge.textContent).toContain('Waiting Over 24 Hours');
 
       // Open Verified Breakdown -> loads shared device/IP farming pill + Forensic View on demand
       fireEvent.click(screen.getByTestId('acp-verify-toggle-req-overdue'));
