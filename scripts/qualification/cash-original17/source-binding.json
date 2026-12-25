@@ -482,8 +482,8 @@
       "sha256": "0c3c357e106b6daf5461587e707e63d47260837870a7fb423d2f4fdd00b339bd"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 156804,
-      "sha256": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0"
+      "bytes": 157042,
+      "sha256": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3425,6 +3425,21 @@
         "current": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0",
         "previousBytes": 156787,
         "currentBytes": 156804
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aListedClientFileRunsOnlyItsServerTests_20261225": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs in two places of ci.yml. The `What changed` job publishes two more outputs of the branch classifier, listed_client_only and listed_client_paths, with a comment; its commands, permissions and checkout are unchanged. The accounting job's admission gains one exception: it does not start when the checked diff's only server-bound paths are client files that server tests read (listed_client_only is 'true' and engine is 'false'), where the job server_listed_client_tests runs the tests that read them and the required Server Engine check accepts the skip only on their passing run. Every other diff, an unreadable diff, a branch that does not publish the answer and the scheduled run admit accounting exactly as before. No accounting command, assertion, matrix, deadline, historical result or certification changed; source identity only, no financial recertification.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0",
+        "current": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
+        "previousBytes": 156804,
+        "currentBytes": 157042
       }
     ],
     "financialRecertification": false,

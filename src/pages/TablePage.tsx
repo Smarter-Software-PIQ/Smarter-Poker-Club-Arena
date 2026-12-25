@@ -303,7 +303,10 @@ import {
   normalizeCardBack,
   type DeckStyle,
 } from '../components/table/CardImage';
-import { shouldShowCashSoloWaitingNotice } from '../components/table/cashSoloWaitingNotice';
+import {
+  CASH_SOLO_WAITING_DETAIL,
+  shouldShowCashSoloWaitingNotice,
+} from '../components/table/cashSoloWaitingNotice';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
@@ -33227,6 +33230,7 @@ function LiveTablePage({
                 aria-live="polite"
               >
                 <p className="cash-solo-waiting-notice__text">Waiting For Players</p>
+                <p className="cash-solo-waiting-notice__detail">{CASH_SOLO_WAITING_DETAIL}</p>
               </div>
             ) : null}
 

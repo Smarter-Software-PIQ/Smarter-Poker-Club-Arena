@@ -297,8 +297,17 @@ const all = () => ({ src: true, server: true, tests: true, phase4: true, fixture
 // outside server/, a set derived and proven by server/src/testing/
 // repositoryReaders.ts. An unreadable diff is all(), which runs everything.
 export function engineSuiteChanged(paths) {
-  return paths.some((p) => p.startsWith('server/') || wideClient.test(p));
+  return paths.some(
+    (p) => p.startsWith('server/') || wideClient.test(p) || LISTED_CLIENT_ROUTING.test(p)
+  );
 }
+// The list of client files the server tests read, its builder, and the script
+// that runs the tests it names (2026-12-25). The list now chooses which server
+// tests a client change runs, and only a full engine run proves it names every
+// reader (server/src/testing/aServerTestThatReadsClientSourceIsRegistered.ts),
+// so a change to any of the three runs the eight shards and the client suite.
+const LISTED_CLIENT_ROUTING =
+  /^scripts\/ci\/(?:server-tests-client-inputs\.(?:json|mjs)|run-listed-client-server-tests\.mjs)$/;
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -590,12 +599,63 @@ export function serverSuiteReadsChangedClientPath(paths, root = REPO_ROOT) {
   return paths.some((p) => isServerTestClientInput(entries, p));
 }
 
-export function classifyChangedPaths(paths) {
-  if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string' || !p || p.includes('\0'))) {
-    return all();
+// A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT, AND ONLY THOSE (2026-12-25).
+//
+// The list maps each client path to the server tests that read it, but the
+// classifier used only its keys: a change to any of them set `server`, which
+// bought PostgreSQL accounting on ten machines, every engine test that reads
+// the repository, the Dockerfile smoke and the shared browser build. None of
+// those can be moved by a .tsx file except the tests the list names. Over 14
+// days 98 of 370 client merges paid for it, 80 of them for
+// src/pages/TablePage.tsx alone (#14402: 35 minutes and 418 machine minutes,
+// against 21 and 323 for #14417, which changed no listed file).
+//
+// `listedClientServerTests` answers `only: true` when `server` is true for no
+// other reason than a listed client path, and names those paths and the tests
+// that read them. The job that runs them (scripts/ci/run-listed-client-server-tests.mjs)
+// maps the paths through the list of the tree it tests. Every
+// doubt answers `only: false`, which leaves `server` meaning what it always
+// meant: an unreadable list, a path list that is not one, an entry whose
+// readers are not a list of server test files, or any other server-bound path.
+// `server` itself is unchanged, so a consumer that has never heard of this
+// answer still runs everything.
+const LISTED_SERVER_TEST =
+  /^server\/src\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.test\.(?:ts|mjs)$/;
+const validPathList = (paths) =>
+  Array.isArray(paths) && !paths.some((p) => typeof p !== 'string' || !p || p.includes('\0'));
+
+export function listedClientServerTests(paths, root = REPO_ROOT) {
+  const full = { only: false, paths: [], tests: [] };
+  if (!validPathList(paths)) return full;
+  const { readable, files } = serverTestsClientInputs(root);
+  if (!readable) return full;
+  const entries = Object.keys(files).filter((entry) =>
+    paths.some((p) => isServerTestClientInput([entry], p))
+  );
+  if (entries.length === 0) return full;
+  // Any other reason for the server suite keeps the whole of it.
+  if (classifyPaths(paths, false).server) return full;
+  const tests = new Set();
+  for (const entry of entries) {
+    const readers = files[entry];
+    if (!Array.isArray(readers) || readers.length === 0) return full;
+    for (const reader of readers) {
+      if (typeof reader !== 'string' || !LISTED_SERVER_TEST.test(reader) || reader.includes('..'))
+        return full;
+      tests.add(reader);
+    }
   }
+  const listed = paths.filter((p) => isServerTestClientInput(entries, p)).sort();
+  return { only: true, paths: listed, tests: [...tests].sort() };
+}
+
+export function classifyChangedPaths(paths) {
+  if (!validPathList(paths)) return all();
+  return classifyPaths(paths, serverSuiteReadsChangedClientPath(paths));
+}
+
+function classifyPaths(paths, serverReadsClientPath) {
   const matches = (pattern) => paths.some((p) => pattern.test(p));
-  const serverReadsClientPath = serverSuiteReadsChangedClientPath(paths);
   const broad = matches(wide);
   const broadClient = matches(wideClient);
   const privateRecordHosting =
@@ -781,6 +841,7 @@ export function classifyChangedPaths(paths) {
       matches(/^src\//),
     server:
       serverReadsClientPath ||
+      matches(LISTED_CLIENT_ROUTING) ||
       paths.some(accountingJobInput) ||
       // Every SQL fixture under tests/fixtures/** feeds native PostgreSQL accounting proofs
       // (PR #12539 changed tests/fixtures/test-funded-vip-void/bootstrap.sql and skipped accounting_postgres).
@@ -863,6 +924,7 @@ export function classifyChangedPaths(paths) {
       matches(satelliteLedgerAuditIndex) ||
       matches(certificationPlayerIndex),
     tests:
+      matches(LISTED_CLIENT_ROUTING) ||
       // The existing Horse study wrapper discovers these Python regressions.
       // Source-only edits must execute it, not merely a skipped unit gate.
       matches(/^scripts\/ops\/(?:(?:test_)?horse[-_][^/]+|(?:test_)?omaha_reference)\.py$/) ||
@@ -993,6 +1055,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!result.complete)
     console.log('::notice::Immutable changed-file evidence unavailable; running every suite.');
   else console.log(`Classified ${result.paths.length} paths from exact base/head Git commits.`);
+  const listed = result.complete
+    ? listedClientServerTests(result.paths)
+    : { only: false, paths: [], tests: [] };
   appendFileSync(
     process.env.GITHUB_OUTPUT,
     Object.entries({
@@ -1000,6 +1065,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       instructions_only: result.complete && instructionOnlyPaths(result.paths),
       engine: !result.complete || (result.flags.server && engineSuiteChanged(result.paths)),
       native_image: !result.complete || nativeQualificationImageChanged(result.paths),
+      // Published only for a complete diff; empty or absent reads as "the whole server suite".
+      listed_client_only: listed.only,
+      listed_client_paths: JSON.stringify(listed.paths),
       unit_shards: JSON.stringify(clientUnitShards(result)),
     })
       .map(([key, value]) => `${key}=${value}\n`)

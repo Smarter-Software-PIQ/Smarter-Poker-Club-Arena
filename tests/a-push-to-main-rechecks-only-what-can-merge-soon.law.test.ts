@@ -31,6 +31,7 @@ import { parse } from 'yaml';
 import {
   ACTIVE_HOURS,
   ARMED,
+  CONFLICT_LOOKS,
   CONTEXT,
   IDLE_DESCRIPTION,
   lawsStatus,
@@ -74,6 +75,7 @@ function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
   const posted: { sha: string; state: string; description: string }[] = [];
   const started: string[] = [];
   const checksRead: string[] = [];
+  const looks: string[] = [];
   const api = async (path: string, { method = 'GET', body }: Any = {}) => {
     let m: RegExpExecArray | null;
     if (path === 'graphql')
@@ -127,7 +129,10 @@ function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
       ];
     if ((m = /^repos\/o\/r\/pulls\/(\d+)$/.exec(path))) {
       const p = all.find((x) => String(x.number) === m![1])!;
+      looks.push(m[1]);
       return {
+        // null while GitHub is still working it out, as after a push to main.
+        mergeable: p.settles?.[looks.filter((n) => n === m![1]).length - 1] ?? null,
         state: 'open',
         draft: p.draft,
         base: { ref: 'main' },
@@ -163,8 +168,15 @@ function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
     }
     throw new Error(`unexpected GET ${path}`);
   };
-  const laws = lawsStatus({ api, repository: 'o/r', now: () => NOW, log: () => {}, runUrl: '' });
-  return { laws, posted, started, checksRead };
+  const laws = lawsStatus({
+    api,
+    repository: 'o/r',
+    now: () => NOW,
+    log: () => {},
+    pause: async () => {},
+    runUrl: '',
+  });
+  return { laws, posted, started, checksRead, looks };
 }
 
 describe('1. a conflict is refused from GitHub’s own answer, without a run', () => {
@@ -189,8 +201,35 @@ describe('1. a conflict is refused from GitHub’s own answer, without a run', (
     expect([hub.started, hub.posted, hub.checksRead]).toEqual([[], [], []]);
   });
 
+  // Right after a push to main GitHub's list says UNKNOWN for nearly every pull
+  // request: on ada2cf5af80f it named 2 conflicts, and 36 more seconds later. #14334
+  // was started once more in between.
+  it('#14334 again, listed as UNKNOWN: GitHub is asked until it answers, and nothing starts', async () => {
+    const hub = fakeGitHub([
+      { armed: true, mergeable: 'UNKNOWN', settles: [null, null, false], status: conflicts() },
+      { armed: true, mergeable: 'UNKNOWN', settles: [false], status: passed() },
+      { armed: true, mergeable: 'UNKNOWN', settles: [null, true], status: passed() },
+    ]);
+    expect(await hub.laws.reconcile()).toMatchObject({ keep: 1, refuse: 1, renew: 1 });
+    expect(hub.started).toEqual(['12']);
+    expect(hub.posted.find((p) => p.sha === '1'.repeat(40))!.state).toBe('failure');
+  });
+
+  it('it is asked a bounded number of times, and only about one that would be run', async () => {
+    const hub = fakeGitHub([
+      { armed: true, mergeable: 'UNKNOWN', status: conflicts() },
+      { ...IDLE, mergeable: 'UNKNOWN', status: passed() },
+      { armed: true, mergeable: 'UNKNOWN', draft: true, status: passed() },
+      { armed: true, mergeable: 'MERGEABLE', status: passed() },
+    ]);
+    await hub.laws.reconcile();
+    expect(hub.looks).toEqual(Array(CONFLICT_LOOKS).fill('10'));
+    // No answer at all is not a conflict: the run finds out.
+    expect(hub.started.sort()).toEqual(['10', '13']);
+  });
+
   it.each(['MERGEABLE', 'UNKNOWN', undefined])(
-    'GitHub says %s: it is run, as before',
+    'GitHub says %s and nothing more: it is run, as before',
     async (mergeable) => {
       const hub = fakeGitHub([{ armed: true, mergeable, status: conflicts() }]);
       await hub.laws.reconcile();
