@@ -218,6 +218,11 @@ describe('the check itself', () => {
     expect(fixture).toContain('accounting_agreement_history');
     expect(fixture).toContain('accounting_tournament_fee_cutover');
     expect(readFileSync(`${DIR}/measure.sql`, 'utf8')).toContain('fn_ca_hand_gap_unintended_delay');
+    // Production's money tables refuse a replica-mode write on any Supabase
+    // database (fn_ca_refuse_replica_money_write): only the sign-in rows use it.
+    const seed = readFileSync(`${DIR}/load-seed.py`, 'utf8');
+    expect(seed.match(/session_replication_role/g)).toHaveLength(1);
+    expect(seed).toContain('DISABLE TRIGGER ALL');
   });
 });
 

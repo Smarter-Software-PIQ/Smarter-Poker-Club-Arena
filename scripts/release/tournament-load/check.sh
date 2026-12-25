@@ -146,11 +146,12 @@ bash "$ROOT/scripts/ci/restore-schema-for-rehearsal.sh" "$BUNDLE/schema.dump" "$
 log 'loading the Horses'
 python3 -B "$HERE/load-seed.py" "$BUNDLE/seed" "$ROOT/server/standby/standby-placeholders.sql" -- \
   docker exec -i -e PGPASSWORD="$REHEARSAL_DB_PASSWORD" "$DB" psql -U supabase_admin -d postgres > "$OUT/seed.log" 2>&1 \
-  || could_not_tell "the seed did not load: $(tail -1 "$OUT/seed.log")"
+  || { cat "$OUT/seed.log" >&2; could_not_tell "the seed did not load: $(tail -1 "$OUT/seed.log")"; }
 log 'seating the field'
 db -c "ALTER ROLE authenticator LOGIN PASSWORD '$REHEARSAL_DB_PASSWORD'"
 db -At < "$HERE/fixture.sql" > "$OUT/fixture.log" 2>&1 || could_not_tell "the event could not be made: $(grep -m1 ERROR "$OUT/fixture.log")"
 entered="$(db -Atc "select count(*) from public.tournament_players where tournament_id = $TOURNAMENT")"
+[ "$entered" = "$PLAYERS" ] || sort "$OUT/fixture.log" | uniq -c | sort -rn | head -20 >&2
 [ "$entered" = "$PLAYERS" ] || could_not_tell "only $entered of $PLAYERS Horses entered: $(grep -m1 ERROR "$OUT/fixture.log")"
 db -c CHECKPOINT
 docker stop -t 60 "$DB" >/dev/null
