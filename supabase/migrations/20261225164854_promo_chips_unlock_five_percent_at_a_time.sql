@@ -14,7 +14,7 @@
 -- "Is it due" now asks exactly what the unlock would do, so the sweep never comes
 -- back to an account it cannot free anything for.
 -- The player hears of his first step and of each quarter, not of every step.
--- The next Terms revision is accepted here, before the app asks for it.
+-- The Terms that say so follow with the screens, in their own files.
 --
 -- LOCKS: ca_promo_unlock_receipts, for one CHECK on about 2,500 rows.
 -- No chips move in this file.
@@ -24,7 +24,6 @@
 -- @replaces-md5: public.fn_ca_promo_fees_spent(uuid)=9fe3e6c4670f270c224ecbfb5297f3d6
 -- @replaces-md5: public.fn_ca_promo_play_through_summary(uuid,uuid)=646d8c7232b09ef933fd043c27b81187
 -- @replaces-md5: public.fn_ca_promo_daily_digest(date)=048be698383e23bda19ba7a7a670a2bb
--- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=6622fa978a73b53eef7c66ac1edce82e
 -- @replaces-md5: smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)=c9cb219d7962f70b54f807a4c01e262e
 -- @live-proof: position('STEPS_20261225' in pg_get_functiondef('public.fn_ca_promo_unlock_paid(uuid,uuid,boolean)'::regprocedure)) > 0
 
@@ -417,45 +416,6 @@ BEGIN
   'basis','Original Grant Funding Owner; Locked Is Current Outstanding Principal; Agent Flags Use Exact Source Grant Losses');
 END $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_terms_revision text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-9e0915088af3e27f'];
-  accepted_at timestamptz;
-  revision text;
-BEGIN
-  IF auth.role() IS DISTINCT FROM 'service_role' THEN
-    RAISE EXCEPTION 'terms_acceptance_service_role_required' USING ERRCODE = '42501';
-  END IF;
-  IF p_user_id IS NULL OR p_terms_revision IS NULL OR array_position(c_accepted, p_terms_revision) IS NULL THEN
-    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
-  END IF;
-  SELECT p.club_arena_tos_accepted_at, p.club_arena_tos_revision
-    INTO accepted_at, revision
-    FROM public.profiles p
-   WHERE p.id = p_user_id
-     FOR NO KEY UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'terms_acceptance_profile_missing' USING ERRCODE = 'P0002';
-  END IF;
-  IF array_position(c_accepted, revision) > array_position(c_accepted, p_terms_revision) THEN
-    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
-  END IF;
-  IF revision IS DISTINCT FROM p_terms_revision OR accepted_at IS NULL OR NOT isfinite(accepted_at) THEN
-    UPDATE public.profiles
-       SET club_arena_tos_accepted_at = clock_timestamp(),
-           club_arena_tos_revision = p_terms_revision
-     WHERE id = p_user_id
-     RETURNING club_arena_tos_accepted_at, club_arena_tos_revision INTO accepted_at, revision;
-  END IF;
-  RETURN jsonb_build_object('termsRevision', revision, 'acceptedAt', accepted_at);
-END
-$function$;
-
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unlock_parts(numeric) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_unlock_progress(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_fees_spent(uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -466,8 +426,6 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_play_through_summary(uuid, uuid) FROM 
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_play_through_summary(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_daily_digest(date) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_daily_digest(date) TO service_role;
-REVOKE ALL ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) TO service_role;
 
 -- @probe-exempt: public.fn_ca_promo_unlock_paid and the functions it reads move real promos; tests/promo-unlock-rules.law.test.ts plays them
 -- @probe-exempt: public.fn_ca_promo_unlock_parts tests/promo-unlock-rules.law.test.ts
@@ -475,7 +433,6 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) TO serv
 -- @probe-exempt: public.fn_ca_promo_fees_spent tests/promo-unlock-rules.law.test.ts
 -- @probe-exempt: public.fn_ca_promo_unlock_is_due tests/promo-unlock-rules.law.test.ts
 -- @probe-exempt: public.fn_ca_promo_daily_digest tests/promo-unlock-rules.law.test.ts
--- @probe-exempt: public.fn_ca_accept_terms_revision tests/promo-unlock-rules.law.test.ts
 -- @probe-exempt: smarter_private.promo_rule_words tests/promo-unlock-rules.law.test.ts
 -- @probe-for: public.fn_ca_promo_play_through_summary
 DO $probe$
