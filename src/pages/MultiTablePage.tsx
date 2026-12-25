@@ -110,6 +110,7 @@ import {
   findTournamentSeatTab,
   followTournamentMoves,
   isTournamentRow,
+  gamesFillBar,
   pickObserveSlot,
   pruneStaleSeatedTabs,
   supersededTournamentSeats,
@@ -2292,7 +2293,7 @@ export default function MultiTablePage() {
       };
 
       // Seat events never consume a page the player still has open.
-      if (prev.length >= MAX_TABLES) {
+      if (gamesFillBar(prev, MAX_TABLES)) {
         // Engine seated us (tournament start, waitlist promotion) but the
         // device is full. Say so — silently dropping this used to leave the
         // player blinding out of a table they could not see.
@@ -2537,7 +2538,7 @@ export default function MultiTablePage() {
       return;
     }
     // Four GAMES fill the bar (Dan 2026-08-21). An open page never blocks the lobby.
-    if (prev.filter(isTableTab).length >= MAX_TABLES) {
+    if (gamesFillBar(prev, MAX_TABLES)) {
       notifyCapReached('add');
       return;
     }
@@ -2586,6 +2587,7 @@ export default function MultiTablePage() {
       revealPageTabOffRoute(existing, nextTables);
       return;
     }
+    // A page asks for a page's slot: hub pages alone are capped by open tabs.
     if (prev.length >= MAX_TABLES) {
       notifyCapReached('hub');
       return;
@@ -2695,7 +2697,7 @@ export default function MultiTablePage() {
       });
       return;
     }
-    if (prev.length >= MAX_TABLES) {
+    if (gamesFillBar(prev, MAX_TABLES)) {
       // Multi-table cap reached: fall back to deferred banner so the current
       // hand is never interrupted.
       masterBus.emit('WAITLIST_SEAT_DEFERRED', {
@@ -4435,7 +4437,7 @@ export default function MultiTablePage() {
         setActiveIndex(lobbyIdx);
         return true;
       }
-      if (prev.length >= MAX_TABLES) {
+      if (gamesFillBar(prev, MAX_TABLES)) {
         notifyCapReached('add');
         /* Dan 2026-08-28: returning false is not a failure to handle the tap,
            it is the honest answer. useAppNavigate falls through to a real
@@ -5390,7 +5392,7 @@ export default function MultiTablePage() {
     };
     // Lobby/Hub pages stay open, but do not consume a game subscription.
     // Three games plus the lobby must still admit the fourth game.
-    if (prev.filter(isTableTab).length < MAX_TABLES) {
+    if (!gamesFillBar(prev, MAX_TABLES)) {
       setTables([...prev, fromUrl]);
       setActiveIndex(prev.length); // Switch to new table
     } else {

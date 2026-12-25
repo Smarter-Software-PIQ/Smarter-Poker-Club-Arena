@@ -183,7 +183,7 @@ describe('LAW: the Smarter HUD is for seated players only', () => {
       };
       holders = (self) => proto.playerHudSeatHolderIds.call(self);
       isAnon = (self) => proto.playerHudIsAnonymous.call(self);
-    }, 120_000);
+    });
 
     const seat = (user_id: string, stack: number, extra: object = {}) => ({
       user_id,

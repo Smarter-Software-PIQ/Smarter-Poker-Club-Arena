@@ -36,7 +36,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     for await (const chunk of process.stdin) input.push(chunk);
     const names = JSON.parse(Buffer.concat(input).toString('utf8'));
     const rows = await readMigrationCorpus(process.argv[2], names);
-    process.stdout.write(JSON.stringify(rows));
+    // --discard: read for the operating system's file cache only (tests/helpers/migrationDiskWarm.ts).
+    if (process.argv[3] !== '--discard') process.stdout.write(JSON.stringify(rows));
   } catch (error) {
     console.error(`Cannot read complete migration corpus: ${error.message}`);
     process.exitCode = 1;
