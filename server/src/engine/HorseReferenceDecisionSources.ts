@@ -965,8 +965,4 @@ export const HORSE_REFERENCE_DECISION_EXCLUDED: Readonly<Record<string, string>>
     'the Phase 12 owner: hashed by Phases 12 and 13; the registry routes each variant to exactly one owner',
   'src/engine/remainingVariants/RemainingVariantPolicyPack.ts':
     'the Phase 12 packs: hashed by Phases 12 and 13',
-  'src/engine/opponentHud/ShownJamRecord.ts':
-    "the shown re-jam record's writer (rejam38 2026-12-25): what a hand adds to a profile's own record field; record only, no value a decision reads (law aShownJamRecordNeverPutsAProfileAtRisk: nothing outside the profile writer and the record's own modules names it). The option that reads the record declares it as a reference source in its own declaration",
-  'src/engine/opponentHud/ShownJamStrengthOrder.ts':
-    "the 169 Hold'em hand classes by all-in equity against a random hand (generated arithmetic): read by the shown re-jam record's writer alone; no value a decision reads",
 });

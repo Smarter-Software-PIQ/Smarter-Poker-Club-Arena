@@ -20,6 +20,10 @@ import {
   shownJamIndex,
   validShownJams,
 } from './ShownJamRecord.js';
+import {
+  HOLDEM_CLASSES_STRONGEST_FIRST,
+  HOLDEM_CLASSES_TABLE_ORDER,
+} from './ShownJamStrengthOrder.js';
 import { SJ_U, jamHand } from './ShownJamRecord.test-support.js';
 
 const cls = (name: string) => NASH_PUSH_FOLD_V2.classes.indexOf(name);
@@ -89,6 +93,13 @@ describe('the shown re-jam record: one hand', () => {
 });
 
 describe('the shown re-jam record: the stored value', () => {
+  it('its copy of the class order is the stored tables` own', () => {
+    expect(HOLDEM_CLASSES_TABLE_ORDER).toEqual(NASH_PUSH_FOLD_V2.classes);
+    expect([...HOLDEM_CLASSES_STRONGEST_FIRST].sort()).toEqual(
+      [...NASH_PUSH_FOLD_V2.classes].sort()
+    );
+    expect(HOLDEM_CLASSES_STRONGEST_FIRST.slice(0, 3)).toEqual(['AA', 'KK', 'QQ']);
+  });
   it('sums are order free; an absent record starts at zeros; another shape is left untouched', () => {
     const cellsA = [0, 5, 5, 17, 9];
     let a: unknown;

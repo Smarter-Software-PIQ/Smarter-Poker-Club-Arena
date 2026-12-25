@@ -21,14 +21,16 @@
  * A hand that cannot be read with certainty adds nothing (no node on the jam, no stated All-In-Or-Fold flag, no
  * opponent total known): the record may undercount, it never guesses.
  */
-import { NASH_PUSH_FOLD_V2 } from '../HorseNashPushFoldV2.data.js';
 import { showdownRevealOf } from '../opponentRecord/ShowdownReveal.js';
 import {
   HOLDEM_TOURNAMENT_JAM_BY_ROLE_CELLS,
   HOLDEM_TOURNAMENT_JAM_BY_ROLE_DEPTH_EDGES,
   HOLDEM_TOURNAMENT_JAM_BY_ROLE_VERSION,
 } from '../HorseHoldemTournamentJamByRole.data.js';
-import { HOLDEM_CLASSES_STRONGEST_FIRST } from './ShownJamStrengthOrder.js';
+import {
+  HOLDEM_CLASSES_STRONGEST_FIRST,
+  HOLDEM_CLASSES_TABLE_ORDER,
+} from './ShownJamStrengthOrder.js';
 
 export const SHOWN_JAM_ROLES = ['rejam', 'over3'] as const;
 export type ShownJamRole = (typeof SHOWN_JAM_ROLES)[number];
@@ -40,9 +42,9 @@ export type ShownJamRole = (typeof SHOWN_JAM_ROLES)[number];
 export const SHOWN_JAM_TABLE_VERSION = 'holdem-tournament-jam-by-role-v1';
 /** Upper edges (inclusive) of the depth bands, big blinds: the stored table's own. */
 export const SHOWN_JAM_DEPTH_EDGES: readonly number[] = HOLDEM_TOURNAMENT_JAM_BY_ROLE_DEPTH_EDGES;
-const CLASS_INDEX = new Map<string, number>(NASH_PUSH_FOLD_V2.classes.map((c, i) => [c, i]));
+const CLASS_INDEX = new Map<string, number>(HOLDEM_CLASSES_TABLE_ORDER.map((c, i) => [c, i]));
 /**
- * tiers[cell][c] = the tier (0 strong, 1 middle, 2 weak) of hand class c (HorseNashPushFoldV2 class order) inside the
+ * tiers[cell][c] = the tier (0 strong, 1 middle, 2 weak) of hand class c (the stored tables' class order) inside the
  * stored cell `<role>|<depth band>` (else the role's pooled cell): the cell's own mass cut in thirds along
  * HOLDEM_CLASSES_STRONGEST_FIRST (a class whose cumulative share to its midpoint is under 1/3 is tier 0, under 2/3
  * tier 1, else 2). mass[cell] = the cell's share in each tier. Empty when the table is not the pinned version.
@@ -124,7 +126,7 @@ function cardOf(x: unknown): { r: number; s: string } | null {
   const s = SUIT_OF[suit.toLowerCase()];
   return r >= 0 && s ? { r, s } : null;
 }
-/** The class index (HorseNashPushFoldV2 order) of a revealed two-card holding; -1 when it is not one. */
+/** The class index (the stored tables' order) of a revealed two-card holding; -1 when it is not one. */
 function classIndexOf(holding: readonly unknown[]): number {
   if (holding.length !== 2) return -1;
   const a = cardOf(holding[0]);

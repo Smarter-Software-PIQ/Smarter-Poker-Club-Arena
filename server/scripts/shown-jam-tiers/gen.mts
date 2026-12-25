@@ -43,6 +43,11 @@ const raw = `/**
  * order). Arithmetic of the game: no hand, no player and no table of play was read.
  */
 export const HOLDEM_CLASSES_STRONGEST_FIRST: readonly string[] = ${JSON.stringify(order.map((i) => CLASSES[i]))};
+/**
+ * The same 169 classes in the order the stored tables index them (HorseNashPushFoldV2's classes, copied so the
+ * record's writer does not pull that table into its closure; ShownJamRecord.test.ts holds the two equal).
+ */
+export const HOLDEM_CLASSES_TABLE_ORDER: readonly string[] = ${JSON.stringify([...CLASSES])};
 `;
 const text = await prettier.format(raw, { ...(await prettier.resolveConfig(OUT)), filepath: OUT });
 if (argv.includes('--check')) {

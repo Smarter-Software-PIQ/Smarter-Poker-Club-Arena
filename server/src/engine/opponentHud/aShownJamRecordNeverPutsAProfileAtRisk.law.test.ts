@@ -184,8 +184,6 @@ describe('the shown re-jam record is a record only (source law)', () => {
       /ShownJam|shownJam|SHOWN_JAM|STRONGEST_FIRST/.test(readFileSync(p, 'utf8'))
     );
     const allowed = [
-      // names the two files as reference sources (their bytes enter every phase digest); it reads nothing
-      'engine/HorseReferenceDecisionSources.ts',
       'engine/opponentHud/ShownJamBackfill.ts',
       'engine/opponentHud/ShownJamRecord.ts',
       'engine/opponentHud/ShownJamStrengthOrder.ts',
