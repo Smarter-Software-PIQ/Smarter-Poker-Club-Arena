@@ -10,6 +10,6 @@ Of 245 real players given 10 or more promo chips, 11 had paid the first quarter 
 - Whether an unlock is due now asks exactly what the unlock would do. Before, a step too small to free a cent could be due forever.
 - A player hears of his first step and of each quarter reached, not of every step.
 
-**Order.** The database first; it accepts the December 26 Terms before any app asks for them. The screens and the Terms follow after midnight: two revisions dated the same day would lock out a player whose tab still shows the older one, because an open client compares dates.
+**Order.** The database first. It only frees chips sooner than the published Terms say. The screens and the Terms follow together.
 
 Pinned by `tests/promo-unlock-rules.law.test.ts`.
