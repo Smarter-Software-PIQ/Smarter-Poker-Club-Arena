@@ -346,3 +346,77 @@ describe('whatever players do', () => {
     }
   }, 120_000);
 });
+
+describe('every unlock is counted again from the raw fees', () => {
+  const recount = () => JSON.parse(s.play(`select fn_ca_promo_recount_unlocks(500);`));
+  const incidents = () => s.play(`select count(*) from lab_incidents;`);
+
+  beforeAll(() => {
+    // The lab keeps its cash fees in one table; production keeps them here.
+    s.play(`create table lab_incidents(source text,dedupe_key text,short numeric,member uuid);
+      create or replace function fn_ca_raise_drift_incident(p_source text,p_classification text,p_severity text,p_dedupe_key text,
+        p_discrepancy numeric default null,p_expected numeric default null,p_actual numeric default null,p_layer text default null,
+        p_entity_type text default null,p_entity_id uuid default null,p_club_id uuid default null,p_suspected_cause text default null,
+        p_metadata jsonb default null) returns uuid language sql as
+        $$insert into lab_incidents values(p_source,p_dedupe_key,p_discrepancy,p_entity_id) returning gen_random_uuid()$$;
+      truncate rake_attributions;`);
+    s.migrate('_every_promo_unlock_is_counted_again_from_the_raw_fees.sql');
+    s.play(`create or replace function l_paid(l text,a numeric,seen numeric default null) returns void language sql as $$
+      select l_fee(l,a);
+      insert into rake_attributions(player_id,club_id,rake_amount,created_at)
+        values(lu(l),cl(),coalesce(seen,a),clock_timestamp()); $$;`);
+  });
+
+  it('agrees with honest unlocks: quarters, whole promos, winnings and a started event', () => {
+    s.play(`select l_new('rc1'); select l_promo('rc1',100); select l_paid('rc1',130); select l_settle('rc1');
+      select l_promo('rc1',20); select l_paid('rc1',400); select l_settle('rc1');
+      select l_new('rc2'); select l_promo('rc2',20); select l_buy('rc2','small',20); select l_hand('rc2','small',5,5);
+      select l_leave('rc2','small'); select l_paid('rc2',200); select l_settle('rc2');
+      select l_new('rc3'); select l_promo('rc3',100); select l_enter('rc3','evrc',50,5); select l_start('evrc');
+      select l_paid('rc3',95); select l_settle('rc3');`);
+    expect(
+      s.play(
+        `select count(*) from ca_promo_unlock_receipts where pool_from is not null and recounted_at is null;`
+      )
+    ).not.toBe('0');
+    expect(recount()).toEqual({ checked: 3, short: 0 });
+    expect(incidents()).toBe('0');
+    expect(
+      s.play(
+        `select count(*) from ca_promo_unlock_receipts where pool_from is not null and recounted_at is null;`
+      )
+    ).toBe('0');
+    expect(recount()).toEqual({ checked: 0, short: 0 });
+  });
+
+  it('catches the unlock code counting a fee twice, once per account', () => {
+    s.play(
+      `select l_new('rc4'); select l_promo('rc4',100); select l_paid('rc4',200,100); select l_settle('rc4');`
+    );
+    expect(s.wallet('rc4')).toMatchObject({ cashable: 50 });
+    expect(recount()).toEqual({ checked: 1, short: 1 });
+    expect(
+      s.play(`select source||' '||round(short,2) from lab_incidents where member=lu('rc4');`)
+    ).toBe('promo_job:unlock_recount 100.00');
+  });
+
+  it('a writer cannot choose the period or mark its own work as checked', () => {
+    s.play(`select l_new('rc5'); select l_promo('rc5',10);
+      insert into ca_promo_unlock_receipts(grant_id,step,chips,fees_spent,pool_fees,pool_spent_before,pool_from,recounted_at)
+        select id,'quarter_1',2.5,10,10,0,'2020-01-01',now() from ca_promo_play_through_grants where user_id=lu('rc5');`);
+    expect(
+      s.play(`select (pool_from>now()-interval '1 day')::text||(recounted_at is null)::text from ca_promo_unlock_receipts u
+        join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('rc5');`)
+    ).toBe('truetrue');
+    expect(recount()).toEqual({ checked: 1, short: 1 });
+  });
+
+  it('runs in the hourly promo audit', () => {
+    s.play(
+      `select l_new('rc6'); select l_promo('rc6',100); select l_paid('rc6',100); select l_settle('rc6');`
+    );
+    expect(
+      JSON.parse(s.play(`select fn_ca_promo_run_scheduled_leak_audit(2)->'unlock_recount';`))
+    ).toEqual({ checked: 1, short: 0 });
+  });
+});
