@@ -69,7 +69,7 @@ describe('the entry hold is written down', () => {
 
     // ENTERING the hold.
     expect(between(RAW_SEATING, 'public registerWaitForBB', 'noteTournamentArrival')).toMatch(
-      /this\.persistEntryHold\(userId, \{ hold: 'waiting' \}\);/
+      /this\.persistEntryHold\(userId, \{\s*hold: 'waiting',\s*\.\.\.\(postWhenClear \? \{ agreed: true \} : \{\}\),?\s*\}\);/
     );
 
     // AGREEING to post from a held seat, and POSTING for real.
@@ -80,7 +80,8 @@ describe('the entry hold is written down', () => {
     // LEAVING the hold, both ways: the big blind arrives naturally, or the
     // owed live big blind is actually handed to the hand config.
     expect(DEALING).toMatch(/persistEntryHold\(userId, \{ hold: null, agreed: false \}\)/);
-    const settle = sliceEnclosingBlock(DEALING, 'this.postingBBToEnter.clear()');
+    expect(DEALING).not.toContain('this.postingBBToEnter.clear()');
+    const settle = sliceEnclosingBlock(DEALING, 'this.postingBBToEnter.delete(userId)');
     expect(settle).toMatch(/persistEntryHold\(/);
   });
 

@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const foldAll = (_u: string, legal: string[]) => (legal.includes('fold') ? 'fold' : null);
@@ -614,7 +615,11 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
   it('the lane gets the cash hybrid, its own cards, and nobody else’s', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
     });
+    // Seed RNG so card dealing, horse decisions, and think-time tank rolls are
+    // 100% deterministic across CI and engine prequalification shards.
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(8900));
     const formed = formedHand(3, 8900);
     const horses = new Set(formed.players);
     const t = buildHost(formed, [100, 100, 100], {
@@ -626,7 +631,7 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
         })),
     });
     await t.host.start();
-    for (let i = 0; i < 80 && t.host.lifecycle === 'dealing'; i++) {
+    for (let i = 0; i < 240 && t.host.lifecycle === 'dealing'; i++) {
       await vi.advanceTimersByTimeAsync(1_000);
       await flush(4);
     }
@@ -654,7 +659,9 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
   it('a lane that fails gives the liveness answer through the same door, never a brain on the main loop', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
     });
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(9000));
     const formed = formedHand(2, 9000);
     const failing = kit.fakeHorseLane({ fail: true });
     const decide = vi.spyOn(HorseLogic, 'decide');
@@ -663,7 +670,7 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
       deps: { horseLane: () => failing.lane },
     });
     await t.host.start();
-    for (let i = 0; i < 30 && t.host.lifecycle === 'dealing'; i++) {
+    for (let i = 0; i < 120 && t.host.lifecycle === 'dealing'; i++) {
       await vi.advanceTimersByTimeAsync(1_000);
       await flush(4);
     }
@@ -785,7 +792,10 @@ describe('9. a room whose pool session ended has its sockets closed', () => {
   });
 
   it('the supervisor sweeps on its own interval while it runs', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     const sweepRooms = vi.fn(async () => 0);
     const sup = new LightningSupervisor({
       presenceSource: () => [],

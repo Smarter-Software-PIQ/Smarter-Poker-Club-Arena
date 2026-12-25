@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { tournamentLobbyAction } from './tournamentLobbyAction';
+
+function board(content: string) {
+  return `<main data-arena-surface="lobby-board" data-lobby-view="cards">
+    <nav aria-label="Quick Tournament Filters">
+      <button aria-pressed="true">Upcoming</button>
+      <button aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">Live Now</button>
+    </nav>
+    <details><summary>Filters</summary><button>Register</button></details>
+    ${content}
+  </main>`;
+}
+
+function row(label: string) {
+  return `<details><summary class="lobby-row">Event</summary>
+    <button>Details</button><button onclick="document.body.dataset.selected=this.textContent">${label}</button>
+  </details>`;
+}
+
+export function registerTournamentLobbyActionCases() {
+  test('tournament verification opens only the matching closed event and can return to it', async ({
+    page,
+  }) => {
+    await page.setContent(board(row('Unregister') + row('Register (20)') + row('Watch')));
+    // The old visible-only readiness check saw no eligible events.
+    await expect(page.getByRole('button', { name: /^(Register|Watch)/ })).toHaveCount(0);
+    const register = await tournamentLobbyAction(page, 'register');
+    await register!.click();
+    await expect(page.locator('body')).toHaveAttribute('data-selected', 'Register (20)');
+    await expect(page.locator('details[open]')).toHaveCount(1);
+    await expect(register!).toBeVisible();
+    const again = await tournamentLobbyAction(page, 'register');
+    await expect(again!).toBeVisible();
+
+    const watch = await tournamentLobbyAction(page, 'watch');
+    await expect(page.getByRole('button', { name: 'Live Now' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await watch!.click();
+    await expect(page.locator('body')).toHaveAttribute('data-selected', 'Watch');
+    await expect(page.locator('details[open]')).toHaveCount(2);
+  });
+
+  test('tournament verification distinguishes settled absence from a failed list', async ({
+    page,
+  }) => {
+    await page.setContent(board('<p>No Tournaments Found</p>'));
+    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    // Every live event is still in late registration: nothing to watch, nothing broken.
+    await page.setContent(board(row('Late Register (5)') + row('Late Register (Free Buy)')));
+    expect(await tournamentLobbyAction(page, 'watch')).toBeNull();
+    await page.setContent(board(row('Tournament Full') + row('Take A Seat (50)') + row('Watch')));
+    expect(await tournamentLobbyAction(page, 'register')).toBeNull();
+    await expect(page.locator('details[open]')).toHaveCount(0);
+    await page.setContent(board(row('Entry Status Unavailable')));
+    await expect(tournamentLobbyAction(page, 'register')).rejects.toThrow('Tournament row missing');
+    await expect(tournamentLobbyAction(page, 'watch')).rejects.toThrow('Tournament row missing');
+    await page.setContent(board(row('Unknown Control')));
+    await expect(tournamentLobbyAction(page, 'watch')).rejects.toThrow('Tournament row missing');
+    await page.setContent(board('<p>The Tournament List Could Not Be Loaded</p>'));
+    await expect(tournamentLobbyAction(page, 'register')).rejects.toThrow(
+      'Tournament list failed to load'
+    );
+  });
+}

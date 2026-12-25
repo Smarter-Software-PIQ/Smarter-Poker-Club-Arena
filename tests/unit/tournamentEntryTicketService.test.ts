@@ -104,6 +104,68 @@ describe('tournament-entry ticket client service', () => {
     mockUuid.mockReturnValue('00000000-0000-4000-8000-000000000001');
   });
 
+  it('retains the funding flag from the exact ticket selector', async () => {
+    mockRpc.mockResolvedValue({
+      data: { ok: true, ticket_id: 'promo', ticket_value: '25', promo_chip_buy_in: true },
+    });
+    await expect(tournamentService.findTournamentEntryTicket('tournament-1')).resolves.toEqual({
+      id: 'promo',
+      value: 25,
+      promoChipBuyIn: true,
+    });
+  });
+
+  it.each([null, 'ticket-1'])(
+    'checks a private late MTT grant before any admission with ticket %s',
+    async (ticket) => {
+      Object.assign(formatProjection, { is_private: true, status: 'RUNNING' });
+      mockRpc.mockResolvedValue({ data: { required: true, admitted: false } });
+      await expect(
+        tournamentService.registerPlayer('tournament-1', 'user-1', 'Player', ticket)
+      ).rejects.toThrow('Tournament Entry Code');
+      expect(mockRpc).toHaveBeenCalledExactlyOnceWith('mtt_entry_access', {
+        p_tournament_id: 'tournament-1',
+        p_code: null,
+      });
+      expect(mockEmit).not.toHaveBeenCalled();
+    }
+  );
+  it.each([
+    { data: null },
+    { data: { required: false, admitted: false } },
+    { error: { code: '42501' } },
+    { error: { code: 'PGRST202', message: 'other_function' } },
+  ])('never interprets unknown access as a grant (%j)', async (response) => {
+    Object.assign(formatProjection, { is_private: true });
+    mockRpc.mockResolvedValue(response);
+    await expect(
+      tournamentService.registerPlayer('tournament-1', 'user-1', 'Player')
+    ).rejects.toThrow('Could Not Verify Tournament Access');
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { data: { required: true, admitted: true } },
+    { data: { required: false, admitted: true } },
+    { error: { code: 'PGRST202', message: 'Could not find the function public.mtt_entry_access' } },
+  ])('preserves admitted and legacy private entries (%j)', async (response) => {
+    Object.assign(formatProjection, { is_private: true });
+    mockRpc.mockResolvedValueOnce(response).mockResolvedValueOnce({
+      data: {
+        ok: true,
+        registration_id: 'registration-1',
+        ticket_id: 'ticket-1',
+        wallet_chips_credited: 0,
+      },
+      error: null,
+    });
+    await tournamentService.registerPlayer('tournament-1', 'user-1', 'Player', 'ticket-1');
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenLastCalledWith('fn_register_for_tournament_with_ticket', {
+      p_tournament_id: 'tournament-1',
+      p_ticket_id: 'ticket-1',
+    });
+  });
+
   it('returns the exact ticket selected by the server', async () => {
     mockRpc.mockResolvedValue({
       data: { ok: true, ticket_id: 'ticket-1', ticket_value: 110 },
@@ -213,7 +275,57 @@ describe('tournament-entry ticket client service', () => {
     expect(mockEmit).not.toHaveBeenCalledWith('TOURNAMENT_REGISTERED', expect.anything());
   });
 
+  it.each([
+    { buy_in_fee: 11 },
+    { buy_in_amount: 99, buy_in_fee: 11 },
+    { buy_in_amount: null },
+    { status: 'LATE_REG' },
+    { arena: { asset: 'diamonds', is_platform: true, union_id: null } },
+  ])('requires a fresh confirmation after a terms change %j', async (change) => {
+    Object.assign(
+      formatProjection,
+      {
+        buy_in_amount: 100,
+        buy_in_fee: 10,
+        arena: { asset: 'chips', is_platform: true, union_id: null },
+      },
+      change
+    );
+    for (const ticket of [null, 'ticket-1']) {
+      await expect(
+        tournamentService.registerPlayer('tournament-1', 'user-1', 'Player', ticket, {
+          buyInAmount: 100,
+          buyInFee: 10,
+          unitCents: 1,
+          isLateRegistration: false,
+        })
+      ).rejects.toThrow('Entry Terms Changed');
+    }
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockTournamentUpdate).not.toHaveBeenCalled();
+  });
+  it('refuses a wallet charge when the reviewed entry lacked a currency', async () => {
+    Object.assign(formatProjection, {
+      buy_in_amount: 100,
+      buy_in_fee: 10,
+      arena: { asset: 'chips', is_platform: true, union_id: null },
+    });
+    await expect(
+      tournamentService.registerPlayer('tournament-1', 'user-1', 'Player', null, {
+        buyInAmount: 100,
+        buyInFee: 10,
+        unitCents: null,
+        isLateRegistration: false,
+      })
+    ).rejects.toThrow('Entry Terms Changed');
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
   it('keeps ordinary registration on the wallet RPC', async () => {
+    Object.assign(formatProjection, {
+      buy_in_amount: 100,
+      buy_in_fee: 10,
+      arena: { asset: 'chips', is_platform: true, union_id: null },
+    });
     mockRpc.mockResolvedValue({
       data: {
         ok: true,
@@ -225,7 +337,12 @@ describe('tournament-entry ticket client service', () => {
       error: null,
     });
 
-    await tournamentService.registerPlayer('tournament-1', 'user-1', 'Player');
+    await tournamentService.registerPlayer('tournament-1', 'user-1', 'Player', null, {
+      buyInAmount: 100,
+      buyInFee: 10,
+      unitCents: 1,
+      isLateRegistration: false,
+    });
 
     expect(mockRpc).toHaveBeenCalledWith('fn_register_for_tournament_request', {
       p_tournament_id: 'tournament-1',

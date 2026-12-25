@@ -1,0 +1,13 @@
+scripts/ci/probes/f06-accepted-elimination.sql
+scripts/ci/probes/f06-shared-hand-lane/spin_prior_qualification.py
+scripts/ci/test-satellite-refund-funding-club-postgres.py
+scripts/dev/test-midway-chip-prize-race.sh
+scripts/dev/test-stats-financial-reports-postgres.sh
+src/lib/settingsBridge.ts
+supabase/migrations/20260913175935_recoverable_horse_adaptive_journal_batches.sql
+supabase/migrations/20261012201712_late_departed_seat_settlement_proves_its_original_cash_flow.sql
+supabase/migrations/20261021180854_club_entry_news_automatically_shown_once.sql
+supabase/migrations/20261027143251_horse_own_public_history_validates_only_the_selected_horizon.sql
+supabase/migrations/20261030023627_v31_model_operations_enter_the_scoped_replay_gate.sql
+supabase/migrations/20261101031811_tournament_creates_retain_their_original_request.sql
+supabase/migrations/20261126160519_spin_cancellation_readers_count_fee_and_reserve_reversals.sql

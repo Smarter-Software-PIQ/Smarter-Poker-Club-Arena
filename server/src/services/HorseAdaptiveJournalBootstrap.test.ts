@@ -47,6 +47,7 @@ function actualBootstrap(leader: boolean, stop: () => Promise<void>) {
     'HorseReferenceAgreementReport',
     'BrainTelemetryFlush',
     'HorseUpgradeEvidenceFlush',
+    'HorseErrorLog',
     'HorseDataLedgerSync',
     'HorseLaneLoader',
     'GtoAggregationDriver',
@@ -55,6 +56,7 @@ function actualBootstrap(leader: boolean, stop: () => Promise<void>) {
     'HorseDiamondSpins',
     'LightningBankTheWin',
     'LightningPoolVpipDoor',
+    'LightningTimeoutSitOutDoor',
   ]) {
     context['start' + name] = vi.fn();
     context['stop' + name] = async () => undefined;

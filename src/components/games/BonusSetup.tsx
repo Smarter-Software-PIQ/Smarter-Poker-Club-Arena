@@ -1,3 +1,4 @@
+import { ceilingLabel } from '../../utils/sealedGame';
 import { useRef, useState } from 'react';
 import {
   plinkoAllocations,
@@ -15,9 +16,12 @@ import styles from './BonusSetup.module.css';
 /** The sentence a player reads before Start: what the game pays whatever happens. */
 export function guaranteeCopy(
   game: DiamondBonusGame,
-  guarantee: Pick<BonusGuarantee, 'guarantee' | 'minimumPayoutChips'>
+  guarantee: Pick<BonusGuarantee, 'guarantee' | 'minimumPayoutChips' | 'sealed'>
 ): string | null {
   const chips = `${gameChips(guarantee.minimumPayoutChips)} Chips`;
+  // Wheel contract 7: the ceiling is this game's own, sealed when it was won.
+  if (guarantee.sealed)
+    return `Pays At Least ${chips}, Up To ${ceilingLabel(guarantee.sealed.ceilingCents)} Your Entry.`;
   if (guarantee.guarantee === 'super') {
     const ending = {
       plinko: 'Even If Every Drop Lands Low',
@@ -159,6 +163,7 @@ export default function BonusSetup({
   awardLoading = false,
   awardError,
   leave,
+  held = false,
   dropsDocked = false,
 }: {
   budget: BonusBudget;
@@ -179,6 +184,11 @@ export default function BonusSetup({
    * 2026-09-22). Called only while the setup is enabled: every page disables it
    * while money is in flight and takes it off screen while a round is open. */
   leave: (to: string) => void;
+  /** A won game is owed (owner ruling 2026-12-22: "just don't give them the
+   * option to not play, they have to play the game in order to leave the
+   * page"). While the page holds, this panel prints no exit at all; the page
+   * lets go by itself when the game cannot be played, and the exits return. */
+  held?: boolean;
   /** Plinko: the page prints PlinkoDropSelector in the console's pinned bar
    * instead, so this panel leaves it out rather than print it twice. */
   dropsDocked?: boolean;
@@ -188,7 +198,7 @@ export default function BonusSetup({
   const plinko = game === 'plinko';
   const change = (next: BonusBudget) => onChange(next);
   const exit = (to: string) => {
-    if (!disabled) leave(to);
+    if (!disabled && !held) leave(to);
   };
   const debit = bonusWalletDebit(budget);
   const promise = guarantee ? guaranteeCopy(game, guarantee) : null;
@@ -204,21 +214,27 @@ export default function BonusSetup({
               ? 'Checking Your Wheel Award'
               : 'Win This Game On Diamond Spins To Play.')}
         </p>
-        <div className={styles.links}>
-          <button type="button" disabled={disabled} onClick={() => exit(`/clubs/${clubId}/wheel`)}>
-            Spin The Wheel
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => exit('/marketplace?tab=diamonds')}
-          >
-            Buy More
-          </button>
-        </div>
+        {!held && (
+          <div className={styles.links}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => exit(`/clubs/${clubId}/wheel`)}
+            >
+              Spin The Wheel
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => exit('/marketplace?tab=diamonds')}
+            >
+              Buy More
+            </button>
+          </div>
+        )}
       </section>
     );
-  const walletLinks = (
+  const walletLinks = held ? null : (
     <div className={styles.links}>
       <button type="button" disabled={disabled} onClick={() => exit('/marketplace?tab=diamonds')}>
         Buy More

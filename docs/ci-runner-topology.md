@@ -1,18 +1,27 @@
 # CI runner topology, and the arithmetic that has to hold
 
-Last changed 2026-09-04. If you are about to add runners, add a box, or move
+Last changed 2026-12-13 (the Ashburn static origin migrated from retired `estate-ci-1` `cpx31` to `cpx11` keeping Primary IP `5.161.121.210`; EU runner boxes deleted 2026-12-05). Earlier: 2026-09-04. If you are about to add runners, add a box, or move
 one, read the arithmetic first - it is the whole point of this file.
 
-## Current fleet
+## Current fleet (2026-12-13)
 
-| box                           | type  | location        | role                                                                    | runners |
-| ----------------------------- | ----- | --------------- | ----------------------------------------------------------------------- | ------- |
-| `estate-ci-1` (5.161.121.210) | cpx41 | **Ashburn, VA** | **player-facing static origin only** (`ca-static.smarter.poker`, Caddy) | **0**   |
-| `estate-ci-eu-1` (2.28.34.21) | cpx42 | Falkenstein, DE | Club Arena CI                                                           | 6       |
-| `estate-ci-eu-2` (2.28.35.68) | cpx42 | Falkenstein, DE | World Hub CI                                                            | 6       |
+| box                                                           | type  | location        | role                                                                    | runners |
+| ------------------------------------------------------------- | ----- | --------------- | ----------------------------------------------------------------------- | ------- |
+| `ca-static` (`5.161.121.210`; replaced retired `estate-ci-1`) | cpx11 | **Ashburn, VA** | **player-facing static origin only** (`ca-static.smarter.poker`, Caddy) | **0**   |
 
-Runners carry the label `estate-linux`; both repos set `vars.CI_RUNNER` to it,
-which is what `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}` resolves.
+**There are no self-hosted CI runners any more.** Every Club Arena workflow
+names a GitHub-hosted image (`ubuntu-latest`, `ubuntu-24.04`, one `macos-15`),
+and the World Hub's `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}` jobs
+run on GitHub-hosted runners. `estate-ci-eu-1` and `estate-ci-eu-2` (cpx42,
+Falkenstein, $81.99/mo each) showed 1-2% of one core and no network traffic
+for the 30 days to 2026-12-05 while both repositories ran CI every day, so
+they were shut down, snapshotted (`estate-ci-eu-1-1796515194`,
+`estate-ci-eu-2-1796515211`) and deleted on 2026-12-05
+(`docs/changelog/2026-12-05-hetzner-right-size.md`). `runner-maintenance.yml`
+(`[self-hosted, estate-linux]`, dispatch-only) has no runner to land on; a
+dispatch of it would queue and expire. Do not re-register runners or point
+`vars.CI_RUNNER` at `estate-linux` again (CLAUDE.md 1.1.6); the sections
+below are kept as the arithmetic for anyone who ever brings a box back.
 
 ## Nothing in the player's real-time path is in Europe
 
@@ -58,6 +67,7 @@ Hetzner charges roughly 3.7x in the US for shared-vCPU boxes:
 | cpx41 | 8c / 16G  | (not provisionable) | $141.49       |
 | cpx42 | 8c / 16G  | **$81.99**          | (not offered) |
 | cpx31 | 4c / 8G   | $20.49              | $73.49        |
+| cpx11 | 2c / 2G   | (not offered)       | $20.49        |
 
 **The trap:** the API quotes a `fsn1` price for `cpx41`, but EU datacenters only
 offer the newer generation (`cpx12`..`cpx62`) and creating a `cpx41` there fails

@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { BubbleFilm } from '../motion/Cinema';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTopBannerSlotClaim, type TopBannerCategory } from '../../lib/topBannerSlot';
 import './TournamentAnnouncementOverlay.css';
 
 interface TournamentAnnouncementProps {
+  active?: boolean;
   type:
     | 'hand_for_hand'
     | 'bubble_burst'
+    | 'satellite_seats_awarded'
     | 'final_table'
     | 'level_up'
     | 'seven_deuce_bounty'
@@ -17,11 +21,51 @@ interface TournamentAnnouncementProps {
   onDismiss: () => void;
 }
 
+/** 20 -> "20th", 1 -> "1st": the left-over place, in the overlay's Title Case. */
+function ordinalPlace(place: number): string {
+  const tens = place % 100;
+  const suffix =
+    tens >= 11 && tens <= 13
+      ? 'th'
+      : place % 10 === 1
+        ? 'st'
+        : place % 10 === 2
+          ? 'nd'
+          : place % 10 === 3
+            ? 'rd'
+            : 'th';
+  return `${place}${suffix}`;
+}
+
+/**
+ * "ALL 19 SEATS AWARDED" (Dan 2026-12-08): the satellite finish, sent once by
+ * the engine (satellite_seats_awarded) when every seat is decided. Seat
+ * counts and the left over come from the verified settlement receipt; the
+ * left over is chips or Diamonds, never written with a currency sign.
+ */
+export function satelliteSeatsAwardedCopy(data: any): { title: string; subtitle: string } {
+  const seats = Number(data?.seats);
+  const title =
+    Number.isSafeInteger(seats) && seats > 0 ? `All ${seats} Seats Awarded` : 'All Seats Awarded';
+  const place = Number(data?.leftOverPlace);
+  const value = Number(data?.leftOverValue);
+  const subtitle =
+    Number.isSafeInteger(place) && place > 0 && Number.isFinite(value) && value > 0
+      ? `${ordinalPlace(place)} Place Receives The ${
+          Number.isInteger(value) ? value : value.toFixed(2)
+        } Left Over`
+      : 'Every Seat Is Decided - Congratulations To All Qualifiers';
+  return { title, subtitle };
+}
+
+let nextTournamentBannerSlotId = 0;
+
 const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   type,
   data,
   eventIdentity,
   onDismiss,
+  active = true,
 }) => {
   const [visible, setVisible] = useState(false);
   // CA-5 BUG FIX: the inner setTimeout(onDismiss, 500) inside the outer auto-dismiss
@@ -52,6 +96,37 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    */
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const slotIdRef = useRef(`tournament-announcement-${++nextTournamentBannerSlotId}`);
+
+  // Dan 2026-08-23 & 2026-12-23: level changes, hand-for-hand, and frequent
+  // knockout/7-2 bounty notices must NEVER cover or blur the live felt. All
+  // four ride in as a compact top-of-page banner with pointer-events: none.
+  const compact =
+    type === 'level_up' ||
+    type === 'hand_for_hand' ||
+    type === 'bounty_collected' ||
+    type === 'seven_deuce_bounty';
+
+  const topSlotCategory: TopBannerCategory =
+    type === 'bounty_collected' || type === 'seven_deuce_bounty' ? 'bounty' : 'tournament-status';
+  const ownsTopSlot = useTopBannerSlotClaim(
+    slotIdRef.current,
+    topSlotCategory,
+    Boolean(type) && compact && active
+  );
+
+  const handleManualDismiss = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    if (dismissCallbackTimerRef.current) {
+      clearTimeout(dismissCallbackTimerRef.current);
+      dismissCallbackTimerRef.current = null;
+    }
+    setVisible(false);
+    onDismissRef.current();
+  }, []);
 
   // Unmount guard
   useEffect(() => {
@@ -79,10 +154,16 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
           onDismissRef.current();
         }, 500); // Wait for fade-out
       },
-      // Dan 2026-08-23: a level change is INFORMATION, not an event. It gets
-      // the short banner treatment and gets out of the way; the moments that
-      // genuinely deserve the table's full attention keep the long beat.
-      type === 'level_up' ? 2600 : type === 'mystery_bounty_revealed' ? 5000 : 4000
+      // Dan 2026-08-23 / 2026-12-23: level changes and hand-for-hand notices
+      // are short compact top-of-page banners; bounty announcements stay
+      // compact at the top for 4000ms.
+      type === 'level_up'
+        ? 2600
+        : type === 'hand_for_hand'
+          ? 3000
+          : type === 'mystery_bounty_revealed'
+            ? 5000
+            : 4000
     );
     return () => {
       // (b) BOTH timers. The cleanup used to clear only the outer one, so a
@@ -100,32 +181,41 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   }, [type, eventIdentity]);
 
   if (!type) return null;
+  if (compact && !ownsTopSlot) return null;
 
-  /* BRAND INK ONLY (#ClubArenaConsole, 2026-09-13). The accent each beat
-     paints its title, icon glow and rule in is a smarter.poker schema colour:
-     brass #d6ad52 (the warm accent), brand gold #ffd700, the lit blue #45adff
-     the console prints numerals in, the house green #3fb950 and the accent
-     red #f02849. The amber, orange, yellow and slate that used to sit here
-     were nobody's colours. This overlay is felt cinematics, not a card, so it
-     is inked rather than framed - the same ruling BombPotOverlay carries. */
+  /* #SMARTERDESIGN INK (2026-11-28). The accent each beat paints its title,
+     icon glow and rule in is a table palette token
+     (docs/SMARTERDESIGN-TABLE-PALETTE.md): ice for the bubble warning and the
+     mystery envelope, the strongest ice for the final table, the lit blue
+     #45adff the console prints numerals in for a level change, and green and
+     red only where the beat is a real win (in the money) or a knockout. The
+     brass and gold these beats used to carry were re-inked by an attribute
+     override in the stylesheet; the colour is now right at its source and the
+     override is gone. This overlay is felt cinematics, not a card, so it is
+     inked rather than framed - the same ruling BombPotOverlay carries. */
   const config: Record<string, { icon: string; title: string; subtitle: string; color: string }> = {
     hand_for_hand: {
       icon: 'H',
-      title: 'HAND FOR HAND',
+      title: 'Hand For Hand',
       subtitle: 'All Tables Play One Hand At A Time - Bubble Approaching!',
-      color: '#d6ad52',
+      color: 'var(--sd-ice)',
     },
     bubble_burst: {
       icon: 'W',
-      title: 'BUBBLE BURST!',
+      title: 'Bubble Burst!',
       subtitle: 'Congratulations - All Remaining Players Are In The Money!',
+      color: '#3fb950',
+    },
+    satellite_seats_awarded: {
+      icon: 'S',
+      ...satelliteSeatsAwardedCopy(data),
       color: '#3fb950',
     },
     final_table: {
       icon: 'FT',
-      title: 'FINAL TABLE',
+      title: 'Final Table',
       subtitle: `${data?.playersRemaining || 'All'} Players Remain - Final Table Begins!`,
-      color: '#ffd700',
+      color: 'var(--sd-ice-strong)',
     },
     level_up: {
       icon: '⬆',
@@ -144,13 +234,13 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
        * `??` not `||`: a genuine 0 must not be laundered into 1, it must look
        * wrong so the indexing bug cannot hide again.
        */
-      title: `LEVEL ${data?.level ?? '-'}`,
+      title: `Level ${data?.level ?? '-'}`,
       subtitle: `Blinds: ${data?.smallBlind ?? '-'}/${data?.bigBlind ?? '-'}${data?.ante ? ` Ante: ${data.ante}` : ''}`,
       color: '#45adff',
     },
     bounty_collected: {
       icon: '◎',
-      title: data?.mode === 'pko' ? 'BOUNTY CLAIMED' : 'KNOCKOUT!',
+      title: data?.mode === 'pko' ? 'Bounty Claimed' : 'Knockout!',
       subtitle: (() => {
         // Title Case, like every other line on this overlay (popup law, Dan
         // 2026-08-20). These two dynamic lines were the only ones printed in
@@ -167,24 +257,24 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
     },
     mystery_bounty_revealed: {
       icon: '◈',
-      title: 'MYSTERY BOUNTY!',
+      title: 'Mystery Bounty!',
       subtitle: (() => {
         const who = data?.knockerName || 'A Player';
         const victim = data?.playerName || data?.eliminatedName;
         const amt = data?.amount != null ? `${data.amount}` : 'A Mystery Prize';
         const big =
           data?.avgBounty && data?.amount && Number(data.amount) >= Number(data.avgBounty) * 3
-            ? ' - JACKPOT!'
+            ? ' - Jackpot!'
             : '';
         return victim
           ? `${who} Opened ${victim}'s Envelope: ${amt}${big}`
           : `${who} Revealed ${amt}${big}`;
       })(),
-      color: '#ffd700',
+      color: 'var(--sd-ice)',
     },
     seven_deuce_bounty: {
       icon: '72',
-      title: 'SEVEN-DEUCE BOUNTY',
+      title: 'Seven-Deuce Bounty',
       subtitle: data?.winnerName
         ? `${data.winnerName} Won With 7-2 - Collected ${data?.amount ?? ''} From The Table`
         : `Won With 7-2 - Collected ${data?.amount ?? ''} From The Table`,
@@ -211,8 +301,6 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
    * forming, a mystery bounty opening - keep the cinematic treatment, because
    * those happen once.
    */
-  const compact = type === 'level_up';
-
   return (
     <div
       className={`tournamentAnnouncement ${compact ? 'compact' : ''} ${type === 'final_table' ? 'finalTableAnnouncement' : ''} ${visible ? 'visible' : ''}`}
@@ -220,12 +308,37 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
       role="status"
       aria-live="polite"
     >
+      {type === 'bubble_burst' && <BubbleFilm allowed={active} />}
       <div className="announcementContent">
         <div className="announcementIcon">{c.icon}</div>
         <div className="announcementText">
           <div className="announcementTitle">{c.title}</div>
           <div className="announcementSubtitle">{c.subtitle}</div>
         </div>
+        {compact && (
+          <button
+            type="button"
+            className="announcementDismiss"
+            aria-label="Dismiss Announcement"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleManualDismiss();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                handleManualDismiss();
+              }
+            }}
+          >
+            ×
+          </button>
+        )}
       </div>
     </div>
   );

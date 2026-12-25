@@ -462,7 +462,9 @@ it('entry shares a pending token read and awaits real table readiness before ope
   expect(acquire).not.toHaveBeenCalled();
   expect(entered).not.toHaveBeenCalled();
   token('jwt');
-  await vi.waitFor(() => expect(waitForTableEntry).toHaveBeenCalledWith(T));
+  await vi.waitFor(() =>
+    expect(waitForTableEntry).toHaveBeenCalledWith(T, expect.any(AbortSignal))
+  );
   expect(acquire).toHaveBeenCalledOnce();
   expect(entered).not.toHaveBeenCalled();
   acknowledge();

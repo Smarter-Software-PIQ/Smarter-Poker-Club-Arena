@@ -158,7 +158,8 @@ describe('the reveal asks the hub to hold it (D3)', () => {
   });
 
   it('the post-reveal beats carry one too, ending when dealing may start', () => {
-    expect(CODE).toMatch(/const replayUntil = revealAt \+ spinRevealToDealMs\(\)/);
+    // 2026-12-22: the beats are scheduled from the deal instant itself.
+    expect(CODE).toMatch(/const replayUntil = dealAt;/);
     const post = CODE.slice(CODE.indexOf('private scheduleSpinPostReveal'));
     expect(post.match(/replay_until:\s*replayUntil/g) ?? []).toHaveLength(2);
   });

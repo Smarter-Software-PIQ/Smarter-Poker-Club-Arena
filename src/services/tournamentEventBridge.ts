@@ -100,21 +100,24 @@ export function relayTournamentEvent(
         tournamentId,
         durationMinutes,
         breakEndsAt: typeof endsAtRaw === 'string' ? endsAtRaw : undefined,
-        level: data.level,
-        nextLevel: data.nextLevel,
+        level: typeof data.level === 'number' ? data.level : undefined,
+        nextLevel: typeof data.nextLevel === 'number' ? data.nextLevel : undefined,
       };
       if (fresh(startPayload)) {
-        masterBus.emit('TOURNAMENT_BREAK', startPayload as never);
-        masterBus.emit('BREAK_START', startPayload as never);
+        masterBus.emit('TOURNAMENT_BREAK', startPayload);
+        masterBus.emit('BREAK_START', startPayload);
       }
       break;
     }
 
     case 'break_ended': {
-      const endPayload = { tournamentId, level: data.level };
+      const endPayload = {
+        tournamentId,
+        level: typeof data.level === 'number' ? data.level : undefined,
+      };
       if (fresh(endPayload)) {
-        masterBus.emit('TOURNAMENT_BREAK_END', endPayload as never);
-        masterBus.emit('BREAK_END', endPayload as never);
+        masterBus.emit('TOURNAMENT_BREAK_END', endPayload);
+        masterBus.emit('BREAK_END', endPayload);
       }
       break;
     }
@@ -275,6 +278,20 @@ export function relayTournamentEvent(
       const count = typeof data.playerCount === 'number' ? data.playerCount : undefined;
       if (freshFor(count)) {
         masterBus.emit('TOURNAMENT_UPDATED', { tournamentId, status: 'final_table' });
+      }
+      break;
+    }
+
+    case 'ADDON_PERIOD_END':
+    case 'prize_pool_finalized':
+    case 'tournament_winner':
+    case 'satellite_qualifiers':
+    case 'satellite_seats_awarded':
+    case 'heads_up':
+    case 'final_table_deal':
+    case 'registration_closed': {
+      if (freshFor(type)) {
+        masterBus.emit('TOURNAMENT_UPDATED', { tournamentId, status: type });
       }
       break;
     }

@@ -1,0 +1,1793 @@
+{
+ "captured_at": "2026-12-17",
+ "source": "PokerIQ-Production, read-only SELECT of pg_proc/pg_trigger",
+ "note": "md5(prosrc) of every plpgsql function atomic_cancel_tournament reaches (6 levels) and of every trigger function on the tables the cancellation writes, plus each trigger's function and enabled state. A schema copy that differs is not production.",
+ "functions": {
+  "add_diamonds_to_balance(uuid,bigint,text,text,text,uuid)": "3d715c812660aa3287ab2f4e47feddb0",
+  "add_diamonds_to_balance(uuid,integer,text,text,text,uuid)": "966bdb34374d50c5ad2cdad003a23529",
+  "apply_rakeback_player_stats(uuid,uuid,uuid,integer,numeric)": "deb5476d80f8841e71645801a07eca7f",
+  "atomic_cancel_tournament(uuid,uuid)": "c7172f9d760fc00219cb2186f19f93ed",
+  "enforce_chip_ledger_performed_by()": "080da20d71213550a710f5c3fb7feb70",
+  "fn_accounting_agent_terms_at(uuid,uuid,timestamp with time zone)": "4da3becbc95344a1ec4ad9d579fbe347",
+  "fn_accounting_agreement_capture()": "11d390970f6b042b70aee5489d64c71e",
+  "fn_accounting_cash_source_immutable()": "8bc8fc5549d8d5a5302774127cb88e7d",
+  "fn_accounting_earning_contract(uuid,uuid,numeric,uuid,timestamp with time zone)": "ba5f39e32ee383261f24da2ff55e6efc",
+  "fn_accounting_terms_at(text,text,timestamp with time zone)": "6358211e1660330c42a805da4bbc5256",
+  "fn_accounting_tournament_bank_proof(uuid,timestamp with time zone,uuid,uuid,numeric,uuid,uuid)": "7fcd40aae1ae9e3c214e4b7935e519d1",
+  "fn_accounting_tournament_fee_commit_capture()": "9ad66a6d812f820467d496e7d9010601",
+  "fn_accounting_tournament_fee_net_plan(uuid)": "fac335f853d97b4a524268eb8cf30ac0",
+  "fn_accounting_tournament_fee_source_immutable()": "8986e8995e7321368a9f706beb1fb1f4",
+  "fn_accounting_tournament_recognized_evidence_immutable()": "80383485af039f147f57bf2669e4484f",
+  "fn_accounting_transfer_document_on_insert()": "2142d75be148b7173b1cc5db8b9d9fb9",
+  "fn_admin_holds_no_player_wallet()": "af35d175cb233304c13904e1dbeb74a6",
+  "fn_audit_club_entry_mutation()": "2dc5e424a9b6d61ed07d5ef633037f9b",
+  "fn_audit_club_member_change()": "18e3e3bf0e239b39b9c805fe34349c50",
+  "fn_award_vip_credit(uuid,numeric,text,uuid,text)": "097f3325ba87d80c52a184a819591c32",
+  "fn_award_vip_points_from_rake()": "d28d6871c43022fd0950f4ec9f973972",
+  "fn_block_browser_balance_inserts()": "026cb9b02831cc1877a81f08b2c488ad",
+  "fn_block_browser_balance_writes()": "38ab35fd89aca4874777025a0537efed",
+  "fn_ca_a_built_midway_free_buy_matches_its_schedule()": "079b2729275a213f03d3e176d1c8b4a6",
+  "fn_ca_addon_pays_the_starting_stack()": "42342152a5c53ebe262302fcdaf8a0b4",
+  "fn_ca_arena_seat_is_same_asset()": "1fb364e5ad75fc97db613964927ddac9",
+  "fn_ca_attested_day_is_restated()": "814ac29a8ce63deaade4aa763d1b9ab8",
+  "fn_ca_autoledger()": "b152d4adf06c712ce6138e108da3d4ba",
+  "fn_ca_autoledger_delete()": "068d3b8072fa0b3ea4d025630f6d43d1",
+  "fn_ca_balance_has_its_ledger_row()": "bbf0539b07255c0e7d10f773de7bda69",
+  "fn_ca_bankroll_challenge_on_ledger()": "91603af2980f18949638bed26d0e3e05",
+  "fn_ca_bounty_mtt_rebuys_until_registration_closes()": "8d93cfcb80d4b21988f70f0b9532553d",
+  "fn_ca_capture_tournament_charge_entitlement()": "e066e0ac32ef50892a5bcc633b323d22",
+  "fn_ca_capture_tournament_credit_ledger()": "e3079c21c65834dfa82c202bde37b837",
+  "fn_ca_capture_tournament_obligation_event()": "5526d02f3f05c5d19b3c23a4c7841cad",
+  "fn_ca_chip_awards_match_starting_stack()": "4dc9f77f73428e49cb0582ef351384a7",
+  "fn_ca_chip_ledger_enrich()": "f9f8a8946bc474c4dad9941869f69399",
+  "fn_ca_chip_store_declared()": "11d1703e152fa6dfd1f52ddb17ff083b",
+  "fn_ca_consume_purchase_lots(uuid,bigint)": "93c089438b3575254c35e6db60eaa016",
+  "fn_ca_declare_ledger(text,text,uuid,uuid,text,text[])": "512fc8b0140d3e6819b6028683f25457",
+  "fn_ca_deleted_wallet_credit()": "adaa90b444147a7d5ac5d74aea16b445",
+  "fn_ca_diamond_guarantee_copy_trigger()": "6d461e421e6f7c7839a5bf8645a6ec62",
+  "fn_ca_diamond_incident(text,text,uuid,numeric,text,jsonb)": "90dc6ee32e156ace7917bccd2b498823",
+  "fn_ca_diamond_journal_origin(text,text,text,text,numeric)": "4bf90f5014c332e52e51348e031601e7",
+  "fn_ca_emergency_registration_guard()": "14ee73f6e473a370e39667f4cdb03eb0",
+  "fn_ca_escrow_apply(uuid,text,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric)": "e084726dde176e51a8b1b0d64b0c2f0b",
+  "fn_ca_escrow_on_overlay_leg()": "d59358cb9ddfc8f84c48aa2469f68897",
+  "fn_ca_escrow_on_rake_record()": "2ded9bfe660315796987342d732f4b80",
+  "fn_ca_escrow_on_reserve_leg()": "81de14870f02c55604fc56eedfbb9ef9",
+  "fn_ca_escrow_on_seat_transfer_leg()": "227d11db5fe0b4ad403b2f45d098a166",
+  "fn_ca_escrow_on_wallet_tx()": "90fe5ed56fe4cdb477322553383a6cdd",
+  "fn_ca_fixed_sng_horse_paid_admission()": "ee7fbe30a9fcf66b2046429d7cb625aa",
+  "fn_ca_fund_overlay_on_lock()": "82a4cbb3ab21eb829954fed645632be6",
+  "fn_ca_funded_chip_return_journal()": "56a9082b1f935d9cb714acbc0f3dfb72",
+  "fn_ca_guard_new_satellite_target()": "f176bec9f24d3fef78d0ca97b1e09a0d",
+  "fn_ca_guard_seat_creation()": "d4a50d3d155f10a40d50b6c3b6f2577c",
+  "fn_ca_guard_tournament_format()": "9f58126f7dca89497351b3e978cf3501",
+  "fn_ca_guard_tournament_restart_source()": "7c5249c6b28613249a21db0d063f9399",
+  "fn_ca_horse_roster_seat_guard()": "16a8a8efaa87bc3bbb4fab8f8c63b1bc",
+  "fn_ca_horse_split_return_late_credit()": "70b124cc728243c7bbb2e047cb084e1f",
+  "fn_ca_issuance_leg_is_registered()": "38ff1738d6d0b98d98aa3137186bb944",
+  "fn_ca_journal_append_only()": "0f92a7d546c3f7a6484511ca4aa635b6",
+  "fn_ca_launch_closing_leg_guard()": "028e8055f09c79bcb6bef947fa653580",
+  "fn_ca_launch_tournament_admission_guard()": "36fd61cb41baea708d76f99ddc46d18e",
+  "fn_ca_ledger_declaration_restore(jsonb)": "7d2bf69389a25148fb0512e0f79ddf69",
+  "fn_ca_ledger_declaration_save(text[])": "6438142f4f3e5ce1fed8478621de704c",
+  "fn_ca_legacy_round3_wallet_receipt()": "662ecffc56e69dd74c9187c06834e6c4",
+  "fn_ca_lock_settlement_lane_for_finish(uuid)": "1486613edea4b4e9fce05d8af7f4e151",
+  "fn_ca_lock_settlement_lane_global()": "93a01fcd81b8a06a55eb7354b0e934ee",
+  "fn_ca_lock_tournament_contract_from_entitlement()": "c6fef0645b730d53e5c4135f13d8e052",
+  "fn_ca_midway_free_buy_promo_head(uuid,uuid,boolean)": "e3aa25dae953f32f76d23c7ff53507c5",
+  "fn_ca_money_path_log()": "50950bedd50824104879be8d13ec4739",
+  "fn_ca_mtt_payout_depth_guard()": "2047c7554ce1a51704f5228eab7c43b0",
+  "fn_ca_mystery_mtt_terms()": "c55b32db0e65b51b9378243061f072ab",
+  "fn_ca_normalize_new_mtt_capacity()": "553d9ef9882a4a7a174639f904141ca5",
+  "fn_ca_operator_floor_entry_guard()": "de09d303c34ba75efe9b97350ef7ca0d",
+  "fn_ca_overlay_waits_for_entry_close()": "1404308e0d59b8f7928c0b784cc4adbd",
+  "fn_ca_promo_custody_on_ledger()": "7f920d3ed905cf45e360e52ecc20dae4",
+  "fn_ca_promo_emit_refund_notice(uuid,uuid,uuid,uuid,uuid,text,numeric,numeric,numeric,numeric,numeric)": "a79fe845a94b77c96b863d7a20f422fa",
+  "fn_ca_promo_entry_fee_entitlement()": "850007795eedb4ea09aa052d9eb3b545",
+  "fn_ca_promo_finish_event_principal()": "937fe3acda8e657ac81ed5a2017e7575",
+  "fn_ca_promo_free_buy_funded()": "40cfc79c97d16fbe7d172eb4594eef30",
+  "fn_ca_promo_integrity_restore_event_fees(uuid)": "8cec5419c22ee186482b8c3acae482e4",
+  "fn_ca_promo_lock_grant_funds(uuid[])": "6a8736fac6b85d90e272e4f858502949",
+  "fn_ca_promo_nonwallet_entry()": "73cf82d6fcd7c378999de4582d776e72",
+  "fn_ca_promo_payable_contract(jsonb,numeric)": "a7bd29983bf6558b76be515bd5875205",
+  "fn_ca_promo_play_through_on_exit()": "d85d3c6d1a4345afc8746d371c7fac72",
+  "fn_ca_promo_play_through_on_ledger()": "3efa8caca766ab72da74c2d578976bd9",
+  "fn_ca_promo_profit_after_obligation_settles()": "57aa06bbf706703f6679185d8c433771",
+  "fn_ca_promo_profit_capture_obligation_earning()": "0e4483518f64ca6aac5888941c61e0ed",
+  "fn_ca_promo_profit_credit_owned(text,uuid,uuid,uuid,uuid,text,uuid,numeric)": "12729acf4ac89d15c8ad75f1ccadecd1",
+  "fn_ca_promo_profit_funding_generation()": "d4d9208421d915901871861428b88641",
+  "fn_ca_promo_profit_preserve_source_membership()": "76f20283e227a0ad166363b0e19fd3d5",
+  "fn_ca_promo_profit_restore_entry_costs(uuid)": "00228a00774fb0992a7eb0ab21b4221c",
+  "fn_ca_promo_refund_successor_grant(uuid,numeric,text,text,uuid)": "66d5c9a244aa7282b8e6e7d9a59fb4cc",
+  "fn_ca_promo_restore_refunded_entry_cost(uuid,text,numeric,uuid,uuid)": "0d25b55e6dbe05807f1e7f8667081720",
+  "fn_ca_promo_return_principal(uuid,text,text,numeric,text)": "017bf3663ce6c1a44ef488d4eb02d4db",
+  "fn_ca_promo_return_refunded_principal(uuid)": "ffcf8e914f1e0a5a3e379d0a93e467a6",
+  "fn_ca_promo_return_spent_event_fee(uuid)": "48720bb3e02c54fb19dfe79bcc2e52f5",
+  "fn_ca_promo_tournament_payable_contract(uuid,jsonb)": "03f5e3c058df5c0bad8571699c7cc9fa",
+  "fn_ca_rakeback_payout_leg_is_documented()": "13cb00ffb5c212ffec4b86737f06b8ba",
+  "fn_ca_refund_entitlement_commit_valid()": "4da9c1df2d71030bef3b3289b20cb41f",
+  "fn_ca_refuse_replica_money_write()": "e11622de6b9028d3cf942d11c82a2e25",
+  "fn_ca_refuse_restricted_entry()": "5fd15fd6f0d27045102db3d9b9d613a3",
+  "fn_ca_refuse_restricted_transfer()": "a290fddab5e0f1428604e8cd4c248456",
+  "fn_ca_register_diamond_journal_row(uuid)": "6f22a9440c479d7a3620144e64edfd45",
+  "fn_ca_reject_automated_user_club_row()": "04ba8b5e0f1f892a683a99e7c3b8f0a4",
+  "fn_ca_reject_diamond_chip_rake_row()": "8427327a34bddbe8a3bfb6f6f99c5e1f",
+  "fn_ca_satellite_entry_ticket_is_guarded()": "50fdc628fee78c7691a88d15ba989318",
+  "fn_ca_signup_bonus_on_member()": "45146cdebe6a3acac2efcd2e7476f3ef",
+  "fn_ca_tally_balance_move()": "64ade1dcf8b34c8f254f3e63a0fa1126",
+  "fn_ca_tally_ledger_leg()": "0b3905bea3bed02f25fa0ff365ad5100",
+  "fn_ca_tally_store_move()": "aa31aa6f451cda402fdee6d0009af9b2",
+  "fn_ca_ticket_send_limit_guard()": "26351d5a410e2f2b5a5d6a9d32a93d54",
+  "fn_ca_ticket_tells_its_holder()": "d12be6085b7672403706cf296836d0fa",
+  "fn_ca_tournament_accounting_evidence_immutable()": "45d556a440dc8cb930ef48f291a395dd",
+  "fn_ca_tournament_cancellation_receipt(uuid,uuid)": "eae0019ceb93952131264af73d7a79a3",
+  "fn_ca_tournament_chat_default()": "d01aad7b67a16bb1970822019614c882",
+  "fn_ca_tournament_copy_never_says_zero_guarantee()": "8c71d38c3c95f0d100ed11228ae69ce6",
+  "fn_ca_tournament_entry_gate()": "09e688191c80a22d927a0a25c0d41e36",
+  "fn_ca_tournament_felt_may_not_exceed_supply()": "468308b388a5adbe2e9dd04dca2beb3d",
+  "fn_ca_tournament_level_clock_floor()": "e38600d5c3b577226ed66e92e909cc54",
+  "fn_ca_tournament_lock_level_clock()": "d19c506b0430e6c2624f4f3c062113bd",
+  "fn_ca_tournament_refund_plan(uuid,uuid)": "27cedb21bac278709f43f037a31403a0",
+  "fn_ca_union_member_schedule_cannot_spawn()": "14c9950af053796978e4aa46a6f635e5",
+  "fn_ca_unregistration_rake_evidence_is_immutable()": "05c68d8a7a9e0364483cee945695e020",
+  "fn_can_create_games(uuid,uuid)": "2ebe66893ad21793a88d00ef93808a93",
+  "fn_cancelled_tournament_evidence_is_immutable()": "abb688e19a998df1f981c8c054f97600",
+  "fn_cancelled_tournament_parent_is_immutable()": "cbc0fb6d644a76819d5beb4b66f05bce",
+  "fn_cancelled_tournament_seat_is_immutable()": "823939b280e838b99c806aeb499bd3e3",
+  "fn_cancelled_tournament_wallet_is_immutable()": "3be8b56169be207597cbf1e2c7f34d50",
+  "fn_capture_accounting_tournament_fee(uuid,jsonb)": "23e0998f8d46927787ee09dab0fa0fc6",
+  "fn_capture_club_messenger_admission()": "73facbac9d69ce43863f07410e8e9970",
+  "fn_capture_managed_game_contract()": "47d5969e7c3332e02f0b4383c51b7d79",
+  "fn_cash_game_roster_track()": "7aa81682d5069a7d21cd4734373a252f",
+  "fn_cashier_balance_actor_guard()": "c40945eaa2dc22f9c12cf41a41583982",
+  "fn_cashier_operation_mutex_guard()": "57750a582bad567907f62a2460cfc8c1",
+  "fn_clear_seats_on_game_end()": "77722514f6a71eb83df6cea2b7016123",
+  "fn_clear_sitout_on_turnover()": "51788ff76b968e6acd5039c6299592f2",
+  "fn_club_member_notes_guard()": "cdbfed53f710715795b2a5c9516776ee",
+  "fn_club_members_bot_follows_horse()": "b4efe2dd774de8055e4b05a46f7bf69d",
+  "fn_club_members_ledger_writer()": "5a8f8f2d18879b0ae3fa4e2388b69cf1",
+  "fn_club_members_no_agent_cycle()": "808a425e8b92beab089f5e45e42ce727",
+  "fn_club_members_role_guard()": "d836571a0e897e868696a65c40b4a2ec",
+  "fn_club_members_staff_earn_no_rakeback()": "9da1e464076776f49d00713e9d83e154",
+  "fn_club_members_status_guard()": "aee05a87daefbaa042700cdafb8a45ec",
+  "fn_club_staff_notice_role_event()": "9024c17796b2cc16ee06228d1423088b",
+  "fn_club_union_context(uuid)": "38f711525439b4900253757031cb537a",
+  "fn_daily_missions_tournament_registered_inserted()": "a10c7fdb0b129f457bbaef25c5f24a29",
+  "fn_daily_missions_tournament_registered_updated()": "5c8660ff02f82a6aa520350092da2d5e",
+  "fn_deep_stack_society_cannot_be_deleted_by_accident()": "066dd18bd32f040beae30c770ea64688",
+  "fn_defer_accounting_tournament_fees(uuid,timestamp with time zone,uuid,uuid,uuid,uuid,text)": "e50dbbb35edc9aa1e90655ef7fc92975",
+  "fn_deliver_club_messenger_welcome()": "b4273679ab2191fb850e1d7edb77c472",
+  "fn_emit_managed_game_row_event()": "48b273e03f3b08de4f606f4e07fda0fe",
+  "fn_emit_management_access_event()": "154c2f93857df1c4760cf71e45e76999",
+  "fn_enforce_booking_game_cap()": "d2a484bb7a23350cea3827cd33b56edd",
+  "fn_enforce_four_club_limit()": "7d4f6b2c5762705a61ddaa64e90ae555",
+  "fn_enforce_four_table_limit()": "9de8cacda0717418221e0bcd3e24b85f",
+  "fn_enforce_tournament_capacity()": "c45268348374ff7d0a3e6a18bb04be0b",
+  "fn_enforce_tournament_union_ownership_update()": "4d04e0374bfefc802315813aee7fc838",
+  "fn_enforce_whole_dollar_buyin()": "8517e0c2ac3ac7c7a3f9eff9c1dc8978",
+  "fn_fence_welcome_package_schedule_spawn()": "1957c494143605163fdc4716d4b9b2b9",
+  "fn_freerolls_are_free_buy()": "5e2a296b88fe856ad2123a7dab86b19c",
+  "fn_guard_managed_game_delete()": "f8974438acb28cb957524b83e2c145ce",
+  "fn_guard_managed_game_lifecycle()": "a09f61e4935fcad7b99a3860844c0b28",
+  "fn_guard_membership_lifecycle_write()": "68cad6d84d2da874081f4fd7fe25796f",
+  "fn_guard_new_mtt_blind_contract()": "7c0dfb083a77ffac838553ca60d1238e",
+  "fn_guard_one_live_tournament_seat()": "8750784ecac2800db5c6b0867730abdf",
+  "fn_guard_rake_belongs_to_club()": "20f3cc5c7929540d5b65242f94043c44",
+  "fn_guard_registered_tournament_contract()": "4bce449f13e607dda9555cbe6a6164a7",
+  "fn_guard_retired_club_mutation()": "1b51bbd0c90fc4654814ab4cdeb68cb5",
+  "fn_guard_tournament_completed_certificate()": "d994347e1b76c936ce13361d73f94fd2",
+  "fn_guard_tournament_completing_claim()": "82078938fd926c94a0ab778acd77dd61",
+  "fn_guard_tournament_mystery_creation_contract()": "f49ec846a2e80f99e5abb39dfc7e31ea",
+  "fn_guard_tournament_prize_math_contract()": "e0720811394779899a238abd3ac8ba07",
+  "fn_guard_tournament_publish_readiness()": "7d84de60ebc93dedf9be3cf30aed96be",
+  "fn_guard_tournament_start_readiness()": "12257089f9e652db4bf9cf9ddb83565b",
+  "fn_is_platform_admin()": "ba2398dabd4434ea392a7b9c5af1f90a",
+  "fn_lock_accounting_tournament_recognition_week(uuid,timestamp with time zone)": "6bf6bb752d239903af786191513a2442",
+  "fn_log_seat_stack_exit()": "3c3a426b379feef857de3072973dc657",
+  "fn_member_rakeback_explicit_guard()": "3f74ee6b6f197ffbdb6751fbc5f9d4d3",
+  "fn_membership_approval_gate()": "14ad046c2432d02ce858a468cb3a353c",
+  "fn_membership_starts_with_zero_chips()": "7db9358306d340e7c994f1bed6dc2ddd",
+  "fn_new_seat_clear_sitout()": "84c78b67385e6807a6b8ee72a16fcddd",
+  "fn_no_live_seat_on_finished_game()": "7a77aaba2548aba8479b5ae1a14f9f75",
+  "fn_non_satellite_completed_requires_terminal_receipt()": "5830fb5da05aa4590bb78958161d536f",
+  "fn_note_human_seat_seen()": "dcebfdb1777c8a20fbaa7f7d6fa1619c",
+  "fn_notify_blinding_off()": "ec7d6bb558ed6a6de64aad351a6930e3",
+  "fn_player_needs_a_started_game()": "c6820655b67c5b229dccd890d1cfc581",
+  "fn_poker_bind_diamond_seat()": "2c7275e415c79108df02cb472ed6413f",
+  "fn_poker_diamond_guarantee_release(uuid,text)": "ff0ac732a7ba44692ff0f6970d2911c3",
+  "fn_poker_diamond_release(uuid,uuid)": "daf20ed8723bafc26be05e74db6833dc",
+  "fn_poker_diamond_seat_keeps_custody()": "19670c0a28ab630eef381da973fdf45b",
+  "fn_poker_diamond_tournament_cancel(uuid,uuid)": "c6e13076bdf4aa510ae6a42fc44d8011",
+  "fn_poker_diamond_tournament_cancellation_receipt(uuid,uuid)": "5775bf0fcfeb9d85901f64e991a05085",
+  "fn_poker_diamond_tournament_refund(uuid,uuid,text,text,uuid)": "3e2a544899a569531e95259067cd1803",
+  "fn_poker_guard_arena_structure()": "056ecb3157bb1e79bd3729d20d704df1",
+  "fn_poker_guard_chip_seat()": "71eae8352200b2d89875a1d46f8a7232",
+  "fn_poker_reject_diamond_chip_money()": "4d80260bbbc0f6510f6305c0ee9dfab5",
+  "fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)": "a1b5f5823c388f4da419689a12f68a61",
+  "fn_private_game_entry_guard()": "60526128cc74b25044d1829a0af464f6",
+  "fn_publish_member_record_row()": "6975f56d9800cc381e12367c0a5cf01e",
+  "fn_receipt_mystery_activation()": "96c4626eda4c43c3b355a752199f89bd",
+  "fn_receipted_tournament_is_immutable()": "8861ea6a0b6af900b806c20cf09db699",
+  "fn_recognize_accounting_tournament_fees(uuid,timestamp with time zone,uuid,uuid,uuid)": "dba70f7a9c64228a54b98eca8e402edb",
+  "fn_recompute_club_level_on_member_change()": "9c1c432db2c8380a4460e6cc70b9a8dc",
+  "fn_record_accounting_tournament_cancellation(uuid)": "60798746f6e7089f77a1cc0497e88f56",
+  "fn_refuse_completed_with_pending_bounties()": "4bf9134a9ff5926a55e4038a204ae76e",
+  "fn_refuse_mystery_activation_with_pending_heads()": "0e2dc405aada5f99bfffe5738748d301",
+  "fn_refuse_new_entries_while_frozen()": "e8c94fe07905dee54ecbccde538ce7f0",
+  "fn_refuse_reentry_with_pending_bounty()": "bf6c3702af679b2189515d094ee3a3d3",
+  "fn_refuse_seat_on_closed_cluster_table()": "a59262bfde6629f86f884434f94c7cb0",
+  "fn_refuse_while_frozen()": "1350fa566de96aeca27c7828801f4443",
+  "fn_refuse_zero_chip_field_elimination()": "b36abc7940c4a487bbcfc6d32d7d4755",
+  "fn_release_seats_on_tournament_finish()": "07d8ec53bcbcd7a04ca155ae8e7374bf",
+  "fn_require_explicit_club_membership_source()": "aeae86cef43f0f927fe5b18122fdbc96",
+  "fn_require_live_seat_parent()": "22412833cfa9e0617492c5261f9a4069",
+  "fn_retire_manager_wakes_after_terminal_status()": "2c42edff863a762284f8d8a08861c535",
+  "fn_satellite_completed_requires_settlement_receipt()": "fdb67712323ae996c437673add413cfd",
+  "fn_satellite_feeds_only_a_deliverable_target()": "b3f0b1cce2574d52c27fc8164e3223c5",
+  "fn_satellite_settlement_receipts_are_append_only()": "37b49d2bcd18b8eddeb160c1cfed5050",
+  "fn_satellite_target_contract_is_immutable()": "e4e44174e6df39605122a6a6098b77cc",
+  "fn_satellite_target_player_provenance_is_immutable()": "e66bc8748763b83c500537e2319b950c",
+  "fn_satellite_target_rake_is_immutable()": "640f0819d80f769ce4f224413fd359b5",
+  "fn_satellite_transfer_ledger_is_immutable()": "f41b91ddd0fdfc7abec4cef0a39b17d4",
+  "fn_seat_change_syncs_seat_first_count()": "34957b7bf0e2496d0f97ddb80a634816",
+  "fn_seat_insert_cancel_waitlist()": "3f6e1f840f1a1e7bb20a2dd9273a5d4f",
+  "fn_serialize_entry_statement()": "0be1afe552ac9f2f6bdaefb616b57928",
+  "fn_settle_tournament_refund_exact(uuid,uuid,uuid,numeric,numeric,numeric,numeric,text,text)": "a6516464b1a69941c8316bd326a06908",
+  "fn_short_formats_never_break()": "b33bee769a9bf7883fa85d474e44e380",
+  "fn_spin_escrow_is_enforced()": "36839eba4fd68de02b7f45b56f95913e",
+  "fn_spin_ladder_is_the_drawn_one()": "313fc8fed30eebcf9704d5f7f72c4190",
+  "fn_spin_tournament_contract_is_draw()": "7b156ef55056fdf7988c616f51c3838a",
+  "fn_stamp_accounting_tournament_fee(uuid)": "1db8088d80a1c3ac5bc6e899dccd6ff6",
+  "fn_stamp_active_seat_game_scope()": "43179b85d6717e3b512dc34cfad9d89c",
+  "fn_stamp_entry_club()": "a80d14951fce3b3a7ac32ae2897c8b69",
+  "fn_stamp_seat_club()": "d3def3c4e5e5ad9274b317d532af4de7",
+  "fn_stamp_seat_horse_id()": "890d7343f1f79736cce8b572aa583355",
+  "fn_stamp_seat_occupancy()": "aa11dad7e910735d01c28c8638698a3f",
+  "fn_stamp_sit_out_at()": "0fe6f1a355f1caf1ac7ae7d164019e74",
+  "fn_stamp_tournament_elimination_sequence()": "e52754fd9e6368b107afef685e283b37",
+  "fn_stamp_tournament_terminal_evidence_markers()": "7f546e8ea62d1319139aa1b3a57565c5",
+  "fn_stamp_tournament_union_ownership()": "d0eb51bfbc822fbb74aaa0d9d769cd59",
+  "fn_sync_agent_player_counts()": "c842c3a7850976c1c81f927ecadd9536",
+  "fn_sync_club_member_count()": "d4caf01d8b7532e2a4105a4e62ba5cb2",
+  "fn_sync_mfa_required_on_club_role()": "c25251b2e4f7929d38f4c3c80d34b31c",
+  "fn_sync_tournament_current_players()": "b9ffb27ae22b2aeace75e2721f8282a2",
+  "fn_table_seats_lightning_anchor_guard()": "2ce64b9249d22b781a711bb1cadcac12",
+  "fn_table_seats_lightning_pool_follows_seat()": "c037ea976c03c75ccddf13dd5f8c89c7",
+  "fn_terminal_tournament_escrow_is_immutable()": "a7913aa9cfaf062bb0fb1b1e02bc6a60",
+  "fn_terminal_tournament_evidence_is_immutable()": "b8dadb8c8a8e2e5681616f0d67605797",
+  "fn_terminal_tournament_seat_is_immutable()": "cd893b3ee64344ccf7af39cdbbf30df2",
+  "fn_terminal_wallet_transaction_is_immutable()": "f054ed37c1af938c38d3ae4df159ac5d",
+  "fn_tournament_cancellation_receipts_append_only()": "e45b03aff025d013473096d95fb6f085",
+  "fn_tournament_elimination_has_a_place()": "1d00219cefe6de725da5d33fe0b38002",
+  "fn_tournament_entry_split(numeric,numeric,numeric,boolean)": "46074e04b60ecb97557b63ef25c5739d",
+  "fn_tournament_fee_names_its_player()": "1340c820635fa41ed6633aa2f9250f64",
+  "fn_tournament_live_seat_acquisition_requires_authority()": "5ac9efdbbb213608fa29d15f794f28f6",
+  "fn_tournament_players_bagged_custody_fence()": "02458a7d18a1cff9b302ce516b3c7bce",
+  "fn_tournament_record_acceptance()": "299badee0e2b437aac913ab30ba5206a",
+  "fn_tournament_record_conclusion()": "2f4231e226b824ca4af8a29efc629f68",
+  "fn_tournaments_bagged_status_door()": "0945cf4350e97b5efbee9792f595924f",
+  "fn_tournaments_creation_guard()": "b065186e36b12ec3f890ea3adc9e96fa",
+  "fn_tournaments_refuse_unbuilt_multi_day()": "ecd1f31f6276d2a974886465245f9f72",
+  "fn_union_owner_membership_is_kept()": "99d3ae9d19ca4e6bda7139e168200f78",
+  "fn_union_pnl_capture_original_flow()": "7bd1369bb797366f9c60c45b766a3225",
+  "fn_union_pnl_inventory_observe()": "b3fdc3d1ea04214046bb8fa49502b534",
+  "fn_union_pnl_receipt_frame()": "e45de74ec9953d4defa01e6047baf545",
+  "handle_tournament_leaderboard_points()": "17a41ee65a642ac0897d5bed627b4143",
+  "lock_club_cashier_hierarchy_mutation()": "8521f215a6493172f043134361e9b6a9",
+  "smarter_private.apply_nov3_zero_guarantee()": "2352025fe3965cd01c417b7cd3ed4b9b",
+  "smarter_private.cancellation_lane(uuid)": "fab860e390f8041e9b7893633580d699",
+  "smarter_private.f06_source_guard()": "0ff0c30bb88811ce09e59a7757739903",
+  "smarter_private.fn_moved_seat_leaves_no_locked_promo_position()": "3f72733642152ff6720cc11c22ee5f8c",
+  "smarter_private.fn_record_ended_seat_occupancy()": "766bb1c14fbbae20ab12f5ea7d162ec9",
+  "smarter_private.forget_replaced_referral()": "5267a8a3c03723a51ac715d20fb64be2",
+  "smarter_private.free_buy_ticket_restore(uuid)": "c71582422a11b89ae40d21c86a053e40",
+  "smarter_private.guard_member_club_standalone_game()": "9238e90cc8cef03e249bbd3e0c992ff7",
+  "smarter_private.guard_mtt_entry_destination()": "57f65fb361f2bbb9c9fe876d31d5339a",
+  "smarter_private.mtt_artwork_write()": "ded08a8db0a5ce9d7e4be78547d7a9ab",
+  "smarter_private.mtt_operator_event()": "ae573d687b320e668edfc28d2a1f2eff",
+  "smarter_private.owner_manual_refund_receipt(uuid)": "6677d88d840919472cbb32cb3256794e",
+  "smarter_private.owner_retirement_receipt(uuid,uuid)": "5e69e7087582375ed65cbe8544aeacfc",
+  "smarter_private.rake_record_jsonb_raw_size(jsonb)": "77310c794e06e32cdfebb3b71688a2e1",
+  "smarter_private.require_mtt_entry_access()": "07a450a1336a76a6aa487379fd317855",
+  "smarter_private.tournament_abort_receipt(uuid,uuid)": "fa65052372665312d7d98d4503efef8b",
+  "smarter_private.tournament_equal_share_receipt(uuid,uuid)": "660244495e60a63cda185b3d95e74f07",
+  "smarter_private.weekly_welcome_history_writer()": "e17f78ab748539795c9ca34ca783246a",
+  "trg_assert_live_tournament_seat_has_roster()": "b756632b7e50ef84a232a19afb0264dd",
+  "trg_atomic_final_table_deal_completion_guard()": "9f5f5fefa77ae93bfeffc9f414a63a0d",
+  "trg_auto_recompute_club_level()": "9c1c432db2c8380a4460e6cc70b9a8dc",
+  "trg_ca_closed_target_pays_its_satellite_tickets()": "6549f099e51b0113952b153f594c55f8",
+  "trg_ca_club_data_fact_rake()": "ccfd61538239fc0b9062426945bba288",
+  "trg_ca_club_data_fact_wallet()": "c6eff469dbd02d7de40a6a6b88d04643",
+  "trg_ca_club_rake_daily_change()": "1c1c1c2cfda84913e60512266f4ea2af",
+  "trg_ca_club_rake_daily_insert()": "fe4f7c556d1edc33a0c797f08a8b62c2",
+  "trg_ca_notify_tournament_cash()": "f0bf4c4d7e2beaba20129c33c0a3210d",
+  "trg_ca_pay_tournament_finishers_at_commit()": "c797d1eb630b3f6fb40d12e90f7a2eaf",
+  "trg_ca_refresh_provisional_payout_structure()": "1b8fb71372dbe5bfb3537066b2f6bac4",
+  "trg_ca_reporting_follows_a_changed_fact()": "2dc6aa649f3b0bb8a6bfb3e09fb00503",
+  "trg_ca_reporting_rake_insert()": "da42d9c233b42a1aaf44e0696bc83080",
+  "trg_ca_reporting_repair_changed_days()": "1648dffde2ac428d4b680f97989b9e50",
+  "trg_ca_reporting_wallet_insert()": "94d2933d0df0de450c73461aaabdb558",
+  "trg_capture_satellite_economics_on_start()": "3fcf4df216baf19b02476a06d2c435d3",
+  "trg_fn_close_session_when_seat_vacated()": "2271badd9aef1983138ba110a7a83ac4",
+  "trg_freeze_atomic_final_table_deal_obligation()": "d338c5278ef1247ff0f4a7c4ba774cc5",
+  "trg_freeze_batched_tournament_place()": "da224a232366acc2443f0ec5428567e0",
+  "trg_freeze_batched_tournament_result()": "99c79afbc4ee613690a957cd0e903b8e",
+  "trg_freeze_finalized_tournament_prize_pool()": "830423022877226ecdb6f417ae001ec1",
+  "trg_freeze_registered_tournament_settlement_contract()": "3f381eb7fcbda83d8490934aa369efcd",
+  "trg_guard_atomic_satellite_completion()": "517504ed4bae5ac000d6c47a6f5cb0d9",
+  "trg_lock_and_validate_tournament_live_seat()": "27e86e2b51bb6cfb17c13569c8870f10",
+  "trg_lock_atomic_final_table_deal_status()": "ddc5e3121ed9cc73d41525e6c1ba6c34",
+  "trg_lock_atomic_place_tournament_status()": "ce8646b2534c5c87a28d27468b759ced",
+  "trg_lock_tournament_player_launch_proof()": "658d42f0c063778870e085341f08a050",
+  "trg_lock_tournament_start_time_during_launch()": "a2d8e8319f729d34b79961d016eea08c",
+  "trg_refuse_finalized_tournament_entry()": "c2a4e7f67c98c08b4eb69a0e4462d052",
+  "trg_refuse_live_seat_on_closed_tournament_table()": "37bcf8042464443094bd0709e1062747",
+  "trg_refuse_normal_tournament_completed_insert()": "664febf71852509054da97d665dfc9ec",
+  "trg_seat_parent_keys_match()": "10bd21d1a3e607818ea0a4ad7c0723fd",
+  "trg_seed_bounty_head()": "ee35755452ea00f700ccd08a7cc77f7e",
+  "trg_spin_completed_guard()": "f73170fe0838274d4b936a678a311d89",
+  "trg_tournament_atomic_place_completion_guard()": "c3d5123675102cc0a9e31756761559dc",
+  "trg_tournament_completed_stats()": "facff77ea628cb554222c4fd4051ef59",
+  "trg_tournament_place_collision()": "5269c4504db2708b7f34efc8a99eb253",
+  "trg_tournament_player_name()": "3c904fecd777d46e596e3fae50e27b65",
+  "trg_tournament_pool_finalization_window_guard()": "60b8d3004e7db4e0e89a783d77cc0f71",
+  "trg_tournaments_cancel_must_refund()": "ad9394676a7ca809c96d27be90cfa3b9",
+  "trg_tournaments_guarantee_affordable()": "de9ef249f7c7f0309cfa4aa4cc616a29",
+  "trg_tournaments_rank_before_complete()": "8fcb5c68f8b848463095a792a05b5ea3",
+  "update_updated_at_column()": "da5ac28a58c8b4bb30209bf0d3d7082c",
+  "zz_chip_ledger_key_is_claimed_once()": "0f12b7a71b1920e854850dd713d631c5"
+ },
+ "triggers": {
+  "chip_ledger.aa_ca_capture_tournament_charge_entitlement": [
+   "fn_ca_capture_tournament_charge_entitlement()",
+   "O"
+  ],
+  "chip_ledger.aa_poker_arena_no_chip_money": [
+   "fn_poker_reject_diamond_chip_money()",
+   "O"
+  ],
+  "chip_ledger.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "chip_ledger.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "chip_ledger.aaa_launch_closing_leg": [
+   "fn_ca_launch_closing_leg_guard()",
+   "O"
+  ],
+  "chip_ledger.aab_ca_overlay_waits_for_entry_close": [
+   "fn_ca_overlay_waits_for_entry_close()",
+   "O"
+  ],
+  "chip_ledger.ab_ca_chip_store_declared": [
+   "fn_ca_chip_store_declared()",
+   "O"
+  ],
+  "chip_ledger.accounting_tournament_recognized_bank_immutable": [
+   "fn_accounting_tournament_recognized_evidence_immutable()",
+   "O"
+  ],
+  "chip_ledger.accounting_transfer_document": [
+   "fn_accounting_transfer_document_on_insert()",
+   "O"
+  ],
+  "chip_ledger.ca_promo_free_buy_funded": [
+   "fn_ca_promo_free_buy_funded()",
+   "O"
+  ],
+  "chip_ledger.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "chip_ledger.original_union_pnl_flow": [
+   "fn_union_pnl_capture_original_flow()",
+   "O"
+  ],
+  "chip_ledger.satellite_transfer_ledger_is_immutable": [
+   "fn_satellite_transfer_ledger_is_immutable()",
+   "O"
+  ],
+  "chip_ledger.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "chip_ledger.trg_ca_append_only": [
+   "fn_ca_journal_append_only()",
+   "O"
+  ],
+  "chip_ledger.trg_ca_chip_ledger_enrich": [
+   "fn_ca_chip_ledger_enrich()",
+   "O"
+  ],
+  "chip_ledger.trg_chip_ledger_performed_by": [
+   "enforce_chip_ledger_performed_by()",
+   "O"
+  ],
+  "chip_ledger.trg_chip_ledger_performed_by_update": [
+   "enforce_chip_ledger_performed_by()",
+   "O"
+  ],
+  "chip_ledger.weekly_welcome_credit_history": [
+   "smarter_private.weekly_welcome_history_writer()",
+   "O"
+  ],
+  "chip_ledger.zy_ca_tally_ledger_leg": [
+   "fn_ca_tally_ledger_leg()",
+   "O"
+  ],
+  "chip_ledger.zz_bankroll_challenge_on_ledger": [
+   "fn_ca_bankroll_challenge_on_ledger()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_agent_promo_exit": [
+   "fn_ca_promo_play_through_on_exit()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_attested_day_is_restated_del": [
+   "fn_ca_attested_day_is_restated()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_attested_day_is_restated_upd": [
+   "fn_ca_attested_day_is_restated()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_escrow_overlay_leg": [
+   "fn_ca_escrow_on_overlay_leg()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_escrow_reserve_leg": [
+   "fn_ca_escrow_on_reserve_leg()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_escrow_seat_transfer_leg": [
+   "fn_ca_escrow_on_seat_transfer_leg()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_funded_return_journal": [
+   "fn_ca_funded_chip_return_journal()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_issuance_leg_is_registered": [
+   "fn_ca_issuance_leg_is_registered()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_ledger_row_has_its_balance": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_own_agent_rakeback_leg_documented": [
+   "fn_ca_rakeback_payout_leg_is_documented()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_player_promo_credit_repayment": [
+   "fn_ca_promo_play_through_on_exit()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_player_promo_ticket_issue_exit": [
+   "fn_ca_promo_play_through_on_exit()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_promo_play_through_exit": [
+   "fn_ca_promo_play_through_on_exit()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_promo_play_through_grant": [
+   "fn_ca_promo_play_through_on_ledger()",
+   "O"
+  ],
+  "chip_ledger.zz_ca_rakeback_payout_leg_is_documented": [
+   "fn_ca_rakeback_payout_leg_is_documented()",
+   "O"
+  ],
+  "chip_ledger.zz_chip_ledger_key_is_claimed_once": [
+   "zz_chip_ledger_key_is_claimed_once()",
+   "O"
+  ],
+  "chip_ledger.zz_freeze_guard": [
+   "fn_refuse_while_frozen()",
+   "O"
+  ],
+  "chip_ledger.zz_tournament_accounting_credit_ledger": [
+   "fn_ca_capture_tournament_credit_ledger()",
+   "O"
+  ],
+  "chip_ledger.zzz_ca_promo_custody": [
+   "fn_ca_promo_custody_on_ledger()",
+   "O"
+  ],
+  "chip_ledger.zzzz_ca_promo_nonwallet_entry": [
+   "fn_ca_promo_nonwallet_entry()",
+   "O"
+  ],
+  "club_members.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "club_members.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "club_members.accounting_agreement_history": [
+   "fn_accounting_agreement_capture()",
+   "O"
+  ],
+  "club_members.ca_promo_profit_source_membership": [
+   "fn_ca_promo_profit_preserve_source_membership()",
+   "O"
+  ],
+  "club_members.capture_club_messenger_admission": [
+   "fn_capture_club_messenger_admission()",
+   "O"
+  ],
+  "club_members.cashier_member_balance_actor_guard": [
+   "fn_cashier_balance_actor_guard()",
+   "O"
+  ],
+  "club_members.cashier_member_operation_mutex": [
+   "fn_cashier_operation_mutex_guard()",
+   "O"
+  ],
+  "club_members.club_members_updated_at": [
+   "update_updated_at_column()",
+   "O"
+  ],
+  "club_members.club_staff_notice_membership": [
+   "fn_club_staff_notice_role_event()",
+   "O"
+  ],
+  "club_members.deliver_club_messenger_welcome": [
+   "fn_deliver_club_messenger_welcome()",
+   "O"
+  ],
+  "club_members.forget_replaced_referral": [
+   "smarter_private.forget_replaced_referral()",
+   "O"
+  ],
+  "club_members.lock_cashier_hierarchy_insert_delete": [
+   "lock_club_cashier_hierarchy_mutation()",
+   "O"
+  ],
+  "club_members.lock_cashier_hierarchy_update": [
+   "lock_club_cashier_hierarchy_mutation()",
+   "O"
+  ],
+  "club_members.member_rakeback_explicit_guard": [
+   "fn_member_rakeback_explicit_guard()",
+   "O"
+  ],
+  "club_members.member_record_membership": [
+   "fn_publish_member_record_row()",
+   "O"
+  ],
+  "club_members.poker_arena_membership_guard": [
+   "fn_poker_guard_arena_structure()",
+   "O"
+  ],
+  "club_members.trg_admin_holds_no_player_wallet": [
+   "fn_admin_holds_no_player_wallet()",
+   "O"
+  ],
+  "club_members.trg_approval_gate_ins": [
+   "fn_membership_approval_gate()",
+   "O"
+  ],
+  "club_members.trg_approval_gate_upd": [
+   "fn_membership_approval_gate()",
+   "O"
+  ],
+  "club_members.trg_audit_club_join": [
+   "fn_audit_club_entry_mutation()",
+   "O"
+  ],
+  "club_members.trg_audit_club_member_delete": [
+   "fn_audit_club_member_change()",
+   "O"
+  ],
+  "club_members.trg_audit_club_member_update": [
+   "fn_audit_club_member_change()",
+   "O"
+  ],
+  "club_members.trg_block_browser_balance_inserts": [
+   "fn_block_browser_balance_inserts()",
+   "O"
+  ],
+  "club_members.trg_block_browser_balance_writes": [
+   "fn_block_browser_balance_writes()",
+   "O"
+  ],
+  "club_members.trg_ca_autoledger": [
+   "fn_ca_autoledger()",
+   "O"
+  ],
+  "club_members.trg_ca_autoledger_delete": [
+   "fn_ca_autoledger_delete()",
+   "O"
+  ],
+  "club_members.trg_ca_autoledger_insert": [
+   "fn_ca_autoledger()",
+   "O"
+  ],
+  "club_members.trg_club_member_notes_guard": [
+   "fn_club_member_notes_guard()",
+   "O"
+  ],
+  "club_members.trg_club_members_audit_chip_movement": [
+   "fn_club_members_ledger_writer()",
+   "O"
+  ],
+  "club_members.trg_club_members_bot_follows_horse": [
+   "fn_club_members_bot_follows_horse()",
+   "O"
+  ],
+  "club_members.trg_club_members_emit_management_access": [
+   "fn_emit_management_access_event()",
+   "O"
+  ],
+  "club_members.trg_club_members_guard_lifecycle_write": [
+   "fn_guard_membership_lifecycle_write()",
+   "O"
+  ],
+  "club_members.trg_club_members_human_user_club_only": [
+   "fn_ca_reject_automated_user_club_row()",
+   "O"
+  ],
+  "club_members.trg_club_members_level_sync": [
+   "trg_auto_recompute_club_level()",
+   "O"
+  ],
+  "club_members.trg_club_members_no_agent_cycle_ins": [
+   "fn_club_members_no_agent_cycle()",
+   "O"
+  ],
+  "club_members.trg_club_members_no_agent_cycle_upd": [
+   "fn_club_members_no_agent_cycle()",
+   "O"
+  ],
+  "club_members.trg_club_members_require_explicit_join": [
+   "fn_require_explicit_club_membership_source()",
+   "O"
+  ],
+  "club_members.trg_club_members_role_guard": [
+   "fn_club_members_role_guard()",
+   "O"
+  ],
+  "club_members.trg_club_members_staff_earn_no_rakeback": [
+   "fn_club_members_staff_earn_no_rakeback()",
+   "O"
+  ],
+  "club_members.trg_club_members_status_guard": [
+   "fn_club_members_status_guard()",
+   "O"
+  ],
+  "club_members.trg_deep_stack_members_are_protected": [
+   "fn_deep_stack_society_cannot_be_deleted_by_accident()",
+   "O"
+  ],
+  "club_members.trg_four_club_limit_ins": [
+   "fn_enforce_four_club_limit()",
+   "O"
+  ],
+  "club_members.trg_four_club_limit_upd": [
+   "fn_enforce_four_club_limit()",
+   "O"
+  ],
+  "club_members.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "club_members.trg_membership_starts_with_zero_chips": [
+   "fn_membership_starts_with_zero_chips()",
+   "O"
+  ],
+  "club_members.trg_recompute_club_level_on_member_change": [
+   "fn_recompute_club_level_on_member_change()",
+   "O"
+  ],
+  "club_members.trg_sync_agent_player_counts": [
+   "fn_sync_agent_player_counts()",
+   "O"
+  ],
+  "club_members.trg_sync_club_member_count": [
+   "fn_sync_club_member_count()",
+   "O"
+  ],
+  "club_members.trg_sync_mfa_required_on_club_role": [
+   "fn_sync_mfa_required_on_club_role()",
+   "O"
+  ],
+  "club_members.trg_union_owner_membership_is_kept": [
+   "fn_union_owner_membership_is_kept()",
+   "O"
+  ],
+  "club_members.zy_ca_tally_balance_move": [
+   "fn_ca_tally_balance_move()",
+   "O"
+  ],
+  "club_members.zy_ca_tally_store_move": [
+   "fn_ca_tally_store_move()",
+   "O"
+  ],
+  "club_members.zz_ca_balance_has_its_ledger_row": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "club_members.zz_ca_store_has_its_ledger_row": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "club_members.zz_freeze_guard": [
+   "fn_refuse_while_frozen()",
+   "O"
+  ],
+  "club_members.zz_signup_bonus_on_member": [
+   "fn_ca_signup_bonus_on_member()",
+   "O"
+  ],
+  "club_members.zzzz_deleted_member_credit": [
+   "fn_ca_deleted_wallet_credit()",
+   "O"
+  ],
+  "club_members.zzzz_horse_split_late_credit_returns_to_bank": [
+   "fn_ca_horse_split_return_late_credit()",
+   "O"
+  ],
+  "rake_records.aa_poker_arena_no_chip_money": [
+   "fn_poker_reject_diamond_chip_money()",
+   "O"
+  ],
+  "rake_records.accounting_cash_source_immutable": [
+   "fn_accounting_cash_source_immutable()",
+   "O"
+  ],
+  "rake_records.accounting_tournament_fee_commit_capture": [
+   "fn_accounting_tournament_fee_commit_capture()",
+   "O"
+  ],
+  "rake_records.accounting_tournament_fee_source_immutable": [
+   "fn_accounting_tournament_fee_source_immutable()",
+   "O"
+  ],
+  "rake_records.accounting_tournament_recognized_evidence_immutable": [
+   "fn_accounting_tournament_recognized_evidence_immutable()",
+   "O"
+  ],
+  "rake_records.ca_club_data_fact_rake": [
+   "trg_ca_club_data_fact_rake()",
+   "O"
+  ],
+  "rake_records.ca_reporting_rake_change_del": [
+   "trg_ca_reporting_repair_changed_days()",
+   "O"
+  ],
+  "rake_records.ca_reporting_rake_change_upd": [
+   "trg_ca_reporting_repair_changed_days()",
+   "O"
+  ],
+  "rake_records.ca_reporting_rake_insert": [
+   "trg_ca_reporting_rake_insert()",
+   "O"
+  ],
+  "rake_records.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "rake_records.poker_arena_no_chip_rake": [
+   "fn_ca_reject_diamond_chip_rake_row()",
+   "O"
+  ],
+  "rake_records.satellite_target_rake_is_immutable": [
+   "fn_satellite_target_rake_is_immutable()",
+   "O"
+  ],
+  "rake_records.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "rake_records.tournament_unregistration_rake_evidence_is_immutable": [
+   "fn_ca_unregistration_rake_evidence_is_immutable()",
+   "O"
+  ],
+  "rake_records.trg_award_vip_points_from_rake": [
+   "fn_award_vip_points_from_rake()",
+   "O"
+  ],
+  "rake_records.trg_ca_club_rake_daily_del": [
+   "trg_ca_club_rake_daily_change()",
+   "O"
+  ],
+  "rake_records.trg_ca_club_rake_daily_ins": [
+   "trg_ca_club_rake_daily_insert()",
+   "O"
+  ],
+  "rake_records.trg_ca_club_rake_daily_upd": [
+   "trg_ca_club_rake_daily_change()",
+   "O"
+  ],
+  "rake_records.trg_guard_rake_belongs_to_club": [
+   "fn_guard_rake_belongs_to_club()",
+   "O"
+  ],
+  "rake_records.trg_tournament_fee_names_its_player": [
+   "fn_tournament_fee_names_its_player()",
+   "O"
+  ],
+  "rake_records.zz_ca_escrow_rake_record": [
+   "fn_ca_escrow_on_rake_record()",
+   "O"
+  ],
+  "table_seats.a00_f06_source_seat": [
+   "smarter_private.f06_source_guard()",
+   "O"
+  ],
+  "table_seats.a0_tournament_live_seat_root_guard": [
+   "fn_tournament_live_seat_acquisition_requires_authority()",
+   "O"
+  ],
+  "table_seats.aa_tournament_live_seat_proof_lock": [
+   "trg_lock_and_validate_tournament_live_seat()",
+   "O"
+  ],
+  "table_seats.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "table_seats.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "table_seats.ab_refuse_live_seat_on_closed_tournament_table": [
+   "trg_refuse_live_seat_on_closed_tournament_table()",
+   "O"
+  ],
+  "table_seats.ca_operator_floor_entry_guard": [
+   "fn_ca_operator_floor_entry_guard()",
+   "O"
+  ],
+  "table_seats.cancelled_tournament_seat_is_immutable": [
+   "fn_cancelled_tournament_seat_is_immutable()",
+   "O"
+  ],
+  "table_seats.member_record_seat": [
+   "fn_publish_member_record_row()",
+   "O"
+  ],
+  "table_seats.poker_arena_chip_seat_guard": [
+   "fn_poker_guard_chip_seat()",
+   "O"
+  ],
+  "table_seats.poker_bind_diamond_seat": [
+   "fn_poker_bind_diamond_seat()",
+   "O"
+  ],
+  "table_seats.terminal_tournament_seat_is_immutable": [
+   "fn_terminal_tournament_seat_is_immutable()",
+   "O"
+  ],
+  "table_seats.tournament_live_seat_has_active_roster": [
+   "trg_assert_live_tournament_seat_has_roster()",
+   "O"
+  ],
+  "table_seats.tournament_live_seat_update_has_active_roster": [
+   "trg_assert_live_tournament_seat_has_roster()",
+   "O"
+  ],
+  "table_seats.trg_ca_arena_seat_is_same_asset": [
+   "fn_ca_arena_seat_is_same_asset()",
+   "O"
+  ],
+  "table_seats.trg_ca_guard_seat_creation": [
+   "fn_ca_guard_seat_creation()",
+   "O"
+  ],
+  "table_seats.trg_cash_game_roster_track": [
+   "fn_cash_game_roster_track()",
+   "O"
+  ],
+  "table_seats.trg_clear_sitout_on_turnover": [
+   "fn_clear_sitout_on_turnover()",
+   "O"
+  ],
+  "table_seats.trg_enforce_four_table_limit": [
+   "fn_enforce_four_table_limit()",
+   "O"
+  ],
+  "table_seats.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "table_seats.trg_log_seat_stack_exit": [
+   "fn_log_seat_stack_exit()",
+   "O"
+  ],
+  "table_seats.trg_new_seat_clear_sitout": [
+   "fn_new_seat_clear_sitout()",
+   "O"
+  ],
+  "table_seats.trg_no_live_seat_on_finished_game": [
+   "fn_no_live_seat_on_finished_game()",
+   "O"
+  ],
+  "table_seats.trg_notify_blinding_off": [
+   "fn_notify_blinding_off()",
+   "O"
+  ],
+  "table_seats.trg_one_live_seat_per_tournament": [
+   "fn_guard_one_live_tournament_seat()",
+   "O"
+  ],
+  "table_seats.trg_refuse_seat_on_closed_cluster_table": [
+   "fn_refuse_seat_on_closed_cluster_table()",
+   "O"
+  ],
+  "table_seats.trg_refuse_seat_revive_on_closed_cluster_table": [
+   "fn_refuse_seat_on_closed_cluster_table()",
+   "O"
+  ],
+  "table_seats.trg_seat_change_syncs_seat_first_count": [
+   "fn_seat_change_syncs_seat_first_count()",
+   "O"
+  ],
+  "table_seats.trg_seat_insert_cancel_waitlist": [
+   "fn_seat_insert_cancel_waitlist()",
+   "O"
+  ],
+  "table_seats.trg_stamp_seat_horse_id": [
+   "fn_stamp_seat_horse_id()",
+   "O"
+  ],
+  "table_seats.trg_stamp_sit_out_at": [
+   "fn_stamp_sit_out_at()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_human_user_club_only": [
+   "fn_ca_reject_automated_user_club_row()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_lightning_anchor_delete_guard": [
+   "fn_table_seats_lightning_anchor_guard()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_lightning_anchor_guard": [
+   "fn_table_seats_lightning_anchor_guard()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_lightning_pool_follows_seat": [
+   "fn_table_seats_lightning_pool_follows_seat()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_lightning_pool_on_insert": [
+   "fn_table_seats_lightning_pool_follows_seat()",
+   "O"
+  ],
+  "table_seats.trg_table_seats_stamp_club": [
+   "fn_stamp_seat_club()",
+   "O"
+  ],
+  "table_seats.union_pnl_original_inventory": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "table_seats.union_pnl_original_inventory_no_truncate": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "table_seats.zy_ca_tally_balance_move": [
+   "fn_ca_tally_balance_move()",
+   "O"
+  ],
+  "table_seats.zz_ca_balance_has_its_ledger_row": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "table_seats.zz_close_session_when_seat_vacated": [
+   "trg_fn_close_session_when_seat_vacated()",
+   "O"
+  ],
+  "table_seats.zz_freeze_entry_guard": [
+   "fn_refuse_new_entries_while_frozen()",
+   "O"
+  ],
+  "table_seats.zz_freeze_guard": [
+   "fn_refuse_while_frozen()",
+   "O"
+  ],
+  "table_seats.zz_moved_seat_leaves_no_locked_promo_position": [
+   "smarter_private.fn_moved_seat_leaves_no_locked_promo_position()",
+   "O"
+  ],
+  "table_seats.zz_note_human_seat_seen": [
+   "fn_note_human_seat_seen()",
+   "O"
+  ],
+  "table_seats.zz_record_deleted_seat_occupancy": [
+   "smarter_private.fn_record_ended_seat_occupancy()",
+   "O"
+  ],
+  "table_seats.zz_record_ended_seat_occupancy": [
+   "smarter_private.fn_record_ended_seat_occupancy()",
+   "O"
+  ],
+  "table_seats.zz_restriction_seat_guard": [
+   "fn_ca_refuse_restricted_entry()",
+   "O"
+  ],
+  "table_seats.zz_restriction_seat_revive_guard": [
+   "fn_ca_refuse_restricted_entry()",
+   "O"
+  ],
+  "table_seats.zzz_diamond_seat_keeps_custody": [
+   "fn_poker_diamond_seat_keeps_custody()",
+   "O"
+  ],
+  "table_seats.zzz_stamp_seat_occupancy": [
+   "fn_stamp_seat_occupancy()",
+   "O"
+  ],
+  "table_seats.zzzz_stamp_active_seat_game_scope": [
+   "fn_stamp_active_seat_game_scope()",
+   "O"
+  ],
+  "table_seats.zzzzz_require_live_seat_parent": [
+   "fn_require_live_seat_parent()",
+   "O"
+  ],
+  "table_seats.zzzzz_seat_parent_keys_match": [
+   "trg_seat_parent_keys_match()",
+   "O"
+  ],
+  "table_seats.zzzzzz_horse_roster_seat_guard": [
+   "fn_ca_horse_roster_seat_guard()",
+   "O"
+  ],
+  "table_seats.zzzzzz_tournament_felt_may_not_exceed_supply": [
+   "fn_ca_tournament_felt_may_not_exceed_supply()",
+   "O"
+  ],
+  "tournament_cancellation_receipts.tournament_cancellation_receipts_append_only": [
+   "fn_tournament_cancellation_receipts_append_only()",
+   "O"
+  ],
+  "tournament_escrow.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_escrow.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_escrow.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_escrow.terminal_tournament_escrow_is_immutable": [
+   "fn_terminal_tournament_escrow_is_immutable()",
+   "O"
+  ],
+  "tournament_escrow.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "tournament_escrow.zy_ca_tally_store_move": [
+   "fn_ca_tally_store_move()",
+   "O"
+  ],
+  "tournament_escrow.zz_ca_store_has_its_ledger_row": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "tournament_escrow.zz_spin_escrow_is_enforced": [
+   "fn_spin_escrow_is_enforced()",
+   "O"
+  ],
+  "tournament_obligations.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_obligations.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_obligations.zz_tournament_accounting_obligation_event": [
+   "fn_ca_capture_tournament_obligation_event()",
+   "O"
+  ],
+  "tournament_obligations.zzz_notify_tournament_cash": [
+   "trg_ca_notify_tournament_cash()",
+   "O"
+  ],
+  "tournament_obligations.zzzz_freeze_batched_tournament_place": [
+   "trg_freeze_batched_tournament_place()",
+   "O"
+  ],
+  "tournament_obligations.zzzz_promo_original_obligation_capital": [
+   "fn_ca_promo_profit_after_obligation_settles()",
+   "O"
+  ],
+  "tournament_obligations.zzzz_promo_original_obligation_earning": [
+   "fn_ca_promo_profit_capture_obligation_earning()",
+   "O"
+  ],
+  "tournament_obligations.zzzzz_freeze_atomic_final_table_deal_obligation": [
+   "trg_freeze_atomic_final_table_deal_obligation()",
+   "O"
+  ],
+  "tournament_participant_funding_receipts.original_evidence_immutable": [
+   "fn_ca_tournament_accounting_evidence_immutable()",
+   "O"
+  ],
+  "tournament_participant_funding_receipts.original_evidence_no_truncate": [
+   "fn_ca_tournament_accounting_evidence_immutable()",
+   "O"
+  ],
+  "tournament_participant_funding_receipts.original_union_pnl_frame": [
+   "fn_union_pnl_receipt_frame()",
+   "O"
+  ],
+  "tournament_participant_funding_receipts.zzzz_promo_original_participant_generation": [
+   "fn_ca_promo_profit_funding_generation()",
+   "O"
+  ],
+  "tournament_players.a00_f06_source_roster": [
+   "smarter_private.f06_source_guard()",
+   "O"
+  ],
+  "tournament_players.a_player_is_not_eliminated_from_a_game_that_never_started": [
+   "fn_player_needs_a_started_game()",
+   "O"
+  ],
+  "tournament_players.aa_serialize_tournament_player_insert": [
+   "fn_serialize_entry_statement()",
+   "O"
+  ],
+  "tournament_players.aa_tournament_player_launch_proof_lock": [
+   "trg_lock_tournament_player_launch_proof()",
+   "O"
+  ],
+  "tournament_players.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_players.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_players.ca_emergency_registration": [
+   "fn_ca_emergency_registration_guard()",
+   "O"
+  ],
+  "tournament_players.ca_fixed_sng_horse_paid_admission": [
+   "fn_ca_fixed_sng_horse_paid_admission()",
+   "O"
+  ],
+  "tournament_players.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_players.require_mtt_entry_access": [
+   "smarter_private.require_mtt_entry_access()",
+   "O"
+  ],
+  "tournament_players.satellite_target_player_provenance_is_immutable": [
+   "fn_satellite_target_player_provenance_is_immutable()",
+   "O"
+  ],
+  "tournament_players.seed_bounty_head": [
+   "trg_seed_bounty_head()",
+   "O"
+  ],
+  "tournament_players.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_players.tournament_elimination_has_a_place": [
+   "fn_tournament_elimination_has_a_place()",
+   "O"
+  ],
+  "tournament_players.tournament_place_collision_watch": [
+   "trg_tournament_place_collision()",
+   "O"
+  ],
+  "tournament_players.tournament_player_name": [
+   "trg_tournament_player_name()",
+   "O"
+  ],
+  "tournament_players.tournament_roster_cannot_orphan_live_seat": [
+   "trg_assert_live_tournament_seat_has_roster()",
+   "O"
+  ],
+  "tournament_players.tournament_roster_update_cannot_orphan_live_seat": [
+   "trg_assert_live_tournament_seat_has_roster()",
+   "O"
+  ],
+  "tournament_players.trg_ca_tournament_entry_gate": [
+   "fn_ca_tournament_entry_gate()",
+   "O"
+  ],
+  "tournament_players.trg_daily_missions_tournament_registered": [
+   "fn_daily_missions_tournament_registered_updated()",
+   "O"
+  ],
+  "tournament_players.trg_daily_missions_tournament_registered_insert": [
+   "fn_daily_missions_tournament_registered_inserted()",
+   "O"
+  ],
+  "tournament_players.trg_enforce_booking_game_cap": [
+   "fn_enforce_booking_game_cap()",
+   "O"
+  ],
+  "tournament_players.trg_enforce_tournament_capacity": [
+   "fn_enforce_tournament_capacity()",
+   "O"
+  ],
+  "tournament_players.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "tournament_players.trg_private_game_entry_guard": [
+   "fn_private_game_entry_guard()",
+   "O"
+  ],
+  "tournament_players.trg_refuse_reentry_with_pending_bounty": [
+   "fn_refuse_reentry_with_pending_bounty()",
+   "O"
+  ],
+  "tournament_players.trg_refuse_zero_chip_field_elimination": [
+   "fn_refuse_zero_chip_field_elimination()",
+   "O"
+  ],
+  "tournament_players.trg_sync_tournament_current_players": [
+   "fn_sync_tournament_current_players()",
+   "O"
+  ],
+  "tournament_players.trg_tournament_players_bagged_custody_fence": [
+   "fn_tournament_players_bagged_custody_fence()",
+   "O"
+  ],
+  "tournament_players.trg_tournament_players_human_user_club_only": [
+   "fn_ca_reject_automated_user_club_row()",
+   "O"
+  ],
+  "tournament_players.trg_tournament_players_stamp_club": [
+   "fn_stamp_entry_club()",
+   "O"
+  ],
+  "tournament_players.union_pnl_original_inventory": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "tournament_players.union_pnl_original_inventory_no_truncate": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "tournament_players.zz_freeze_entry_guard": [
+   "fn_refuse_new_entries_while_frozen()",
+   "O"
+  ],
+  "tournament_players.zz_restriction_tourney_guard": [
+   "fn_ca_refuse_restricted_entry()",
+   "O"
+  ],
+  "tournament_players.zz_restriction_tourney_paid_guard": [
+   "fn_ca_refuse_restricted_entry()",
+   "O"
+  ],
+  "tournament_players.zz_stamp_tournament_elimination_sequence": [
+   "fn_stamp_tournament_elimination_sequence()",
+   "A"
+  ],
+  "tournament_players.zzz_pay_finisher_at_bust": [
+   "trg_ca_pay_tournament_finishers_at_commit()",
+   "O"
+  ],
+  "tournament_players.zzz_provisional_ladder_follows_entries": [
+   "trg_ca_refresh_provisional_payout_structure()",
+   "O"
+  ],
+  "tournament_players.zzz_provisional_ladder_follows_removals": [
+   "trg_ca_refresh_provisional_payout_structure()",
+   "O"
+  ],
+  "tournament_players.zzzz_freeze_batched_tournament_result": [
+   "trg_freeze_batched_tournament_result()",
+   "O"
+  ],
+  "tournament_players.zzzz_refuse_finalized_tournament_entry": [
+   "trg_refuse_finalized_tournament_entry()",
+   "O"
+  ],
+  "tournament_refund_entitlements.ca_promo_entry_fee_entitlement": [
+   "fn_ca_promo_entry_fee_entitlement()",
+   "O"
+  ],
+  "tournament_refund_entitlements.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_refund_entitlements.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_refund_entitlements.tournament_refund_entitlement_commit_valid": [
+   "fn_ca_refund_entitlement_commit_valid()",
+   "O"
+  ],
+  "tournament_refund_entitlements.tournament_refund_entitlement_locks_parent_contract": [
+   "fn_ca_lock_tournament_contract_from_entitlement()",
+   "O"
+  ],
+  "tournament_refund_entitlements.tournament_refund_entitlements_append_only": [
+   "fn_satellite_settlement_receipts_are_append_only()",
+   "O"
+  ],
+  "tournament_refund_tranches.cancelled_tournament_evidence_is_immutable": [
+   "fn_cancelled_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_refund_tranches.original_union_pnl_frame": [
+   "fn_union_pnl_receipt_frame()",
+   "O"
+  ],
+  "tournament_refund_tranches.terminal_tournament_evidence_is_immutable": [
+   "fn_terminal_tournament_evidence_is_immutable()",
+   "O"
+  ],
+  "tournament_refund_tranches.tournament_refund_tranches_append_only": [
+   "fn_satellite_settlement_receipts_are_append_only()",
+   "O"
+  ],
+  "tournament_registrations.on_tournament_registration_complete": [
+   "handle_tournament_leaderboard_points()",
+   "O"
+  ],
+  "tournament_tickets.aa_poker_arena_no_chip_money": [
+   "fn_poker_reject_diamond_chip_money()",
+   "O"
+  ],
+  "tournament_tickets.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_tickets.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournament_tickets.tournament_satellite_entry_ticket_is_guarded": [
+   "fn_ca_satellite_entry_ticket_is_guarded()",
+   "O"
+  ],
+  "tournament_tickets.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "tournament_tickets.zy_ca_tally_store_move": [
+   "fn_ca_tally_store_move()",
+   "O"
+  ],
+  "tournament_tickets.zz_ca_store_has_its_ledger_row": [
+   "fn_ca_balance_has_its_ledger_row()",
+   "O"
+  ],
+  "tournament_tickets.zzb_ca_ticket_send_limit": [
+   "fn_ca_ticket_send_limit_guard()",
+   "O"
+  ],
+  "tournament_tickets.zzc_ca_ticket_tells_its_holder": [
+   "fn_ca_ticket_tells_its_holder()",
+   "O"
+  ],
+  "tournaments.a00_tournaments_chat_default": [
+   "fn_ca_tournament_chat_default()",
+   "O"
+  ],
+  "tournaments.a00_union_member_schedule_cannot_spawn": [
+   "fn_ca_union_member_schedule_cannot_spawn()",
+   "O"
+  ],
+  "tournaments.a0_tournaments_dual_entry_capacity": [
+   "fn_ca_normalize_new_mtt_capacity()",
+   "O"
+  ],
+  "tournaments.a1_tournaments_restart_source": [
+   "fn_ca_guard_tournament_restart_source()",
+   "O"
+  ],
+  "tournaments.a2_tournaments_new_satellite_target": [
+   "fn_ca_guard_new_satellite_target()",
+   "O"
+  ],
+  "tournaments.a3_bounty_mtt_rebuys_until_registration_closes": [
+   "fn_ca_bounty_mtt_rebuys_until_registration_closes()",
+   "O"
+  ],
+  "tournaments.a4_mystery_mtt_terms": [
+   "fn_ca_mystery_mtt_terms()",
+   "O"
+  ],
+  "tournaments.aa_diamond_guarantee_copy": [
+   "fn_ca_diamond_guarantee_copy_trigger()",
+   "O"
+  ],
+  "tournaments.aa_guard_tournament_completing_claim": [
+   "fn_guard_tournament_completing_claim()",
+   "D"
+  ],
+  "tournaments.aaa_ca_refuse_replica_money_truncate": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournaments.aaa_ca_refuse_replica_money_write": [
+   "fn_ca_refuse_replica_money_write()",
+   "A"
+  ],
+  "tournaments.aaa_guard_atomic_satellite_completion": [
+   "trg_guard_atomic_satellite_completion()",
+   "D"
+  ],
+  "tournaments.ab_nov3_zero_guarantee": [
+   "smarter_private.apply_nov3_zero_guarantee()",
+   "O"
+  ],
+  "tournaments.ac_tournament_copy_never_says_zero_guarantee": [
+   "fn_ca_tournament_copy_never_says_zero_guarantee()",
+   "O"
+  ],
+  "tournaments.ca_mtt_payout_depth_guard": [
+   "fn_ca_mtt_payout_depth_guard()",
+   "O"
+  ],
+  "tournaments.ca_promo_finish_event_principal": [
+   "fn_ca_promo_finish_event_principal()",
+   "O"
+  ],
+  "tournaments.cancelled_tournament_parent_is_immutable": [
+   "fn_cancelled_tournament_parent_is_immutable()",
+   "O"
+  ],
+  "tournaments.check_mtt_operator_artwork": [
+   "smarter_private.mtt_operator_event()",
+   "O"
+  ],
+  "tournaments.guard_mtt_artwork": [
+   "smarter_private.mtt_artwork_write()",
+   "O"
+  ],
+  "tournaments.guard_mtt_entry_destination": [
+   "smarter_private.guard_mtt_entry_destination()",
+   "O"
+  ],
+  "tournaments.member_club_standalone_game_guard": [
+   "smarter_private.guard_member_club_standalone_game()",
+   "O"
+  ],
+  "tournaments.mtt_operator_event": [
+   "smarter_private.mtt_operator_event()",
+   "O"
+  ],
+  "tournaments.non_satellite_completed_requires_terminal_receipt": [
+   "fn_non_satellite_completed_requires_terminal_receipt()",
+   "O"
+  ],
+  "tournaments.poker_arena_tournament_guard": [
+   "fn_poker_guard_arena_structure()",
+   "O"
+  ],
+  "tournaments.receipted_tournament_is_immutable": [
+   "fn_receipted_tournament_is_immutable()",
+   "O"
+  ],
+  "tournaments.satellite_completed_requires_settlement_receipt": [
+   "fn_satellite_completed_requires_settlement_receipt()",
+   "O"
+  ],
+  "tournaments.satellite_feeds_only_a_deliverable_target": [
+   "fn_satellite_feeds_only_a_deliverable_target()",
+   "O"
+  ],
+  "tournaments.satellite_target_contract_is_immutable": [
+   "fn_satellite_target_contract_is_immutable()",
+   "O"
+  ],
+  "tournaments.spin_tournament_contract_is_draw": [
+   "fn_spin_tournament_contract_is_draw()",
+   "O"
+  ],
+  "tournaments.stamp_tournament_terminal_evidence_markers": [
+   "fn_stamp_tournament_terminal_evidence_markers()",
+   "O"
+  ],
+  "tournaments.tournament_completed_stats": [
+   "trg_tournament_completed_stats()",
+   "O"
+  ],
+  "tournaments.tournament_prize_math_contract": [
+   "fn_guard_tournament_prize_math_contract()",
+   "O"
+  ],
+  "tournaments.tournament_start_time_locked_during_launch": [
+   "trg_lock_tournament_start_time_during_launch()",
+   "O"
+  ],
+  "tournaments.tournaments_cancel_must_refund": [
+   "trg_tournaments_cancel_must_refund()",
+   "O"
+  ],
+  "tournaments.tournaments_creation_guard": [
+   "fn_tournaments_creation_guard()",
+   "O"
+  ],
+  "tournaments.tournaments_guarantee_affordable_ins": [
+   "trg_tournaments_guarantee_affordable()",
+   "O"
+  ],
+  "tournaments.tournaments_guarantee_affordable_upd": [
+   "trg_tournaments_guarantee_affordable()",
+   "O"
+  ],
+  "tournaments.tournaments_lock_level_clock": [
+   "fn_ca_tournament_lock_level_clock()",
+   "O"
+  ],
+  "tournaments.tournaments_lz_copy_follows_the_level_clock": [
+   "fn_ca_tournament_copy_never_says_zero_guarantee()",
+   "O"
+  ],
+  "tournaments.tournaments_mystery_creation_contract": [
+   "fn_guard_tournament_mystery_creation_contract()",
+   "O"
+  ],
+  "tournaments.tournaments_new_mtt_blind_contract": [
+   "fn_guard_new_mtt_blind_contract()",
+   "O"
+  ],
+  "tournaments.tournaments_rank_before_complete": [
+   "trg_tournaments_rank_before_complete()",
+   "O"
+  ],
+  "tournaments.tournaments_short_formats_never_break": [
+   "fn_short_formats_never_break()",
+   "O"
+  ],
+  "tournaments.tournaments_spin_completed_guard": [
+   "trg_spin_completed_guard()",
+   "O"
+  ],
+  "tournaments.trg_clear_seats_on_game_end": [
+   "fn_clear_seats_on_game_end()",
+   "O"
+  ],
+  "tournaments.trg_fence_welcome_package_schedule_spawn": [
+   "fn_fence_welcome_package_schedule_spawn()",
+   "O"
+  ],
+  "tournaments.trg_guard_retired_club_mutation": [
+   "fn_guard_retired_club_mutation()",
+   "O"
+  ],
+  "tournaments.trg_receipt_mystery_activation": [
+   "fn_receipt_mystery_activation()",
+   "O"
+  ],
+  "tournaments.trg_refuse_completed_with_pending_bounties": [
+   "fn_refuse_completed_with_pending_bounties()",
+   "O"
+  ],
+  "tournaments.trg_refuse_mystery_activation_with_pending_heads": [
+   "fn_refuse_mystery_activation_with_pending_heads()",
+   "O"
+  ],
+  "tournaments.trg_release_seats_on_tournament_finish": [
+   "fn_release_seats_on_tournament_finish()",
+   "O"
+  ],
+  "tournaments.trg_retire_manager_wakes_after_terminal_status": [
+   "fn_retire_manager_wakes_after_terminal_status()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_bagged_status_door": [
+   "fn_tournaments_bagged_status_door()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_capture_management_contract": [
+   "fn_capture_managed_game_contract()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_emit_game_management_event": [
+   "fn_emit_managed_game_row_event()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_managed_delete_guard": [
+   "fn_guard_managed_game_delete()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_managed_lifecycle_guard": [
+   "fn_guard_managed_game_lifecycle()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_publish_readiness": [
+   "fn_guard_tournament_publish_readiness()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_record_acceptance": [
+   "fn_tournament_record_acceptance()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_record_conclusion": [
+   "fn_tournament_record_conclusion()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_refuse_unbuilt_multi_day": [
+   "fn_tournaments_refuse_unbuilt_multi_day()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_registered_contract_lock": [
+   "fn_guard_registered_tournament_contract()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_start_readiness": [
+   "fn_guard_tournament_start_readiness()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_union_ownership": [
+   "fn_stamp_tournament_union_ownership()",
+   "O"
+  ],
+  "tournaments.trg_tournaments_union_ownership_upd": [
+   "fn_enforce_tournament_union_ownership_update()",
+   "O"
+  ],
+  "tournaments.trg_whole_dollar_buyin": [
+   "fn_enforce_whole_dollar_buyin()",
+   "O"
+  ],
+  "tournaments.union_pnl_original_inventory": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "tournaments.union_pnl_original_inventory_no_truncate": [
+   "fn_union_pnl_inventory_observe()",
+   "O"
+  ],
+  "tournaments.zz_addon_pays_the_starting_stack": [
+   "fn_ca_addon_pays_the_starting_stack()",
+   "O"
+  ],
+  "tournaments.zz_ca_fund_overlay_on_lock": [
+   "fn_ca_fund_overlay_on_lock()",
+   "O"
+  ],
+  "tournaments.zz_closed_target_pays_its_satellite_tickets": [
+   "trg_ca_closed_target_pays_its_satellite_tickets()",
+   "O"
+  ],
+  "tournaments.zz_freerolls_are_free_buy": [
+   "fn_freerolls_are_free_buy()",
+   "O"
+  ],
+  "tournaments.zz_freeze_launch_guard": [
+   "fn_refuse_new_entries_while_frozen()",
+   "O"
+  ],
+  "tournaments.zzz_pay_finishers_when_pool_finalizes": [
+   "trg_ca_pay_tournament_finishers_at_commit()",
+   "O"
+  ],
+  "tournaments.zzz_spin_ladder_is_the_drawn_one": [
+   "fn_spin_ladder_is_the_drawn_one()",
+   "O"
+  ],
+  "tournaments.zzzy_lock_atomic_place_tournament_status": [
+   "trg_lock_atomic_place_tournament_status()",
+   "O"
+  ],
+  "tournaments.zzzz_capture_satellite_economics_on_start": [
+   "trg_capture_satellite_economics_on_start()",
+   "O"
+  ],
+  "tournaments.zzzz_freeze_finalized_tournament_prize_pool": [
+   "trg_freeze_finalized_tournament_prize_pool()",
+   "D"
+  ],
+  "tournaments.zzzz_freeze_registered_tournament_settlement_contract": [
+   "trg_freeze_registered_tournament_settlement_contract()",
+   "O"
+  ],
+  "tournaments.zzzz_refuse_normal_tournament_completed_insert": [
+   "trg_refuse_normal_tournament_completed_insert()",
+   "O"
+  ],
+  "tournaments.zzzz_tournament_pool_finalization_window_guard": [
+   "trg_tournament_pool_finalization_window_guard()",
+   "D"
+  ],
+  "tournaments.zzzz_tournaments_atomic_place_completion_guard": [
+   "trg_tournament_atomic_place_completion_guard()",
+   "D"
+  ],
+  "tournaments.zzzzy_lock_atomic_final_table_deal_status": [
+   "trg_lock_atomic_final_table_deal_status()",
+   "O"
+  ],
+  "tournaments.zzzzz_tournaments_atomic_final_table_deal_completion_guard": [
+   "trg_atomic_final_table_deal_completion_guard()",
+   "D"
+  ],
+  "tournaments.zzzzzz_tournaments_financial_certificate": [
+   "fn_guard_tournament_completed_certificate()",
+   "D"
+  ],
+  "tournaments.zzzzzzz_tournaments_record_format": [
+   "fn_ca_guard_tournament_format()",
+   "O"
+  ],
+  "tournaments.zzzzzzzz_launch_tournament_admission": [
+   "fn_ca_launch_tournament_admission_guard()",
+   "O"
+  ],
+  "tournaments.zzzzzzzzzz_tournament_level_clock_floor": [
+   "fn_ca_tournament_level_clock_floor()",
+   "O"
+  ],
+  "tournaments.zzzzzzzzzzz_a_built_midway_free_buy_matches_its_schedule": [
+   "fn_ca_a_built_midway_free_buy_matches_its_schedule()",
+   "O"
+  ],
+  "tournaments.zzzzzzzzzzzz_chip_awards_match_starting_stack": [
+   "fn_ca_chip_awards_match_starting_stack()",
+   "O"
+  ],
+  "wallet_transactions.ca_club_data_fact_wallet": [
+   "trg_ca_club_data_fact_wallet()",
+   "O"
+  ],
+  "wallet_transactions.ca_legacy_round3_wallet_receipt": [
+   "fn_ca_legacy_round3_wallet_receipt()",
+   "O"
+  ],
+  "wallet_transactions.ca_reporting_wallet_change": [
+   "trg_ca_reporting_follows_a_changed_fact()",
+   "O"
+  ],
+  "wallet_transactions.ca_reporting_wallet_change_del": [
+   "trg_ca_reporting_repair_changed_days()",
+   "O"
+  ],
+  "wallet_transactions.ca_reporting_wallet_change_upd": [
+   "trg_ca_reporting_repair_changed_days()",
+   "O"
+  ],
+  "wallet_transactions.ca_reporting_wallet_insert": [
+   "trg_ca_reporting_wallet_insert()",
+   "O"
+  ],
+  "wallet_transactions.cancelled_tournament_wallet_is_immutable": [
+   "fn_cancelled_tournament_wallet_is_immutable()",
+   "O"
+  ],
+  "wallet_transactions.terminal_wallet_transaction_is_immutable": [
+   "fn_terminal_wallet_transaction_is_immutable()",
+   "O"
+  ],
+  "wallet_transactions.trg_ca_append_only": [
+   "fn_ca_journal_append_only()",
+   "O"
+  ],
+  "wallet_transactions.trg_ca_money_path_log": [
+   "fn_ca_money_path_log()",
+   "O"
+  ],
+  "wallet_transactions.zz_ca_escrow_wallet_tx": [
+   "fn_ca_escrow_on_wallet_tx()",
+   "O"
+  ],
+  "wallet_transactions.zz_freeze_guard": [
+   "fn_refuse_while_frozen()",
+   "O"
+  ],
+  "wallet_transactions.zz_restriction_transfer_guard": [
+   "fn_ca_refuse_restricted_transfer()",
+   "O"
+  ]
+ }
+}

@@ -20,9 +20,9 @@ describe('copied club invitation', () => {
     const figures = parseInviteFigures({
       members: 165,
       players_playing: 162,
-      members_line: '1,665 KINGS CLUB Member Display Total (+1,500 Configured)',
-      club_active_display_line: '145 KINGS CLUB Active Display Total (+145 Configured)',
-      activity_line: '162 Players Across Midway Union Now · Includes Horses',
+      members_line: '1,665 Members In KINGS CLUB',
+      club_active_display_line: '145 Active In KINGS CLUB',
+      activity_line: '162 Players Across Midway Union Now',
     });
     expect(inviteShareText('KingFish', 'KINGS CLUB', 25450, figures)).toBe(
       'KingFish Invited You To Join KINGS CLUB On Smarter.Poker! Currently 1665 Members 145 Active'
@@ -66,7 +66,9 @@ describe('copied club invitation', () => {
 
   it('the Kings Club card uses the adjusted totals and shows only the three stats', () => {
     const home = readFileSync(resolve(ROOT, 'src/pages/HomePage.tsx'), 'utf8');
-    expect(home).toContain("rpc('fn_kings_club_display_totals')");
+    expect(home).toContain('readKingsClubDisplayTotals()');
+    const join = readFileSync(resolve(ROOT, 'src/services/ClubJoinService.ts'), 'utf8');
+    expect(join).toContain('readKingsClubDisplayTotals()');
     const props = {
       totalMembers: 152,
       clubLevel: 19,

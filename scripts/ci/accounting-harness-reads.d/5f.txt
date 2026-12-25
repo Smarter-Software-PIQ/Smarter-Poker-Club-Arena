@@ -1,0 +1,17 @@
+scripts/ci/fixtures/chip-wallet-choice/selected-cases.sql
+scripts/ci/fixtures/f06-movement-admission/current-continuation-relations.json
+scripts/ci/fixtures/profile-appearance/cases.sql
+scripts/ci/probes/class4-hand-outcome/resource-measure.sql
+scripts/ci/probes/spin-expiry/inputs/captured-financial-store-policy.sql
+scripts/ci/recorded-migrations.manifest.json
+scripts/ci/test-club-data-pacific-fees.py
+scripts/qualification/fixtures/spin-history-retention/social-alias-reference-authority.json
+scripts/qualification/fixtures/tournament-finish-storm/preimages.sql
+scripts/qualification/spin-expiry-committed-refund.md
+supabase/components/direct-operational-source-intake.rollback.sql
+supabase/migrations/20260925215112_diamond_crash_climbs_at_a_pace_that_fits_a_twenty_five_times.sql
+supabase/migrations/20261018185054_weekly_statement_quality_reads_source_and_batch_keysets_in_b.sql
+supabase/migrations/20261020160815_the_crash_clock_waits_for_an_active_checkpointed_freeze.sql
+supabase/migrations/20261020201951_fee_detector_uses_original_close_plan.sql
+supabase/migrations/20261026230116_late_tournament_registration_obeys_the_four_game_cap.sql
+supabase/migrations/20261214045424_maintenance_admission_waits_briefly_instead_of_starving.sql

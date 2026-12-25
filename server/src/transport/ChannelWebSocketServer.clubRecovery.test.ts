@@ -13,7 +13,7 @@ vi.mock('../services/supabase.js', () => ({
   default: {},
 }));
 import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
-import { ChannelWebSocketServer } from './ChannelWebSocketServer.js';
+import { CHANNEL_INBOUND_BURST, ChannelWebSocketServer } from './ChannelWebSocketServer.js';
 import { channelHub } from '../hub/ChannelHub.js';
 
 class FakeWs {
@@ -309,18 +309,23 @@ describe('club subscriptions survive temporary reads without reviving retired in
 });
 
 describe('tournament presentation on the authenticated channel', () => {
+  // Review F4.9 (2026-12-08): the join now waits for its access read, so each
+  // case admits the viewer through the injected rule and lets the read settle.
+  // Every assertion is unchanged; aTournamentChannelNeedsTheLobbysReadRule.test.ts
+  // covers the refusals.
   const tournamentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const joinTournament = { type: 'JOIN_TOURNAMENT', tournamentId };
-  it('reads after subscribing and returns the current snapshot on every reconnect', () => {
+  it('reads after subscribing and returns the current snapshot on every reconnect', async () => {
     let active: boolean | null = true;
     const observe = vi.fn((id: string) => {
       expect(id).toBe(tournamentId);
       expect(channelHub.tournamentSubscriberCount(id)).toBe(1);
       return active;
     });
-    server = new ChannelWebSocketServer(observe);
+    server = new ChannelWebSocketServer(observe, async () => 'allowed');
     const first = socket();
     first.receive(joinTournament);
+    await flush();
     expect(first.sent.at(-1)).toMatchObject({
       type: 'TOURNAMENT_EVENT',
       tournamentId,
@@ -330,11 +335,95 @@ describe('tournament presentation on the authenticated channel', () => {
     active = false;
     const replacement = socket();
     replacement.receive(joinTournament);
+    await flush();
     expect(replacement.sent.at(-1).event.payload).toEqual({ handForHand: false });
     active = null;
     replacement.receive(joinTournament);
+    await flush();
     expect(replacement.sent.at(-1).event.payload).toEqual({ handForHand: null });
     expect(observe).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects malformed tournament IDs with INVALID_TOURNAMENT_ID and zero map growth', async () => {
+    const observe = vi.fn(() => true);
+    server = new ChannelWebSocketServer(observe, async () => 'allowed');
+    const ws = socket();
+    const hubMaps = channelHub as unknown as {
+      tournamentSubs: Map<string, Set<string>>;
+      userTournamentSubs: Map<string, Set<string>>;
+    };
+    const beforeTournaments = hubMaps.tournamentSubs.size;
+    const beforeUsers = hubMaps.userTournamentSubs.size;
+
+    for (const badId of ['not-a-uuid', '', '../../etc/passwd', '12345']) {
+      ws.receive({ type: 'JOIN_TOURNAMENT', tournamentId: badId });
+      await flush();
+      expect(ws.sent.at(-1)).toMatchObject({
+        type: 'CHANNEL_ERROR',
+        code: 'INVALID_TOURNAMENT_ID',
+      });
+    }
+    expect(observe).not.toHaveBeenCalled();
+    expect(hubMaps.tournamentSubs.size).toBe(beforeTournaments);
+    expect(hubMaps.userTournamentSubs.size).toBe(beforeUsers);
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(0);
+  });
+
+  it('enforces per-user tournament subscription cap and releases slots on leave and close', async () => {
+    const observe = vi.fn(() => false);
+    server = new ChannelWebSocketServer(observe, async () => 'allowed');
+    const ws = socket();
+    const tid = (i: number) => 'dddddddd-dddd-4ddd-8ddd-' + i.toString(16).padStart(12, '0');
+    const hubMaps = channelHub as unknown as {
+      tournamentSubs: Map<string, Set<string>>;
+      userTournamentSubs: Map<string, Set<string>>;
+    };
+
+    for (let i = 0; i < 64; i++) {
+      vi.setSystemTime(Date.now() + 1001);
+      ws.receive({ type: 'JOIN_TOURNAMENT', tournamentId: tid(i) });
+      await flush();
+    }
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(64);
+    expect(observe).toHaveBeenCalledTimes(64);
+
+    // 65th distinct tournament is refused with zero map growth
+    vi.setSystemTime(Date.now() + 1001);
+    ws.receive({ type: 'JOIN_TOURNAMENT', tournamentId: tid(64) });
+    await flush();
+    expect(ws.sent.at(-1)).toMatchObject({
+      type: 'CHANNEL_ERROR',
+      code: 'TOURNAMENT_JOIN_LIMIT',
+    });
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(64);
+    expect(hubMaps.tournamentSubs.has(tid(64))).toBe(false);
+    expect(observe).toHaveBeenCalledTimes(64);
+
+    // Re-joining an already-subscribed tournament while at the cap remains idempotent
+    vi.setSystemTime(Date.now() + 1001);
+    ws.receive({ type: 'JOIN_TOURNAMENT', tournamentId: tid(0) });
+    await flush();
+    expect(ws.sent.at(-1)).toMatchObject({ type: 'TOURNAMENT_EVENT', tournamentId: tid(0) });
+    expect(observe).toHaveBeenCalledTimes(65);
+
+    // Leaving one tournament deletes its empty Set and frees capacity for tid(64)
+    vi.setSystemTime(Date.now() + 1001);
+    ws.receive({ type: 'LEAVE_TOURNAMENT', tournamentId: tid(0) });
+    expect(hubMaps.tournamentSubs.has(tid(0))).toBe(false);
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(63);
+
+    ws.receive({ type: 'JOIN_TOURNAMENT', tournamentId: tid(64) });
+    await flush();
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(64);
+    expect(hubMaps.tournamentSubs.get(tid(64))?.has(user)).toBe(true);
+
+    // Disconnecting removes all 64 subscriptions and leaves zero empty entries
+    ws.close();
+    expect(channelHub.userTournamentSubscriptionCount(user)).toBe(0);
+    expect(hubMaps.userTournamentSubs.has(user)).toBe(false);
+    for (let i = 0; i <= 64; i++) {
+      expect(hubMaps.tournamentSubs.has(tid(i))).toBe(false);
+    }
   });
 });
 
@@ -383,4 +472,134 @@ describe('delayed channel private authority', () => {
       }
     }
   );
+});
+
+describe('Wave M channel resource caps, input validation, and retirement hardening', () => {
+  it('enforces active per-user club subscription cap (64), preserves revalidation, and cleans up on leave/close', async () => {
+    const ws = socket();
+    const clubId = (i: number) => 'eeeeeeee-eeee-4eee-8eee-' + i.toString(16).padStart(12, '0');
+    const hubMaps = channelHub as unknown as {
+      clubSubs: Map<string, Set<string>>;
+      userClubSubs: Map<string, Set<string>>;
+    };
+
+    for (let i = 0; i < 64; i++) {
+      vi.setSystemTime(Date.now() + 1001);
+      ws.receive({ type: 'JOIN_CLUB', clubId: clubId(i) });
+      await flush();
+    }
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(64);
+    expect(readMember).toHaveBeenCalledTimes(64);
+
+    // 65th distinct club is refused BEFORE hitting the database
+    vi.setSystemTime(Date.now() + 1001);
+    ws.receive({ type: 'JOIN_CLUB', clubId: clubId(64) });
+    await flush();
+    expect(readMember).toHaveBeenCalledTimes(64);
+    expect(ws.sent.at(-1)).toMatchObject({ type: 'CHANNEL_ERROR', code: 'CLUB_JOIN_LIMIT' });
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(64);
+    expect(hubMaps.clubSubs.has(clubId(64))).toBe(false);
+
+    // Re-joining an already-subscribed club (uppercase or lowercase) still works at the cap
+    vi.setSystemTime(Date.now() + 61_000);
+    ws.receive({ type: 'JOIN_CLUB', clubId: clubId(0).toUpperCase() });
+    await flush();
+    expect(readMember).toHaveBeenCalledTimes(65);
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(64);
+
+    // Leaving one club frees capacity for clubId(64)
+    ws.receive({ type: 'LEAVE_CLUB', clubId: clubId(0) });
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(63);
+    expect(hubMaps.clubSubs.has(clubId(0))).toBe(false);
+    ws.receive({ type: 'JOIN_CLUB', clubId: clubId(64) });
+    await flush();
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(64);
+    expect(channelHub.isInClub(user, clubId(64))).toBe(true);
+
+    // Closing socket cleans up all club maps completely
+    ws.close();
+    expect(channelHub.userClubSubscriptionCount(user)).toBe(0);
+    expect(hubMaps.userClubSubs.has(user)).toBe(false);
+    for (let i = 0; i <= 64; i++) {
+      expect(hubMaps.clubSubs.has(clubId(i))).toBe(false);
+    }
+  });
+
+  it('rejects empty/non-string JOIN_CLUB, sanitizes UPDATE_PRESENCE currentTableId, and rejects invalid REQUEST_HAND_REPLAY handId', async () => {
+    const ws = socket();
+    ws.receive({ type: 'JOIN_CLUB', clubId: '' });
+    expect(ws.sent.at(-1)).toMatchObject({ type: 'CHANNEL_ERROR', code: 'INVALID_CLUB_ID' });
+
+    // Valid club join + presence with oversized/non-string currentTableId
+    ws.receive(join);
+    await flush();
+    const presenceSpy = vi.spyOn(channelHub, 'updatePresence');
+    ws.receive({
+      type: 'UPDATE_PRESENCE',
+      clubId: club,
+      status: 'at_table',
+      currentTableId: 'x'.repeat(200),
+    });
+    expect(presenceSpy).toHaveBeenLastCalledWith(user, club, 'at_table', undefined);
+    ws.receive({
+      type: 'UPDATE_PRESENCE',
+      clubId: club,
+      status: 'at_table',
+      currentTableId: { nested: true },
+    });
+    expect(presenceSpy).toHaveBeenLastCalledWith(user, club, 'at_table', undefined);
+    // Invalid clubId in UPDATE_PRESENCE is ignored
+    presenceSpy.mockClear();
+    ws.receive({ type: 'UPDATE_PRESENCE', clubId: 'not-a-uuid', status: 'online' });
+    expect(presenceSpy).not.toHaveBeenCalled();
+
+    // Malformed handIds are refused with INVALID_HAND_ID before hitting Supabase
+    for (const badHand of ['', '../../etc/passwd', 'a'.repeat(65), 'bad hand id!']) {
+      ws.receive({ type: 'REQUEST_HAND_REPLAY', handId: badHand });
+      expect(ws.sent.at(-1)).toMatchObject({ type: 'CHANNEL_ERROR', code: 'INVALID_HAND_ID' });
+    }
+  });
+
+  it('immediately retires rate-limited and oversized-payload channel sockets and cancels club retry timers on shutdown', async () => {
+    const ws = socket();
+    ws.receive({ type: 'JOIN_LOBBY' });
+    expect(server.connectionCount()).toBe(1);
+    expect(channelHub.lobbySubscriberCount()).toBeGreaterThanOrEqual(1);
+
+    // Simulate a half-open peer whose close() does NOT synchronously emit 'close'
+    const closeSpy = vi.fn();
+    const terminateSpy = vi.fn();
+    (ws as unknown as { close: typeof closeSpy; terminate: typeof terminateSpy }).close = closeSpy;
+    (ws as unknown as { terminate: typeof terminateSpy }).terminate = terminateSpy;
+
+    // 2026-12-21 (inboundFrameRate.ts): the allowance covers the largest replay this server permits, so
+    // frame 31 no longer closes the socket; spending the whole allowance at once still does.
+    for (let i = 0; i < 31; i++) ws.receive({ type: 'CHANNEL_PONG' });
+    expect(closeSpy).not.toHaveBeenCalled();
+    for (let i = 31; i <= CHANNEL_INBOUND_BURST; i++) ws.receive({ type: 'CHANNEL_PONG' });
+    expect(closeSpy).toHaveBeenCalledWith(4429, 'rate-limited');
+    expect(server.connectionCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(terminateSpy).toHaveBeenCalledTimes(1);
+
+    // Oversized payload immediately retires too
+    const ws2 = socket(`${user}-oversized`);
+    const closeSpy2 = vi.fn();
+    (ws2 as unknown as { close: typeof closeSpy2; terminate: () => void }).close = closeSpy2;
+    (ws2 as unknown as { terminate: () => void }).terminate = vi.fn();
+    ws2.handlers.get('message')?.(Buffer.alloc(8 * 1024 + 1, 'a'));
+    expect(closeSpy2).toHaveBeenCalledWith(4400, 'payload too large');
+    expect(server.connectionCount()).toBe(0);
+
+    // Pending club join retry timers are cancelled cleanly on server.close()
+    readMember.mockResolvedValue({ data: null, error: { code: 'PGRST003' } });
+    const ws3 = socket(`${user}-shutdown`);
+    ws3.receive(join);
+    await flush();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await server.close();
+    await vi.advanceTimersByTimeAsync(120_000);
+    await flush();
+    expect(readMember).toHaveBeenCalledTimes(1);
+  });
 });

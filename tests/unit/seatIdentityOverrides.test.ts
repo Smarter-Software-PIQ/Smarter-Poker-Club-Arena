@@ -180,3 +180,38 @@ describe('mergeSeatIdentity', () => {
     });
   });
 });
+
+describe('cold seat restoration', () => {
+  it('combines deliveries before React commits, then survives the first deal-time copy', () => {
+    const o = createSeatIdentityOverrides();
+    const initial = seat('hero', OLD);
+    o.record({ userId: 'hero', avatar: NEW, frame: 'frame-slate' }, initial);
+    const next = o.record({ userId: 'hero', aura: 'aura-mist' }, initial);
+    const cosmetics = { avatar: NEW, frame: 'frame-slate', aura: 'aura-mist' };
+    expect(next).toEqual(cosmetics);
+    expect(o.apply([{ ...initial, stack: 700 }])[0]).toMatchObject({ ...cosmetics, stack: 700 });
+    o.record({ userId: 'hero', frame: null }, initial);
+    expect(o.apply([initial])[0]).toMatchObject({
+      avatar: NEW,
+      frame: undefined,
+      aura: 'aura-mist',
+    });
+  });
+
+  it('a partial roster cannot acknowledge the profile, move it to another player or supply chips', () => {
+    const o = createSeatIdentityOverrides();
+    const oldSeat = seat('hero', OLD);
+    o.record({ userId: 'hero', frame: 'frame-slate', aura: 'aura-mist' }, oldSeat);
+    const other = seat('other', NEWER);
+    const late = { ...oldSeat, stack: 321 };
+    expect(o.bootstrap([null, other, late])).toEqual([
+      null,
+      other,
+      { ...late, frame: 'frame-slate', aura: 'aura-mist' },
+    ]);
+    expect(o.bootstrap([other])[0]).toBe(other);
+    expect(o.apply([oldSeat])[0]).toMatchObject({ frame: 'frame-slate', aura: 'aura-mist' });
+    o.apply([other]);
+    expect(o.bootstrap([oldSeat])[0]).toBe(oldSeat);
+  });
+});

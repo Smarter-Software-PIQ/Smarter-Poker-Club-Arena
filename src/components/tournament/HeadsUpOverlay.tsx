@@ -1,7 +1,8 @@
+import { Cinema } from '../motion/Cinema';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
-import { getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { compactChips } from '../../utils/format';
 import './HeadsUpOverlay.css';
 
@@ -13,6 +14,7 @@ interface HeadsUpPlayer {
 }
 
 interface HeadsUpOverlayProps {
+  active?: boolean;
   tournamentId: string;
   tournamentName?: string;
 }
@@ -20,6 +22,7 @@ interface HeadsUpOverlayProps {
 export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
   tournamentId,
   tournamentName = 'Tournament',
+  active = true,
 }) => {
   const [isVisible, setIsVisible] = useState(false);
   const [player1, setPlayer1] = useState<HeadsUpPlayer | null>(null);
@@ -31,18 +34,41 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
   const stopAudio = React.useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => {
+    stopAudio.current?.();
+    stopAudio.current = undefined;
+    timerRefs.current.forEach(clearTimeout);
+    timerRefs.current = [];
+    setIsVisible(false);
+    setPlayer1(null);
+    setPlayer2(null);
+    setPhase('enter');
     return () => {
       stopAudio.current?.();
+      stopAudio.current = undefined;
       timerRefs.current.forEach(clearTimeout);
+      timerRefs.current = [];
     };
-  }, []);
+  }, [tournamentId]);
 
+  useEffect(() => {
+    if (!active) {
+      stopAudio.current?.();
+      stopAudio.current = undefined;
+    }
+  }, [active]);
   // Listen for HEADS_UP_SWITCH event
   useMasterBusSubscription('HEADS_UP_SWITCH', (payload) => {
-    if (payload.tournamentId !== tournamentId || seen.current === tournamentId) return;
+    if (
+      payload.tournamentId !== tournamentId ||
+      seen.current === tournamentId ||
+      !payload.player1 ||
+      !payload.player2
+    )
+      return;
     seen.current = tournamentId;
 
-    stopAudio.current = soundService.playTournamentHeadsUp();
+    stopAudio.current?.();
+    stopAudio.current = active ? soundService.playTournamentHeadsUp() : undefined;
     setPlayer1(payload.player1);
     setPlayer2(payload.player2);
 
@@ -58,6 +84,7 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
     timerRefs.current.push(
       setTimeout(() => {
         stopAudio.current?.();
+        stopAudio.current = undefined;
         setIsVisible(false);
       }, 8000)
     );
@@ -65,6 +92,7 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
 
   const handleDismiss = useCallback(() => {
     stopAudio.current?.();
+    stopAudio.current = undefined;
     timerRefs.current.forEach(clearTimeout);
     timerRefs.current = [];
     setPhase('exit');
@@ -83,14 +111,27 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
   if (!isVisible || !player1 || !player2) return null;
   return (
     <section className={`hu-overlay hu-overlay--${phase}`} aria-label="Heads Up Announcement">
+      <Cinema
+        kind="heads"
+        data={{ tournamentId, players: [player1, player2] }}
+        label={tournamentName + ' Heads Up'}
+        close={handleDismiss}
+      />
       <div className="hu-stage">
         <div className="hu-stage__scenery" aria-hidden="true" />
-        <button className="hu-stage__dismiss" type="button" onClick={handleDismiss}>
+        <button
+          className="hu-stage__dismiss"
+          type="button"
+          onClick={handleDismiss}
+          aria-label="Return To Table"
+        >
           Return To Table
         </button>
         <header className="hu-stage__heading">
           <p>{tournamentName}</p>
-          <h2>Heads Up</h2>
+          <h2 aria-live="polite" aria-atomic="true">
+            Heads Up
+          </h2>
         </header>
         <div className="hu-stage__match">
           {[player1, player2].map((player, index) => (
@@ -102,14 +143,17 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
                 className="hu-contender__portrait"
                 alt=""
                 src={getAvatarWithFallback(player.avatar, player.userId, player.username, 200)}
-                onError={(event) => {
-                  const fallback = getAvatarWithFallback(null, player.userId, player.username);
-                  if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback;
-                }}
+                onError={handleAvatarImageError}
               />
               <div className="hu-contender__plate">
                 <strong>{player.username}</strong>
-                <span>{compactChips(player.chips)}</span>
+                <span>
+                  {typeof player.chips === 'number' &&
+                  Number.isFinite(player.chips) &&
+                  player.chips >= 0
+                    ? compactChips(Math.trunc(player.chips))
+                    : '--'}
+                </span>
               </div>
             </div>
           ))}

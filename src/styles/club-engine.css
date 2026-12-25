@@ -959,9 +959,9 @@ textarea:focus-visible,
 
 /* Reduced motion — respect user preference */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not([data-motion='keep']):not([data-motion='keep'] *),
+  *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
+  *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -1039,6 +1039,13 @@ textarea:focus-visible,
   textarea,
   select {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  input[type='search']:not([type='checkbox']):not([type='radio']):not([type='range']),
+  input[role='searchbox']:not([type='checkbox']):not([type='radio']):not([type='range']) {
+    font-size: max(16px, 1rem);
   }
 }
 

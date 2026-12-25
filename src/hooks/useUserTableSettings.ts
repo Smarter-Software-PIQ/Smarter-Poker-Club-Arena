@@ -24,11 +24,104 @@ import {
   orderTableSettingWrite,
 } from '../lib/tableSettingIntents';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
+import { VIP_MONTHLY_ALLOWANCE_BY_FEATURE } from '../constants/vipMonthlyAllowances';
+export { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { STORAGE_KEYS } from '../lib/storage';
 import { reportError } from '../utils/errorReporter';
 import { markSettingsTouched } from './useTableSettings';
+import { resolveDefaultEnhancedView } from '../utils/devicePerformanceTier';
+
+const USER_SETTINGS_SYNC_CHANNEL = 'ca.userTableSettings.sync.v1';
+const TAB_SETTINGS_SYNC_SENDER_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab-settings-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+
+interface UserSettingsBroadcastPayload {
+  senderId: string;
+  userId: string;
+  setting: string;
+  value: unknown;
+}
+
+type SettingsBroadcastListener = (msg: UserSettingsBroadcastPayload) => void;
+const settingsBroadcastListeners = new Set<SettingsBroadcastListener>();
+let sharedSettingsBroadcastChannel: BroadcastChannel | null = null;
+
+function handleSharedSettingsBroadcast(event: MessageEvent): void {
+  const msg = event?.data as UserSettingsBroadcastPayload | null | undefined;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.senderId === TAB_SETTINGS_SYNC_SENDER_ID) return;
+  if (typeof msg.userId !== 'string' || typeof msg.setting !== 'string') return;
+  for (const listener of settingsBroadcastListeners) {
+    try {
+      listener(msg);
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
+
+function subscribeUserSettingsBroadcast(listener: SettingsBroadcastListener): () => void {
+  settingsBroadcastListeners.add(listener);
+  if (!sharedSettingsBroadcastChannel && typeof BroadcastChannel === 'function') {
+    try {
+      sharedSettingsBroadcastChannel = new BroadcastChannel(USER_SETTINGS_SYNC_CHANNEL);
+      sharedSettingsBroadcastChannel.addEventListener('message', handleSharedSettingsBroadcast);
+    } catch {
+      sharedSettingsBroadcastChannel = null;
+    }
+  }
+  return () => {
+    settingsBroadcastListeners.delete(listener);
+    if (settingsBroadcastListeners.size === 0 && sharedSettingsBroadcastChannel) {
+      try {
+        sharedSettingsBroadcastChannel.removeEventListener(
+          'message',
+          handleSharedSettingsBroadcast
+        );
+        sharedSettingsBroadcastChannel.close();
+      } catch {
+        /* ignore */
+      }
+      sharedSettingsBroadcastChannel = null;
+    }
+  };
+}
+
+function postUserSettingsBroadcast(userId: string, setting: string, value: unknown): void {
+  const payload: UserSettingsBroadcastPayload = {
+    senderId: TAB_SETTINGS_SYNC_SENDER_ID,
+    userId,
+    setting,
+    value,
+  };
+  if (sharedSettingsBroadcastChannel) {
+    try {
+      sharedSettingsBroadcastChannel.postMessage(payload);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  if (typeof BroadcastChannel !== 'function') return;
+  try {
+    const transient = new BroadcastChannel(USER_SETTINGS_SYNC_CHANNEL);
+    transient.postMessage(payload);
+    setTimeout(() => {
+      try {
+        transient.close();
+      } catch {
+        /* ignore */
+      }
+    }, 0);
+  } catch {
+    /* ignore */
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES — matches Bible V8 §11.1.1 exactly
@@ -269,8 +362,7 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'auto_rabbit_hunt',
     label: 'Auto Run Rabbit Hunt',
-    description:
-      'Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, 100 A Month With VIP, Then Credits, Then Diamonds. VIP Perk',
+    description: `Automatically Reveal The Run Out Every Time A Hand Ends Early. Each Reveal Uses Your Rabbit Hunts Like A Tap: Unlimited With Lifetime VIP, ${VIP_MONTHLY_ALLOWANCE_BY_FEATURE.rabbit_hunt} A Month With VIP, Then Credits, Then Diamonds. VIP Perk`,
     /* VIP-gated like all_in_squeeze, and deliberately NOT `quick`: the Hero
        Hub's quick list writes straight through toggleSetting with no VIP
        gate in front of it. */
@@ -285,7 +377,8 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'show_stack_in_bb',
     label: 'Show Stack In Big Blinds',
-    description: 'Display Chip Stacks As BB Count Instead Of Chip Value',
+    description:
+      'Display Every Chip Amount As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
     quick: true,
   },
   {
@@ -344,18 +437,47 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
 ];
 
 const LOCAL_CACHE_PREFIX = 'user_table_settings_cache:';
+const EXPLICIT_ENHANCED_PREFIX = 'user_table_settings_explicit_enhanced:';
 
 const cacheKeyForUser = (userId: string) => `${LOCAL_CACHE_PREFIX}${userId}`;
+const explicitEnhancedKeyForUser = (userId: string) => `${EXPLICIT_ENHANCED_PREFIX}${userId}`;
+
+function markEnhancedViewExplicitLocal(userId: string): void {
+  try {
+    localStorage.setItem(explicitEnhancedKeyForUser(userId), '1');
+  } catch {
+    /* private mode */
+  }
+}
+
+function hasExplicitEnhancedViewLocal(userId: string): boolean {
+  try {
+    return localStorage.getItem(explicitEnhancedKeyForUser(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function effectiveDefaultSettings(): UserTableSettings {
+  return {
+    ...DEFAULT_USER_TABLE_SETTINGS,
+    enhanced_view: resolveDefaultEnhancedView(),
+  };
+}
 
 export function readCachedSettings(userId: string | null | undefined): UserTableSettings {
-  if (!userId) return { ...DEFAULT_USER_TABLE_SETTINGS };
+  const defaults = effectiveDefaultSettings();
+  if (!userId) return defaults;
   try {
     const cached = localStorage.getItem(cacheKeyForUser(userId));
-    if (cached) return { ...DEFAULT_USER_TABLE_SETTINGS, ...JSON.parse(cached) };
+    if (cached) {
+      const parsed = JSON.parse(cached) as Partial<UserTableSettings>;
+      return { ...defaults, ...parsed };
+    }
   } catch {
     /* stale or unavailable localStorage falls through to canonical defaults */
   }
-  return { ...DEFAULT_USER_TABLE_SETTINGS };
+  return defaults;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -404,38 +526,180 @@ export function readCachedSettings(userId: string | null | undefined): UserTable
  * is never served a stale row. There is no TTL to tune and no invalidation to
  * forget, because nothing is retained.
  */
-const settingsRowQuery = (userId: string) =>
-  supabase.from('user_table_settings').select('*').eq('user_id', userId).maybeSingle();
+const settingsRowQuery = (userId: string, signal?: AbortSignal) => {
+  const base = supabase
+    .from('user_table_settings')
+    .select(USER_TABLE_SETTINGS_COLUMNS)
+    .eq('user_id', userId);
+  const withSignal =
+    signal && typeof (base as { abortSignal?: unknown }).abortSignal === 'function'
+      ? (base as unknown as { abortSignal: (s: AbortSignal) => typeof base }).abortSignal(signal)
+      : base;
+  return withSignal.maybeSingle();
+};
 
 type SettingsRowResult = Awaited<ReturnType<typeof settingsRowQuery>>;
 
 const settingsReadRevisions = new WeakMap<Promise<SettingsRowResult>, number>();
 const inFlightSettingsReads = new Map<string, Promise<SettingsRowResult>>();
 export const SETTINGS_READ_TIMEOUT_MS = 8_000;
+export const SETTINGS_ROW_CACHE_TTL_MS = 10_000;
+
+interface CachedSettingsRowEntry {
+  result: SettingsRowResult;
+  expiresAt: number;
+  revision: number;
+}
+
+const settingsRowMemoryCache = new Map<string, CachedSettingsRowEntry>();
+let settingsCacheInvalidatorsRegistered = false;
+
+export function invalidateUserTableSettingsRowCache(userId?: string | null): void {
+  if (userId) {
+    settingsRowMemoryCache.delete(userId);
+  } else {
+    settingsRowMemoryCache.clear();
+  }
+}
+
+export function __resetSettingsRowCacheForTests(): void {
+  settingsRowMemoryCache.clear();
+}
+
+function ensureSettingsCacheInvalidators(): void {
+  if (settingsCacheInvalidatorsRegistered) return;
+  settingsCacheInvalidatorsRegistered = true;
+  try {
+    masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+      settingsRowMemoryCache.clear();
+    });
+    masterBus.subscribe('SETTINGS_CHANGED', (event) => {
+      invalidateUserTableSettingsRowCache(event?.payload?.userId);
+    });
+    masterBus.subscribe('CUSTOMIZATION_MUTATION_STATE', (event) => {
+      if (event?.payload?.kind === 'user-table-setting') {
+        const scope = String(event.payload.scope ?? '');
+        const idx = scope.indexOf(':');
+        invalidateUserTableSettingsRowCache(idx > 0 ? scope.slice(0, idx) : undefined);
+      }
+    });
+  } catch {
+    /* test mocks without full masterBus */
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const key = Symbol.for('ca.localStorageMutationInvalidators');
+      const ls = window.localStorage;
+      const target =
+        ls && Object.prototype.hasOwnProperty.call(ls, 'setItem')
+          ? ls
+          : (ls && Object.getPrototypeOf(ls)) ||
+            (typeof Storage !== 'undefined' ? Storage.prototype : null);
+      if (target) {
+        const host = target as Record<
+          symbol,
+          Set<(changedKey: string | null) => void> | undefined
+        > &
+          Storage;
+        if (!host[key]) {
+          host[key] = new Set<(changedKey: string | null) => void>();
+          const origClear = target.clear;
+          if (typeof origClear === 'function') {
+            target.clear = function (this: Storage): void {
+              try {
+                return origClear.call(this);
+              } finally {
+                for (const fn of host[key]!) {
+                  try {
+                    fn(null);
+                  } catch {
+                    /* ignore */
+                  }
+                }
+              }
+            };
+          }
+        }
+        host[key]!.add((changedKey) => {
+          if (changedKey === null) {
+            settingsRowMemoryCache.clear();
+          }
+        });
+      }
+    } catch {
+      /* restricted prototype */
+    }
+  }
+}
+
+export function readUserTableSettingsRowCached(userId: string): Promise<SettingsRowResult> {
+  ensureSettingsCacheInvalidators();
+  const currentRevision = tableSettingRevision(userId);
+  const hit = settingsRowMemoryCache.get(userId);
+  if (hit && hit.expiresAt > Date.now() && hit.revision === currentRevision) {
+    const resolved = Promise.resolve(hit.result);
+    settingsReadRevisions.set(resolved, hit.revision);
+    return resolved;
+  }
+  settingsRowMemoryCache.delete(userId);
+  const req = fetchUserTableSettingsRow(userId);
+  const revAtStart = settingsReadRevisions.get(req) ?? currentRevision;
+  const tracked = req.then((res) => {
+    if (res && !res.error && tableSettingRevision(userId) === revAtStart) {
+      settingsRowMemoryCache.set(userId, {
+        result: res,
+        expiresAt: Date.now() + SETTINGS_ROW_CACHE_TTL_MS,
+        revision: revAtStart,
+      });
+    }
+    return res;
+  });
+  settingsReadRevisions.set(tracked, revAtStart);
+  return tracked;
+}
+
+function isTransientPostgresReadError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code ?? '');
+  return code === '57014' || code === '55P03';
+}
+
+function runSingleSettingsReadAttempt(userId: string): Promise<SettingsRowResult> {
+  const controller = new AbortController();
+  // `Promise.resolve` because a PostgREST builder is a THENABLE, not a Promise:
+  // it has `.then` but no `.catch`/`.finally`, so it cannot be stored or awaited
+  // as one. Resolving it once gives a real Promise that many callers can await.
+  const request = Promise.resolve(settingsRowQuery(userId, controller.signal));
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`User table settings read timed out after ${SETTINGS_READ_TIMEOUT_MS} ms.`));
+    }, SETTINGS_READ_TIMEOUT_MS);
+  });
+
+  return Promise.race([request, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
 
 export function fetchUserTableSettingsRow(userId: string): Promise<SettingsRowResult> {
   const existing = inFlightSettingsReads.get(userId);
   if (existing) return existing;
 
-  // `Promise.resolve` because a PostgREST builder is a THENABLE, not a Promise:
-  // it has `.then` but no `.catch`/`.finally`, so it cannot be stored or awaited
-  // as one. Resolving it once gives a real Promise that many callers can await.
-  const request = Promise.resolve(settingsRowQuery(userId));
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
-      reject(new Error(`User table settings read timed out after ${SETTINGS_READ_TIMEOUT_MS} ms.`));
-    }, SETTINGS_READ_TIMEOUT_MS);
-  });
-
-  const p = Promise.race([request, timeout]).then(
+  const p = (async (): Promise<SettingsRowResult> => {
+    const first = await runSingleSettingsReadAttempt(userId);
+    if (first?.error && isTransientPostgresReadError(first.error)) {
+      await new Promise((r) => setTimeout(r, 250));
+      return await runSingleSettingsReadAttempt(userId);
+    }
+    return first;
+  })().then(
     (res) => {
-      if (timeoutId) clearTimeout(timeoutId);
       inFlightSettingsReads.delete(userId);
       return res;
     },
     (err) => {
-      if (timeoutId) clearTimeout(timeoutId);
       // Drop the entry on rejection too, or one network blip would wedge every
       // future mount onto a permanently failed promise.
       inFlightSettingsReads.delete(userId);
@@ -623,7 +887,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
     let mounted = true;
     const load = async () => {
       try {
-        const request = fetchUserTableSettingsRow(userId);
+        const request = readUserTableSettingsRowCached(userId);
         const revisionAtRead = settingsReadRevisions.get(request) ?? tableSettingRevision(userId);
         const { data, error } = await request;
 
@@ -645,7 +909,24 @@ export function useUserTableSettings(userId: string | null | undefined) {
           mounted &&
           activeUserIdRef.current === userId
         ) {
-          const row = data ?? {};
+          const row = (data ?? {}) as Record<string, any>;
+          const touchedColumns: string[] | null = Array.isArray(row.settings_touched)
+            ? (row.settings_touched as string[])
+            : Array.isArray(row.touched_columns)
+              ? (row.touched_columns as string[])
+              : null;
+          const rowHasExplicitEnhancedView =
+            row.enhanced_view === false ||
+            (row.enhanced_view === true &&
+              (touchedColumns === null ||
+                touchedColumns.includes('enhanced_view') ||
+                hasExplicitEnhancedViewLocal(userId)));
+          if (rowHasExplicitEnhancedView) {
+            markEnhancedViewExplicitLocal(userId);
+          }
+          const resolvedEnhancedView = rowHasExplicitEnhancedView
+            ? Boolean(row.enhanced_view)
+            : resolveDefaultEnhancedView();
           const loaded: UserTableSettings = {
             highlight_active_players:
               row.highlight_active_players ?? DEFAULT_USER_TABLE_SETTINGS.highlight_active_players,
@@ -657,7 +938,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
             card_squeeze: row.card_squeeze ?? DEFAULT_USER_TABLE_SETTINGS.card_squeeze,
             show_stack_in_bb: row.show_stack_in_bb ?? DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb,
             auto_time_bank: row.auto_time_bank ?? DEFAULT_USER_TABLE_SETTINGS.auto_time_bank,
-            enhanced_view: row.enhanced_view ?? DEFAULT_USER_TABLE_SETTINGS.enhanced_view,
+            enhanced_view: resolvedEnhancedView,
             voice_message: row.voice_message ?? DEFAULT_USER_TABLE_SETTINGS.voice_message,
             text_message: row.text_message ?? DEFAULT_USER_TABLE_SETTINGS.text_message,
             emoji_enabled: row.emoji_enabled ?? DEFAULT_USER_TABLE_SETTINGS.emoji_enabled,
@@ -806,6 +1087,10 @@ export function useUserTableSettings(userId: string | null | undefined) {
            would then calculate from a value the user never saw. */
         const updated = { ...settingsRef.current, [setting]: value };
         settingsRef.current = updated;
+        if (userId) {
+          invalidateUserTableSettingsRowCache(userId);
+          if (setting === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
+        }
         try {
           if (userId) localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
         } catch {
@@ -814,9 +1099,39 @@ export function useUserTableSettings(userId: string | null | undefined) {
         setSettings(updated);
       }
     });
+    // Dual-monitor / pop-out multi-window sync via a single ref-counted
+    // BroadcastChannel per tab (user-scoped, zero duplicate same-tab relays).
+    const unsubBroadcast = userId
+      ? subscribeUserSettingsBroadcast((msg) => {
+          if (msg.userId !== userId) return;
+          const setting = msg.setting;
+          if (!Object.prototype.hasOwnProperty.call(DEFAULT_USER_TABLE_SETTINGS, setting)) {
+            return;
+          }
+          const key = setting as keyof UserTableSettings;
+          if (settingsRef.current[key] === msg.value) return;
+          locallyTouchedRef.current.add(key);
+          invalidateUserTableSettingsRowCache(userId);
+          if (key === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
+          const updated = { ...settingsRef.current, [key]: msg.value };
+          settingsRef.current = updated;
+          try {
+            localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
+            if (key === 'multi_shared_socket') {
+              localStorage.setItem('ca_ws_mux', msg.value ? '1' : '0');
+            } else if (key === 'show_stack_in_bb') {
+              localStorage.setItem(STORAGE_KEYS.SHOW_STACK_BB, String(Boolean(msg.value)));
+            }
+          } catch {
+            /* */
+          }
+          setSettings(updated);
+        })
+      : () => {};
     return () => {
       mutationUnsub();
       unsub();
+      unsubBroadcast();
     };
   }, [userId]);
 
@@ -835,6 +1150,8 @@ export function useUserTableSettings(userId: string | null | undefined) {
       const mutationId = `${mutationScope}:${revision}`;
       mutationRevisionRef.current.set(mutationScope, revision);
       locallyTouchedRef.current.add(key);
+      invalidateUserTableSettingsRowCache(userId);
+      if (key === 'enhanced_view') markEnhancedViewExplicitLocal(userId);
 
       // Optimistic update
       const optimistic = { ...settingsRef.current, [key]: newValue };
@@ -853,13 +1170,14 @@ export function useUserTableSettings(userId: string | null | undefined) {
         state: 'pending',
       });
 
-      // Broadcast for cross-component sync
+      // Broadcast for cross-component & cross-window sync
       masterBus.emit('SETTINGS_CHANGED', {
         setting: key,
         value: newValue,
         userId,
         origin: originIdRef.current,
       });
+      postUserSettingsBroadcast(userId, String(key), newValue);
 
       // Desktop alerts (2026-08-21): the toggle tap IS the user gesture -
       // this is the one place the app may ask for Notification permission.
@@ -955,6 +1273,7 @@ export function useUserTableSettings(userId: string | null | undefined) {
       const mutationId = `${mutationScope}:${revision}`;
       mutationRevisionRef.current.set(mutationScope, revision);
       locallyTouchedRef.current.add('table_alias');
+      invalidateUserTableSettingsRowCache(userId);
 
       masterBus.emit('CUSTOMIZATION_MUTATION_STATE', {
         kind: 'user-table-setting',
@@ -973,13 +1292,14 @@ export function useUserTableSettings(userId: string | null | undefined) {
         /* */
       }
 
-      // Broadcast for cross-component sync
+      // Broadcast for cross-component & cross-window sync
       masterBus.emit('SETTINGS_CHANGED', {
         setting: 'table_alias',
         value: alias,
         userId,
         origin: originIdRef.current,
       });
+      postUserSettingsBroadcast(userId, 'table_alias', alias);
 
       const intentId = beginTableSettingIntent(
         userId,

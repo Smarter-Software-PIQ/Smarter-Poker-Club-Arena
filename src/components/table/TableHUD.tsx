@@ -38,7 +38,7 @@ export interface TableHUDProps {
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function TableHUD({
+function TableHUDImpl({
   upperLeft,
   upperRight,
   bottomLeft,
@@ -63,4 +63,5 @@ export function TableHUD({
   );
 }
 
+export const TableHUD = React.memo(TableHUDImpl);
 export default TableHUD;

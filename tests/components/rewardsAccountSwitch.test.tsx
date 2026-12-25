@@ -1,10 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const fixtures = vi.hoisted(() => ({
   account: '11111111-1111-4111-8111-111111111111',
   progress: vi.fn(),
+  rewardStatus: vi.fn(),
   claims: vi.fn(),
   confirm: vi.fn(),
   transfer: vi.fn(),
@@ -36,7 +39,12 @@ vi.mock('@/stores/useWalletStore', () => {
     }),
   };
 });
-vi.mock('@/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} }));
+const tab = vi.hoisted(() => ({ returns: () => {} }));
+vi.mock('@/hooks/useVisibilityRefresh', () => ({
+  useVisibilityRefresh: (refresh: () => void) => {
+    tab.returns = refresh;
+  },
+}));
 vi.mock('@/hooks/useRealtimeFinancials', () => ({ useRealtimeFinancials: () => {} }));
 vi.mock('@/hooks/useDiamondWalletSummary', () => ({
   useDiamondWalletSummary: () => ({ summary: undefined, load: async () => {} }),
@@ -91,6 +99,18 @@ vi.mock('@/lib/supabase', () => {
   };
   return {
     supabase: {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: fixtures.account }, access_token: fixtures.account } },
+        }),
+      },
+      rpc: (name: string, args: { p_lane: string; p_action: string }) => ({
+        setHeader: async (header: string, token: string) => {
+          if (name !== 'sp_daily_rewards_v1' || header !== 'Authorization')
+            throw new Error('Unexpected Wallet Rewards Request');
+          return { data: await fixtures.rewardStatus(token, args), error: null };
+        },
+      }),
       from: (table: string) => {
         const chain: any = {
           select: () => chain,
@@ -167,11 +187,21 @@ const progress = (streak: number, claimed: boolean) => ({
   isVip: false,
   partial: false,
 });
-afterEach(cleanup);
+const settled = JSON.parse(
+  readFileSync(resolve(process.cwd(), 'tests/fixtures/dailyRewards.pg17.json'), 'utf8')
+).missionSettlement;
+const catalog = JSON.parse(
+  readFileSync(resolve(process.cwd(), 'public/rewards/daily-v2/catalog.json'), 'utf8')
+);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 beforeEach(() => {
   fixtures.account = '11111111-1111-4111-8111-111111111111';
   vi.clearAllMocks();
   fixtures.claims.mockResolvedValue([]);
+  fixtures.rewardStatus.mockReset().mockResolvedValue({ program: 'legacy' });
 });
 
 describe('Rewards page account ownership', () => {
@@ -201,6 +231,31 @@ describe('Rewards page account ownership', () => {
     expect(fixtures.progress.mock.calls.at(-1)?.[0]).toMatchObject({ expectedUserId: accountB });
   });
 
+  it('a new day gives the claim back without reopening the wallet', async () => {
+    fixtures.progress
+      .mockResolvedValueOnce(progress(4, true))
+      .mockResolvedValueOnce(progress(4, false))
+      .mockResolvedValueOnce(progress(5, true));
+    render(
+      <MemoryRouter>
+        <PlayerWalletPage />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+    // Midnight passed while the tab was away.
+    await act(async () => tab.returns());
+    expect(screen.getByRole('button', { name: 'Claim Daily Diamonds' })).toBeEnabled();
+    // Opening the pane again asks again too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Claimed Today' })).toBeDisabled()
+    );
+  });
+
   it('a delayed old-player progress read cannot replace the new player', async () => {
     const old = deferred<any>();
     fixtures.progress.mockReturnValueOnce(old.promise).mockResolvedValueOnce(progress(3, false));
@@ -224,25 +279,85 @@ describe('Rewards page account ownership', () => {
     expect(screen.getByText('3 Days')).toBeTruthy();
   });
 
-  it('delayed claims from the old player cannot mark the new player claimed', async () => {
-    const old = deferred<any[]>();
-    fixtures.claims.mockReturnValueOnce(old.promise).mockResolvedValueOnce([]);
-    const view = render(
+  it.each([true, false])(
+    'a late program response cannot expose the previous player’s wallet or claim control (new program %s)',
+    async (newProgram) => {
+      const oldAccount = fixtures.account;
+      const old = deferred<unknown>();
+      fixtures.rewardStatus
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce(newProgram ? settled : { program: 'legacy' });
+      fixtures.progress.mockResolvedValue(progress(3, false));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json(catalog))
+      );
+      const wallet = () => (
+        <MemoryRouter>
+          <PlayerWalletPage />
+        </MemoryRouter>
+      );
+      const view = render(wallet());
+      fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+      const status = { p_lane: 'missions', p_action: 'status' };
+      await waitFor(() =>
+        expect(fixtures.rewardStatus).toHaveBeenCalledWith('Bearer ' + oldAccount, status)
+      );
+      expect(screen.queryByRole('button', { name: 'Claim Daily Diamonds' })).toBeNull();
+      fixtures.account = accountB;
+      view.rerender(wallet());
+      fireEvent.click(screen.getByRole('tab', { name: 'Earn' }));
+      const expected = newProgram ? 'Your 4 Daily Mission Diamonds Have Been Recorded.' : '3 Days';
+      await screen.findByText(expected);
+      await act(async () => old.resolve(newProgram ? { program: 'legacy' } : settled));
+      expect(screen.getByText(expected)).toBeTruthy();
+      const claim = screen.queryByRole('button', { name: 'Claim Daily Diamonds' });
+      if (newProgram) {
+        expect(claim).toBeNull();
+        expect(
+          screen.getByRole('link', { name: 'View World Hub Passport' }).getAttribute('href')
+        ).toContain('from=wallet');
+      } else {
+        expect((claim as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByText('Your 4 Daily Mission Diamonds Have Been Recorded.')).toBeNull();
+      }
+      expect(fixtures.rewardStatus.mock.calls).toEqual([
+        ['Bearer ' + oldAccount, status],
+        ['Bearer ' + accountB, status],
+      ]);
+    }
+  );
+
+  it('an announced event offers no claim, because nothing would pay it', async () => {
+    // Its Claim recorded a promotion_claims row and moved no chips. An offer a
+    // player claims is a promo engine campaign (promo-engine-pays-what-it-shows).
+    render(
       <MemoryRouter>
         <PromotionsPage />
       </MemoryRouter>
     );
     await screen.findByText('Live Offer');
-    fixtures.account = accountB;
-    view.rerender(
+    expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+  });
+
+  it('the offers stay on screen while they are read again', async () => {
+    fixtures.claims.mockResolvedValue([]);
+    render(
       <MemoryRouter>
         <PromotionsPage />
       </MemoryRouter>
     );
-    await waitFor(() => expect(fixtures.claims).toHaveBeenCalledTimes(2));
-    await act(async () => old.resolve([{ promotionId: 'offer-1' }]));
-    expect(screen.queryByText('Claimed')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Claim' })).toBeTruthy();
+    await screen.findByText('Live Offer');
+    let done: unknown;
+    act(() => {
+      done = tab.returns();
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
+    expect(screen.queryByText('Reading The Offer Index')).toBeNull();
+    await act(async () => {
+      await done;
+    });
+    expect(screen.getByText('Live Offer')).toBeTruthy();
   });
 
   it('a send confirmation from the previous account cannot send as the new account', async () => {

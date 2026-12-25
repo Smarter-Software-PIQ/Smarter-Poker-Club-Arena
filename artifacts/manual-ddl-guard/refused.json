@@ -1,0 +1,326 @@
+{
+  "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "cases": {
+    "install the guard migration exactly as written": {
+      "ok": true,
+      "detail": "three enabled event triggers"
+    },
+    "a manual CREATE TABLE from a postgres session is refused and names the protected route": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.014,
+        "error": "70945.sql:1: ERROR:  manual DDL refused: CREATE TABLE public.manual_probe is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "the refusal names the window installer and the override too": {
+      "ok": true,
+      "detail": "ecorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+    },
+    "the refused CREATE TABLE left nothing behind": {
+      "ok": true,
+      "detail": "no table"
+    },
+    "a manual CREATE OR REPLACE FUNCTION is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.01,
+        "error": "072.sql:1: ERROR:  manual DDL refused: CREATE FUNCTION public.manual_fn() is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a manual ALTER TABLE on an ordinary table is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.014,
+        "error": "82571996592.sql:1: ERROR:  manual DDL refused: ALTER TABLE public.scratch is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a manual ALTER TABLE ... DROP COLUMN is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.014,
+        "error": "82585762100.sql:1: ERROR:  manual DDL refused: ALTER TABLE public.scratch is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a manual DROP TABLE is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.012,
+        "error": "062619.sql:1: ERROR:  manual DDL refused: DROP TABLE public.to_be_dropped is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a manual COMMENT is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.01,
+        "error": "8-1982611696717.sql:1: ERROR:  manual DDL refused: COMMENT public.scratch is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "dynamic DDL in a DO block is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.015,
+        "error": "n route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE\nSQL statement \"CREATE TABLE public.dyn_probe (i int)\"\nPL/pgSQL function inline_code_block line 1 at EXECUTE"
+      }
+    },
+    "nothing the refused sessions sent was applied": {
+      "ok": true,
+      "detail": "no table, function, column change or comment"
+    },
+    "the management API execute_sql (no migration envelope) is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 1,
+        "seconds": 0.015,
+        "error": "ERROR:  manual DDL refused: CREATE TABLE public.mgmt_query_probe is not from the protected migration route\nDETAIL:  Login role postgres, application mgmt-api. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "the Supabase CLI and dashboard style sessions are refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.016,
+        "error": "75900.sql:1: ERROR:  manual DDL refused: CREATE TABLE public.cli_probe is not from the protected migration route\nDETAIL:  Login role postgres, application supabase_cli. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a forged applier application_name and claim marker do not make a session the applier": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.017,
+        "error": "ROR:  manual DDL refused: CREATE TABLE public.forged_probe is not from the protected migration route\nDETAIL:  Login role postgres, application apply-recorded-migration. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "a manual CREATE INDEX CONCURRENTLY is refused before it builds anything": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.01,
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q14-1982726739104.sql:1: ERROR:  manual DDL refused: CREATE INDEX CONCURRENTLY is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing was built or dropped. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs), whose concurrent index preamble is the one session allowed to send this, or the daily 04:00 America/Chicago window installer.\nHINT:  Put CREATE INDEX CONCURRENTLY IF NOT EXISTS before the BEGIN; of a migration file and merge it to main. club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_concurrent_ddl_guard() line 26 at RAISE"
+      }
+    },
+    "a manual DROP INDEX CONCURRENTLY is refused before it drops anything": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.009,
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q15-1982736975115.sql:1: ERROR:  manual DDL refused: DROP INDEX CONCURRENTLY is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing was built or dropped. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs), whose concurrent index preamble is the one session allowed to send this, or the daily 04:00 America/Chicago window installer.\nHINT:  Put CREATE INDEX CONCURRENTLY IF NOT EXISTS before the BEGIN; of a migration file and merge it to main. club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_concurrent_ddl_guard() line 26 at RAISE"
+      }
+    },
+    "the refused concurrent build left no index, valid or not": {
+      "ok": true,
+      "detail": "no index"
+    },
+    "nothing the refused sessions sent was applied (forged, CLI, execute_sql)": {
+      "ok": true,
+      "detail": "no tables"
+    },
+    "the protected applier's claimed transaction installs CREATE, ALTER, INDEX, DROP and COMMENT": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.025,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "the applier's install changed the schema and recorded its exact history and claim": {
+      "ok": true,
+      "detail": "table, function, drop, history and claim"
+    },
+    "the migration's live refusal probe, sent inside the applier's claimed transaction, is refused and the install still commits": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.023,
+        "stdout": "",
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q20-1983006185000.sql:35: NOTICE:  manual DDL guard: a live unclaimed CREATE TABLE was refused and left nothing (manual DDL refused: CREATE TABLE public.ca_manual_ddl_refusal_probe is not from the protected migration route)."
+      }
+    },
+    "the live probe was refused by this guard, left no table and restored the claim for the rest of the install": {
+      "ok": true,
+      "detail": {
+        "notice": "psql:/tmp/manual-ddl-refused-vi4s46bq/q20-1983006185000.sql:35: NOTICE:  manual DDL guard: a live unclaimed CREATE TABLE was refused and left nothing (manual DDL refused: CREATE TABLE public.ca_manual_ddl_refusal_probe is not from the protected migration route)."
+      }
+    },
+    "the live refusal probe sent as plain psql with no claim (the pull request rehearsal) completes": {
+      "ok": false,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.015,
+        "stdout": "",
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q22-1983055016719.sql:32: ERROR:  the refused probe did not restore the applier claim\nCONTEXT:  PL/pgSQL function inline_code_block line 27 at RAISE"
+      }
+    },
+    "the unclaimed probe was refused by this guard and left nothing": {
+      "ok": false,
+      "detail": {
+        "notice": "psql:/tmp/manual-ddl-refused-vi4s46bq/q22-1983055016719.sql:32: ERROR:  the refused probe did not restore the applier claim\nCONTEXT:  PL/pgSQL function inline_code_block line 27 at RAISE"
+      }
+    },
+    "the applier's concurrent index preamble is admitted before it builds": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.014,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "the applier's concurrent index is built and valid": {
+      "ok": true,
+      "detail": "valid index"
+    },
+    "the management API migration endpoint (its envelope) installs": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.015,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "the envelope install applied": {
+      "ok": true,
+      "detail": "table exists"
+    },
+    "the envelope from any other application is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 1,
+        "seconds": 0.016,
+        "error": "ERROR:  manual DDL refused: CREATE TABLE public.envelope_elsewhere is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "the management API history bootstrap (its own supabase_migrations table) is admitted": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.014,
+        "stdout": "",
+        "error": "NOTICE:  schema \"supabase_migrations\" already exists, skipping"
+      }
+    },
+    "the same history-table DDL from any other application is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.014,
+        "error": "R:  manual DDL refused: ALTER TABLE supabase_migrations.schema_migrations is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "the documented override admits one emergency transaction": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.019,
+        "stdout": "",
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q31-1983166172057.sql:3: WARNING:  manual DDL override: CREATE TABLE public.override_one allowed outside the protected migration route. Reason: outage 123: hand save fix cannot wait"
+      }
+    },
+    "the override is recorded exactly once with its reason and first command": {
+      "ok": true,
+      "detail": {
+        "row": "manual DDL: outage 123: hand save fix cannot wait|CREATE TABLE public.override_one|postgres",
+        "count": 1,
+        "warning": "psql:/tmp/manual-ddl-refused-vi4s46bq/q31-1983166172057.sql:3: WARNING:  manual DDL override: CREATE TABLE public.override_one allowed outside the protected migration route. Reason: outage 123: hand save fix cannot wait"
+      }
+    },
+    "a session-level override is honoured for one transaction and cleared, so the next DDL is refused": {
+      "ok": true,
+      "detail": {
+        "error": "ecorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  Merge the change as a migration file on main; it installs itself. Temporary objects need nothing. An emergency that cannot wait: BEGIN; SET LOCAL ca.break_window_migration_override = '<why>'; <DDL>; COMMIT; (one transaction, recorded in public.ca_break_window_migration_overrides). club-arena CLAUDE.md, Production DDL policy, rule 12.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "an override that is a switch, not a reason, is refused": {
+      "ok": true,
+      "detail": {
+        "exit": 3,
+        "seconds": 0.015,
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q34-1983251045488.sql:3: ERROR:  manual DDL refused: CREATE TABLE public.override_switch is not from the protected migration route\nDETAIL:  Login role postgres, application Supavisor. Nothing in this transaction was applied. Production installs schema changes only through Apply Merged Migration (scripts/ci/apply-recorded-migration.mjs, a claimed transaction that records its own history) or the daily 04:00 America/Chicago window installer (scripts/ci/install-window-migrations.mjs).\nHINT:  ca.break_window_migration_override is 'on', which is a switch, not a reason. Say why this cannot wait for a merged migration.\nCONTEXT:  PL/pgSQL function smarter_private.fn_ca_manual_ddl_guard() line 109 at RAISE"
+      }
+    },
+    "the switch wrote no override row": {
+      "ok": true,
+      "detail": 2
+    },
+    "temporary objects pass (table, index, alter, view, function, trigger, drop)": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.033,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "SELECTs pass, read-only or not": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.009,
+        "stdout": "0\n453",
+        "error": ""
+      }
+    },
+    "GRANT and REVOKE pass": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.011,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "REFRESH MATERIALIZED VIEW passes": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.01,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "IF NOT EXISTS on what exists changes nothing and passes": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.013,
+        "stdout": "",
+        "error": "psql:/tmp/manual-ddl-refused-vi4s46bq/q40-1983349271547.sql:1: NOTICE:  relation \"scratch\" already exists, skipping"
+      }
+    },
+    "pg_cron passes": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.018,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "a role that is not a member of postgres passes (PostgREST, the engine roles)": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.011,
+        "stdout": "",
+        "error": ""
+      }
+    },
+    "a superuser (Supabase's own platform role) passes": {
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "seconds": 0.011,
+        "stdout": "",
+        "error": ""
+      }
+    }
+  }
+}

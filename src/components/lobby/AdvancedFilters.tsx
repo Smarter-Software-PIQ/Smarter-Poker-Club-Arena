@@ -57,7 +57,7 @@ import { usePlatformCapability } from '../../hooks/usePlatformCapability';
 import './AdvancedFilters.css';
 
 const TABS: { key: FilterGameType; label: string }[] = [
-  { key: 'ALL', label: 'All' },
+  { key: 'ALL', label: 'All Games' },
   { key: 'HOLDEM', label: "Hold'em" },
   { key: 'OMAHA', label: 'Omaha' },
   { key: 'LIMIT', label: 'Limit' },
@@ -66,6 +66,9 @@ const TABS: { key: FilterGameType; label: string }[] = [
   { key: 'SNG', label: "Sit N Go's" },
   { key: 'SATELLITE', label: 'Satellites' },
 ];
+
+const isCashFilterType = (type: FilterGameType): boolean =>
+  type === 'ALL' || type === 'HOLDEM' || type === 'OMAHA' || type === 'LIMIT';
 
 export type FilterStore = Partial<Record<FilterGameType, GameFilterValue>>;
 
@@ -130,7 +133,7 @@ export function sanitizeStore(parsed: FilterStore | null | undefined): FilterSto
        malformed tab - a `games` saved as a string, say, which throws on
        `.filter` - discarded the user's OTHER, perfectly valid tabs. */
     try {
-      const spec = FILTER_SPECS[type as Exclude<FilterGameType, 'ALL'>];
+      const spec = FILTER_SPECS[type as FilterGameType];
       if (!spec || !value || typeof value !== 'object') continue;
       const known = new Set(spec.features.map((f) => f.key));
       const gameKeys = new Set((spec.games ?? []).map((g) => g.key));
@@ -451,6 +454,26 @@ function fmt(n: number): string {
   return Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
 }
 
+export interface CashVisibilityControls {
+  showEmptyTables: boolean;
+  onToggleShowEmptyTables: () => void;
+  includeFixedLimit?: boolean;
+  onToggleIncludeFixedLimit?: () => void;
+}
+
+/**
+ * My Notes (2026-12-03): narrow the board to games where a player the viewer
+ * has noted is seated. The lobby owns the choice and the one read behind it
+ * (useNotedPlayersLobbyFilter); the sheet only shows the chips. `options` is
+ * the note filter's own list (Any Player first); with none the section is
+ * not rendered.
+ */
+export interface NoteVisibilityControls {
+  options: ReadonlyArray<{ value: string; label: string }>;
+  value: string;
+  onChange: (next: string) => void;
+}
+
 interface AdvancedFiltersProps {
   clubId: string;
   /** Tab the sheet opens on, so it matches the lobby the player came from. */
@@ -465,13 +488,16 @@ interface AdvancedFiltersProps {
   sortOptions?: { key: string; label: string }[];
   /**
    * ALL has no filter spec of its own, and the lobby deliberately ignores the
-   * per-type filters while it is the active tab - so on ALL this sheet showed
-   * a game-type row and five filter sections that could be set, saved, and
-   * then have no effect on the list behind them. In that mode it is a Sort
-   * sheet and says so: the type tabs and every filter section are gone, and
-   * only Sort By remains. Nothing on screen does nothing.
+   * per-type filters while it is the active tab - so on ALL this sheet hides
+   * the type tabs and Hold'em-specific sections so nothing on screen silently
+   * edits ineffective filters. Sort and optional cash visibility controls stay
+   * live and apply immediately.
    */
   sortOnly?: boolean;
+  /** Cash visibility toggles housed inside the Filters sheet (owner design). */
+  cashVisibility?: CashVisibilityControls;
+  /** The My Notes chips; absent for a signed-out viewer or one with no notes. */
+  noteVisibility?: NoteVisibilityControls;
 }
 
 export default function AdvancedFilters({
@@ -485,16 +511,15 @@ export default function AdvancedFilters({
   onClose,
   onApply,
   sortOnly = false,
+  cashVisibility,
+  noteVisibility,
 }: AdvancedFiltersProps) {
   // A deployed shell must not replace a sheet while the player is editing.
   // All closing paths unmount this owner and release only its own lease.
   useEffect(() => holdShellReload(), []);
-  const [activeType, setActiveType] = useState<FilterGameType>(
-    // ALL has no spec of its own; open on Hold'em, the first that does.
-    initialType === 'ALL' ? 'HOLDEM' : initialType
-  );
+  const [activeType, setActiveType] = useState<FilterGameType>(initialType);
   useEffect(() => {
-    setActiveType(initialType === 'ALL' ? 'HOLDEM' : initialType);
+    setActiveType(initialType);
   }, [initialType]);
   const ownerId = useRef(currentUserId()).current;
   const [store, setStore] = useState<FilterStore>(() => loadFilters(clubId, ownerId));
@@ -617,8 +642,7 @@ export default function AdvancedFilters({
     };
   }, []);
 
-  const spec: GameFilterSpec | undefined =
-    activeType === 'ALL' ? undefined : FILTER_SPECS[activeType];
+  const spec: GameFilterSpec | undefined = FILTER_SPECS[activeType];
 
   /* A CHIP FOR A CAPABILITY IS DRAWN ONLY WHILE IT IS LIVE (kill-v1). The
      registry is asked only when this tab carries such a chip, and anything but
@@ -640,8 +664,20 @@ export default function AdvancedFilters({
     [store, activeType, spec]
   );
 
+  const cashVisibilityCount =
+    (cashVisibility?.showEmptyTables ? 1 : 0) + (cashVisibility?.includeFixedLimit ? 1 : 0);
+  /* The chips after Any Player; that first option is "off" and is what a
+     second tap on the lit chip returns to. */
+  const noteChips = noteVisibility && noteVisibility.options.length > 1 ? noteVisibility : null;
+  const noteVisibilityCount = noteChips && noteChips.value !== 'all' ? 1 : 0;
+  const pureSortSheet = sortOnly && !cashVisibility && !noteChips;
+
   const activeCount = useMemo(() => {
-    if (!spec) return sortKey && sortKey !== 'recommended' ? 1 : 0;
+    if (sortOnly || !spec) {
+      return (
+        (sortKey && sortKey !== 'recommended' ? 1 : 0) + cashVisibilityCount + noteVisibilityCount
+      );
+    }
     const empty = emptyFilterValue(spec);
     let count = 0;
     count += value.format.length;
@@ -654,8 +690,10 @@ export default function AdvancedFilters({
     if (value.rangeMin !== empty.rangeMin || value.rangeMax !== empty.rangeMax) count += 1;
     if (value.seatMin !== empty.seatMin || value.seatMax !== empty.seatMax) count += 1;
     if (sortKey && sortKey !== 'recommended') count += 1;
+    count += cashVisibilityCount;
+    count += noteVisibilityCount;
     return count;
-  }, [sortKey, spec, value]);
+  }, [cashVisibilityCount, noteVisibilityCount, sortKey, sortOnly, spec, value]);
 
   const activeTypeLabel = TABS.find((tab) => tab.key === activeType)?.label ?? 'Games';
 
@@ -724,6 +762,10 @@ export default function AdvancedFilters({
     </div>
   );
 
+  const visibleTabs = TABS.filter(
+    (t) => t.key !== 'ALL' && (!allowedTypes || allowedTypes.includes(t.key))
+  );
+
   return createPortal(
     <div className="afx-overlay" role="presentation" onClick={onClose}>
       <div
@@ -731,36 +773,36 @@ export default function AdvancedFilters({
         className="afx-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={sortOnly ? 'Sort' : 'Advanced Filters'}
+        aria-label={pureSortSheet ? 'Sort' : 'Game Filters'}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="afx-head">
           <div className="afx-head__copy">
             <span className="afx-head__eyebrow">
-              {allowedTypes?.includes('HOLDEM') ? 'Cash Games' : 'Tournament Board'}
+              {isCashFilterType(activeType) || allowedTypes?.some(isCashFilterType)
+                ? 'Cash Games'
+                : 'Tournament Board'}
             </span>
-            <h2>{sortOnly ? 'Sort Games' : 'Game Filters'}</h2>
+            <h2>{pureSortSheet ? 'Sort Games' : 'Game Filters'}</h2>
             <p>
-              {sortOnly
+              {pureSortSheet
                 ? 'Choose How The Board Is Ordered'
-                : `${activeTypeLabel} · ${activeCount} Active ${activeCount === 1 ? 'Filter' : 'Filters'}`}
+                : `${sortOnly ? 'All Games' : activeTypeLabel} · ${activeCount} Active ${activeCount === 1 ? 'Filter' : 'Filters'}`}
             </p>
           </div>
           <button
             type="button"
             className="afx-close"
             onClick={onClose}
-            aria-label={sortOnly ? 'Close Sort' : 'Close Game Filters'}
+            aria-label={pureSortSheet ? 'Close Sort' : 'Close Game Filters'}
           >
             Close
           </button>
         </header>
 
-        {!sortOnly && (
+        {!sortOnly && visibleTabs.length > 1 && (
           <div className="afx-tabs" role="group" aria-label="Game Type">
-            {TABS.filter(
-              (t) => t.key !== 'ALL' && (!allowedTypes || allowedTypes.includes(t.key))
-            ).map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -799,6 +841,60 @@ export default function AdvancedFilters({
                     {opt.label}
                   </button>
                 ))}
+              </div>
+            </details>
+          )}
+
+          {cashVisibility && (
+            <details className="afx-section" open>
+              <summary>
+                <h3>Cash Visibility</h3>
+              </summary>
+              <div className="afx-chips">
+                {cashVisibility.onToggleIncludeFixedLimit && (
+                  <button
+                    type="button"
+                    className={`afx-chip ${cashVisibility.includeFixedLimit ? 'is-on' : ''}`}
+                    aria-pressed={Boolean(cashVisibility.includeFixedLimit)}
+                    onClick={cashVisibility.onToggleIncludeFixedLimit}
+                  >
+                    Include Limit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`afx-chip ${cashVisibility.showEmptyTables ? 'is-on' : ''}`}
+                  aria-pressed={cashVisibility.showEmptyTables}
+                  onClick={cashVisibility.onToggleShowEmptyTables}
+                >
+                  Show Empty Tables
+                </button>
+              </div>
+            </details>
+          )}
+
+          {noteChips && (
+            <details className="afx-section" open>
+              <summary>
+                <h3>My Notes</h3>
+              </summary>
+              <div className="afx-chips" role="group" aria-label="My Notes">
+                {noteChips.options
+                  .filter((option) => option.value !== 'all')
+                  .map((option) => {
+                    const on = noteChips.value === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={`afx-chip ${on ? 'is-on' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => noteChips.onChange(on ? 'all' : option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
               </div>
             </details>
           )}

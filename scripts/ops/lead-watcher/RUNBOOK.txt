@@ -1,0 +1,89 @@
+SMARTER POKER LEAD WATCHER — PLAIN-LANGUAGE GUIDE (v7.3)
+========================================================
+
+WHAT THIS DOES
+Every 35 seconds this Mac checks every Facebook lead form on the Smarter
+Poker Page for new people who filled in an ad form. New forms created in
+Meta later are picked up automatically — no settings to change. When a new
+lead arrives it:
+  1. Texts you in real time via Twilio SMS (or iMessage if configured) with
+     an instant quality badge, existing-player/VIP status, and an encrypted
+     zero-PII personal signup link, and chimes on the Mac.
+  2. Saves the lead to the Smarter.Poker marketing list & Meta CAPI CRM
+     (public.meta_lead_ads_intake) in Supabase via the lead-capture Edge
+     Function (zero service keys on this Mac; STOP/bounces stay out forever).
+  3. Sends each new real lead one welcome email from Support@Smarter.Poker
+     (atomically claimed across Mac Watcher & World Hub so no lead is ever
+     double-emailed, and released cleanly on SMTP errors for safe retry).
+  4. Sends ONE End-of-Day verification summary email to
+     Daniel@Bekavactrading.com at 12:05 AM Central covering the full
+     completed day (12:00 AM–11:59 PM Central) with live Smarter.Poker
+     account & VIP conversions, Meta ad spend (CPL/CPS), CSV attachment,
+     reconciliation status, Twilio SMS balance, and Sunday Weekly Rollup.
+  5. Checks Support@Smarter.Poker (read-only) for STOP opt-outs, permanent
+     hard bounces (never 4xx delays), and real lead replies, and sends
+     real-time signup/VIP conversion texts when CONVERSION_ALERTS=on.
+  6. Backs up sanitized code + zero-PII seen.db daily to SSD2 (never .env
+     or alerts.log).
+
+EVERY ALERT YOU CAN EVER RECEIVE, AND WHAT TO DO
+
+  "NEW SMARTER POKER LEAD"
+    A real person filled in a Facebook ad form. Follow up as normal.
+
+  "TEST LEAD, NOT A REAL PLAYER"
+    A test from Facebook's lead-testing tool or the monthly self-test.
+    Never emailed or added to the marketing list.
+
+  "LEAD SIGNED UP!" / "LEAD UPGRADED TO VIP!"
+    A recent Facebook lead created a Smarter.Poker account or upgraded to VIP.
+
+  "LEAD REPLIED TO EMAIL"
+    A known Facebook lead sent a real human reply to Support@Smarter.Poker.
+
+  "LEAD WATCHER IS BLIND"
+    Meta stopped accepting the token. Open developers.facebook.com ->
+    LeadAlerts system user -> Generate New Token with all 6 permissions,
+    replace META_TOKEN in ~/.smarter-poker/lead-watcher/.env, and run:
+      bash ~/.smarter-poker/lead-watcher/install.sh
+
+  "LEAD WATCHER CAN SEE AGAIN"
+    Meta access is back and any leads from the outage are alerting now.
+
+  "LEAD ALERTS ARE NOT GETTING THROUGH"
+    Twilio SMS or iMessage delivery failed (hard text failures alert on the
+    first check, with automatic email fallback containing the lead details).
+
+  "END-OF-DAY LEAD SUMMARY EMAIL FAILED"
+    The 12:05 AM Central summary could not be emailed; it keeps retrying
+    automatically. Real-time texts are not affected.
+
+  "LEAD WATCHER HAS STOPPED" / "LEAD WATCHER PROGRAM ERRORS" /
+  "LEAD WATCHER HEALTH CHECK TIMED OUT" / "LEAD WATCHER REPAIRED ITSELF"
+    The separate watchdog detected stopped checks or errors (and rolls back
+    to lead_watcher.good.py if a bad version crashes). Re-run install.sh.
+
+  "LEAD WATCHER WAS OFF FOR A WHILE"
+    The Mac was asleep, off, or logged out for more than 20 minutes.
+
+  "WELCOME EMAIL BLOCKED" / "WELCOME EMAILS ARE FAILING" /
+  "SIGNUP LINK IS BROKEN" / "LEADS ARE NOT REACHING THE MARKETING LIST" /
+  "STOP REPLIES ARE NOT BEING PROCESSED"
+    Non-blocking warnings; real-time lead texts continue uninterrupted.
+
+USEFUL COMMANDS
+  python3 ~/.smarter-poker/lead-watcher/lead_watcher.py doctor
+  python3 ~/.smarter-poker/lead-watcher/lead_watcher.py show
+  python3 ~/.smarter-poker/lead-watcher/lead_watcher.py eod --dry-run --weekly
+  python3 ~/.smarter-poker/lead-watcher/lead_watcher.py selftest
+  python3 ~/.smarter-poker/lead-watcher/test_run.py
+  bash ~/.smarter-poker/lead-watcher/install.sh
+
+PRIVACY & SECURITY
+  - Meta read-only (only test_leads is ever written during selftest).
+  - seen.db and checks.log store zero raw names, emails, or phone numbers.
+  - alerts.log is chmod 0600 and auto-purged after 30 days.
+  - .env is chmod 0600 and never copied to off-Mac backups or git.
+  - All database writes go through the authenticated lead-capture Edge
+    Function (10 RPCs) and World Hub /api/internal/lead-prefill-link using
+    the revocable x-lead-key; no Supabase service key lives on this Mac.

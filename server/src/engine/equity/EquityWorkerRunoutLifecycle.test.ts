@@ -294,4 +294,34 @@ describe('worker-only insurance runout authority', () => {
 
     expect(engine.hub.emitEvent).not.toHaveBeenCalled();
   });
+
+  it('deduplicates identical in-flight all-in equity pricing between broadcastAllInEquity and requestHorseRitEquity (2026-12-14)', async () => {
+    const { engine, allInPlayers } = harness();
+    const flop = [
+      { rank: '2', suit: 'clubs' },
+      { rank: '7', suit: 'diamonds' },
+      { rank: 'J', suit: 'spades' },
+    ];
+    engine.handController = {
+      getState: () => ({
+        communityCards: flop,
+        communityCards2: [],
+        communityCards3: [],
+      }),
+    };
+    engine.hub = { emitEvent: vi.fn() };
+    workerMocks.estimateEquity.mockResolvedValue([0.75, 0.25]);
+
+    const [_, ritEquity] = await Promise.all([
+      engine.broadcastAllInEquity(allInPlayers, flop, 200),
+      engine.requestHorseRitEquity({ allInPlayers, board: flop, pot: 200 }),
+    ]);
+
+    expect(workerMocks.estimateEquity).toHaveBeenCalledTimes(1);
+    expect(ritEquity).toEqual({
+      [allInPlayers[0].user_id]: 0.75,
+      [allInPlayers[1].user_id]: 0.25,
+    });
+    expect(engine.hub.emitEvent).toHaveBeenCalledTimes(1);
+  });
 });

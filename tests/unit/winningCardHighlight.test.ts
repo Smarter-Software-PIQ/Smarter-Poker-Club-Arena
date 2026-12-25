@@ -105,7 +105,13 @@ describe('the client RENDERS the highlight', () => {
   });
 
   it('the highlight is cleared between hands, never carried over', () => {
-    const clears = TABLE_PAGE.match(/cardIndices:\s*\[\]/g) || [];
+    expect(TABLE_PAGE).toMatch(
+      /const EMPTY_WINNER_INFO:\s*WinnerInfoState\s*=\s*Object\.freeze\(\{[\s\S]*?cardIndices:\s*Object\.freeze\(\[\]\)/
+    );
+    const clears =
+      TABLE_PAGE.match(
+        /setWinnerInfo\(\(prev\) => \(isWinnerInfoEmpty\(prev\) \? prev : EMPTY_WINNER_INFO\)\)/g
+      ) || [];
     expect(clears.length).toBeGreaterThanOrEqual(2);
   });
 

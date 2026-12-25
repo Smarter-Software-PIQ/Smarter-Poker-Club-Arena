@@ -1,5 +1,56 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 
+export const REBALANCE_JITTER_MIN_MS = 250;
+export const REBALANCE_JITTER_MAX_MS = 1_500;
+
+export function pickRebalanceJitterMs(random: () => number = Math.random): number {
+  const r = Math.min(1, Math.max(0, random()));
+  return Math.round(
+    REBALANCE_JITTER_MIN_MS + r * (REBALANCE_JITTER_MAX_MS - REBALANCE_JITTER_MIN_MS)
+  );
+}
+
+/**
+ * Decide whether an incoming `table_rebalance` broadcast on `t-break-<tid>`
+ * targets the local player, can be skipped with zero DB hits, or requires a
+ * jittered/live-snapshot-guarded fallback check.
+ *
+ * Prevents 200-500 MTT clients from stampeding `tournament_players` at once
+ * whenever a single seat moves or an unrelated table breaks.
+ */
+export function classifyRebalanceBroadcast(
+  payload: unknown,
+  userId: string | null | undefined,
+  currentTableId?: string | null
+): 'targeted' | 'skip' | 'jitter' {
+  const data = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
+  if (data && Array.isArray(data.moves)) {
+    if (!userId) return 'skip';
+    const targeted = data.moves.some((entry) => {
+      if (typeof entry === 'string') return entry === userId;
+      if (!entry || typeof entry !== 'object') return false;
+      const move = entry as Record<string, unknown>;
+      return (
+        move.userId === userId ||
+        move.user_id === userId ||
+        move.playerId === userId ||
+        move.player_id === userId
+      );
+    });
+    return targeted ? 'targeted' : 'skip';
+  }
+  if (
+    data &&
+    typeof data.closedTableId === 'string' &&
+    data.closedTableId.length > 0 &&
+    currentTableId &&
+    data.closedTableId === currentTableId
+  ) {
+    return 'targeted';
+  }
+  return 'jitter';
+}
+
 type AuthIdentity = { isAuthenticated: boolean; userId?: string | null };
 type RosterResult = { data: { table_id?: string | null } | null; error: unknown };
 export interface TournamentRebalanceOptions {

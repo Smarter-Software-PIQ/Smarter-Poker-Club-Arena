@@ -43,6 +43,7 @@ const MEMBER = readFileSync('src/pages/MemberManagementPage.tsx', 'utf8');
 const STATS = readFileSync('src/pages/PlayerStatisticsPage.tsx', 'utf8');
 const PRODUCTION_PLAYERS = readFileSync('tests/e2e/production-club-members.spec.ts', 'utf8');
 const ROSTER = readFileSync('src/pages/ClubMembersPage.tsx', 'utf8');
+const ROSTER_EXPORT = readFileSync('src/pages/club/ClubRosterExportPage.tsx', 'utf8');
 const SERVICE = readFileSync('src/services/ClubRosterService.ts', 'utf8');
 
 const fn = (name: string) => {
@@ -134,7 +135,7 @@ describe('the statistics page', () => {
 
   it('resolves the club strictly and checks the user id before any uuid RPC', () => {
     const load = sliceMethod(STATS, 'const load = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('e instanceof ClubNotFoundError');
     expect(STATS).not.toMatch(/\bresolveClubUUID\(/);
@@ -161,7 +162,7 @@ describe('the statistics page', () => {
 describe('the member record', () => {
   it('resolves strictly and names a missing club or member instead of an outage', () => {
     const load = sliceMethod(MEMBER, 'const loadDetail = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('setNotFound(true)');
     expect(MEMBER).toContain('const found = !notFound && !!identity?.user_id;');
@@ -232,24 +233,27 @@ describe('the roster', () => {
   });
 
   it('surfaces the export refusal the server gave', () => {
-    expect(ROSTER).toContain("safeErrorMessage(error, 'Could Not Export The Roster')");
+    expect(ROSTER_EXPORT).toContain("safeErrorMessage(error, 'Could Not Export The Roster')");
   });
 });
 
 describe('production roster mode readiness', () => {
-  it('chooses Simple through its control before asserting it, including saved Advanced mode', () => {
+  it('requires the single directory and its directly accessible sort before checking live totals', () => {
     const helper = PRODUCTION_PLAYERS.slice(
       PRODUCTION_PLAYERS.indexOf('async function openMembers('),
       PRODUCTION_PLAYERS.indexOf('async function expectContainedControls(')
     );
-    const pageReady = helper.indexOf(`page.locator('[data-players-mode]')`);
-    const chooseSimple = helper.indexOf(
-      `getByRole('button', { name: 'Simple', exact: true }).click()`
+    const pageReady = helper.indexOf(`page.locator('[data-players-mode="simple"]')`);
+    const noModeSelector = helper.indexOf(
+      `getByRole('button', { name: /^(Simple|Advanced)$/ })).toHaveCount(0)`
     );
-    const assertSimple = helper.indexOf(`page.locator('[data-players-mode="simple"]')`);
+    const directSort = helper.indexOf("name: 'Sort Players', exact: true");
     expect(pageReady).toBeGreaterThan(-1);
-    expect(chooseSimple).toBeGreaterThan(pageReady);
-    expect(assertSimple).toBeGreaterThan(chooseSimple);
+    expect(noModeSelector).toBeGreaterThan(pageReady);
+    expect(directSort).toBeGreaterThan(noModeSelector);
+    expect(helper).toMatch(
+      /name: 'Sort And Roster Tools', exact: true \}\)\s*\)\.toHaveCount\(0\)/
+    );
     expect(helper).not.toMatch(/(?:localStorage|sessionStorage)\.(?:clear|removeItem)/);
   });
 });

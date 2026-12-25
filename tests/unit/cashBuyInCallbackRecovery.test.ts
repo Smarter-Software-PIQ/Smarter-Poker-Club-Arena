@@ -101,6 +101,9 @@ function fixture() {
     isDeadSessionRefusal,
     isCashBuyInStorageFailure,
     clearLightningEntryIntent: vi.fn(),
+    // Seat-wait receipts (20261207180428): measurement only, never part of the buy-in outcome.
+    cashSeatReceipts: { liveOfferFor: vi.fn(() => null), record: vi.fn() },
+    cashSeatRefusalKind: vi.fn(() => 'other'),
     cashoutMinBuyIn: 0,
     askToSignInAgain: vi.fn(),
     applyBalanceDelta: vi.fn(),
@@ -442,7 +445,9 @@ it.each([
     await Promise.resolve();
     if (reserved) {
       expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
-      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'));
+      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'), {
+        vital: true,
+      });
       expect(f.d.toast.error).not.toHaveBeenCalled();
     } else expect(f.d.toast.error).toHaveBeenCalledWith(message);
     expect(f.d.cashBuyInJournal.read(f.d.userId, f.d.tableId)).toBeNull();
@@ -570,4 +575,31 @@ it('keeps the submission latch until definitive receipt cleanup finishes', async
   await first;
   expect(f.d.buyInProcessingRef.current).toBe(false);
   expect(f.d.cashBuyInJournal.read(f.d.userId, f.d.tableId)).toBeNull();
+});
+
+it('shows Feeder Join Game copy on must-move SEAT_RESERVED and opens the game lobby', async () => {
+  const f = fixture();
+  f.d.supabase.rpc.mockImplementation((name: string) =>
+    Promise.resolve({
+      data: name === 'fn_ca_cash_buyin_receipt' ? { status: 'unconfirmed' } : null,
+      error:
+        name === 'atomic_table_buyin'
+          ? {
+              code: 'P0001',
+              message: 'SEAT_RESERVED: this seat goes to the next player on the must-move list',
+            }
+          : null,
+    })
+  );
+  expect(await f.handler(100, false)).toBe(false);
+  await Promise.resolve();
+  expect(f.d.setPendingSeat).toHaveBeenCalledWith(null);
+  expect(f.d.setSelectedSeat).toHaveBeenCalledWith(null);
+  expect(f.d.setShowBuyInModal).toHaveBeenCalledWith(false);
+  expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
+  expect(f.d.toast.info).toHaveBeenCalledWith(
+    'This Seat Goes To The Next Player On The Must Move List. Tap Join Game To Sit At The Feeder Table.',
+    { vital: true }
+  );
+  expect(f.d.toast.error).not.toHaveBeenCalled();
 });

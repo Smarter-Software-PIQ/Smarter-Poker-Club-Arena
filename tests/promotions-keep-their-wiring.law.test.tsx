@@ -1,0 +1,236 @@
+import { act, cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+/**
+ * Faults found on 2026-12-25 in the Promotions page and what hangs off it.
+ * The other side of the feed contract is World Hub
+ * `__tests__/promotions-tasks-stay-honest.law.test.mjs`.
+ */
+const mock = vi.hoisted(() => ({
+  resolve: vi.fn(),
+  rpc: vi.fn(),
+  promotions: vi.fn(),
+  navigate: vi.fn(),
+}));
+vi.mock('../src/hooks/useAuthUser', () => ({
+  useAuthUser: () => ({ user: { id: 'me' } }),
+}));
+vi.mock('../src/utils/clubIdResolver', () => ({ resolveClubUUID: mock.resolve }));
+vi.mock('../src/services/ClubInviteService', () => ({
+  getMyInviteLink: async () => ({ shortUrl: 'https://smarter.poker/i/X' }),
+}));
+vi.mock('../src/hooks/useReferralCount', () => ({ useReferralCount: () => 0 }));
+vi.mock('../src/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} }));
+vi.mock('../src/hooks/useMasterBusSubscription', () => ({ useMasterBusSubscriptions: () => {} }));
+vi.mock('../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
+vi.mock('../src/components/common/Toast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+}));
+vi.mock('../src/components/lobby/ClubPromotions', () => ({
+  default: (props: { clubId: string }) => {
+    mock.promotions(props);
+    return <div>Offers Of {props.clubId}</div>;
+  },
+}));
+vi.mock('../src/components/games/DiamondsToChipsButton', () => ({ default: () => null }));
+vi.mock('../src/components/social/ReferralModal', () => ({ default: () => null }));
+vi.mock('../src/components/navigation/InstallGuideButtons', () => ({ default: () => null }));
+vi.mock('../src/core/MasterBus', () => ({
+  masterBus: {
+    emit: vi.fn(),
+    removeRegisteredChannel: vi.fn(),
+    getOrCreateChannel: () => {
+      const channel: Record<string, unknown> = {};
+      channel.on = () => channel;
+      channel.subscribe = () => channel;
+      return channel;
+    },
+  },
+}));
+vi.mock('../src/lib/supabase', () => {
+  const chain: Record<string, unknown> = {};
+  for (const step of ['select', 'eq', 'order', 'limit', 'in']) chain[step] = () => chain;
+  chain.maybeSingle = async () => ({ data: { player_number: 12 }, error: null });
+  chain.then = (done: (v: unknown) => unknown) =>
+    Promise.resolve({ data: [], error: null }).then(done);
+  return {
+    supabase: {
+      from: () => chain,
+      rpc: mock.rpc,
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: 't', user: { id: 'me' } } },
+          error: null,
+        }),
+      },
+    },
+  };
+});
+
+import PromotionsPage from '../src/pages/PromotionsPage';
+import {
+  readEarnDiamondsFeed,
+  readEarnFeedBundle,
+  readLocalStartedMicroTasks,
+  recordMicroTaskStart,
+  rememberStartedMicroTask,
+  timesAreStated,
+} from '../src/lib/earnDiamondsFeed';
+import { campaignLine, normaliseCampaigns } from '../src/lib/promoCampaigns';
+
+const task = {
+  id: 'ogads:44',
+  provider: 'ogads',
+  title: 'Puzzle King',
+  payoutDiamonds: 240,
+  category: 'games',
+  clickUrl: 'https://x.example/me',
+};
+const page = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <PromotionsPage />
+    </MemoryRouter>
+  );
+
+beforeEach(() => {
+  localStorage.clear();
+  mock.resolve.mockReset();
+  mock.promotions.mockReset();
+});
+afterEach(cleanup);
+
+it('reads the referral numbers under the names the feed sends', () => {
+  const { referralProgress } = readEarnFeedBundle({
+    offers: [],
+    referralProgress: { totalInvited: 5, verifiedCount: 3, paidCount: 2, chipsPaid: 20 },
+  });
+  expect(referralProgress).toEqual({
+    totalReferrals: 5,
+    completedCount: 3,
+    pendingCount: 2,
+    chipsEarned: 20,
+  });
+});
+
+it('keeps the whole of a task text and what a finished task was', () => {
+  const details = `${'Reach level ten. '.repeat(20)}New users only.`;
+  const bundle = readEarnFeedBundle({
+    offers: [{ ...task, description: details.slice(0, 140), details }],
+    completed: [
+      {
+        id: 'ogads:9',
+        provider: 'ogads',
+        title: 'Done',
+        diamonds: 5,
+        category: 'games',
+        image: '/a.webp',
+      },
+    ],
+  });
+  expect(bundle.offers[0].details).toBe(details);
+  expect(bundle.completedOffers[0]).toMatchObject({ category: 'games', image: '/a.webp' });
+});
+
+it('never tells the server what a task pays, and hands its signature back', async () => {
+  const [offer] = readEarnFeedBundle({ offers: [{ ...task, listingProof: '240.abc' }] }).offers;
+  const fetchImpl = vi.fn(async () => new Response('{}'));
+  await recordMicroTaskStart(offer, 't', fetchImpl as unknown as typeof fetch);
+  const sent = JSON.parse(
+    (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
+  );
+  expect(sent.listingProof).toBe('240.abc');
+  expect(Object.keys(sent).join()).not.toMatch(/diamonds|payout|minutes/i);
+});
+
+it('takes the server at its word on a missing-Diamonds claim, and never offers one on our survey', () => {
+  const old = '2026-01-01T00:00:00Z';
+  const read = (item: object) => readEarnFeedBundle({ inProgress: [item] }).inProgressOffers[0];
+  expect(read({ ...task, startedAt: old, canClaimMissing: false }).canClaimMissing).toBe(false);
+  expect(read({ ...task, startedAt: old, canClaimMissing: true }).canClaimMissing).toBe(true);
+  expect(
+    read({ ...task, provider: 'smarterpoker', id: 'player-survey', startedAt: old }).canClaimMissing
+  ).toBe(false);
+  // Remembered on this device: too new when stored, old enough when read again.
+  const [offer] = readEarnFeedBundle({ offers: [task] }).offers;
+  rememberStartedMicroTask(offer, 'me', new Date(Date.now() - 1000).toISOString());
+  const key = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).find(
+    (k) => localStorage.getItem(k)?.includes('ogads:44')
+  )!;
+  const stored = JSON.parse(localStorage.getItem(key)!);
+  localStorage.setItem(key, JSON.stringify([{ ...stored[0], startedAt: old }]));
+  expect(readLocalStartedMicroTasks('me')[0].canClaimMissing).toBe(true);
+});
+
+it('says a failure in words, never as a server code', async () => {
+  const answer = (error: string) =>
+    readEarnDiamondsFeed({
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ error }), { status: 503 })) as unknown as typeof fetch,
+    });
+  expect((await answer('SESSION_CHECK_UNAVAILABLE')).error).toBe('Micro Tasks Could Not Be Loaded');
+  expect((await answer('Please Wait A Minute')).error).toBe('Please Wait A Minute');
+});
+
+it('offers time choices only when partners state times', () => {
+  const offers = (minutes: (number | null)[]) =>
+    readEarnFeedBundle({
+      offers: minutes.map((estimatedMinutes, i) => ({
+        ...task,
+        id: `ogads:${i}`,
+        title: `Task ${i}`,
+        estimatedMinutes,
+      })),
+    }).offers;
+  expect(timesAreStated(offers(Array(30).fill(null)))).toBe(false);
+  expect(timesAreStated(offers([5, ...Array(29).fill(null)]))).toBe(false);
+  expect(timesAreStated(offers([5, 9, null, null]))).toBe(true);
+});
+
+it('names the date of an offer that opens more than six days away', () => {
+  const at = new Date(Date.now() + 12 * 86_400_000);
+  const line = (iso: string) =>
+    campaignLine(
+      normaliseCampaigns([
+        { id: 'c', kind: 'deposit_match', title: 'X', state: 'soon', amount: 5, opens_at: iso },
+      ])[0]
+    );
+  expect(line(at.toISOString())).toContain(
+    at.toLocaleString('en-US', { month: 'short', day: 'numeric' })
+  );
+  expect(line(new Date(Date.now() + 86_400_000).toISOString())).not.toMatch(
+    /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/
+  );
+});
+
+it('says what to do on the page that has no club', async () => {
+  page('/promotions');
+  expect(await screen.findByText('Open A Club To See Its Offers')).toBeTruthy();
+  expect(mock.promotions).not.toHaveBeenCalled();
+});
+
+it('says when the club could not be read, and reads it again', async () => {
+  mock.resolve.mockRejectedValue(new Error('down'));
+  page('/promotions?club=kings');
+  await screen.findByText('Club Offers Could Not Be Loaded');
+  mock.resolve.mockResolvedValue('club-uuid');
+  const box = screen.getByRole('region', { name: 'Club Offers Unavailable' });
+  await act(async () => {
+    fireEvent.click(box.querySelector('button')!);
+  });
+  await waitFor(() => expect(screen.getByText('Offers Of club-uuid')).toBeTruthy());
+  expect(screen.queryByText('Club Offers Could Not Be Loaded')).toBeNull();
+});
+
+it('shows a dash, not a zero, until the club offers are counted', async () => {
+  mock.resolve.mockResolvedValue('club-uuid');
+  page('/promotions?club=kings');
+  await screen.findByText('Offers Of club-uuid');
+  const pills = screen.getByRole('group', { name: 'Offer View' });
+  expect(pills.textContent).toContain('-Active');
+  const { onSummary } = mock.promotions.mock.calls.at(-1)![0];
+  act(() => onSummary({ active: 9, upcoming: 2, micro: 40 }));
+  await waitFor(() => expect(pills.textContent).toContain('9Active'));
+  expect(pills.textContent).toContain('51All Offers');
+});

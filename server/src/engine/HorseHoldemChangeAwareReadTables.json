@@ -1,0 +1,139 @@
+{
+  "betweenVar": {
+    "freq": 0.2822,
+    "shown": 0.02
+  },
+  "detector": {
+    "note": "all development people bets (fit5.py): best per-player log loss at pi0 0.99 tau2 8 (flat in tau2)",
+    "pi0": 0.99,
+    "tau2": 8.0
+  },
+  "flopCells": {
+    "flop|cash|a<40|all|all": [1.5512, 2.25, 3.1333, 3.0333, 6.056, 4.9762],
+    "flop|cash|a<40|all|reraised": [0.5833, 2.0, 0.8333, 1.0, 1.8333, 3.75],
+    "flop|cash|a<40|all|single": [1.3333, 1.7333, 3.2833, 3.0, 6.15, 3.5],
+    "flop|cash|a<40|b|all": [0.0, 2.25, 1.75, 1.0, 6.8333, 2.1667],
+    "flop|cash|a<40|b|reraised": [0.0, 2.0, 0.0, 0.0, 3.5, 1.5],
+    "flop|cash|a<40|b|single": [0.0, 0.3333, 2.3333, 1.0, 5.3333, 1.0],
+    "flop|cash|a<40|c|all": [2.1667, 1.5833, 2.45, 2.2, 2.2, 3.4],
+    "flop|cash|a<40|c|single": [1.6667, 1.8333, 2.0833, 2.0, 2.5833, 2.8333],
+    "flop|cash|all|all|all": [3.3886, 6.5683, 2.8826, 4.6158, 13.1013, 8.4434],
+    "flop|cash|all|all|limped": [1.0, 0.0, 0.5, 1.3333, 4.6667, 4.5],
+    "flop|cash|all|all|reraised": [2.4762, 2.8667, 1.3667, 3.5, 3.9536, 5.8369],
+    "flop|cash|all|all|single": [2.25, 6.2333, 3.3, 2.7667, 10.7611, 7.6889],
+    "flop|cash|all|b|all": [0.8333, 4.9332, 1.5179, 2.2436, 11.8613, 5.6108],
+    "flop|cash|all|b|reraised": [0.5, 2.3333, 0.5, 0.5, 5.8083, 4.3583],
+    "flop|cash|all|b|single": [0.7583, 3.225, 1.8125, 1.7917, 9.375, 3.0375],
+    "flop|cash|all|c|all": [5.0242, 5.5818, 2.6099, 2.2974, 3.5319, 6.9547],
+    "flop|cash|all|c|reraised": [3.3333, 2.5, 1.25, 3.0, 0.8333, 3.0833],
+    "flop|cash|all|c|single": [2.75, 4.3333, 2.5694, 1.0, 4.0972, 6.25],
+    "flop|cash|all|x|all": [1.0, 0.0, 0.5, 1.3333, 4.6667, 4.5],
+    "flop|cash|all|x|limped": [1.0, 0.0, 0.5, 1.3333, 4.6667, 4.5],
+    "flop|cash|b40-70|all|all": [3.3869, 5.2857, 0.3155, 2.8667, 9.0417, 6.1036],
+    "flop|cash|b40-70|all|limped": [1.0, 0.0, 0.5, 0.0, 4.0, 2.5],
+    "flop|cash|b40-70|all|single": [1.15, 3.65, 0.2833, 1.6667, 7.0167, 5.2333],
+    "flop|cash|b40-70|c|all": [2.5833, 3.25, 0.3333, 1.25, 2.0833, 4.5],
+    "flop|cash|b40-70|c|reraised": [3.0, 2.0, 0.0, 1.0, 0.6667, 1.3333],
+    "flop|cash|b40-70|c|single": [1.0, 1.3333, 0.5, 1.0, 1.8333, 4.3333],
+    "flop|cash|b40-70|x|all": [1.0, 0.0, 0.5, 0.0, 4.0, 2.5],
+    "flop|cash|b40-70|x|limped": [1.0, 0.0, 0.5, 0.0, 4.0, 2.5],
+    "flop|cash|c70-110|all|all": [2.5, 3.4722, 1.45, 1.6111, 5.0111, 4.9556],
+    "flop|cash|c70-110|all|reraised": [1.0, 0.5, 2.0, 1.0, 1.3333, 2.1667],
+    "flop|cash|c70-110|all|single": [1.5, 3.7333, 1.0, 0.2, 3.0, 3.5667],
+    "flop|cash|c70-110|c|all": [1.5, 3.75, 1.45, 0.5, 0.4, 2.4],
+    "flop|cash|c70-110|c|reraised": [1.0, 1.0, 2.0, 1.0, 0.0, 1.0],
+    "flop|cash|d>110|all|all": [1.0, 0.0, 2.0, 0.0, 1.0, 1.0]
+  },
+  "freqPop": {
+    "f.lead.hu": 0.1743,
+    "f.stab.hu": 0.3139,
+    "r.lead.hu": 0.329,
+    "r.stab.hu": 0.2241,
+    "t.lead.hu": 0.2645,
+    "t.stab.hu": 0.2983
+  },
+  "laterStreetCost": {
+    "flop": 0.1759,
+    "note": "share of (pot + call) the one-street price over-values a call by, real Horse calls of people's heads-up first bets Nov 1 - Dec 6 (nlh7-cash priced2.csv history rows): flop 0.176 +/- 0.079 (n 362), turn 0.107 +/- 0.054 (n 248)",
+    "turn": 0.1065
+  },
+  "map": {
+    "freq": 0.0,
+    "note": "fit5.py: shown-strength relative log-odds -> top share slope 0.2 (all-data MLE; 2-fold by player 0.0 / 0.3); frequency -> top share slope fitted -0.4, the dilution sign is >= 0, so 0: a bettor who bets more often did not bet less value (49 people, 368 bets); his frequency prices the later streets instead",
+    "shown": 0.2
+  },
+  "note": "holdemReadIsChangeAwareOnFlopAndTurn tables: fitted on NLH cash people hands Nov 1 - Dec 13 2026 (development data; the grade window starts Dec 14 00:00 Chicago). src: lane folder holdemreads20/src/fit.py; every population number counts each person once (mean of per-person rates) and refuses a cell one person holds above 30%.",
+  "ownShown": {
+    "flop": {
+      "bets": 188,
+      "bettors": 30,
+      "notTop": 0.6543,
+      "priorStrength": 17.7
+    },
+    "turn": {
+      "bets": 155,
+      "bettors": 28,
+      "notTop": 0.5806,
+      "priorStrength": 12.0
+    }
+  },
+  "popFreq": 0.2738,
+  "popShown": 0.1808,
+  "scopePop": {
+    "full": 0.3295,
+    "hu": 0.3062,
+    "short": 0.3204
+  },
+  "scopeShift": {
+    "full>hu": {
+      "mean": 0.2278,
+      "players": 6,
+      "var": 0.1687
+    },
+    "full>short": {
+      "mean": -0.0694,
+      "players": 20,
+      "var": 0.2077
+    },
+    "hu>full": {
+      "mean": -0.2278,
+      "players": 6,
+      "var": 0.1687
+    },
+    "hu>short": {
+      "mean": -0.1808,
+      "players": 7,
+      "var": 0.2497
+    },
+    "short>full": {
+      "mean": 0.0694,
+      "players": 20,
+      "var": 0.2077
+    },
+    "short>hu": {
+      "mean": 0.1808,
+      "players": 7,
+      "var": 0.2497
+    }
+  },
+  "today": {
+    "freq": 0,
+    "shown": 0
+  },
+  "version": "v1-2026-12-13-holdemreads20",
+  "vsPop": {
+    "vs.f.lead.bg": 0.0917,
+    "vs.f.lead.sm": 0.0962,
+    "vs.f.stab.bg": 0.2708,
+    "vs.f.stab.sm": 0.0726,
+    "vs.t.lead.bg": 0.1526,
+    "vs.t.lead.sm": 0.1524,
+    "vs.t.stab.bg": 0.2333,
+    "vs.t.stab.sm": 0.1602
+  },
+  "window": {
+    "hudLifetimeFloor": 0.25,
+    "recentHalfLifeDays": 7,
+    "thinOpps": 15
+  }
+}

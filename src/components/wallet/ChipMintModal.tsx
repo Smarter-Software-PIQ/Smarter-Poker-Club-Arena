@@ -29,39 +29,34 @@
  * "mint inside your Club Bank" would have moved a figure nobody could see.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * THE CONSOLE (#ClubArenaConsole). This was a rounded dark card with a border
- * and a shadow, a boxed balance strip, a bordered destination panel, a filled
- * input well, five rounded quick-amount pills, a boxed preview and two rounded
- * action lozenges.
- *
- * It is now Dan's approved spade master: CHIP MINT is engraved in the header
- * well with the rate as its subtitle, every figure prints as a ROW on the
- * black glass (label in the master's lit blue, figure in engraved silver), the
- * amount is a GROOVE cut in the glass, the five quick amounts are lit words,
- * and CANCEL / MINT CHIPS are the two plates painted into the foot. When the
- * server has already said this club may not mint there is only one thing to
- * do, so the foot becomes the flat closing cap and CLOSE is a lit word - the
- * foot never paints a plate with nothing on it.
- *
- * NOT ONE MONEY PATH MOVED. The busyRef double-tap guard, the per-amount
- * idempotency key held across a failure, the Escape guard, the body-scroll
- * lock, the destination pre-flight, the unmount guard and every figure's exact
- * `fmt` formatting are all exactly as they were. Nothing here abbreviates: the
- * diamonds burned and the chips created are the amounts about to move.
+ * It wears the Cashier's dialog (CashierDialogFrame, Dan 2026-12-24): the vault
+ * header, ledger rows, one amount well and the two keys. When the server has
+ * already said this club may not mint there is only one thing to do, so the
+ * keys go and Close ends the rows.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { ownProfile } from '../../lib/ownProfile';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useBridgeRate } from '../../hooks/useBridgeRate';
 import { masterBus } from '../../core/MasterBus';
 import { useToast } from '../common/Toast';
+import { formatDateTime } from '../../lib/date';
 import { reportError } from '../../utils/errorReporter';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
-import { uuid } from '../../utils/uuid';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { classifyCashierRpcFailure } from '../../services/CashierResilience';
+import {
+  readChipMintReceipts,
+  reserveChipMint,
+  settleChipMint,
+  unresolvedChipMints,
+  type ChipMintReceipt,
+} from '../../services/ChipMintRecovery';
+import { safeErrorMessage } from '../../utils/safeErrorMessage';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { readCashierMintScope, type CashierMintScope } from '../../services/cashierMintScope';
 import './ChipMintModal.css';
 
 interface ChipMintModalProps {
@@ -70,6 +65,7 @@ interface ChipMintModalProps {
   /** The club whose money surface opened the mint. The RPC routes union
    *  clubs to the union bank and refuses non-union-owners there. */
   clubId: string;
+  scope?: CashierMintScope;
   onMinted?: () => void;
 }
 
@@ -85,7 +81,17 @@ type MintTarget =
   | { state: 'revoked'; label: string }
   | { state: 'denied'; label: string };
 
-export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: ChipMintModalProps) {
+export default function ChipMintModal(props: ChipMintModalProps) {
+  const { user } = useAuthUser();
+  return props.isOpen ? (
+    <ChipMintForm
+      key={JSON.stringify([props.clubId, props.scope || 'club', user?.id])}
+      {...props}
+    />
+  ) : null;
+}
+
+function ChipMintForm({ isOpen, onClose, clubId, scope = 'club', onMinted }: ChipMintModalProps) {
   const { user } = useAuthUser();
   const toast = useToast();
   const [diamonds, setDiamonds] = useState('');
@@ -116,27 +122,19 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
    * client never heard, and the natural retry burns the diamonds again. A ref
    * guard cannot see that one - only a key the server recognises can.
    *
-   * fn_mint_chips_from_diamonds now takes p_op_id (migration 20260826), takes
-   * an advisory lock on it BEFORE deducting anything, and returns the original
-   * result with replayed:true if it has seen the key. Proved against
-   * production inside a rolled-back transaction: two calls with one key burned
-   * 1 diamond and created 100 chips, with one ledger row.
+   * fn_mint_chips_from_diamonds takes an advisory lock on p_op_id BEFORE
+   * deducting anything, and returns the original result with replayed:true if
+   * it has seen the key.
    *
-   * Held across a FAILURE - that is the whole point - and cleared only once a
-   * mint actually succeeds or the amount changes, because either of those
-   * makes the next press a different operation.
+   * The key belongs to ChipMintRecovery, one per amount at this treasury, so
+   * it outlives this sheet: it was a ref here until 2026-12-22, and closing
+   * the sheet after a lost response forgot it. It is retired only by an answer
+   * that settles the mint.
    */
-  const opIdRef = useRef<string | null>(null);
-
-  /**
-   * Editing the amount makes the next press a different operation. Reusing
-   * the key would make the server replay the ORIGINAL amount and report
-   * success for a mint the user did not ask for.
-   */
-  const setDiamondsAndResetKey = (v: string) => {
-    opIdRef.current = null;
-    setDiamonds(v);
-  };
+  const [unresolved, setUnresolved] = useState<number[]>([]);
+  /** The ledger's own record of this account's mints here, any device. */
+  const [lastMint, setLastMint] = useState<ChipMintReceipt | null>(null);
+  const [landed, setLanded] = useState<ChipMintReceipt[]>([]);
 
   /** Same unmount guard the cashier uses: setState after await, never blind. */
   const isMounted = useRef(true);
@@ -173,6 +171,40 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
      autoFocus below already asked. */
   const panelRef = useFocusTrap<HTMLDivElement>(isOpen, '.cmm-input');
 
+  /** The player's own diamonds, through the owner door (ruling 25). */
+  const readBalance = useCallback(async (userId: string, live: () => boolean, fresh = false) => {
+    const { data: prof, error: profError } = await (
+      fresh ? ownProfile(userId, { fresh: true }) : ownProfile(userId)
+    )
+      .select('diamonds')
+      .maybeSingle();
+    if (profError) reportError(profError, 'ChipMintModal');
+    if (!live()) return;
+    setBalance(profError ? null : Number(prof?.diamonds) || 0);
+    setBalanceFailed(Boolean(profError));
+  }, []);
+
+  const targetClub =
+    target.state === 'club' || target.state === 'union' ? target.clubUuid : undefined;
+  useEffect(() => {
+    if (!user?.id || !targetClub) return;
+    const userId = user.id;
+    let live = true;
+    setUnresolved(unresolvedChipMints(userId, targetClub));
+    readChipMintReceipts(userId, targetClub)
+      .then((answer) => {
+        if (!live) return;
+        setLastMint(answer.latest);
+        setLanded(answer.landed);
+        setUnresolved(unresolvedChipMints(userId, targetClub));
+      })
+      // The unanswered notice stays up: nothing was settled.
+      .catch((e) => reportError(e, 'ChipMintModal.receipts'));
+    return () => {
+      live = false;
+    };
+  }, [user?.id, targetClub]);
+
   useEffect(() => {
     if (!isOpen || !user?.id) return;
     let live = true;
@@ -181,19 +213,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
     setTarget({ state: 'loading' });
 
     (async () => {
-      // Diamond balance, the player's own, through the owner door (ruling 25).
-      const { data: prof, error: profError } = await ownProfile(user.id)
-        .select('diamonds')
-        .maybeSingle();
-      if (profError) {
-        reportError(profError, 'ChipMintModal');
-        if (live) {
-          setBalance(null);
-          setBalanceFailed(true);
-        }
-      } else if (live) {
-        setBalance(Number(prof?.diamonds) || 0);
-      }
+      await readBalance(user.id, () => live);
 
       // ── Destination pre-flight ──
       // AUDIT 2026-08-21: the caller may hand us a 6-digit club CODE
@@ -212,9 +232,10 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
          this pre-flight used to assemble from four table reads. A read that
          fails, or a refusal, falls to the denied side: nothing here can make
          a mint LOOK permitted that the RPC would refuse. */
-      const { data: panelData, error: panelError } = await supabase.rpc('fn_club_money_panel', {
-        p_club_id: uuidResolved,
-      });
+      const [{ data: panelData, error: panelError }, permittedScope] = await Promise.all([
+        supabase.rpc('fn_club_money_panel', { p_club_id: uuidResolved }),
+        readCashierMintScope(uuidResolved),
+      ]);
       if (!live) return;
       if (panelError) {
         reportError(panelError, 'ChipMintModal.preflight');
@@ -250,7 +271,11 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
         if (!live) return;
         if (unionError) reportError(unionError, 'ChipMintModal.unionName');
         const unionName = (union?.name as string | undefined) || '';
-        const mayMint = panel.scope === 'union';
+        const mayMint =
+          scope === 'union' &&
+          permittedScope === 'union' &&
+          panel.scope === 'union' &&
+          unionId === uuidResolved;
         setTarget(
           mayMint
             ? { state: 'union', clubUuid: uuidResolved, label: `${unionName || 'Union'} Bank` }
@@ -263,7 +288,12 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
       // scope also admits a manager, whom the RPC refuses, so the caller's own
       // membership row (self-scoped) narrows it; an owner with no row at all
       // is 'club' scoped by owner_id alone and keeps the right.
-      if (panel.scope !== 'club') {
+      if (
+        scope !== 'club' ||
+        permittedScope !== 'club' ||
+        panel.scope !== 'club' ||
+        panel.in_union !== false
+      ) {
         setTarget({ state: 'denied', label: 'Only A Club Owner Or Admin May Mint' });
         return;
       }
@@ -291,14 +321,16 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
     return () => {
       live = false;
     };
-  }, [isOpen, user?.id, clubId]);
+  }, [isOpen, user?.id, clubId, scope, readBalance]);
 
   if (!isOpen) return null;
 
   const d = Math.floor(Number(diamonds) || 0);
   const chips = rate ? Math.round((d / rate) * 100) / 100 : 0;
   const canMintHere = target.state === 'club' || target.state === 'union';
-  const overBalance = balance !== null && d > balance;
+  /* An amount awaiting its answer may already have left the balance above, so
+     that balance must not stand in the way of asking for its receipt. */
+  const overBalance = balance !== null && d > balance && !unresolved.includes(d);
   /* THE SPELLING IS INSPECTED, NOT JUST THE VALUE (launch audit D-15):
      `Number('1e3')` floors to 1000 whole diamonds, so "1e3" burned a thousand
      the typist never saw written out. Diamonds are counted in whole units, so
@@ -310,40 +342,73 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
     d > 0 && spelledWhole && balance !== null && !overBalance && canMintHere && rate !== null;
 
   const mint = async () => {
-    if (!valid || busy || busyRef.current) return;
+    if (!valid || busy || busyRef.current || (target.state !== 'club' && target.state !== 'union'))
+      return;
+    if (!user?.id) return;
+    const userId = user.id;
+    const club = target.clubUuid;
     busyRef.current = true;
     setBusy(true);
     try {
-      if (!opIdRef.current) opIdRef.current = uuid();
-      const { data, error } = await supabase.rpc('fn_mint_chips_from_diamonds', {
-        // Resolved uuid from the pre-flight, never the raw route param.
-        p_club_id: canMintHere ? (target as { clubUuid: string }).clubUuid : clubId,
-        p_diamonds: d,
-        p_op_id: opIdRef.current,
-      });
-      if (error) throw error;
-      const res = data as {
-        success?: boolean;
-        error?: string;
-        scope?: string;
-        chips?: number;
-        diamonds_after?: number;
-      } | null;
-      if (!res?.success) throw new Error(res?.error || 'Mint Refused');
-      // Landed. The next press is a new mint, so it needs a new key.
-      opIdRef.current = null;
-      if (isMounted.current) setBalance(Number(res.diamonds_after) || 0);
-      toast?.success?.(
-        `Minted ${fmt(Number(res.chips) || chips)} Chips Into The ${
-          res.scope === 'union' ? 'Union Bank' : 'Club Bank'
-        }`
-      );
-      masterBus.emit('BALANCE_UPDATED', { source: 'chip_mint', userId: user?.id || '' });
+      const permission = await readCashierMintScope(club);
+      if (!isMounted.current) return;
+      if (permission !== scope) {
+        setTarget({ state: 'denied', label: 'Mint Rights Could Not Be Verified' });
+        return;
+      }
+      // Kept on the device before the request leaves, so a lost answer is
+      // retried under the same key even after this sheet has closed.
+      const { operationId, resumed } = reserveChipMint(userId, club, d);
+      let settled = false;
+      try {
+        const { data, error, status } = await supabase.rpc('fn_mint_chips_from_diamonds', {
+          // Resolved uuid from the pre-flight, never the raw route param.
+          p_club_id: club,
+          p_diamonds: d,
+          p_op_id: operationId,
+        });
+        if (error) {
+          // A refusal of THIS request says nothing about an earlier one that
+          // got no answer, so a resumed key is kept.
+          settled = !resumed && classifyCashierRpcFailure(error, status) === 'refused';
+          throw error;
+        }
+        const res = data as {
+          success?: boolean;
+          error?: string;
+          scope?: string;
+          chips?: number;
+          diamonds_after?: number;
+          replayed?: boolean;
+        } | null;
+        if (res?.success === false) {
+          settled = !resumed;
+          throw new Error(res.error || 'Mint Refused');
+        }
+        if (res?.success !== true || res.scope !== scope)
+          throw new Error('Mint Outcome Needs Verification');
+        settled = true;
+        if (!isMounted.current) return;
+        setBalance(Number(res.diamonds_after) || 0);
+        const minted = `${fmt(Number(res.chips) || chips)} Chips`;
+        const bank = res.scope === 'union' ? 'Union Bank' : 'Club Bank';
+        toast?.success?.(
+          res.replayed
+            ? `That Mint Had Already Gone Through. ${minted} Are In The ${bank}`
+            : `Minted ${minted} Into The ${bank}`
+        );
+      } finally {
+        if (settled) settleChipMint(userId, club, d, operationId);
+        if (isMounted.current) setUnresolved(unresolvedChipMints(userId, club));
+      }
+      masterBus.emit('BALANCE_UPDATED', { source: 'chip_mint', userId });
       onMinted?.();
       onClose();
     } catch (e) {
       reportError(e, 'ChipMintModal.mint');
-      toast?.error?.((e as Error).message || 'Mint Failed');
+      if (isMounted.current) toast?.error?.(safeErrorMessage(e, 'Mint Failed'));
+      // The burn may have landed: the figure on screen is re-read, not trusted.
+      await readBalance(userId, () => isMounted.current, true);
     } finally {
       busyRef.current = false;
       if (isMounted.current) setBusy(false);
@@ -356,12 +421,13 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
       role="dialog"
       aria-modal="true"
       aria-label="Chip Mint"
+      data-popup-chassis="none"
       onClick={() => !busy && onClose()}
     >
-      <div ref={panelRef} className="cmm-panel" onClick={(e) => e.stopPropagation()}>
-        <SpadeConsole
+      <div ref={panelRef} className="cmm-panel sc-held" onClick={(e) => e.stopPropagation()}>
+        <CashierDialogFrame
+          help="Convert Your Diamonds Into Chips For The Club Bank At The Rate Shown. A Mint Cannot Be Undone."
           onClose={busy ? undefined : onClose}
-          as="div"
           eyebrow="Club Bank"
           title="Chip Mint"
           subtitle={
@@ -409,7 +475,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
                   },
                 },
               }
-            : { foot: 'foot' as const })}
+            : {})}
         >
           <div className="cmm-rows">
             <div className="cmm-row">
@@ -453,6 +519,23 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
 
           {canMintHere && (
             <>
+              {lastMint && (
+                <div className="cmm-rows">
+                  <div className="cmm-row">
+                    <span className="cmm-label sc-label sc-ink--blue">Your Last Mint</span>
+                    <span className="cmm-value sc-ink--silver">
+                      {fmt(lastMint.diamonds)} Diamonds, {formatDateTime(lastMint.at)}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {landed.length > 0 && (
+                <div className="cmm-blocked sc-ink--green" role="status">
+                  Your Unanswered Mint Of {landed.map((mint) => fmt(mint.diamonds)).join(' And ')}{' '}
+                  Diamonds Went Through.
+                </div>
+              )}
+
               {/* The amount: a groove cut in the glass, no well and no rim. */}
               <input
                 className="cmm-input"
@@ -461,7 +544,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
                 min={1}
                 step={100}
                 value={diamonds}
-                onChange={(e) => setDiamondsAndResetKey(e.target.value)}
+                onChange={(e) => setDiamonds(e.target.value)}
                 placeholder="Diamonds To Convert"
                 aria-label="Diamonds To Convert"
                 autoFocus
@@ -474,7 +557,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
                     type="button"
                     className="cmm-quick-word"
                     disabled={balance === null || q > balance}
-                    onClick={() => setDiamondsAndResetKey(String(q))}
+                    onClick={() => setDiamonds(String(q))}
                   >
                     {fmt(q)}
                   </button>
@@ -483,7 +566,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
                   type="button"
                   className="cmm-quick-word cmm-max"
                   disabled={!balance}
-                  onClick={() => setDiamondsAndResetKey(String(balance ?? 0))}
+                  onClick={() => setDiamonds(String(balance ?? 0))}
                 >
                   Max
                 </button>
@@ -496,6 +579,14 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
                     {rate ? `${fmt(chips)} Chips` : rateFailed ? 'Unavailable' : '...'}
                   </span>
                 </div>
+
+                {unresolved.length > 0 && (
+                  <div className="cmm-blocked sc-ink--red" role="alert">
+                    A Mint Of {unresolved.map(fmt).join(' And ')} Diamonds Got No Answer And May
+                    Have Gone Through. Check Your Diamonds Above: Minting The Same Amount Again
+                    Cannot Burn Them Twice.
+                  </div>
+                )}
 
                 {overBalance && (
                   <div className="cmm-blocked sc-ink--red" role="alert">
@@ -520,7 +611,7 @@ export default function ChipMintModal({ isOpen, onClose, clubId, onMinted }: Chi
               </button>
             </div>
           )}
-        </SpadeConsole>
+        </CashierDialogFrame>
       </div>
     </div>
   );

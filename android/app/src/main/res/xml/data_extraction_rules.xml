@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (API 31+): nothing the app stores leaves the device through
+     cloud backup or a device-to-device transfer (security review 2026-12-10).
+     The player's Supabase session (access + refresh token) lives in the
+     webview's localStorage and is mirrored into SharedPreferences
+     (src/lib/native/sessionMirror.ts); a restored copy would be a live
+     signed-in session on another device. Signing in again is the recovery. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -25,6 +25,14 @@ import { supabaseServerHeaders } from '../../scripts/ci/supabase-auth-headers.mj
 import { assertClubArenaRepository } from '../../scripts/ci/repository-identity.mjs';
 import { promoDigestLines } from './promo-digest.mjs';
 import { digestRecipients } from './estate-digest-recipients.mjs';
+import {
+  readDomainRegistration,
+  domainRegistrationDigestLines,
+} from './domain-registration-readiness.mjs';
+import {
+  buildWeeklyCutoverScorecard,
+  readCutoverReadinessLine,
+} from './cutover-readiness-digest.mjs';
 
 const REPO = process.env.REPO || 'Smarter-Poker/Smarter-Poker-Club-Arena';
 const WH_REPO = process.env.WH_REPO || 'Smarter-Poker/Smarter-Poker-World-Hub';
@@ -91,6 +99,16 @@ const tryStep = async (name, fn) => {
   }
 };
 
+// Only the attention summary leads the existing 900-character in-app excerpt.
+// Full evidence follows the normal sections; healthy days keep their order.
+let domainRegistrationReport = null;
+await tryStep('domain registration', async () => {
+  domainRegistrationReport = await readDomainRegistration();
+  if (domainRegistrationReport.status === 'ATTENTION') {
+    item(domainRegistrationDigestLines(domainRegistrationReport)[0]);
+  }
+});
+
 // ── 1. Publish truth ────────────────────────────────────────────────────────
 section('Publish truth');
 await tryStep('publish', async () => {
@@ -111,6 +129,21 @@ await tryStep('publish', async () => {
         : `Production serves ${live}; main is ${tip}; ancestry unreadable - if this persists, check production-integrity audit issues.`
     );
   }
+});
+await tryStep('cutover readiness', async () => {
+  item(readCutoverReadinessLine({ repo: REPO, env: process.env }));
+});
+await tryStep('weekly cutover scorecard', async () => {
+  const scorecardToken =
+    REPO === 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
+      ? process.env.GH_TOKEN_CA || TOKEN
+      : TOKEN;
+  const scorecardLines = await buildWeeklyCutoverScorecard({
+    repo: REPO,
+    ghFn: gh,
+    token: scorecardToken,
+  });
+  for (const line of scorecardLines) item(line);
 });
 
 // ── 2. Merge + Actions volume (the cost proxy) ─────────────────────────────
@@ -278,6 +311,15 @@ await tryStep('promo play-through', async () => {
   if (!res.ok) throw Error(`promo digest rpc ${res.status}: ${(await res.text()).slice(0, 200)}`);
   for (const line of promoDigestLines(await res.json())) item(line);
 });
+
+section('Domain registration');
+if (domainRegistrationReport) {
+  for (const line of domainRegistrationDigestLines(domainRegistrationReport)) item(line);
+} else {
+  item(
+    'Domain registration: UNKNOWN. Public registration and delegation evidence could not be read.'
+  );
+}
 
 if (problems.length) {
   section('Digest self-report');

@@ -13,6 +13,7 @@ export interface ClubArenaNavGroup {
 }
 
 interface ClubArenaNavigationContext {
+  hasPlayerPromo?: boolean;
   clubId: string | null;
   clubRole?: string | null;
   isPlatformStaff?: boolean;
@@ -91,6 +92,7 @@ export function getClubNavigationCapabilities(
  * repo this many agents write to.
  */
 export function getClubArenaNavigation({
+  hasPlayerPromo = false,
   clubId,
   clubRole = null,
   isPlatformStaff = false,
@@ -213,6 +215,15 @@ export function getClubArenaNavigation({
           path: '/wallet',
           description: 'Balances, Transfers, And Ledger',
         },
+        ...(hasPlayerPromo
+          ? [
+              {
+                label: 'Promo Chip Rules',
+                path: '/legal/promo-chips',
+                description: 'How Free Chips Become Chips You Can Cash Out',
+              },
+            ]
+          : []),
         {
           label: 'Cashier',
           path: clubId ? clubPath('/cashier') : '/cashier',
@@ -232,6 +243,11 @@ export function getClubArenaNavigation({
           label: 'Promotions',
           path: '/promotions',
           description: 'Active Offers, Bonuses, And Rewards',
+        },
+        {
+          label: 'Bankroll Challenge',
+          path: '/bankroll-challenge',
+          description: 'Turn 25 Chips Into 1,000 For A 2,500 Bonus',
         },
         {
           label: 'Achievements',
@@ -274,6 +290,18 @@ export function getClubArenaNavigation({
     }
 
     if (isClubStaff) {
+      /* Dan 2026-11-29: Club Operations lives in this menu, not as a strip on
+         top of Player Management, so it is the first staff door here and
+         carries the name he knows it by. */
+      operationItems.push({
+        label: 'Club Operations',
+        path: clubPath('/operations'),
+        description: canControlClub
+          ? 'People, Finance, Safety, And Club Controls'
+          : canViewFinance
+            ? 'People, Finance, Reports, And Settlement'
+            : 'Players, Agents, Reports, And Announcements',
+      });
       /**
        * PHASE 7 — the agent dashboard had no door anywhere.
        *
@@ -303,14 +331,18 @@ export function getClubArenaNavigation({
         path: clubPath('/advertise'),
         description: 'Buy A Picture On The Lobby Strip Or Session Summary, Paid In Diamonds',
       });
+    }
+
+    if (canControlClub) {
       operationItems.push({
-        label: 'Operations Center',
-        path: clubPath('/operations'),
-        description: canControlClub
-          ? 'People, Finance, Safety, And Club Controls'
-          : canViewFinance
-            ? 'People, Finance, Reports, And Settlement'
-            : 'Players, Agents, Reports, And Announcements',
+        label: 'Roster Export',
+        path: clubPath('/roster-export'),
+        description: 'Export Club Roster CSV And Metric Definitions',
+      });
+      operationItems.push({
+        label: 'Change History',
+        path: clubPath('/change-history'),
+        description: 'Club Player Role, Status, Note, And Export History',
       });
     }
 

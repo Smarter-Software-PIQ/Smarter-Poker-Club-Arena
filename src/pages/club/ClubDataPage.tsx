@@ -1,10 +1,11 @@
+import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { clubDataRequestedRangeError, clubDataOldestDay } from '../../lib/clubDataRange';
 import ClubDataSourceDetails, {
   type ClubDataSourceRow,
 } from '../../components/club/ClubDataSourceDetails';
 import ClubDataReportGuide from '../../components/club/ClubDataReportGuide';
 import { useClubDataFilters } from '../../hooks/useClubDataFilters';
-import { parseWeeklyPlayerResults } from '../../utils/unionStatementBoard';
+import { parseWeeklyPlayerResults, parseWeeklyCollection } from '../../utils/unionStatementBoard';
 import { unionEcoRows, unionEcoComponents } from '../../utils/unionEco';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import ClubDataReconciliation from '../../components/club/ClubDataReconciliation';
@@ -75,7 +76,7 @@ import {
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { sizedStorageUrl, generateAvatarSvg } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
 import { useClubGameHost } from '../../hooks/useClubGameHost';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
@@ -113,12 +114,17 @@ import type { ConsoleInk } from '../../components/console/SpadeConsole';
 import { ClubPageSection as SpadeConsole } from '../../components/club/ClubPageSection';
 import { titleCase } from '../../utils/titleCase';
 import { compactChips } from '../../utils/format';
-import PageHelp from '../../components/help/PageHelp';
 import ClubHitRunPanel from './ClubHitRunPanel';
 import styles from './ClubDataPage.module.css';
 import ClubDataRangeCalendar from '../../components/club/ClubDataRangeCalendar';
 import { useClubDataDayRollover } from '../../hooks/useClubDataDayRollover';
-import { clubDataRangeDays, readClubDataRange } from '../../lib/clubDataRange';
+import {
+  CLUB_DATA_PRESETS,
+  clubDataRangeDays,
+  readClubDataPreset,
+  readClubDataRange,
+  writeClubDataRange,
+} from '../../lib/clubDataRange';
 import {
   CLUB_DATA_PACIFIC_INCOMPLETE_COPY,
   isClubDataPacificIncomplete,
@@ -128,14 +134,6 @@ import {
   clubDataReadFailure,
 } from './clubDataReadOutcome';
 
-/**
- * The ledger presets. 90 is the ceiling because ca_club_data_snapshot clamps
- * its own window at 93 days - it materialises one row per game, and a year of
- * those does not finish inside the statement timeout. Longer periods are the
- * rake snapshot's job: it reads the daily rollups only and answers for a year.
- */
-type PresetId = 1 | 7 | 14 | 30 | 90;
-const PRESETS: PresetId[] = [1, 7, 14, 30, 90];
 type GameFilter = 'ALL' | 'HOLDEM' | 'OMAHA' | 'MIXED' | 'MTT' | 'SNG';
 type StakesFilter = 'ALL' | 'MICRO' | 'SMALL' | 'MID' | 'HIGH';
 type GameSort = 'recent' | 'fee' | 'winnings' | 'hands';
@@ -333,12 +331,21 @@ const DATA_VIEWPORT_HEIGHT = 736;
 const COLD_READ_ATTEMPT_TIMEOUT_MS = 12_000;
 /** The quiet window a burst of realtime rows has to settle into one refresh. */
 const EVENT_REFRESH_DEBOUNCE_MS = 750;
-/**
- * And the longest that window may push a queued refresh out. Without a ceiling
- * the debounce is reset by the next row and a club with continuous traffic
- * never refreshes from its own events at all.
+/*
+ * THE EVENT REFRESH IS FLOORED AT THE PAGE'S OWN 60 SECONDS (2026-11-29).
+ *
+ * Every club_members row (each buy-in and cash-out writes chip_balance; a club
+ * runs ~1000 horses) queued a refresh of the whole page - ledger, players and
+ * union statement - that the old 5 s ceiling then fired, so a busy club re-read
+ * all of it about every five seconds and wiped every cached view each time.
+ * The 60 s poll also ran while the tab was hidden. This is a finance page and
+ * its stated freshness is REFRESH_MS: background reads now happen at most once
+ * per REFRESH_MS from every source together (poll, realtime, bus, tab return),
+ * the first signal after a quiet minute waits only the quiet window above, a
+ * queued refresh is never pushed back by later rows, nothing reads while the
+ * tab is hidden (one read on return if anything was missed), and the 2-minute
+ * caches expire on their own instead of on every row.
  */
-const EVENT_REFRESH_MAX_WAIT_MS = 5_000;
 const COLD_READ_RETRY_DELAY_MS = 350;
 const CLUB_DATA_BUS_EVENTS: BusEventType[] = [
   'CLUB_UPDATED',
@@ -349,14 +356,17 @@ const CLUB_DATA_BUS_EVENTS: BusEventType[] = [
   'TOURNAMENT_UPDATED',
   'MEMBER_ROLE_CHANGED',
 ];
-type RealtimeFeed = 'tables' | 'tournaments' | 'invoices' | 'members';
+/* Only feeds that can deliver. `tables` and `tournaments` left the realtime
+   publication in 20260919141903: those joins answered SUBSCRIBED, delivered
+   nothing, and were counted here as two "live" feeds. Table and tournament
+   changes reach this page through the bus events below and the 60 s poll. */
+type RealtimeFeed = 'invoices' | 'members';
 type RealtimeFeedState = 'connecting' | 'live' | 'degraded';
 const INITIAL_REALTIME_FEEDS: Record<RealtimeFeed, RealtimeFeedState> = {
-  tables: 'connecting',
-  tournaments: 'connecting',
   invoices: 'connecting',
   members: 'connecting',
 };
+const REALTIME_FEED_COUNT = Object.keys(INITIAL_REALTIME_FEEDS).length;
 
 interface CachedGameLedger {
   snapshot: Snapshot;
@@ -625,12 +635,34 @@ function isInvoiceRow(value: unknown): value is InvoiceRow {
     return false;
   }
   try {
-    if (value.breakdown) parseWeeklyPlayerResults(value.breakdown as Record<string, unknown>);
+    if (value.breakdown) {
+      const fields = value.breakdown as Record<string, unknown>;
+      parseWeeklyPlayerResults(fields);
+      const collection = parseWeeklyCollection(fields);
+      if (
+        collection &&
+        (Math.abs(Math.round(collection.net_after_advances * 100)) !==
+          Math.abs(Math.round(value.amount * 100)) ||
+          value.direction !==
+            (collection.net_after_advances > 0
+              ? 'club owes union'
+              : collection.net_after_advances < 0
+                ? 'union owes club'
+                : 'square'))
+      )
+        return false;
+    }
   } catch {
     return false;
   }
   const amountCents = Math.abs(Math.round(value.amount * 100));
-  const paidCents = Math.round(value.paid_total * 100);
+  if (
+    value.applied_credits != null &&
+    (!isExactCent(value.applied_credits) || value.applied_credits < 0)
+  )
+    return false;
+  const paidCents =
+    Math.round(value.paid_total * 100) + Math.round(Number(value.applied_credits ?? 0) * 100);
   return Math.round(value.outstanding * 100) === Math.max(amountCents - paidCents, 0);
 }
 
@@ -1026,7 +1058,10 @@ function playersToCsv(rows: PlayerRow[], window: ExportWindow): string {
   return [head.join(','), ...lines].join('\n');
 }
 
-export default function ClubDataPage() {
+export default function ClubDataPage({
+  inline = false,
+  onClose,
+}: { inline?: boolean; onClose?: () => void } = {}) {
   const navigate = useNavigate();
   const params = useParams<{ clubId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1042,7 +1077,7 @@ export default function ClubDataPage() {
   const [clubUuid, setClubUuid] = useState<string | null>(isUUID(clubParam) ? clubParam : null);
   const [clubName, setClubName] = useState<string>('');
   const gameHost = useClubGameHost(clubUuid, !!userId && !isHydrating);
-  const [preset, setPreset] = useState<PresetId>(1);
+  const preset = readClubDataPreset(searchParams);
   // Every Data report begins on the Pacific calendar day; verified answers
   // retain their distinct accounting or net-flow financial basis.
   const [dayBasis, setDayBasis] = useState<ClubDataDayBasis>('pacific');
@@ -1054,26 +1089,27 @@ export default function ClubDataPage() {
   const [customStart, setCustomStart] = useState<string | null>(
     () => readClubDataRange(searchParams, clubDataDayOn('pacific'))?.start ?? null
   );
-  const customStartRef = useRef(customStart);
-  customStartRef.current = customStart;
+  const endPinnedRef = useRef(false);
+  endPinnedRef.current = searchParams.has('dataEnd') || searchParams.has('dataUntil');
   const reportRangeError = clubDataRequestedRangeError(searchParams, clubDataDayOn('pacific'));
   const [editingDates, setEditingDates] = useState(false);
   const routeDatesKey = searchParams.toString();
   const handledRouteDates = useRef(routeDatesKey);
   const selectReportDates = useCallback(
-    (first: string | null, last: string) => {
+    (first: string | null, last: string, days = preset) => {
       setCustomStart(first);
       setEndDate(last);
-      const next = new URLSearchParams(searchParams);
-      next.delete('dataUntil');
-      if (first !== null) next.set('dataStart', first);
-      else next.delete('dataStart');
-      if (first !== null || last !== clubDataDayOn(dayBasisRef.current)) next.set('dataEnd', last);
-      else next.delete('dataEnd');
+      const next = writeClubDataRange(
+        searchParams,
+        first,
+        last,
+        clubDataDayOn(dayBasisRef.current),
+        days
+      );
       handledRouteDates.current = next.toString();
       setSearchParams(next);
     },
-    [searchParams, setSearchParams]
+    [searchParams, setSearchParams, preset]
   );
   useEffect(() => {
     if (handledRouteDates.current === routeDatesKey) return;
@@ -1102,8 +1138,16 @@ export default function ClubDataPage() {
     async () => false
   );
   const loadPlayersRef = useRef<(preserveOnError?: boolean) => Promise<boolean>>(async () => false);
-  const { game, setGame, stakes, setStakes, searchInput, setSearchInput, clearFilters } =
-    useClubDataFilters('club/ClubDataPage');
+  const {
+    game,
+    setGame,
+    effectiveStakes: stakes,
+    stakesApply,
+    setStakes,
+    searchInput,
+    setSearchInput,
+    clearFilters,
+  } = useClubDataFilters(inline ? 'club/ClubDataSimplePage' : 'club/ClubDataPage');
   const [gameSort, setGameSort] = usePlayerPreference<GameSort>(
     'club/ClubDataPage:gameSort',
     'recent'
@@ -1128,15 +1172,16 @@ export default function ClubDataPage() {
   const [ledgerSource, setLedgerSource] = useState<'cold' | 'cached' | 'live' | 'degraded'>('cold');
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
-  const [savedAdvanced, saveAdvanced] = usePlayerPreference('club/ClubDataPage:advanced', false);
-  // Report is an explicit navigation choice, including after a saved Simple
-  // preference hydrates. The URL also lets the user switch modes normally.
-  const requestedView = searchParams.get('view');
-  const advanced = requestedView === 'advanced' || (requestedView !== 'simple' && savedAdvanced);
-  const setAdvanced = (next: boolean) => {
-    saveAdvanced(next);
+  // Existing bookmarked report links open their tools directly. The everyday layout
+  // always stays in place when a viewer expands the additional reporting controls.
+  const reportToolsOpen = inline || searchParams.get('view') === 'advanced';
+  const setReportToolsOpen = (open: boolean) => {
     const params = new URLSearchParams(searchParams);
-    params.set('view', next ? 'advanced' : 'simple');
+    params.set('view', open ? 'advanced' : 'simple');
+    if (!open) {
+      params.set('dataTab', 'games');
+      saveTab('games');
+    }
     setSearchParams(params, { replace: true });
   };
   const [savedTab, saveTab] = usePlayerPreference<'games' | 'players'>(
@@ -1157,14 +1202,15 @@ export default function ClubDataPage() {
   };
   const openReportBreakdown = (next: 'games' | 'players') => {
     saveTab(next);
-    saveAdvanced(true);
     const params = new URLSearchParams(searchParams);
     params.set('dataTab', next);
-    params.set('view', 'advanced');
+    if (inline) params.set('report', 'open');
+    else params.set('view', 'advanced');
     setSearchParams(params, { replace: true });
-    requestAnimationFrame(() =>
-      document.getElementById('club-data-tab-games')?.scrollIntoView({ block: 'start' })
-    );
+    requestAnimationFrame(() => {
+      const target = next === 'games' ? gamesTabRef.current : playersTabRef.current;
+      target?.focus();
+    });
   };
   /** Read by the poll/visibility handlers, which must not re-register per tab. */
   const tabRef = useRef<'games' | 'players'>('games');
@@ -1188,9 +1234,7 @@ export default function ClubDataPage() {
   const [telemetryClock, setTelemetryClock] = useState(() => Date.now());
   const [realtimeFeeds, setRealtimeFeeds] =
     useState<Record<RealtimeFeed, RealtimeFeedState>>(INITIAL_REALTIME_FEEDS);
-  const [realtimeRetries, setRealtimeRetries] = useState({
-    tables: 0,
-    tournaments: 0,
+  const [realtimeRetries, setRealtimeRetries] = useState<Record<RealtimeFeed, number>>({
     invoices: 0,
     members: 0,
   });
@@ -1281,8 +1325,12 @@ export default function ClubDataPage() {
   const restoredPlayerKeyRef = useRef<string | null>(null);
   const restoredInvoiceKeyRef = useRef<string | null>(null);
   const eventRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const eventRefreshDeadlineRef = useRef<number | null>(null);
   const pendingEventRefreshRef = useRef({ ledger: false, invoices: false });
+  /* When the last background cycle (or the first read of this question)
+     started, and whether a signal arrived while the tab was hidden. */
+  const lastBackgroundReadAtRef = useRef(0);
+  const eventRefreshDeferredRef = useRef(false);
+  const drainEventRefreshRef = useRef<() => void>(() => {});
   const cancelledRef = useRef(false);
   // The inverse of cancelledRef, in the shape retryFetch reads, so no read
   // ladder retries after unmount.
@@ -1303,7 +1351,7 @@ export default function ClubDataPage() {
       exportControllerRef.current?.abort();
       exportControllerRef.current = null;
       if (eventRefreshTimerRef.current) clearTimeout(eventRefreshTimerRef.current);
-      eventRefreshDeadlineRef.current = null;
+      eventRefreshTimerRef.current = null;
     };
   }, []);
   useEffect(() => {
@@ -1323,12 +1371,10 @@ export default function ClubDataPage() {
     const previousToday = observedUtcDayRef.current;
     observedUtcDayRef.current = today;
     const cur = endDateRef.current;
-    const moves = cur > today || (customStartRef.current === null && cur === previousToday);
+    const moves = cur > today || (!endPinnedRef.current && cur === previousToday);
     if (cur > today) setCustomStart(null);
     setEndDate((current) =>
-      current > today || (customStartRef.current === null && current === previousToday)
-        ? today
-        : current
+      current > today || (!endPinnedRef.current && current === previousToday) ? today : current
     );
     // A clamped answer kept the skeleton up for the re-read the move causes.
     // If 02:00 passed in between, the end does not move: read again here so
@@ -1352,9 +1398,7 @@ export default function ClubDataPage() {
     const previousToday = observedUtcDayRef.current;
     observedUtcDayRef.current = today;
     setEndDate((current) =>
-      current > today || (customStartRef.current === null && current === previousToday)
-        ? today
-        : current
+      current > today || (!endPinnedRef.current && current === previousToday) ? today : current
     );
   });
 
@@ -1505,6 +1549,7 @@ export default function ClubDataPage() {
     if (eventRefreshTimerRef.current) clearTimeout(eventRefreshTimerRef.current);
     eventRefreshTimerRef.current = null;
     pendingEventRefreshRef.current = { ledger: false, invoices: false };
+    eventRefreshDeferredRef.current = false;
     setShowInvoiceDetail(false);
     setShowInvoiceHistory(false);
     setLoading(Boolean(clubParam));
@@ -1704,7 +1749,7 @@ export default function ClubDataPage() {
             setLedgerSource('cold');
             setError(CLUB_DATA_PACIFIC_INCOMPLETE_COPY);
           } else if (isAuthzError(rpcError)) {
-            setError('You need to be an owner or admin of this club to see its data.');
+            setError('You Need To Be An Owner Or Admin Of This Club To See Its Data.');
             removeClubDataCaches(userId, clubUuid);
             setLedgerSource('cold');
           } else {
@@ -2028,9 +2073,18 @@ export default function ClubDataPage() {
 
   useEffect(() => {
     if (!snapshot) return;
-    setTelemetryClock(Date.now());
-    const id = setInterval(() => setTelemetryClock(Date.now()), 1_000);
-    return () => clearInterval(id);
+    const tick = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        setTelemetryClock(Date.now());
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [snapshot]);
 
   useEffect(() => {
@@ -2136,7 +2190,7 @@ export default function ClubDataPage() {
             setError(CLUB_DATA_PACIFIC_INCOMPLETE_COPY);
             setPlayersError(CLUB_DATA_PACIFIC_INCOMPLETE_COPY);
           } else if (isAuthzError(rpcError)) {
-            setPlayersError('You need to be an owner or admin of this club to see player data.');
+            setPlayersError('You Need To Be An Owner Or Admin Of This Club To See Player Data.');
             removeClubDataCaches(userId, clubUuid);
           } else {
             reportError(rpcError, 'ClubDataPage.players_rpc');
@@ -2689,41 +2743,69 @@ export default function ClubDataPage() {
     }
   }, [tab, playersHasMore, playerVirtual.endIndex, allPlayers.length, loadMorePlayers]);
 
-  // near-real-time: re-poll on an interval and whenever the tab regains focus
+  // Roll `endDate` forward across the reporting midnight. It was set once at mount, so
+  // a page left open overnight polled YESTERDAY's window forever: the owner
+  // watched live rake stop growing and the forward arrow silently arm itself.
+  // Only for someone still pinned to today - a deliberate step back stays.
+  const pinToToday = useCallback(() => {
+    const today = clubDataDayOn(dayBasisRef.current);
+    const previousToday = observedUtcDayRef.current;
+    observedUtcDayRef.current = today;
+    setEndDate((cur) =>
+      cur > today || (!endPinnedRef.current && cur === previousToday) ? today : cur
+    );
+  }, []);
+
+  /**
+   * One schedule for every background read (see the note beside REFRESH_MS).
+   * A queued refresh is never moved: a later signal rides it. It is due a
+   * floor after the last background cycle, and a signal after a quiet floor
+   * waits only `quietWindowMs` so a burst of rows lands as one read. While
+   * the tab is hidden nothing is scheduled; the signal is kept for the return.
+   */
+  const scheduleBackgroundRefresh = useCallback((quietWindowMs: number) => {
+    if (eventRefreshTimerRef.current) return;
+    if (document.visibilityState === 'hidden') {
+      eventRefreshDeferredRef.current = true;
+      return;
+    }
+    const floorWait = lastBackgroundReadAtRef.current + REFRESH_MS - Date.now();
+    eventRefreshTimerRef.current = setTimeout(
+      () => drainEventRefreshRef.current(),
+      Math.max(quietWindowMs, floorWait, 0)
+    );
+  }, []);
+
+  // near-real-time: the 60 s verified poll, and a tab return after a quiet minute
   useEffect(() => {
     if (!clubUuid || isHydrating || !userId) return;
-    // Roll `endDate` forward across the reporting midnight. It was set once at mount, so
-    // a page left open overnight polled YESTERDAY's window forever: the owner
-    // watched live rake stop growing and the forward arrow silently arm itself.
-    // Only for someone still pinned to today - a deliberate step back stays.
-    const pinToToday = () => {
-      const today = clubDataDayOn(dayBasisRef.current);
-      const previousToday = observedUtcDayRef.current;
-      observedUtcDayRef.current = today;
-      setEndDate((cur) =>
-        cur > today || (customStartRef.current === null && cur === previousToday) ? today : cur
-      );
-    };
+    // This question was just read (the first read, or the one a filter change
+    // started): the next background cycle is due a full floor from now.
+    lastBackgroundReadAtRef.current = Date.now();
     const id = setInterval(() => {
-      if (manualRefreshingRef.current) return;
-      pinToToday();
-      void load(false, true);
-      if (tabRef.current === 'players') void loadPlayers(true);
+      pendingEventRefreshRef.current.ledger = true;
+      scheduleBackgroundRefresh(0);
     }, REFRESH_MS);
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || manualRefreshingRef.current) return;
-      pinToToday();
-      void load(false, true);
-      // The Players tab was never refreshed by either trigger, so the tiles
-      // ticked over every minute above a list frozen at whenever it was opened.
-      if (tabRef.current === 'players') void loadPlayers(true);
+      if (document.visibilityState !== 'visible') return;
+      const missed = eventRefreshDeferredRef.current;
+      eventRefreshDeferredRef.current = false;
+      // Away for a floor or more: the ledger and the statement are both due.
+      if (Date.now() - lastBackgroundReadAtRef.current >= REFRESH_MS) {
+        pendingEventRefreshRef.current = { ledger: true, invoices: true };
+        scheduleBackgroundRefresh(0);
+      } else if (missed) {
+        scheduleBackgroundRefresh(0);
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [clubUuid, isHydrating, userId, load, loadPlayers]);
+    // `load` and `loadPlayers` change exactly when the question does (club,
+    // window, filter, sort), and that read restarts the floor above.
+  }, [clubUuid, isHydrating, userId, load, loadPlayers, scheduleBackgroundRefresh]);
 
   /**
    * Resolve the snapshot scopes once per club. Neither read returns money:
@@ -2865,61 +2947,67 @@ export default function ClubDataPage() {
         setInvoicesLoading(false);
       }
     }
+    // A tab return re-reads the statement with the ledger, on the same floor
+    // (the visibility listener beside the 60 s poll), not on every return.
     void loadInvoices();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void loadInvoices();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [clubUuid, isHydrating, userId, loadInvoices]);
 
   /**
    * Realtime is a low-latency invalidation signal, not a second source of
-   * financial truth. Keep the verified rows on screen, expire every cached
-   * query immediately, and coalesce mutation bursts into one authoritative
-   * RPC refresh. The 60-second poll above remains the recovery path if the
-   * websocket is unavailable.
+   * financial truth. Keep the verified rows on screen and let the short-lived
+   * caches expire on their own. A burst of rows is one authoritative RPC
+   * refresh on the shared floor; the 60-second poll above remains the
+   * recovery path if the websocket is unavailable.
+   *
+   * A debounce that restarts on every event is a promise, not a schedule:
+   * Shark Club writes continuously, so a restarting 750 ms timer never fired.
+   * A queued refresh here is never re-armed by a later row.
    */
   const queueEventRefresh = useCallback(
     (scope: 'ledger' | 'invoices' | 'all') => {
       if (!clubUuid || isHydrating || !userId) return;
-      removeClubDataCaches(userId, clubUuid);
       if (scope === 'ledger' || scope === 'all') pendingEventRefreshRef.current.ledger = true;
       if (scope === 'invoices' || scope === 'all') pendingEventRefreshRef.current.invoices = true;
-      // A debounce that restarts on every event is a promise, not a schedule.
-      // Shark Club writes to these four tables continuously, so the 750ms timer
-      // was cleared and re-armed before it could ever fire and the ledger only
-      // refreshed when the 60s recovery poll happened to land. Keep the 750ms
-      // quiet window, but never defer a queued refresh past EVENT_REFRESH_MAX_WAIT_MS
-      // from the moment it was first asked for.
-      const now = Date.now();
-      if (eventRefreshDeadlineRef.current === null) {
-        eventRefreshDeadlineRef.current = now + EVENT_REFRESH_MAX_WAIT_MS;
-      }
-      const delay = Math.max(
-        0,
-        Math.min(EVENT_REFRESH_DEBOUNCE_MS, eventRefreshDeadlineRef.current - now)
-      );
-      if (eventRefreshTimerRef.current) clearTimeout(eventRefreshTimerRef.current);
-      eventRefreshTimerRef.current = setTimeout(() => {
-        eventRefreshTimerRef.current = null;
-        eventRefreshDeadlineRef.current = null;
-        // refreshAll already requests every authoritative source. Leave these
-        // flags queued and drain them once that bounded foreground cycle ends,
-        // instead of superseding it and extending the disabled state by a
-        // second full retry budget.
-        if (manualRefreshingRef.current) return;
-        const pending = pendingEventRefreshRef.current;
-        pendingEventRefreshRef.current = { ledger: false, invoices: false };
-        if (pending.ledger) {
-          void load(false, true);
-          if (tabRef.current === 'players') void loadPlayers(true);
-        }
-        if (pending.invoices) void loadInvoices();
-      }, delay);
+      scheduleBackgroundRefresh(EVENT_REFRESH_DEBOUNCE_MS);
     },
-    [clubUuid, isHydrating, userId, load, loadPlayers, loadInvoices]
+    [clubUuid, isHydrating, userId, scheduleBackgroundRefresh]
   );
+
+  const drainEventRefresh = useCallback(() => {
+    eventRefreshTimerRef.current = null;
+    if (!clubUuid || isHydrating || !userId) return;
+    if (document.visibilityState === 'hidden') {
+      eventRefreshDeferredRef.current = true;
+      return;
+    }
+    // refreshAll already requests every authoritative source. Leave these
+    // flags queued and drain them once that bounded foreground cycle ends,
+    // instead of superseding it and extending the disabled state by a
+    // second full retry budget.
+    if (manualRefreshingRef.current) return;
+    const pending = pendingEventRefreshRef.current;
+    if (!pending.ledger && !pending.invoices) return;
+    // Re-check the 60s background floor in case a deliberate filter/range change
+    // or manual refresh ran after this timer was armed.
+    const remaining = lastBackgroundReadAtRef.current + REFRESH_MS - Date.now();
+    if (remaining > 0) {
+      scheduleBackgroundRefresh(remaining);
+      return;
+    }
+    pendingEventRefreshRef.current = { ledger: false, invoices: false };
+    lastBackgroundReadAtRef.current = Date.now();
+    if (pending.ledger) {
+      pinToToday();
+      void load(false, true);
+      // The Players tab was once never refreshed by any trigger, so the tiles
+      // ticked over every minute above a list frozen at whenever it was opened.
+      if (tabRef.current === 'players') void loadPlayers(true);
+    }
+    if (pending.invoices) void loadInvoices();
+  }, [clubUuid, isHydrating, userId, load, loadPlayers, loadInvoices, pinToToday]);
+  useEffect(() => {
+    drainEventRefreshRef.current = drainEventRefresh;
+  }, [drainEventRefresh]);
 
   const realtimeFilter = clubUuid ? `club_id=eq.${clubUuid}` : null;
   const realtimeEnabled = Boolean(clubUuid && userId && !isHydrating);
@@ -2935,34 +3023,6 @@ export default function ClubDataPage() {
     );
   }, []);
 
-  useMasterBusChannel({
-    channelName: clubUuid ? `club-data-tables-${clubUuid}` : null,
-    restartKey: realtimeRetries.tables,
-    table: 'tables',
-    filter: realtimeFilter,
-    event: '*',
-    onPayload: () => queueEventRefresh('ledger'),
-    onSubscriptionError: (status) => {
-      markRealtimeStatus('tables', status);
-      queueEventRefresh('ledger');
-    },
-    onSubscriptionStatus: (status) => markRealtimeStatus('tables', status),
-    enabled: realtimeEnabled,
-  });
-  useMasterBusChannel({
-    channelName: clubUuid ? `club-data-tournaments-${clubUuid}` : null,
-    restartKey: realtimeRetries.tournaments,
-    table: 'tournaments',
-    filter: realtimeFilter,
-    event: '*',
-    onPayload: () => queueEventRefresh('ledger'),
-    onSubscriptionError: (status) => {
-      markRealtimeStatus('tournaments', status);
-      queueEventRefresh('ledger');
-    },
-    onSubscriptionStatus: (status) => markRealtimeStatus('tournaments', status),
-    enabled: realtimeEnabled,
-  });
   useMasterBusChannel({
     channelName: clubUuid ? `club-data-invoices-${clubUuid}` : null,
     restartKey: realtimeRetries.invoices,
@@ -3036,6 +3096,13 @@ export default function ClubDataPage() {
     const myRefresh = ++manualRefreshVersion.current;
     const ownsRefresh = () => !cancelledRef.current && manualRefreshVersion.current === myRefresh;
     manualRefreshingRef.current = true;
+    // A deliberate full read starts the background floor over and supersedes
+    // any previously armed background timer.
+    lastBackgroundReadAtRef.current = Date.now();
+    if (eventRefreshTimerRef.current) {
+      clearTimeout(eventRefreshTimerRef.current);
+      eventRefreshTimerRef.current = null;
+    }
     setRakeRefreshKey((current) => current + 1);
     // Verified RPC reads and live joins are independent. The same deliberate
     // recovery action must restart failed feeds, without disturbing live ones.
@@ -3072,15 +3139,22 @@ export default function ClubDataPage() {
         manualRefreshingRef.current = false;
         setManualRefreshing(false);
         const pending = pendingEventRefreshRef.current;
-        pendingEventRefreshRef.current = { ledger: false, invoices: false };
-        if (pending.ledger) {
-          void load(false, true);
-          if (tabRef.current === 'players') void loadPlayers(true);
+        if (pending.ledger || pending.invoices) {
+          scheduleBackgroundRefresh(EVENT_REFRESH_DEBOUNCE_MS);
         }
-        if (pending.invoices) void loadInvoices();
       }
     }
-  }, [clubUuid, isHydrating, userId, load, loadInvoices, loadPlayers, tab, realtimeFeeds]);
+  }, [
+    clubUuid,
+    isHydrating,
+    userId,
+    load,
+    loadInvoices,
+    loadPlayers,
+    tab,
+    realtimeFeeds,
+    scheduleBackgroundRefresh,
+  ]);
 
   const exportCsv = useCallback(async () => {
     // The window comes from the verified answer this export belongs to: the
@@ -3298,11 +3372,19 @@ export default function ClubDataPage() {
       return null;
     }
   }, [latestInvoice]);
+  const collection = useMemo(() => {
+    if (!latestInvoice?.breakdown) return null;
+    try {
+      return parseWeeklyCollection(latestInvoice.breakdown);
+    } catch {
+      return null;
+    }
+  }, [latestInvoice]);
   const unionOwesClub = latestInvoice?.direction === 'union owes club';
   const delta = snapshot?.previous_coverage?.complete === false ? undefined : snapshot?.delta;
   const prevRange = snapshot?.previous_range;
 
-  const onTabKeyDown = useCallback((event: React.KeyboardEvent<HTMLButtonElement>) => {
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     let next: 'games' | 'players' | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'Home') {
       next = 'games';
@@ -3315,7 +3397,7 @@ export default function ClubDataPage() {
     requestAnimationFrame(() => {
       (next === 'games' ? gamesTabRef : playersTabRef).current?.focus();
     });
-  }, []);
+  };
 
   // "Vs Prev 14 Days" under a headline number. Null pct means the prior window was
   // zero, and nothing is a percentage of nothing - so nothing is shown.
@@ -3495,9 +3577,11 @@ export default function ClubDataPage() {
 
   return (
     <div
-      className={`${styles.page} ${advanced ? '' : styles.simple}`}
+      className={`${styles.page} arena-workspace ${styles.simple}`}
       data-page="club-data"
-      data-club-data-mode={advanced ? 'advanced' : 'simple'}
+      data-inline-report={inline || undefined}
+      data-club-data-mode="simple"
+      data-report-tools={reportToolsOpen ? 'open' : 'closed'}
     >
       {sourceRow?.key === gameScopeKey && clubUuid && (
         <ClubDataSourceDetails
@@ -3508,50 +3592,33 @@ export default function ClubDataPage() {
           onClose={() => setSourceRow(null)}
         />
       )}
-      <header className={styles.simpleHeader}>
-        <button
-          type="button"
-          className={styles.word}
-          onClick={() => navigate(-1)}
-          aria-label="Go Back To Club"
-        >
-          Back
-        </button>
-        <h1>Club Data</h1>
-        <div className={styles.modeSwitch} role="group" aria-label="Club Data Mode">
-          <button
-            type="button"
-            className={styles.word}
-            aria-pressed={!advanced}
-            onClick={() => {
-              saveAdvanced(false);
-              saveTab('games');
-              const next = new URLSearchParams(searchParams);
-              next.set('view', 'simple');
-              next.set('dataTab', 'games');
-              setSearchParams(next, { replace: true });
-            }}
-          >
-            Simple
-          </button>
-          <button
-            type="button"
-            className={styles.word}
-            aria-pressed={advanced}
-            onClick={() => setAdvanced(true)}
-          >
-            Advanced
-          </button>
-        </div>
-        {/* Dan, 2026-10-17: the tagline that explained this screen moved behind
-            the painted "?", top right of the header. The header itself stays
-            exactly as it reads. */}
-        <PageHelp
-          title="Club Data"
-          summary="Track Every Game, Fee, Player Result, And Union Square-Up From One Operator-Grade View."
-        />
-      </header>
-      {!advanced && (
+      {!inline && (
+        <>
+          <ArenaWorkspaceHeader area="data" title="Club Data" context={clubLabel} />
+          <header className={styles.simpleHeader}>
+            <button
+              type="button"
+              className={styles.word}
+              onClick={() => navigate(-1)}
+              aria-label="Go Back To Club"
+            >
+              Back
+            </button>
+
+            <div className="arena-switch">
+              <button
+                type="button"
+                aria-controls="club-report-details club-report-ledger-tools"
+                aria-expanded={reportToolsOpen}
+                onClick={() => setReportToolsOpen(!reportToolsOpen)}
+              >
+                Report Tools
+              </button>
+            </div>
+          </header>
+        </>
+      )}
+      {!reportToolsOpen && (
         <div className={styles.simpleStatus}>
           <span role="status">{statusLine}</span>
           <button
@@ -3581,165 +3648,6 @@ export default function ClubDataPage() {
               : '')}
       </div>
 
-      <div className={styles.advancedOnly} hidden={!advanced}>
-        {/* ── The ledger head: status, the two page actions, the export notes ── */}
-        <SpadeConsole
-          eyebrow={clubLabel || 'Club Intelligence'}
-          title="Read The Room"
-          titleId="club-data-title"
-          subtitle="Own The Numbers"
-          pill={statusWord}
-          pillInk={statusInk}
-          crest="spade"
-          family="spade"
-          className={styles.console}
-          aria-labelledby="club-data-title"
-          plates={{
-            secondary: {
-              label: manualRefreshing ? 'Refreshing' : 'Refresh',
-              onClick: () => void refreshAll(),
-              disabled: manualRefreshing || !clubUuid || isHydrating,
-              'aria-label': 'Refresh Club Ledger',
-            },
-            primary: {
-              label: exporting ? 'Cancel Export' : 'Export CSV',
-              ink: exporting ? 'red' : 'white',
-              onClick: () => {
-                if (exporting) cancelExport();
-                else void exportCsv();
-              },
-              disabled:
-                !exporting &&
-                (tab === 'players' ? !sortedPlayers.length || !snapshot : !snapshot?.rows?.length),
-              'aria-label': exporting ? 'Cancel CSV Export' : 'Export As CSV',
-              title: exporting ? 'Cancel CSV Export' : 'Export As CSV',
-            },
-          }}
-        >
-          <div className={styles.headRow}>
-            <button
-              type="button"
-              className={`${styles.word} sc-ink--muted`}
-              onClick={() => navigate(-1)}
-              aria-label="Go Back"
-            >
-              Back
-            </button>
-            <span className={`${styles.statusLine} sc-ink--${statusInk}`} aria-live="polite">
-              <span className={styles.statusLight} aria-hidden="true" />
-              <span>{statusLine}</span>
-            </span>
-          </div>
-          <div className={styles.rows}>
-            <div className={styles.dataRow}>
-              <span className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Cash Updated</span>
-              <span className={`sc-ink--silver ${styles.dataValue}`}>
-                {snapshot?.data_updated_at
-                  ? zonedTime(snapshot.data_updated_at)
-                  : loading
-                    ? 'Loading Live Records'
-                    : 'Live Records Ready'}
-              </span>
-            </div>
-          </div>
-          {(ledgerSource === 'cached' || ledgerSource === 'degraded') && snapshot && (
-            <p className={`sc-copy ${styles.note}`} role="status">
-              {ledgerSource === 'cached'
-                ? 'Showing A Recent Verified Snapshot While Live Numbers Refresh.'
-                : 'Live Refresh Is Delayed. Showing The Last Verified Snapshot And Retrying Automatically.'}
-            </p>
-          )}
-          {exportNote && (
-            <p className={`sc-copy ${styles.note}`} role="status">
-              {exportNote}
-            </p>
-          )}
-          {exportProgress && (
-            <p className={`sc-copy ${styles.note}`} role="status" aria-live="polite">
-              {exportProgress.stage === 'preparing'
-                ? 'Preparing An Exact Snapshot For Export...'
-                : `Downloading ${compactInt(exportProgress.loaded)} Of ${compactInt(exportProgress.total)} Rows...`}
-            </p>
-          )}
-        </SpadeConsole>
-
-        {/* Rake production and invoice results retain their own financial
-          definitions, while this Data panel shares the Pacific date window. */}
-        {clubUuid && unionBasis && (
-          <DataHelpTip label="About Agent Rake Production">
-            <p data-testid="rake-snapshot-basis">{AGENT_RAKE_PRODUCTION_NOTE}</p>
-          </DataHelpTip>
-        )}
-        {clubUuid && !reportRangeError && (
-          <RakeSnapshotPanel
-            reportBasis="pacific"
-            reportRange={{ start: startDate, end: endDate }}
-            unframed
-            clubId={clubUuid}
-            userId={userId}
-            scopes={rakeScopes}
-            active={advanced && !reportRangeError}
-            refreshToken={rakeRefreshKey}
-          />
-        )}
-
-        {clubUuid && <ClubRakebackVerifiedSoFar clubId={clubUuid} />}
-
-        {/* ── Data integrity ─────────────────────────────────────────────── */}
-        <SpadeConsole
-          eyebrow="Operator Trust Layer"
-          title="Data Integrity"
-          titleId="club-data-integrity-title"
-          pill={!snapshot ? 'Checking' : integrityNeedsAttention ? 'Recovery Active' : 'Verified'}
-          pillInk={!snapshot ? 'muted' : integrityNeedsAttention ? 'red' : 'green'}
-          crest="flat"
-          family="spade"
-          foot="foot"
-          className={`${styles.console} ${integrityNeedsAttention ? styles.integrityAttention : ''}`}
-          aria-labelledby="club-data-integrity-title"
-        >
-          <dl className={styles.rows}>
-            <div className={styles.dataRow}>
-              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Payload Checks</dt>
-              <dd className={`sc-ink--silver ${styles.dataValue}`}>
-                {integrity ? `${integrity.passed} / ${integrity.checks}` : NO_VALUE}
-              </dd>
-            </div>
-            <div className={styles.dataRow}>
-              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Live Feeds</dt>
-              <dd className={`sc-ink--silver ${styles.dataValue}`}>
-                {realtimeEnabled ? `${liveFeedCount} / 4` : 'Standby'}
-              </dd>
-            </div>
-            <div className={styles.dataRow}>
-              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Last Verified</dt>
-              <dd className={`sc-ink--silver ${styles.dataValue}`}>
-                {lastVerifiedAt ? formatClubDataAge(telemetryClock - lastVerifiedAt) : 'Checking'}
-              </dd>
-            </div>
-            <div className={styles.dataRow}>
-              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Ledger Read</dt>
-              <dd className={`sc-ink--silver ${styles.dataValue}`}>
-                {lastRequestMs === null ? 'Checking' : `${lastRequestMs.toLocaleString()}ms`}
-              </dd>
-            </div>
-          </dl>
-          <p className={`sc-copy ${styles.note}`}>
-            {integrity?.issues.length
-              ? `${integrity.issues.length} Integrity Check${integrity.issues.length === 1 ? '' : 's'} Need Review. Verified Rows Stay Visible While Recovery Runs.`
-              : liveFeedCount < 4 && realtimeEnabled
-                ? 'The 60-Second Verified Poll Remains Active While Live Feeds Reconnect.'
-                : 'Internal Totals Reconcile. Live Invalidations And The 60-Second Verified Poll Are Active.'}
-          </p>
-          {integrity?.issues.length ? (
-            <ul className={`sc-copy ${styles.issues}`}>
-              {integrity.issues.map((issue) => (
-                <li key={issue}>{titleCase(issue)}</li>
-              ))}
-            </ul>
-          ) : null}
-        </SpadeConsole>
-      </div>
       {/* ── Club pulse: the reporting window and the headline figures ──── */}
       <SpadeConsole
         eyebrow="Performance Ledger"
@@ -3863,15 +3771,17 @@ export default function ClubDataPage() {
           which is impossible for a tab and leaves a tablist with nothing
           selected. A screen reader was told "tab 3 of 6" for a filter. */}
           <div className={styles.words} role="group" aria-label="Date Range">
-            {(advanced ? PRESETS : PRESETS.filter((p) => p <= 14 || p === preset)).map((p) => (
+            {(reportToolsOpen
+              ? CLUB_DATA_PRESETS
+              : CLUB_DATA_PRESETS.filter((p) => p <= 14 || p === preset)
+            ).map((p) => (
               <button
                 key={p}
                 type="button"
                 aria-pressed={customStart === null && preset === p}
                 className={`${styles.word} ${customStart === null && preset === p ? 'sc-ink--white' : 'sc-ink--muted'}`}
                 onClick={() => {
-                  selectReportDates(null, clubDataDayOn(dayBasisRef.current));
-                  setPreset(p);
+                  selectReportDates(null, clubDataDayOn(dayBasisRef.current), p);
                 }}
               >
                 {p === 1 ? '1 Day' : `${p} Days`}
@@ -3961,13 +3871,11 @@ export default function ClubDataPage() {
             onHistory={
               latestInvoice
                 ? () => {
-                    setAdvanced(true);
+                    if (!inline) setReportToolsOpen(true);
                     setShowInvoiceDetail(true);
                     setShowInvoiceHistory(true);
                     requestAnimationFrame(() =>
-                      document
-                        .getElementById('club-data-statement-title')
-                        ?.scrollIntoView({ block: 'start' })
+                      document.getElementById('club-data-statement')?.focus()
                     );
                   }
                 : undefined
@@ -3984,13 +3892,15 @@ export default function ClubDataPage() {
         )}
       </SpadeConsole>
 
-      <div className={styles.advancedOnly} hidden={!advanced}>
+      <div id="club-report-details" className={styles.advancedOnly} hidden={!reportToolsOpen}>
         {/* ── The union statement ────────────────────────────────────────── */}
         {(latestInvoice || invoicesError) && (
           <SpadeConsole
             eyebrow={unionOwesClub ? 'Union Owes You' : 'Weekly Square-Up'}
             title="Union Statement"
             titleId="club-data-statement-title"
+            id="club-data-statement"
+            tabIndex={-1}
             pill={invoicePill}
             pillInk={invoicePillInk}
             crest="flat"
@@ -4026,7 +3936,11 @@ export default function ClubDataPage() {
                    the colour and the sign; status only decides whether it is settled. */}
                   <div className={`${styles.dataRow} ${styles.figureRow}`}>
                     <span className={`sc-label sc-ink--blue ${styles.dataLabel}`}>
-                      {unionOwesClub ? 'Owed To You' : 'You Owe'}
+                      {collection && latestInvoice.outstanding === 0
+                        ? 'Remaining Balance'
+                        : unionOwesClub
+                          ? 'Owed To You'
+                          : 'You Owe'}
                     </span>
                     <span
                       className={`${styles.figure} ${styles.figureBig} ${
@@ -4039,8 +3953,18 @@ export default function ClubDataPage() {
                               : 'sc-ink--silver'
                       }`}
                     >
-                      {unionOwesClub ? '+' : Number(latestInvoice.amount) > 0 ? '-' : ''}
-                      {money(Math.abs(Number(latestInvoice.amount) || 0))}
+                      {collection && latestInvoice.outstanding === 0
+                        ? ''
+                        : unionOwesClub
+                          ? '+'
+                          : Number(latestInvoice.amount) > 0
+                            ? '-'
+                            : ''}
+                      {money(
+                        collection
+                          ? latestInvoice.outstanding
+                          : Math.abs(Number(latestInvoice.amount) || 0)
+                      )}
                     </span>
                   </div>
                   <div className={styles.dataRow}>
@@ -4110,9 +4034,9 @@ export default function ClubDataPage() {
                       Statement Detail
                     </span>
                     <p className="sc-copy">
-                      Negative Player Net Loss Means Players Won. Full Weekly Net Is A Summary, Not
-                      An Additional Payment Request. The Unpaid Balance Follows The Statement
-                      Direction.
+                      {collection
+                        ? 'The Weekly Invoice Includes Player Win/Loss And Club Rakeback. Advances Apply At Issue.'
+                        : 'Negative Player Net Loss Means Players Won. Full Weekly Net Is A Summary, Not An Additional Payment Request. The Unpaid Balance Follows The Statement Direction.'}
                     </p>
                     {[
                       // The figures come from the invoice; the percentages used to be
@@ -4135,19 +4059,42 @@ export default function ClubDataPage() {
                       ],
                       ['Total Player Net Loss', weeklyPlayerResults?.total_net_loss ?? null],
                       ['Less Club Rakeback Credit', weeklyPlayerResults?.rakeback_credit ?? null],
-                      ['ECO Charge Or Credit', weeklyPlayerResults?.eco_charge ?? null],
-                      [
-                        'Full Weekly Net (Positive Club Owes)',
-                        weeklyPlayerResults?.weekly_net_due_to_union ?? null,
-                      ],
+                      // 2026-12-14 (Dan): a weekly collection invoice bills the
+                      // player result plus rakeback only. The retired club profit
+                      // (ECO) is not billed there, so it is not listed.
+                      ...(collection
+                        ? []
+                        : [
+                            ['ECO Charge Or Credit', weeklyPlayerResults?.eco_charge ?? null],
+                            [
+                              'Full Weekly Net (Positive Club Owes)',
+                              weeklyPlayerResults?.weekly_net_due_to_union ?? null,
+                            ],
+                          ]),
+                      ...(collection
+                        ? [
+                            [
+                              'Player Result After Rakeback (Positive Club Owes)',
+                              collection.net_before_advances,
+                            ],
+                            [
+                              'Invoice At Issue After Advances (Positive Club Owes)',
+                              collection.net_after_advances,
+                            ],
+                          ]
+                        : []),
                       ['Remaining Unpaid Balance', latestInvoice.outstanding],
                       ['Settled In Chips', latestInvoice.breakdown.settled_in_chips],
-                      ['Combined ECO Adjustment', latestInvoice.breakdown.eco_amount],
-                      ...unionEcoRows(latestInvoice.breakdown),
-                      ...(unionEcoComponents(latestInvoice.breakdown) || []).map((eco) => [
-                        `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
-                        eco.base,
-                      ]),
+                      ...(collection
+                        ? []
+                        : [
+                            ['Combined ECO Adjustment', latestInvoice.breakdown.eco_amount],
+                            ...unionEcoRows(latestInvoice.breakdown),
+                            ...(unionEcoComponents(latestInvoice.breakdown) || []).map((eco) => [
+                              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
+                              eco.base,
+                            ]),
+                          ]),
                       ['Payments Received', latestInvoice.breakdown.presettled],
                     ].map(([label, value]) => (
                       <div className={styles.dataRow} key={String(label)}>
@@ -4229,6 +4176,164 @@ export default function ClubDataPage() {
         {/* ── The ledger: games and players ──────────────────────────────── */}
       </div>
       {/* HIT AND RUN (owner 2026-11-06): members owing hands before leaving. */}
+      <div id="club-report-ledger-tools" className={styles.advancedOnly} hidden={!reportToolsOpen}>
+        {/* ── The ledger head: status, the two page actions, the export notes ── */}
+        <SpadeConsole
+          eyebrow={clubLabel || 'Club Intelligence'}
+          title="Report Status"
+          titleId="club-data-title"
+          pill={statusWord}
+          pillInk={statusInk}
+          crest="spade"
+          family="spade"
+          className={styles.console}
+          aria-labelledby="club-data-title"
+          plates={{
+            secondary: {
+              label: manualRefreshing ? 'Refreshing' : 'Refresh',
+              onClick: () => void refreshAll(),
+              disabled: manualRefreshing || !clubUuid || isHydrating,
+              'aria-label': 'Refresh Club Ledger',
+            },
+            primary: {
+              label: exporting ? 'Cancel Export' : 'Export CSV',
+              ink: exporting ? 'red' : 'white',
+              onClick: () => {
+                if (exporting) cancelExport();
+                else void exportCsv();
+              },
+              disabled:
+                !exporting &&
+                (tab === 'players' ? !sortedPlayers.length || !snapshot : !snapshot?.rows?.length),
+              'aria-label': exporting ? 'Cancel CSV Export' : 'Export As CSV',
+              title: exporting ? 'Cancel CSV Export' : 'Export As CSV',
+            },
+          }}
+        >
+          <div className={styles.headRow}>
+            <button
+              type="button"
+              className={`${styles.word} sc-ink--muted`}
+              onClick={onClose ?? (() => navigate(-1))}
+              aria-label="Go Back"
+            >
+              Back
+            </button>
+            <span className={`${styles.statusLine} sc-ink--${statusInk}`} aria-live="polite">
+              <span className={styles.statusLight} aria-hidden="true" />
+              <span>{statusLine}</span>
+            </span>
+          </div>
+          <div className={styles.rows}>
+            <div className={styles.dataRow}>
+              <span className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Cash Updated</span>
+              <span className={`sc-ink--silver ${styles.dataValue}`}>
+                {snapshot?.data_updated_at
+                  ? zonedTime(snapshot.data_updated_at)
+                  : loading
+                    ? 'Loading Live Records'
+                    : 'Live Records Ready'}
+              </span>
+            </div>
+          </div>
+          {(ledgerSource === 'cached' || ledgerSource === 'degraded') && snapshot && (
+            <p className={`sc-copy ${styles.note}`} role="status">
+              {ledgerSource === 'cached'
+                ? 'Showing A Recent Verified Snapshot While Live Numbers Refresh.'
+                : 'Live Refresh Is Delayed. Showing The Last Verified Snapshot And Retrying Automatically.'}
+            </p>
+          )}
+          {exportNote && (
+            <p className={`sc-copy ${styles.note}`} role="status">
+              {exportNote}
+            </p>
+          )}
+          {exportProgress && (
+            <p className={`sc-copy ${styles.note}`} role="status" aria-live="polite">
+              {exportProgress.stage === 'preparing'
+                ? 'Preparing An Exact Snapshot For Export...'
+                : `Downloading ${compactInt(exportProgress.loaded)} Of ${compactInt(exportProgress.total)} Rows...`}
+            </p>
+          )}
+        </SpadeConsole>
+
+        {/* Rake production and invoice results retain their own financial
+          definitions, while this Data panel shares the Pacific date window. */}
+        {clubUuid && unionBasis && (
+          <DataHelpTip label="About Agent Rake Production">
+            <p data-testid="rake-snapshot-basis">{AGENT_RAKE_PRODUCTION_NOTE}</p>
+          </DataHelpTip>
+        )}
+        {clubUuid && !reportRangeError && (
+          <RakeSnapshotPanel
+            reportBasis="pacific"
+            reportRange={{ start: startDate, end: endDate }}
+            unframed
+            clubId={clubUuid}
+            userId={userId}
+            scopes={rakeScopes}
+            active={reportToolsOpen && !reportRangeError}
+            refreshToken={rakeRefreshKey}
+          />
+        )}
+
+        {clubUuid && <ClubRakebackVerifiedSoFar clubId={clubUuid} />}
+
+        {/* ── Data integrity ─────────────────────────────────────────────── */}
+        <SpadeConsole
+          eyebrow="Operator Trust Layer"
+          title="Data Integrity"
+          titleId="club-data-integrity-title"
+          pill={!snapshot ? 'Checking' : integrityNeedsAttention ? 'Recovery Active' : 'Verified'}
+          pillInk={!snapshot ? 'muted' : integrityNeedsAttention ? 'red' : 'green'}
+          crest="flat"
+          family="spade"
+          foot="foot"
+          className={`${styles.console} ${integrityNeedsAttention ? styles.integrityAttention : ''}`}
+          aria-labelledby="club-data-integrity-title"
+        >
+          <dl className={styles.rows}>
+            <div className={styles.dataRow}>
+              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Payload Checks</dt>
+              <dd className={`sc-ink--silver ${styles.dataValue}`}>
+                {integrity ? `${integrity.passed} / ${integrity.checks}` : NO_VALUE}
+              </dd>
+            </div>
+            <div className={styles.dataRow}>
+              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Live Feeds</dt>
+              <dd className={`sc-ink--silver ${styles.dataValue}`}>
+                {realtimeEnabled ? `${liveFeedCount} / ${REALTIME_FEED_COUNT}` : 'Standby'}
+              </dd>
+            </div>
+            <div className={styles.dataRow}>
+              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Last Verified</dt>
+              <dd className={`sc-ink--silver ${styles.dataValue}`}>
+                {lastVerifiedAt ? formatClubDataAge(telemetryClock - lastVerifiedAt) : 'Checking'}
+              </dd>
+            </div>
+            <div className={styles.dataRow}>
+              <dt className={`sc-label sc-ink--blue ${styles.dataLabel}`}>Ledger Read</dt>
+              <dd className={`sc-ink--silver ${styles.dataValue}`}>
+                {lastRequestMs === null ? 'Checking' : `${lastRequestMs.toLocaleString()}ms`}
+              </dd>
+            </div>
+          </dl>
+          <p className={`sc-copy ${styles.note}`}>
+            {integrity?.issues.length
+              ? `${integrity.issues.length} Integrity Check${integrity.issues.length === 1 ? '' : 's'} Need Review. Verified Rows Stay Visible While Recovery Runs.`
+              : liveFeedCount < REALTIME_FEED_COUNT && realtimeEnabled
+                ? 'The 60-Second Verified Poll Remains Active While Live Feeds Reconnect.'
+                : 'Internal Totals Reconcile. Live Invalidations And The 60-Second Verified Poll Are Active.'}
+          </p>
+          {integrity?.issues.length ? (
+            <ul className={`sc-copy ${styles.issues}`}>
+              {integrity.issues.map((issue) => (
+                <li key={issue}>{titleCase(issue)}</li>
+              ))}
+            </ul>
+          ) : null}
+        </SpadeConsole>
+      </div>
       <ClubHitRunPanel clubId={clubUuid} className={styles.console} />
       <SpadeConsole
         eyebrow="Games And Players"
@@ -4243,7 +4348,7 @@ export default function ClubDataPage() {
         aria-labelledby="club-data-ledger-title"
       >
         <div
-          hidden={!advanced}
+          hidden={!reportToolsOpen}
           className={`${styles.words} ${styles.tabs}`}
           role="tablist"
           aria-label="View"
@@ -4281,10 +4386,10 @@ export default function ClubDataPage() {
         {tab === 'games' && (
           <div
             className={styles.panel}
-            role={advanced ? 'tabpanel' : 'region'}
+            role={reportToolsOpen ? 'tabpanel' : 'region'}
             id="club-data-panel-games"
-            aria-label={advanced ? undefined : 'Games'}
-            aria-labelledby={advanced ? 'club-data-tab-games' : undefined}
+            aria-label={reportToolsOpen ? undefined : 'Games'}
+            aria-labelledby={reportToolsOpen ? 'club-data-tab-games' : undefined}
             tabIndex={0}
           >
             <label className={styles.searchField}>
@@ -4312,21 +4417,28 @@ export default function ClubDataPage() {
               ))}
             </div>
 
-            <div className={styles.words} role="group" aria-label="Stakes">
-              {STAKES_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  aria-pressed={stakes === f.id}
-                  className={`${styles.word} ${stakes === f.id ? 'sc-ink--white' : 'sc-ink--muted'}`}
-                  onClick={() => setStakes((cur) => (cur === f.id ? 'ALL' : f.id))}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            {stakesApply && (
+              <div className={styles.words} role="group" aria-label="Stakes">
+                {STAKES_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={stakes === f.id}
+                    className={`${styles.word} ${stakes === f.id ? 'sc-ink--white' : 'sc-ink--muted'}`}
+                    onClick={() => setStakes((cur) => (cur === f.id ? 'ALL' : f.id))}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <div hidden={!advanced} className={styles.words} role="group" aria-label="Sort Games">
+            <div
+              hidden={!reportToolsOpen}
+              className={styles.words}
+              role="group"
+              aria-label="Sort Games"
+            >
               {GAME_SORTS.map((option) => (
                 <button
                   key={option.id}
@@ -4657,28 +4769,18 @@ export default function ClubDataPage() {
                       </span>
 
                       <div className={styles.avatarWrap}>
-                        {pl.avatar_url ? (
-                          <img
-                            className={styles.avatar}
-                            src={sizedStorageUrl(pl.avatar_url, 40)}
-                            alt=""
-                            loading="lazy"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = generateAvatarSvg(
-                                pl.user_id,
-                                pl.username || '?'
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className={`sc-ink--silver ${styles.avatarFallback}`}
-                            aria-hidden="true"
-                          >
-                            {(pl.username || '?').slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
+                        <img
+                          className={styles.avatar}
+                          src={getAvatarWithFallback(
+                            pl.avatar_url,
+                            pl.user_id,
+                            pl.username || '?',
+                            40
+                          )}
+                          alt=""
+                          loading="lazy"
+                          onError={handleAvatarImageError}
+                        />
                       </div>
 
                       <div className={styles.rowMain}>

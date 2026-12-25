@@ -11,35 +11,74 @@ import { OfflineQueueService } from '../../services/OfflineQueueService';
 
 export default function OfflineQueueBadge() {
   const [queueSize, setQueueSize] = useState(0);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   useEffect(() => {
-    // Check queue size periodically when offline
+    let cancelled = false;
+    let checking = false;
+    let pendingRecheck = false;
+
     const check = async () => {
-      const size = await OfflineQueueService.getCount();
-      setQueueSize(size);
-      setIsOnline(navigator.onLine);
+      if (cancelled) return;
+      if (checking) {
+        pendingRecheck = true;
+        return;
+      }
+      checking = true;
+      try {
+        const size = await OfflineQueueService.getCount();
+        if (cancelled) return;
+        setQueueSize(size);
+        if (typeof navigator !== 'undefined') setIsOnline(navigator.onLine);
+      } catch {
+        /* getCount already falls back to 0; guard any unexpected mock/host throw */
+      } finally {
+        checking = false;
+        if (!cancelled && pendingRecheck) {
+          pendingRecheck = false;
+          void check();
+        }
+      }
     };
 
-    check();
-    const interval = setInterval(check, 2000);
+    void check();
+    const unsubscribeQueue = OfflineQueueService.subscribe(() => {
+      void check();
+    });
 
     const goOnline = () => {
+      if (cancelled) return;
       setIsOnline(true);
-      check();
+      void check();
     };
     const goOffline = () => {
+      if (cancelled) return;
       setIsOnline(false);
-      check();
+      void check();
+    };
+    const onVisibilityChange = () => {
+      if (cancelled) return;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void check();
+      }
     };
 
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     return () => {
-      clearInterval(interval);
+      cancelled = true;
+      unsubscribeQueue();
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, []);
 

@@ -81,14 +81,25 @@ import { useInRouterContext, useNavigate } from 'react-router-dom';
 import './signUpDialog.css';
 import { WalletService } from '../../services/WalletService';
 import { SpadeConsole } from '../console/SpadeConsole';
-import { formatBuyIn, money, totalBuyIn } from '../../utils/buyIn';
+import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
+import { loadSignUpArtwork, readySignUpArtwork } from './signUpArtwork';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
-import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../../server/src/tournament/tournamentUnit';
+import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
+import {
+  FREEROLL_PROMO_DISCLOSURE,
+  isFreerollTournamentLike,
+} from '../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
+// Never import the artwork catalogue into the initial app bundle. If it cannot
+// load, the exact tournament name still identifies the purchase.
+const LateArtwork = lazy(loadSignUpArtwork);
 const DiamondsToChipsButton = lazy(() => import('../games/DiamondsToChipsButton'));
 
 export interface SignUpDialogOptions {
+  artworkTournament?: object;
+  signal?: AbortSignal;
   /** Tournament name, shown as its own row. */
   name: string;
   /** `tournaments.buy_in_amount` — the prize-pool share. */
@@ -114,8 +125,8 @@ export interface SignUpDialogOptions {
    *     (`insufficient_diamonds`), so no chip figure belongs on its card.
    *
    * `null` is "could not tell": the head shows the card's own unknown mark,
-   * no wallet is read, and the gate fails open to the server, exactly as R7
-   * already does for a balance that could not be read.
+   * no wallet is read and a wallet debit needs a fresh confirmation after
+   * the currency is known. Free entries and exact tickets have no debit.
    */
   unitCents: number | null;
   isPko?: boolean;
@@ -144,11 +155,14 @@ export interface SignUpDialogOptions {
   isLateRegistration?: boolean;
   /** Exact noncash entry instrument selected by the server before this opens. */
   tournamentTicketId?: string | null;
+  promoChipBuyIn?: boolean;
   /**
    * The Free Buy ticket book this entry draws on (owner, 2026-11-06), read by
    * the registration hook. Null or absent prints no ticket row.
    */
   freeBuyTickets?: FreeBuyTicketBook | null;
+  /** True when the event is a freeroll or Free Buy whose winnings pay in Promo Chips. */
+  isFreeroll?: boolean;
 }
 
 interface SignUpRequest {
@@ -236,7 +250,9 @@ function SignUpDiamondsDoorRouted({
 /** Mount ONCE at the app root, beside ConfirmHost. */
 export function SignUpHost() {
   const [queue, setQueue] = useState<SignUpRequest[]>([]);
-  const [balance, setBalance] = useState<number | null>(null);
+  // An older wallet read must never appear on the next queued request,
+  // even during the render before the balance effect runs.
+  const [wallet, setWallet] = useState<{ id: number; balance: number | null } | null>(null);
   /**
    * THE QUEUE ITSELF. `queue` state exists only to trigger a render.
    *
@@ -259,8 +275,46 @@ export function SignUpHost() {
   /** Where focus was before we stole it, so it can be given back. */
   const restoreFocusRef = useRef<Element | null>(null);
 
+  /**
+   * R1 + R2: resolve OUTSIDE the state updater, and only ever for the request
+   * whose id was captured when the control was rendered.
+   */
+  const settle = useCallback((id: number, result: boolean) => {
+    if (settledRef.current.has(id)) return;
+    settledRef.current.add(id);
+    const req = queueRef.current.find((r) => r.id === id);
+    queueRef.current = queueRef.current.filter((r) => r.id !== id);
+    if (req) req.resolve(result);
+    setQueue(queueRef.current);
+  }, []);
+
   useEffect(() => {
     const mine = (req: SignUpRequest) => {
+      const { signal } = req.opts;
+      if (signal?.aborted) {
+        req.resolve(false);
+        return;
+      }
+      if (
+        req.opts.tournamentId &&
+        req.opts.userId &&
+        queueRef.current.some(
+          ({ opts }) =>
+            opts.tournamentId === req.opts.tournamentId && opts.userId === req.opts.userId
+        )
+      ) {
+        req.resolve(false);
+        return;
+      }
+      if (signal) {
+        const close = () => settle(req.id, false);
+        signal.addEventListener('abort', close, { once: true });
+        const resolve = req.resolve;
+        req.resolve = (value) => {
+          signal.removeEventListener('abort', close);
+          resolve(value);
+        };
+      }
       // Ref first, synchronously — see R8. State second, purely to re-render.
       queueRef.current = [...queueRef.current, req];
       setQueue(queueRef.current);
@@ -279,7 +333,7 @@ export function SignUpHost() {
         req.resolve(false);
       }
     };
-  }, []);
+  }, [settle]);
 
   const current = queue[0] || null;
   const userId = current?.opts.userId;
@@ -289,32 +343,20 @@ export function SignUpHost() {
   /* A chip wallet belongs on this card only when the entry is priced in chips.
      `undefined` (an options object built without a unit) is treated as the
      unread answer it is. */
-  const unitCents = current?.opts.unitCents ?? null;
-  const pricedInChips = unitCents !== null && normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS;
-  const pricedInDiamonds = unitCents !== null && !pricedInChips;
-
-  /**
-   * R1 + R2: resolve OUTSIDE the state updater, and only ever for the request
-   * whose id was captured when the control was rendered.
-   */
-  const settle = useCallback((id: number, result: boolean) => {
-    if (settledRef.current.has(id)) return;
-    settledRef.current.add(id);
-    const req = queueRef.current.find((r) => r.id === id);
-    queueRef.current = queueRef.current.filter((r) => r.id !== id);
-    if (req) req.resolve(result);
-    setQueue(queueRef.current);
-  }, []);
+  const unit = current?.opts.unitCents;
+  const unitCents = unit === CHIP_UNIT_CENTS || unit === DIAMOND_UNIT_CENTS ? unit : null;
+  const pricedInChips = unitCents === CHIP_UNIT_CENTS;
+  const pricedInDiamonds = unitCents === DIAMOND_UNIT_CENTS;
 
   // Read the balance when a request becomes current, not when the host mounts —
   // a figure fetched at app start would be stale by the time anyone buys in.
   useEffect(() => {
     let alive = true;
     if (!current || !userId || usesTournamentTicket || !pricedInChips) {
-      setBalance(null);
+      setWallet(null);
       return;
     }
-    setBalance(null);
+    setWallet(null);
     (async () => {
       try {
         /* R6: the club that owns this buy-in, not whichever club is ambient.
@@ -328,13 +370,13 @@ export function SignUpHost() {
           userId,
           tournamentId ? { clubId, tournamentId } : { clubId }
         );
-        if (alive) setBalance(r.balance);
+        if (alive) setWallet({ id: current.id, balance: r.balance });
       } catch (e) {
         // readPlayerBalance already reports its own failures and returns null,
         // so this only catches something truly unexpected. Same rule: unknown,
         // never zero.
         reportError(e, 'SignUpHost.balance', { userId });
-        if (alive) setBalance(null);
+        if (alive) setWallet(null);
       }
     })();
     return () => {
@@ -408,11 +450,145 @@ export function SignUpHost() {
 
   if (!current) return null;
 
+  return (
+    <SignUpDialogCard
+      current={current}
+      wallet={wallet}
+      unitCents={unitCents}
+      cardRef={cardRef}
+      settle={settle}
+      clubId={clubId}
+      usesTournamentTicket={usesTournamentTicket}
+      pricedInDiamonds={pricedInDiamonds}
+      pricedInChips={pricedInChips}
+    />
+  );
+}
+
+function SignUpDialogCard({
+  current,
+  wallet,
+  unitCents,
+  cardRef,
+  settle,
+  clubId,
+  usesTournamentTicket,
+  pricedInDiamonds,
+  pricedInChips,
+}: {
+  current: SignUpRequest;
+  wallet: { id: number; balance: number | null } | null;
+  unitCents: number | null;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  settle: (id: number, result: boolean) => void;
+  clubId: string | null;
+  usesTournamentTicket: boolean;
+  pricedInDiamonds: boolean;
+  pricedInChips: boolean;
+}) {
+  const [entryFreeze, setEntryFreeze] = useState<{
+    frozen: boolean;
+    label: string | undefined;
+    clock: string | null;
+  }>({ frozen: false, label: undefined, clock: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    let tick: ReturnType<typeof setInterval> | null = null;
+
+    void Promise.all([
+      import('../../hooks/useEntryFreeze'),
+      import('../../utils/entryFreeze'),
+      import('../../utils/serverClock'),
+    ])
+      .then(([freezeMod, utilMod, clockMod]) => {
+        if (cancelled) return;
+        const sync = () => {
+          const freeze = freezeMod.getEntryFreeze();
+          const now = clockMod.serverNow();
+          const secondsLeft =
+            freeze.frozen && freeze.endsAtMs !== null && freeze.endsAtMs > now
+              ? utilMod.secondsUntil(freeze.endsAtMs, now)
+              : null;
+          setEntryFreeze({
+            frozen: freeze.frozen,
+            label: utilMod.entryFreezeLabel(freeze, now),
+            clock: secondsLeft !== null ? utilMod.formatClock(secondsLeft) : null,
+          });
+        };
+        unsub = freezeMod.subscribeEntryFreeze(sync);
+        sync();
+        tick = setInterval(sync, 1000);
+      })
+      .catch(() => {
+        /* entry freeze guard is still enforced server-side */
+      });
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+      if (tick) clearInterval(tick);
+    };
+  }, []);
+
+  // Decided once per card: swapping it mid-card would remount the picture.
+  const [Artwork] = useState(() => readySignUpArtwork() ?? LateArtwork);
+
+  const isMaintenanceFrozen = entryFreeze.frozen;
   const o = current.opts;
   const id = current.id;
+  const { tournamentId, userId, isLateRegistration } = o;
+  const balance = wallet?.id === id ? wallet.balance : null;
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  /* A CARD NOBODY CAN ANSWER LEAVES A RECORD (2026-12-24). The hidden Confirm
+     raised no error, so it was known only because a player said so. A break or
+     an empty wallet explains why someone closes and comes back; neither is a
+     fault. */
+  const explainedRef = useRef(false);
+  explainedRef.current = isMaintenanceFrozen || short;
+  const confirmedIdRef = useRef(0);
+  useEffect(() => {
+    const entry = { tournamentId, userId, late: isLateRegistration === true };
+    const card = cardRef.current;
+    const openedAt = Date.now();
+    let closed = false;
+    let stopWatching: (() => void) | undefined;
+    // Loaded with the card, not with the app. A watch that cannot load must not
+    // cost the player the card.
+    const watching = import('../../lib/entryCardWatch').then(
+      (watch) => {
+        watch.noteEntryCardOpened(entry, openedAt);
+        if (card && !closed) stopWatching = watch.watchEntryConfirm(card, entry);
+        return watch;
+      },
+      () => null
+    );
+    // Cancel, the X, Escape, the browser's Back: every way out passes here.
+    return () => {
+      closed = true;
+      stopWatching?.();
+      if (confirmedIdRef.current === id || explainedRef.current) return;
+      const closedAt = Date.now();
+      void watching.then((watch) => watch?.noteEntryCardClosed(entry, closedAt));
+    };
+  }, [id, tournamentId, userId, isLateRegistration, cardRef]);
+  const artworkRow = o.artworkTournament as
+    | { free_buy?: boolean | null; tournament_type?: string | null }
+    | undefined;
+  const isFreeroll =
+    o.isFreeroll ??
+    isFreerollTournamentLike({
+      buy_in_amount: o.buyInAmount,
+      free_buy: artworkRow?.free_buy ?? (o.freeBuyTickets?.applies ? true : null),
+      tournament_type: artworkRow?.tournament_type ?? null,
+    });
+  const missingCurrency =
+    !usesTournamentTicket &&
+    unitCents === null &&
+    (Number(o.buyInAmount) > 0 || Number(o.buyInFee) > 0);
   /* The head, at the entry's unit. `--` is this card's own unknown mark, the
      one the balance row has always used for a figure it could not read. */
   const headText =
@@ -468,14 +644,22 @@ export function SignUpHost() {
               'aria-label': 'Cancel Sign Up',
             },
             primary: {
-              label: 'Confirm',
+              label: isMaintenanceFrozen ? (entryFreeze.label ?? 'Opening Shortly') : 'Confirm',
               ink: 'white' as const,
               className: 'btn-confirm',
-              onClick: () => settle(id, true),
-              disabled: short,
+              onClick: () => {
+                confirmedIdRef.current = id;
+                settle(id, true);
+              },
+              disabled: short || missingCurrency || isMaintenanceFrozen,
             },
           }}
         >
+          {o.artworkTournament && !o.startsWhenFull && (
+            <Suspense fallback={null}>
+              <Artwork tournament={o.artworkTournament} variant="signup" />
+            </Suspense>
+          )}
           <div className="signup-row">
             <span className="signup-label sc-label sc-ink--blue">Tournament</span>
             <span className="signup-value sc-ink--silver">{o.name}</span>
@@ -486,7 +670,9 @@ export function SignUpHost() {
                there is no figure to print and no balance to gate on. */
             <div className="signup-row total">
               <span className="signup-label sc-label sc-ink--blue">Entry</span>
-              <span className="signup-value sc-ink--silver">Tournament Ticket</span>
+              <span className="signup-value sc-ink--silver">
+                {o.promoChipBuyIn ? 'Promo Chip Buy-In' : 'Tournament Ticket'}
+              </span>
             </div>
           ) : (
             /* One line, not three. The player is deciding on the TOTAL; where it
@@ -496,6 +682,9 @@ export function SignUpHost() {
               <span className="signup-label sc-label sc-ink--blue">Entry Fee</span>
               <span className="signup-value sc-ink--silver">
                 {formatBuyIn(o.buyInAmount, o.buyInFee ?? 0, o)}
+                {cost > 0 && unitCents !== null && (
+                  <small className="signup-unit"> {moneyWordAtUnit(unitCents)}</small>
+                )}
               </span>
             </div>
           )}
@@ -541,11 +730,36 @@ export function SignUpHost() {
                   balance === null ? '' : short ? ' signup-value--short' : ' signup-value--ok'
                 }`}
               >
-                {balance === null ? '--' : `${money(balance)} Chips`}
+                {balance === null ? '--' : `${moneyExact(balance)} Chips`}
               </span>
             </div>
           )}
 
+          {pricedInChips && !usesTournamentTicket && balance !== null && !short && cost > 0 && (
+            <div className="signup-row">
+              <span className="signup-label sc-label sc-ink--blue">After Entry</span>
+              <span className="signup-value signup-value--ok">
+                {moneyExact(balance - cost)} Chips
+              </span>
+            </div>
+          )}
+
+          {isMaintenanceFrozen && (
+            <p
+              className="signup-note signup-note--error"
+              role="alert"
+              data-testid="signup-maintenance-break-notice"
+            >
+              {entryFreeze.clock !== null
+                ? `We Are On A 5-Minute Maintenance Break. You Can Register In ${entryFreeze.clock}.`
+                : 'We Are On A Short Maintenance Break. Registration Will Reopen Shortly.'}
+            </p>
+          )}
+          {missingCurrency && (
+            <p className="signup-note signup-note--error" role="alert">
+              Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
+            </p>
+          )}
           {short && (
             <p className="signup-note signup-note--error" role="alert">
               Insufficient Balance. Please Add Chips Via Your Cashier.
@@ -559,10 +773,26 @@ export function SignUpHost() {
               }}
             />
           )}
+          {isFreeroll && (
+            <p
+              className="signup-note signup-note--promo"
+              data-testid="signup-freeroll-promo-disclosure"
+            >
+              {FREEROLL_PROMO_DISCLOSURE}{' '}
+              <PromoRulesInlineLink
+                label="Promo Rules"
+                className="signup-promo-link"
+                onNavigate={() => settle(id, false)}
+              />
+            </p>
+          )}
           {/* True for any event you are entering BEFORE the off: a scheduled
               one until its clock, and a starts-when-full Sit And Go until its
               field fills and it launches (migration 20261122185915). A late
               registration cannot be unregistered. */}
+          {o.isLateRegistration && (
+            <p className="signup-note">Late Entries Cannot Be Unregistered</p>
+          )}
           {!o.isLateRegistration && !!startLabel && (
             <p className="signup-note">You Can Unregister Any Time Before The Tournament Starts</p>
           )}

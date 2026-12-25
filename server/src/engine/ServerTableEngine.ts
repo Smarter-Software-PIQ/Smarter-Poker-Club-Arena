@@ -34,14 +34,17 @@ import {
   isFixedLimitCapped,
 } from './BettingStructure.js';
 import type { GameState, SeatedPlayer } from '../types.js';
-import { loadSeatedPlayers, loadSeatHoldIdentity } from '../services/supabase.js';
+import { supabase, loadSeatedPlayers, loadSeatHoldIdentity } from '../services/supabase.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import type { SeatArrival } from './SeatArrivalDisplay.js';
-import { noteCashSeatCommitted } from '../cluster/cashSeatCommittedSignal.js';
+import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
+import { anonymousSeatName } from './presentation/anonymousSeat.js';
 import {
   projectLiveHandState,
   projectResyncHandState,
   type PostedBlindSeats,
 } from './presentation/projectHandState.js';
+import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVER TABLE ENGINE
@@ -171,6 +174,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       table_id: this.tableId,
       hand_number: this.handCount,
       ...this.handBlindSnapshotFields(),
+      ...this.tournamentHudSnapshotFields(),
       pot: state.pot ?? 0,
       community_cards: state.communityCards ?? [],
       community_cards2: state.communityCards2 ?? [],
@@ -232,6 +236,11 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    * `waiting_for_bb_user_ids` off it, and scrubbing it would break the table
    * rather than anonymise it. A user id is not a name on screen.
    *
+   * 2026-12-08 (review F4.3): that holds inside the engine and no longer on
+   * the wire. Any signed-in client can turn an account id into a username, so
+   * TableStateHub replaces every other seat's id with a per-table alias as
+   * each frame is sent (transport/SeatAliasBook.ts). The viewer keeps its own.
+   *
    * UNIFORM, not per-viewer, and that is deliberate: broadcastCurrentState
    * publishes ONE payload through TableStateHub to every subscriber
    * ("public-scrubbed shape - so there is nothing per-subscriber to
@@ -272,13 +281,55 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         equipped_aura: p.equipped_aura ?? '',
       };
     }
-    const seat = p.seat ?? p.seat_number ?? 0;
     return {
-      username: seat > 0 ? `Player ${seat}` : 'Player',
+      username: anonymousSeatName(p.seat ?? p.seat_number),
       avatar_url: '',
       equipped_frame: '',
       equipped_aura: '',
     };
+  }
+
+  /** Shared public tournament HUD snapshot from TournamentManagerBase (0 bytes on cash tables). */
+  private tournamentHudSnapshotFields(): Record<string, unknown> {
+    const tournamentId = this.tableInfo?.tournament_id;
+    if (!tournamentId) return {};
+    const snap = tournamentHudSnapshotFor(tournamentId);
+    return snap ? { tournament_hud_snapshot: snap } : {};
+  }
+
+  /**
+   * Pure in-memory read of settled seat stacks for TournamentManagerBase's HUD
+   * field aggregate (zero DB queries; returns null before tableInfo loads).
+   */
+  public getLiveRosterStacks(): ReadonlyArray<{ userId: string; stack: number }> | null {
+    if (!this.tableInfo) return null;
+    const seats = this.rosterNotReplacedByArrivals().map((p) => ({
+      userId: p.user_id,
+      stack: this.shownSeatStack(p),
+    }));
+    // A player moved here sits as a committed arrival until the next hand
+    // adopts the roster. Their chips are on this table from the move.
+    if (this.isTournamentTable()) {
+      for (const a of this.seatArrivals.live(Date.now())) {
+        if (a.kind === 'seated') seats.push({ userId: a.user_id, stack: a.stack ?? 0 });
+      }
+    }
+    return seats;
+  }
+
+  /**
+   * Pushes an updated shared HUD snapshot to tables that actually have active
+   * WebSocket viewers without disturbing action-to-broadcast latency metrics.
+   */
+  public refreshHudSnapshotBroadcast(): void {
+    if (!this.tableInfo || !this.hub) return;
+    if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(this.tableId)) {
+      return;
+    }
+    if (this.lastActionAcceptedAtMs > 0) return;
+    void this.broadcastCurrentState().catch((err) =>
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.hud_snapshot_broadcast_failed')
+    );
   }
 
   /** Frozen dealt stakes, never the tournament's asynchronously updated next level. */
@@ -378,10 +429,11 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    * publishing the map on the shared broadcast leaks nothing.
    */
   protected pineappleDiscardSnapshotFields(): Record<string, unknown> {
-    if (
-      this.pineappleDiscardBaseDeadlineMs === null ||
-      this.handController?.getState().stage !== 'pineapple_discard'
-    ) {
+    const stage =
+      typeof this.handController?.getStage === 'function'
+        ? this.handController.getStage()
+        : this.handController?.getState().stage;
+    if (this.pineappleDiscardBaseDeadlineMs === null || stage !== 'pineapple_discard') {
       return { discard_deadline_ms: null, discard_deadlines: {}, discard_duration_ms: 0 };
     }
     /* Never announce a deadline for a seat that has already settled its round.
@@ -477,6 +529,8 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         ...this.killPotSnapshotFields(),
         ...this.anteSnapshotFields(),
         ...this.handBlindSnapshotFields(),
+        ...this.tournamentHudSnapshotFields(),
+        dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
       },
       bettingStructure: this.bettingStructureFields(state),
       action_context: this.publishedActionContext(),
@@ -527,6 +581,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   protected broadcastCurrentState(): Promise<void> {
     if (!this.tableInfo) return Promise.resolve();
+    this.syncSeatAliases();
     // IDLE BROADCAST (2026-08-22): this used to hard-return when
     // handController was null — which made the "clean state" publish at the
     // end of every hand a silent no-op, and meant an idle table (waiting for
@@ -543,6 +598,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       // first broadcast observed the whole gap between hands. That is not
       // act-to-broadcast latency. Disarm the clock here; the sample is void.
       this.lastActionAcceptedAtMs = 0;
+      this.lastContinuationPersistCompletedAtMs = 0;
       this.publishIdleState();
       return Promise.resolve();
     }
@@ -550,7 +606,25 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     // ── ADDITIVE observability (#5): observe action→broadcast latency (cheap, always) ──
     if (this.lastActionAcceptedAtMs > 0) {
       try {
-        const actMs = Date.now() - this.lastActionAcceptedAtMs;
+        const nowMs = Date.now();
+        const actMs = Math.max(0, nowMs - this.lastActionAcceptedAtMs);
+        // On F06 tournament hands, `handContinuation.persist()` durably writes
+        // the action to Postgres before dispatching events to WS subscribers.
+        // Separate that DB persist duration from WS broadcast latency so
+        // healthy <1ms WS broadcasts stop tripping §9.1 PERF WARNING spam,
+        // while keeping total player-felt latency in `poker_act_to_broadcast_ms`
+        // and continuation DB latency in `poker_hand_continuation_persist_ms`.
+        const continuationPersistedSinceAction =
+          Boolean(this.handContinuation) &&
+          (this.lastContinuationPersistCompletedAtMs ?? 0) >= this.lastActionAcceptedAtMs;
+        const wsBroadcastMs = continuationPersistedSinceAction
+          ? Math.max(0, nowMs - (this.lastContinuationPersistCompletedAtMs ?? 0))
+          : actMs;
+        if (this.actionPerformanceInFlight) {
+          this.lastActionBroadcastMs = wsBroadcastMs;
+        } else {
+          this.attachActionBroadcastLatency(wsBroadcastMs);
+        }
         EngineMetrics.actToBroadcastLatency.observe(actMs, {
           table_id: this.tableId,
         });
@@ -567,80 +641,97 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       this.lastActionAcceptedAtMs = 0;
     }
 
-    const state = this.publishedHandState();
-    if (!state) return Promise.resolve();
-    this.continuityStackLookup = this.rosterStackByUserMap();
+    if (!this.publishedHandState()) return Promise.resolve();
 
     // Phase 1.1 PR-2: Build the payload once and publish it to the
     // authoritative WebSocket hub. Lightning Phase 6 (2026-09-27): built by
     // projectLiveHandState, the one projection both dealers share
     // (src/engine/presentation/projectHandState.ts). ONE payload for every
     // subscriber, so it carries no hole card before showdown.
-    let payload: Record<string, unknown>;
-    try {
-      payload = projectLiveHandState(state, {
-        table_id: this.tableId,
-        hand_number: this.handCount,
-        dealerSeatFallback: this.currentHandDealerSeat,
-        blindSeats: this.postedBlindSeatsForLabels(),
-        hand_variant: this.activeHandVariant(),
-        boardExtras: {
-          ...this.bombPotSnapshotFields(),
-          ...this.killPotSnapshotFields(),
-          ...this.anteSnapshotFields(),
-          ...this.handBlindSnapshotFields(),
-        },
-        winnerIds: this.currentHandWinnerIds,
-        winners: this.currentHandWinners,
-        bettingStructure: this.bettingStructureFields(state),
-        action_context: this.publishedActionContext(true),
-        turn_start_time_ms: this.playerTurnStartTime,
-        turnDurationSeconds: this.playerTurnDuration,
-        server_time_ms: Date.now(),
-        pineappleFields: this.pineappleDiscardSnapshotFields(),
-        time_bank_active: this.timeBankActivatedThisTurn,
-        disconnect_states: this.disconnectEngine.getFsmStatesForTable(this.tableId),
-        /* HOW MANY SEATS THIS TABLE HAS — FROM THE ONLY PARTY THAT KNOWS
-           (Dan 2026-08-31, phase 1 of the seat-truth contract): the table row,
-           never the roster. */
-        max_seats: Number(this.tableInfo?.max_players) || 0,
-        is_anonymous: this.tableInfo?.is_anonymous === true,
-        waitingForBB: this.waitingForBB,
-        postBBWhenClear: this.postBBWhenClear,
-        postingBBToEnter: this.postingBBToEnter,
-        showdownResults: this.currentHandShowdownResults,
-        seats: {
-          seatIdentity: (p) => ({ ...this.seatIdentity(p) }),
-          seatBounty: (p) => this.seatBountyFields(p.user_id),
-          /* THE ENGINE, NOT THE ROSTER (2026-08-28): the hand roster's copy of
-             is_sitting_out is deliberately always false. */
-          seatPresence: (p) => ({
-            is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-            is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
-            time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
-            time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
-          }),
-          // CHIP CONTINUITY: the stay clock, judged on the ROSTER stack.
-          seatContinuity: (p) => ({
-            ...this.chipContinuity.seatFields(p.user_id, this.continuityStack(p.user_id, p.stack)),
-          }),
-        },
-        reveal: {
-          runoutRevealActive: this.runoutRevealActive,
-          isMuckedAtShowdown: (userId) => this.isMuckedAtShowdown(userId),
-          showHandCards: this.showHandCards,
-          handHasWinners: this.currentHandWinnerIds.length > 0,
-        },
-      });
-    } finally {
-      this.continuityStackLookup = null;
-    }
+    // Unwatched-table lazy publish (incident 1e532243): defer payload
+    // construction until a WebSocket subscriber is attached or connects.
+    const buildPayload = (): Record<string, unknown> | null => {
+      if (!this.tableInfo) return null;
+      const state = this.publishedHandState();
+      if (!state) return null;
+      this.continuityStackLookup = this.rosterStackByUserMap();
+      try {
+        const payload = projectLiveHandState(state, {
+          table_id: this.tableId,
+          hand_number: this.handCount,
+          dealerSeatFallback: this.currentHandDealerSeat,
+          blindSeats: this.postedBlindSeatsForLabels(),
+          hand_variant: this.activeHandVariant(),
+          boardExtras: {
+            ...this.bombPotSnapshotFields(),
+            ...this.killPotSnapshotFields(),
+            ...this.anteSnapshotFields(),
+            ...this.handBlindSnapshotFields(),
+            ...this.tournamentHudSnapshotFields(),
+            dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
+          },
+          winnerIds: this.currentHandWinnerIds,
+          winners: this.currentHandWinners,
+          bettingStructure: this.bettingStructureFields(state),
+          action_context: this.publishedActionContext(true),
+          turn_start_time_ms: this.playerTurnStartTime,
+          turnDurationSeconds: this.playerTurnDuration,
+          server_time_ms: Date.now(),
+          pineappleFields: this.pineappleDiscardSnapshotFields(),
+          time_bank_active: this.timeBankActivatedThisTurn,
+          disconnect_states: this.disconnectEngine.getFsmStatesForTable(this.tableId),
+          /* HOW MANY SEATS THIS TABLE HAS — FROM THE ONLY PARTY THAT KNOWS
+             (Dan 2026-08-31, phase 1 of the seat-truth contract): the table row,
+             never the roster. */
+          max_seats: Number(this.tableInfo?.max_players) || 0,
+          is_anonymous: this.tableInfo?.is_anonymous === true,
+          waitingForBB: this.waitingForBB,
+          postBBWhenClear: this.postBBWhenClear,
+          postingBBToEnter: this.postingBBToEnter,
+          showdownResults: this.currentHandShowdownResults,
+          seats: {
+            seatIdentity: (p) => ({ ...this.seatIdentity(p) }),
+            seatBounty: (p) => this.seatBountyFields(p.user_id),
+            /* THE ENGINE, NOT THE ROSTER (2026-08-28): the hand roster's copy of
+               is_sitting_out is deliberately always false. */
+            seatPresence: (p) => ({
+              is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
+              is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+              time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
+              time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(
+                this.tableId,
+                p.user_id
+              ),
+            }),
+            // CHIP CONTINUITY: the stay clock, judged on the ROSTER stack.
+            // prettier-ignore
+            seatContinuity: (p) => ({
+              ...this.chipContinuity.seatFields(p.user_id, this.continuityStack(p.user_id, p.stack)),
+            }),
+          },
+          reveal: {
+            runoutRevealActive: this.runoutRevealActive,
+            isMuckedAtShowdown: (userId) => this.isMuckedAtShowdown(userId),
+            showHandCards: this.showHandCards,
+            handHasWinners: this.currentHandWinnerIds.length > 0,
+          },
+        });
+        return this.includeOccupiedSeats(payload);
+      } finally {
+        this.continuityStackLookup = null;
+      }
+    };
 
     // Phase 1.1 PR-5: Publish ONLY to the authoritative WebSocket hub.
     // The legacy Supabase Realtime broadcast path has been deleted.
     // All game-state delivery now flows through the native WS hub.
     if (this.hub) {
-      this.hub.publish(this.tableId, this.includeOccupiedSeats(payload));
+      if (typeof this.hub.publishLazy === 'function') {
+        this.hub.publishLazy(this.tableId, buildPayload);
+      } else {
+        const payload = buildPayload();
+        if (payload) this.hub.publish(this.tableId, payload);
+      }
     } else {
       console.warn(
         `[ServerTableEngine:${this.tableId}] No hub attached - state not delivered to clients`
@@ -657,99 +748,110 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   protected publishIdleState(): void {
     if (!this.hub || !this.tableInfo) return;
-    const payload = {
-      table_id: this.tableId,
-      hand_number: this.handCount,
-      pot: 0,
-      community_cards: [],
-      community_cards2: [],
-      community_cards3: [],
-      hand_variant: this.activeHandVariant(),
-      ...this.bombPotSnapshotFields(),
-      // KILL POTS (kill-v1): this hand's kill and the next hand's pending kill.
-      ...this.killPotSnapshotFields(),
-      ...this.anteSnapshotFields(),
-      ...this.handBlindSnapshotFields(),
-      current_bet: 0,
-      current_player: null,
-      dealer_seat: this.currentHandDealerSeat,
-      stage: 'waiting',
-      winner_ids: [],
-      winners: [],
-      min_raise: 0,
-      last_raise: 0,
-      turn_start_time_ms: 0,
-      turn_duration_ms: 0,
-      server_time_ms: Date.now(),
-      turn_deadline_ms: 0,
-      /* Explicit, not omitted: an idle snapshot must actively CLEAR the discard
-         clock. Leaving the key out would let the client hold the last live
-         deadline and keep a dead countdown on the felt between hands. */
-      discard_deadline_ms: null,
-      discard_deadlines: {},
-      discard_duration_ms: 0,
-      time_bank_active: false,
-      disconnect_states: this.disconnectEngine.getFsmStatesForTable(this.tableId),
-      /* HOW MANY SEATS THIS TABLE HAS — FROM THE ONLY PARTY THAT KNOWS
-         (Dan 2026-08-31, phase 1 of the seat-truth contract).
+    const buildIdlePayload = (): Record<string, unknown> | null => {
+      if (!this.tableInfo) return null;
+      const payload = {
+        table_id: this.tableId,
+        hand_number: this.handCount,
+        pot: 0,
+        community_cards: [],
+        community_cards2: [],
+        community_cards3: [],
+        hand_variant: this.activeHandVariant(),
+        ...this.bombPotSnapshotFields(),
+        // KILL POTS (kill-v1): this hand's kill and the next hand's pending kill.
+        ...this.killPotSnapshotFields(),
+        ...this.anteSnapshotFields(),
+        ...this.handBlindSnapshotFields(),
+        ...this.tournamentHudSnapshotFields(),
+        dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
+        current_bet: 0,
+        current_player: null,
+        dealer_seat: this.currentHandDealerSeat,
+        stage: 'waiting',
+        winner_ids: [],
+        winners: [],
+        min_raise: 0,
+        last_raise: 0,
+        turn_start_time_ms: 0,
+        turn_duration_ms: 0,
+        server_time_ms: Date.now(),
+        turn_deadline_ms: 0,
+        /* Explicit, not omitted: an idle snapshot must actively CLEAR the discard
+           clock. Leaving the key out would let the client hold the last live
+           deadline and keep a dead countdown on the felt between hands. */
+        discard_deadline_ms: null,
+        discard_deadlines: {},
+        discard_duration_ms: 0,
+        time_bank_active: false,
+        disconnect_states: this.disconnectEngine.getFsmStatesForTable(this.tableId),
+        /* HOW MANY SEATS THIS TABLE HAS — FROM THE ONLY PARTY THAT KNOWS
+           (Dan 2026-08-31, phase 1 of the seat-truth contract).
 
-         The client used to GUESS. `tableState.maxPlayers` is seeded to 6 and
-         corrected only when its own `tables` row query lands, so for the first
-         seconds of every mount — and indefinitely if that query failed or was
-         RLS denied — a 9-max table was drawn as a 6-max one. On 2026-08-31
-         that erased a player seated in seat 7 from his own screen for ten
-         minutes while the engine dealt him in, took his big blind, timed out
-         his turns and finally evicted him (table 08746c1a). The mapper now
-         infers a floor from the highest OCCUPIED seat, which rescues a seated
-         hero but still under-draws a table whose high seats happen to be empty.
+           The client used to GUESS. `tableState.maxPlayers` is seeded to 6 and
+           corrected only when its own `tables` row query lands, so for the first
+           seconds of every mount — and indefinitely if that query failed or was
+           RLS denied — a 9-max table was drawn as a 6-max one. On 2026-08-31
+           that erased a player seated in seat 7 from his own screen for ten
+           minutes while the engine dealt him in, took his big blind, timed out
+           his turns and finally evicted him (table 08746c1a). The mapper now
+           infers a floor from the highest OCCUPIED seat, which rescues a seated
+           hero but still under-draws a table whose high seats happen to be empty.
 
-         The engine holds `tableInfo.max_players` and always has. One field
-         ends the guessing: published on the live payload and on the idle one,
-         so every snapshot a client can receive carries the true capacity.
-         Clients older than this field fall back to the inference and are no
-         worse off than they are today. */
-      max_seats: Number(this.tableInfo?.max_players) || 0,
-      // 2026-09-07: published beside max_seats on every payload so the client
-      // knows when seatIdentity() has scrubbed the roster and must not paint
-      // a real face over it from its own profile sync (an-avatar-change-
-      // stays-changed changelog). Absent on an older engine = not anonymous.
-      is_anonymous: this.tableInfo?.is_anonymous === true,
-      waiting_for_bb_user_ids: Array.from(this.waitingForBB),
-      post_bb_deferred_user_ids: Array.from(this.postBBWhenClear),
-      posting_bb_user_ids: Array.from(this.postingBBToEnter),
-      pause_owners: this.describePauseOwners(),
-      paused_ms: this.msPaused(),
-      pots: [],
-      action_history: [],
-      players: this.rosterNotReplacedByArrivals().map((p) => ({
-        seat: p.seat_number,
-        user_id: p.user_id,
-        ...this.seatIdentity(p),
-        ...this.seatBountyFields(p.user_id),
-        stack: this.shownSeatStack(p),
-        bet: 0,
-        totalInvested: 0,
-        cards: [],
-        is_folded: false,
-        is_all_in: false,
-        is_sitting_out:
-          this.waitingForButton.get(p.seat_number) === p.user_id ||
-          this.waitingForBB.has(p.user_id) ||
-          this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-        is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
-        time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
-        time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
-        position: '',
-        is_waiting_for_button: this.waitingForButton.get(p.seat_number) === p.user_id,
-        is_waiting_for_bb: this.waitingForBB.has(p.user_id),
-        hand_name: '',
-        // CHIP CONTINUITY: the stay clock keeps counting between hands, so the
-        // idle payload carries it too - the third of the three that must agree.
-        ...this.chipContinuity.seatFields(p.user_id, p.stack),
-      })),
+           The engine holds `tableInfo.max_players` and always has. One field
+           ends the guessing: published on the live payload and on the idle one,
+           so every snapshot a client can receive carries the true capacity.
+           Clients older than this field fall back to the inference and are no
+           worse off than they are today. */
+        max_seats: Number(this.tableInfo?.max_players) || 0,
+        // 2026-09-07: published beside max_seats on every payload so the client
+        // knows when seatIdentity() has scrubbed the roster and must not paint
+        // a real face over it from its own profile sync (an-avatar-change-
+        // stays-changed changelog). Absent on an older engine = not anonymous.
+        is_anonymous: this.tableInfo?.is_anonymous === true,
+        waiting_for_bb_user_ids: Array.from(this.waitingForBB),
+        post_bb_deferred_user_ids: Array.from(this.postBBWhenClear),
+        posting_bb_user_ids: Array.from(this.postingBBToEnter),
+        pause_owners: this.describePauseOwners(),
+        paused_ms: this.msPaused(),
+        pots: [],
+        action_history: [],
+        players: this.rosterNotReplacedByArrivals().map((p) => ({
+          seat: p.seat_number,
+          user_id: p.user_id,
+          ...this.seatIdentity(p),
+          ...this.seatBountyFields(p.user_id),
+          stack: this.shownSeatStack(p),
+          bet: 0,
+          totalInvested: 0,
+          cards: [],
+          is_folded: false,
+          is_all_in: false,
+          is_sitting_out:
+            this.waitingForButton.get(p.seat_number) === p.user_id ||
+            this.waitingForBB.has(p.user_id) ||
+            this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
+          is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+          time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
+          time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
+          position: '',
+          is_waiting_for_button: this.waitingForButton.get(p.seat_number) === p.user_id,
+          is_waiting_for_bb: this.waitingForBB.has(p.user_id),
+          hand_name: '',
+          // CHIP CONTINUITY: the stay clock keeps counting between hands, so the
+          // idle payload carries it too - the third of the three that must agree.
+          ...this.chipContinuity.seatFields(p.user_id, p.stack),
+        })),
+      };
+      (payload as Record<string, any>).players = this.withSeatArrivals(payload.players);
+      return payload;
     };
-    (payload as Record<string, any>).players = this.withSeatArrivals(payload.players);
-    this.hub.publish(this.tableId, payload);
+    if (typeof this.hub.publishLazy === 'function') {
+      this.hub.publishLazy(this.tableId, buildIdlePayload);
+    } else {
+      const payload = buildIdlePayload();
+      if (payload) this.hub.publish(this.tableId, payload);
+    }
   }
 
   // ═════════════════════════════════════════════════════════════════════════════
@@ -757,6 +859,14 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
   // ═════════════════════════════════════════════════════════════════════════════
 
   private seatArrivalExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  override stop(): Promise<void> {
+    if (this.seatArrivalExpiryTimer) {
+      clearTimeout(this.seatArrivalExpiryTimer);
+      this.seatArrivalExpiryTimer = null;
+    }
+    return super.stop();
+  }
 
   /**
    * Append every tap and committed buy-in the hand boundary has not adopted
@@ -810,7 +920,8 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     const now = Date.now();
     const next = this.seatArrivals.nextExpiry(now);
     if (next === null) return;
-    const timer = setTimeout(
+    const timer = this.tableTimeout(
+      'seat_arrival_expiry',
       () => {
         this.seatArrivalExpiryTimer = null;
         if (this.running) this.publishSeatArrivals();
@@ -857,12 +968,21 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     }
     if (request.state === 'seated') {
       if (changed) this.publishSeatArrivals();
-      const seatedNow = committed.some((p) => p.user_id === userId);
+      const seatedRow = committed.find((p) => p.user_id === userId);
+      const seatedNow = Boolean(seatedRow);
+      if (seatedNow) {
+        if (!this.isTournamentTable()) {
+          invalidatePloLightningPostHumanDemandCache(supabase);
+        }
+        this.wakeWaitingForPlayers();
+      }
       /* A GAME THAT FILLS ASKS FOR ITS LINE WHEN IT FILLS (Dan 2026-11-22): a
          buy-in that took this table's last chair tells the fleet now, not at
          its next cycle (services/HorseLineOnArrival). */
       if (seatedNow && committed.length >= (Number(this.tableInfo.max_players) || Infinity))
         noteCashSeatCommitted(this.tableId);
+      else if (seatedNow && committed.length < this.minPlayersToDeal())
+        noteLoneHumanSeated(this.tableId);
       return seatedNow ? { ok: true } : { ok: false, reason: 'not_seated' };
     }
     const identity = await loadSeatHoldIdentity(userId);

@@ -69,16 +69,34 @@ on:
       - supabase/migrations/20260908220604_bind_cashout_requests_to_seat_occupancy.sql
       - supabase/migrations/20261115151713_a_sitting_out_lightning_player_completes_the_owed_hands.sql
       - server/src/engine/SeatSitOutPersistence.ts
+      - server/src/engine/ServerTableEngine.ts
       - server/src/engine/ServerTableEngineBase.ts
+      - server/src/engine/ServerTableEngineDealing.ts
+      - server/src/engine/ServerTableEngineTurns.ts
       - server/src/handlers/sitout.ts
+      - server/src/handlers/away.ts
+      - server/src/handlers/admin.ts
+      - server/src/lightning/LightningRegistry.ts
+      - server/src/lightning/LightningPresenceReporter.ts
+      - server/src/lightning/LightningEvictionEndToEndPg17.test.ts
+      - server/src/services/supabase/lightningAnchor.ts
+      - server/standby/standby-trials.sh
+      - server/standby/standby-engine.sh
+      - server/standby/test_lightning_eviction_invariants.py
       - src/lightning/useLightningSitOut.ts
+      - supabase/migrations/20261212214541_lightning_disconnect_reaper_and_blind_off_complete_owed_seat.sql
+      - supabase/migrations/20261213053925_lightning_legality_blind_off_alerts_and_lobby_status.sql
       - scripts/qualify-lightning-blind-off.mjs
+      - scripts/qualify-lightning-engine-e2e.mjs
+      - scripts/ci/check-migration-preimage-collisions.mjs
       - supabase/migrations/20261113225904_a_lightning_leave_that_owes_hands_returns_the_seat_to_the_po.sql
       - scripts/qualify-lightning-owed-leave.mjs
       - scripts/qualification/lightning-owed-leave/**
       - scripts/qualification/lightning-blind-off/**
       - scripts/qualification/stable-admin-floor/fixture.mjs
       - tests/a-lightning-blind-off-always-completes.law.test.ts
+      - tests/a-lightning-disconnect-or-sitout-never-strands-an-owed-seat.law.test.ts
+      - tests/every-lightning-legality-refusal-is-classified.law.test.ts
       - scripts/ci/test-lightning-stats-facts.py
       - scripts/ci/test-lightning-hand-counts-every-player-dealt-in.py
       - .github/workflows/lightning-hand-counts-every-player-dealt-in.yml
@@ -96,13 +114,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install PostgreSQL 17 from the signed PGDG source only
         uses: ./.github/actions/install-postgres-17
       # BUG-7C1347FF (migration 20261109224717): the installed production
       # images (hash-checked) must strand an owed blind off before the
       # migration and complete it after. Node 22 for import.meta.dirname.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - name: A Lightning blind off always completes
@@ -137,7 +155,7 @@ jobs:
         run: python3 scripts/ci/test-lightning-unsettled-anchor-exit.py --output artifacts/lightning-unsettled-anchor
       - name: Retain the unsettled anchor regression evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: lightning-unsettled-anchor-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/lightning-unsettled-anchor/RESULTS.json
@@ -149,7 +167,7 @@ jobs:
         run: python3 scripts/ci/test-lightning-void-recovery.py --output artifacts/lightning-void-recovery
       - name: Retain the guarded void recovery evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: lightning-void-recovery-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/lightning-void-recovery/RESULTS.json
@@ -157,7 +175,7 @@ jobs:
           if-no-files-found: error
       - name: Retain the original top-up regression evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: lightning-topup-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/lightning-topup/RESULTS.json
@@ -165,7 +183,7 @@ jobs:
           if-no-files-found: error
       - name: Retain the stats regression evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: lightning-stats-facts-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/lightning-stats-facts/RESULTS.json
@@ -173,7 +191,7 @@ jobs:
           if-no-files-found: error
       - name: Retain the regression evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: lightning-hand-counts-every-player-dealt-in-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/lightning-hand-counts-every-player-dealt-in/RESULTS.json

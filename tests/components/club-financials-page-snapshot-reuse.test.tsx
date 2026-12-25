@@ -126,6 +126,13 @@ vi.mock('../../src/components/console/SpadeConsole', () => ({
     <section aria-label={title}>{children}</section>
   ),
 }));
+// #SmarterDesign (2026-11-27): the page's consoles print through ClubPageSection's
+// arena case; the same stand-in keeps this test about the snapshot, not the chrome.
+vi.mock('../../src/components/club/ClubPageSection', () => ({
+  ClubPageSection: ({ title, children }: { title: string; children: ReactNode }) => (
+    <section aria-label={title}>{children}</section>
+  ),
+}));
 vi.mock('../../src/components/dashboard/ClubFinancialDashboard', () => ({
   ClubFinancialDashboard: (props: unknown) => {
     m.dashboardProps(props);
@@ -138,6 +145,8 @@ vi.mock('../../src/components/admin/RakeReports', () => ({
     return <div>Rake Embed Ready</div>;
   },
 }));
+// The monthly P&L owns its own read and has its own tests; this file pins the page's snapshot reuse.
+vi.mock('../../src/components/accounting/MonthlyClubPnl', () => ({ default: () => null }));
 vi.mock('../../src/components/charts/FinancialChart', () => ({ default: () => null }));
 vi.mock('../../src/components/common/TransactionLedgerView', () => ({ default: () => null }));
 vi.mock('../../src/components/wallet/ChipStatement', () => ({ default: () => null }));

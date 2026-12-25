@@ -1,3 +1,5 @@
+import { SHARK_CLUB_ID } from '../lib/constants';
+import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
 /**
@@ -24,12 +26,14 @@ import { masterBus } from '../core/MasterBus';
 import { presenceService } from '../services/PresenceService';
 import ClubActivityFeed from '../components/club/ClubActivityFeed';
 import { MembershipService } from '../services/MembershipService';
-import { AgentService, type Agent } from '../services/AgentService';
+import { AgentService, formatAgentRate, type Agent } from '../services/AgentService';
 import { useToast } from '../components/common/Toast';
 import { ClubsService } from '../services/ClubsService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import PageSkeleton from '../components/common/PageSkeleton';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { withClubContext } from '../utils/clubScopedPath';
@@ -41,6 +45,7 @@ import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import { gameManagementService } from '../services/GameManagementService';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { operatingAccessRefusal } from '../services/CommerceDeskService';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -75,11 +80,11 @@ interface ClubSettings {
 interface ClubMember {
   id: string;
   username: string;
+  avatarUrl?: string;
   role: ClubRole;
   chipBalance: number;
   status: 'active' | 'pending' | 'suspended';
   joinedAt: string;
-  lastActive?: string;
 }
 
 interface ClubTable {
@@ -364,14 +369,24 @@ export default function ClubDetailPage() {
     onTabChange: setActiveTab,
   });
   const [club, setClub] = useState<ClubData | null>(null);
+  const isKingsClub = Number(club?.clubId) === SHARK_CLUB_ID;
+  const kingsTotals = useKingsClubDisplayTotals(isKingsClub);
+  const kingsMembers = kingsTotals?.member_total?.toLocaleString() ?? '…';
   const [members, setMembers] = useState<ClubMember[]>([]);
   const [filteredMembers, setFilteredMembers] = useState<ClubMember[]>([]);
   const [pendingMembers, setPendingMembers] = useState<
-    { userId: string; username: string; role: string; joinedAt: string }[]
+    { userId: string; username: string; avatarUrl?: string; role: string; joinedAt: string }[]
   >([]);
   // Bumped after an approve/deny to re-fetch the pending-members list.
   const [pendingRefresh, setPendingRefresh] = useState(0);
-  const [memberSearch, setMemberSearch] = usePlayerPreference('ClubDetailPage:memberSearch', '');
+  const [memberSearch, setMemberSearch] = useState('');
+  const prevDetailTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevDetailTabRef.current !== activeTab) {
+      prevDetailTabRef.current = activeTab;
+      setMemberSearch('');
+    }
+  }, [activeTab]);
   const [tables, setTables] = useState<ClubTable[]>([]);
   const [loading, setLoading] = useState(true);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -379,6 +394,9 @@ export default function ClubDetailPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(false);
   const [showAgentManager, setShowAgentManager] = useState(false);
+  const agentManagerOpen = Boolean(showAgentManager && clubId);
+  const agentManagerTrapRef = useFocusTrap<HTMLDivElement>(agentManagerOpen);
+  useDialogEscape(agentManagerOpen, () => setShowAgentManager(false));
   const [savingSettings, setSavingSettings] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [showMemberMenu, setShowMemberMenu] = useState<string | null>(null);
@@ -473,32 +491,6 @@ export default function ClubDetailPage() {
     };
   }, [clubId]);
 
-  // Check if club is in a union
-  // FIX: Must resolve clubId to UUID first — union_clubs stores UUIDs, not integer club_ids
-  useEffect(() => {
-    if (!clubId) return;
-    let isMounted = true;
-    (async () => {
-      try {
-        const resolvedId = await resolveClubUUID(clubId);
-        const { data } = await supabase
-          .from('union_clubs')
-          .select('union_id')
-          .eq('club_id', resolvedId)
-          .limit(1)
-          .maybeSingle();
-        if (!isMounted) return;
-        if (data) setIsInUnion(true);
-      } catch (e) {
-        reportError(e, 'ClubDetailPage.async');
-        /* fail-open */
-      }
-    })();
-    return () => {
-      isMounted = false;
-    };
-  }, [clubId]);
-
   // Sync settings form with loaded club data
   useEffect(() => {
     if (club) {
@@ -568,12 +560,30 @@ export default function ClubDetailPage() {
           });
           if (error) throw error;
           if (!isMounted) return;
+          const pendingRows = data || [];
+          const pendingIds = pendingRows.map((m: any) => m.user_id).filter(Boolean);
+          const pendingAvatarMap: Record<string, string | null> = {};
+          if (pendingIds.length > 0) {
+            const { data: pendingProfiles, error: pendingProfilesError } = await supabase
+              .from('profiles')
+              .select('id, avatar_url:arena_avatar_url')
+              .in('id', pendingIds);
+            if (pendingProfilesError) {
+              reportError(pendingProfilesError, 'ClubDetailPage.pending_member_profiles_fetch');
+            } else {
+              for (const p of pendingProfiles || []) {
+                pendingAvatarMap[p.id] = p.avatar_url ?? null;
+              }
+            }
+          }
+          if (!isMounted) return;
           setPendingMembers(
-            (data || []).map((m: any) => ({
+            pendingRows.map((m: any) => ({
               userId: m.user_id,
               /* fn_list_pending_members resolves the arena name server-side
                  now, so display_name here is already the alias. */
               username: m.display_name || m.username || 'Unknown',
+              avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
               role: m.role || 'member',
               joinedAt: m.created_at,
             }))
@@ -642,31 +652,7 @@ export default function ClubDetailPage() {
           {
             event: '*',
             schema: 'public',
-            table: 'clubs',
-            filter: `id=eq.${resolvedId}`,
-          },
-          () => {
-            loadClubData();
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
             table: 'club_members',
-            filter: `club_id=eq.${resolvedId}`,
-          },
-          () => {
-            loadClubData();
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'tables',
             filter: `club_id=eq.${resolvedId}`,
           },
           () => {
@@ -813,7 +799,7 @@ export default function ClubDetailPage() {
             (from, to) =>
               supabase
                 .from('club_members')
-                .select('user_id, role, chip_balance, status, created_at, last_active')
+                .select('user_id, role, chip_balance, status, created_at')
                 .eq('club_id', resolvedId)
                 .order('created_at', { ascending: true })
                 .range(from, to),
@@ -826,22 +812,24 @@ export default function ClubDetailPage() {
         const mUserIds = memberData.map((m: any) => m.user_id);
         const memberProfileMap: Record<string, any> = {};
         if (mUserIds.length > 0) {
-          const { data: mProfiles } = await supabase
+          const { data: mProfiles, error: mProfilesError } = await supabase
             .from('profiles')
-            .select(`id, ${PLAYER_NAME_COLUMNS}`)
+            .select(`id, avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
             .in('id', mUserIds);
-          if (mProfiles) {
+          if (mProfilesError) {
+            reportError(mProfilesError, 'ClubDetailPage.member_profiles_fetch');
+          } else if (mProfiles) {
             for (const p of mProfiles) memberProfileMap[p.id] = p;
           }
         }
         const mappedMembersResult: ClubMember[] = memberData.map((m: any) => ({
           id: m.user_id,
           username: playerDisplayName(memberProfileMap[m.user_id]),
+          avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
           role: m.role || 'member',
           chipBalance: m.chip_balance || 0,
           status: m.status || 'active',
           joinedAt: m.created_at,
-          lastActive: m.last_active,
         }));
         mappedMembers = mappedMembersResult;
         if (getIsMounted && !getIsMounted()) return;
@@ -849,9 +837,13 @@ export default function ClubDetailPage() {
 
         // Update member count with LIVE RPC count (not members.length which is capped at .limit(500))
         try {
-          const { data: counts } = await supabase.rpc('fn_batch_club_member_counts', {
-            p_club_ids: [resolvedId],
-          });
+          const { data: counts, error: countsError } = await supabase.rpc(
+            'fn_batch_club_member_counts',
+            {
+              p_club_ids: [resolvedId],
+            }
+          );
+          if (countsError) throw countsError;
           if (counts && counts.length > 0) {
             setClub((prev) =>
               prev ? { ...prev, memberCount: Number(counts[0].member_count) } : null
@@ -874,23 +866,54 @@ export default function ClubDetailPage() {
         }
       }
 
-      // Load tables
-      const { data: tableData } = await supabase
-        .from('tables')
-        .select('id, name, game_variant, stakes, current_players, max_players, status, created_at')
-        .eq('club_id', resolvedId)
-        .eq('is_deleted', false);
+      // Load tables and union membership in parallel
+      const [tablesRes, unionRes] = await Promise.all([
+        supabase
+          .from('tables')
+          .select(
+            'id, name, game_variant, stakes, current_players, max_players, status, created_at'
+          )
+          .eq('club_id', resolvedId)
+          .eq('is_deleted', false),
+        supabase
+          .from('union_clubs')
+          .select('union_id')
+          .eq('club_id', resolvedId)
+          .limit(1)
+          .maybeSingle()
+          .then(
+            (r) => r,
+            (error) => ({ data: null, error })
+          ),
+      ]);
 
+      const { data: ucRow, error: ucError } = unionRes;
+      if (ucError) {
+        reportError(ucError, 'ClubDetailPage.union_clubs');
+      } else if (!getIsMounted || getIsMounted()) {
+        setIsInUnion(Boolean(ucRow));
+      }
+
+      if (tablesRes.error) {
+        reportError(tablesRes.error, 'ClubDetailPage.tables');
+      }
+      const tableData = tablesRes.data;
       if (tableData) {
-        const mappedTablesResult: ClubTable[] = tableData.map((t: any) => ({
-          id: t.id,
-          name: formatGameTitle(t.name) || 'Table',
-          gameVariant: t.game_variant || 'NLH',
-          stakes: t.stakes || '1/2',
-          currentPlayers: t.current_players || 0,
-          maxPlayers: t.max_players || 6,
-          status: t.status || 'waiting',
-        }));
+        const mappedTablesResult: ClubTable[] = tableData
+          .map((t: any) => ({
+            id: t.id,
+            name: formatGameTitle(t.name) || 'Table',
+            gameVariant: t.game_variant || 'NLH',
+            stakes: t.stakes || '1/2',
+            currentPlayers: t.current_players || 0,
+            maxPlayers: t.max_players || 6,
+            status: t.status || 'waiting',
+          }))
+          .sort(
+            (a, b) =>
+              (b.currentPlayers > 0 ? 1 : 0) - (a.currentPlayers > 0 ? 1 : 0) ||
+              b.currentPlayers - a.currentPlayers
+          );
         mappedTables = mappedTablesResult;
         if (getIsMounted && !getIsMounted()) return;
         setTables(mappedTablesResult);
@@ -1119,7 +1142,7 @@ export default function ClubDetailPage() {
               Updated {lastRefreshed.toLocaleTimeString()}
             </span>
             <span className={styles.heroBadge} style={{ borderColor: '#60a5fa' }}>
-              {club.memberCount} Members
+              {isKingsClub ? kingsMembers : club.memberCount} Members
             </span>
             <span className={styles.heroBadge} style={{ borderColor: '#00d4ff' }}>
               {tables.filter((t) => t.status === 'running').length} Live
@@ -1187,7 +1210,7 @@ export default function ClubDetailPage() {
           accent="#22c55e"
         />
         <StatCard
-          value={animatedMemberCount}
+          value={isKingsClub ? kingsMembers : animatedMemberCount}
           label="Members"
           icon={Icons.members}
           accent="#60a5fa"
@@ -1336,7 +1359,14 @@ export default function ClubDetailPage() {
               <div className={styles.memberList}>
                 {members.slice(0, 5).map((member) => (
                   <div key={member.id} className={styles.memberRow}>
-                    <div className={styles.memberAvatar}>{member.username.charAt(0)}</div>
+                    <img
+                      className={styles.memberAvatar}
+                      src={getAvatarWithFallback(member.avatarUrl, member.id, member.username, 32)}
+                      alt={member.username}
+                      loading="lazy"
+                      decoding="async"
+                      onError={handleAvatarImageError}
+                    />
                     <span className={styles.memberName}>{member.username}</span>
                     <RoleBadge role={member.role} />
                   </div>
@@ -1537,6 +1567,8 @@ export default function ClubDetailPage() {
               <h3>All Members ({filteredMembers.length})</h3>
               <input
                 type="search"
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="Search Members..."
                 className={styles.searchInput}
                 value={memberSearch}
@@ -1570,7 +1602,14 @@ export default function ClubDetailPage() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className={styles.memberAvatarSmall}>{pm.username.charAt(0)}</div>
+                      <img
+                        className={styles.memberAvatarSmall}
+                        src={getAvatarWithFallback(pm.avatarUrl, pm.userId, pm.username, 28)}
+                        alt={pm.username}
+                        loading="lazy"
+                        decoding="async"
+                        onError={handleAvatarImageError}
+                      />
                       <span>{pm.username}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -1648,9 +1687,19 @@ export default function ClubDetailPage() {
                         >
                           <td>
                             <div className={styles.memberCell}>
-                              <div className={styles.memberAvatarSmall}>
-                                {member.username.charAt(0)}
-                              </div>
+                              <img
+                                className={styles.memberAvatarSmall}
+                                src={getAvatarWithFallback(
+                                  member.avatarUrl,
+                                  member.id,
+                                  member.username,
+                                  28
+                                )}
+                                alt={member.username}
+                                loading="lazy"
+                                decoding="async"
+                                onError={handleAvatarImageError}
+                              />
                               {member.username}
                             </div>
                           </td>
@@ -1767,7 +1816,19 @@ export default function ClubDetailPage() {
                     className={styles.agentCard}
                     style={{ animation: `animationsSlideInUp 0.5s ease-out ${idx * 0.06}s both` }}
                   >
-                    <div className={styles.agentAvatar}>{agent.displayName?.charAt(0) || '?'}</div>
+                    <img
+                      className={styles.agentAvatar}
+                      src={getAvatarWithFallback(
+                        agent.avatarUrl,
+                        agent.userId || agent.id,
+                        agent.displayName || 'Agent',
+                        48
+                      )}
+                      alt={agent.displayName || 'Agent'}
+                      loading="lazy"
+                      decoding="async"
+                      onError={handleAvatarImageError}
+                    />
                     <div className={styles.agentInfo}>
                       <span className={styles.agentName}>{agent.displayName || 'Unknown'}</span>
                       <span className={styles.agentRole}>{agent.role}</span>
@@ -1779,7 +1840,9 @@ export default function ClubDetailPage() {
                       </div>
                       <div className={styles.agentStat}>
                         <span className={styles.statLabel}>Commission</span>
-                        <span className={styles.statValue}>{agent.commissionRate}%</span>
+                        <span className={styles.statValue}>
+                          {formatAgentRate(agent.commissionRate)}
+                        </span>
                       </div>
                       <div className={styles.agentStat}>
                         <span className={styles.statLabel}>Lifetime</span>
@@ -1947,10 +2010,21 @@ export default function ClubDetailPage() {
       {/* Agent Manager - Navigate to dedicated page */}
       {showAgentManager && clubId && (
         <div className={styles.modalOverlay} onClick={() => setShowAgentManager(false)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={agentManagerTrapRef}
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="club-agent-manager-title"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className={styles.modalHeader}>
-              <h3>Agent Management</h3>
-              <button onClick={() => setShowAgentManager(false)} aria-label="Close Agent Manager">
+              <h3 id="club-agent-manager-title">Agent Management</h3>
+              <button
+                type="button"
+                onClick={() => setShowAgentManager(false)}
+                aria-label="Close Agent Manager"
+              >
                 ×
               </button>
             </div>

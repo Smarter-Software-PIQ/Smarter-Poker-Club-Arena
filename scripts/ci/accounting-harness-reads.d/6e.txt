@@ -1,0 +1,15 @@
+scripts/ci/fixtures/diamond-owner-closure.json
+scripts/dev/fixtures/lightning-phase3-feeder-first-schema.sql
+scripts/dev/test-financial-admin-revenue-postgres.sh
+scripts/qualification/alert-evidence-hosted.manifest.json
+scripts/qualification/fixtures/spin-history-retention/preimage.sql
+scripts/qualification/spin-repair-evidence-race.spec
+supabase/migrations/20260906150532_a_receipt_deployed_after_the_audited_day_is_not_a_dark_layer.sql
+supabase/migrations/20260914110557_weekly_union_close_is_atomic_and_records_its_result.sql
+supabase/migrations/20260914223105_rake_settlement_requires_complete_attribution.sql
+supabase/migrations/20260927050742_bbj_meter_reads_only_pool_ledger_legs.sql
+supabase/migrations/20261031154921_legacy_incident_batches_close_only_after_their_complete_sour.sql
+supabase/migrations/20261115032204_horse_cash_admits_short_deck_pineapple_and_plo8_again.sql
+supabase/migrations/20261115062830_filter_club_transaction_history_by_funding_wallet.sql
+tests/fixtures/club-data-report-db/rake-v2-fixture.sql
+tests/sql/run-diamond-club-commerce.py

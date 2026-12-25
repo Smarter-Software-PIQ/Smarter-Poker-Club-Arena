@@ -1,0 +1,13 @@
+scripts/ci/fixtures/midway-free-buy-rotation/schema.sql
+scripts/ci/fixtures/roster-cash-batch/candidate-helper.sql
+scripts/ci/fixtures/tournament-create-request/current-badge-authority.json
+scripts/dev/fixtures/agent-downline-rake-scope/bootstrap.sql
+scripts/qualification/class4-hand-outcome-evidence.drift.sql
+scripts/qualification/fixtures/duplicate-structure-record-evidence/original-40430.sql
+server/scripts/river-one-pair-fixture.ts
+supabase/accounting/own-agent-v1/unpaid-interpretation.sql
+supabase/accounting/weekly-v3/components/20260914144442_cash_accounting_refusals_are_durable_and_retryable.sql
+supabase/migrations/20260914130411_weekly_accounting_uses_one_coordinator.sql
+supabase/migrations/20261031211736_single_winner_satellite_fallback_is_a_reusable_value_ticket.sql
+supabase/migrations/20261204015150_reconcile_new_weekly_invoices_before_delivery.sql
+supabase/migrations/20261223102051_diamond_spins_contract_seven_seals_games_and_keeps_a_pool.sql

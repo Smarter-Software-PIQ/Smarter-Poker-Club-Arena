@@ -1,0 +1,191 @@
+/* PROMO AND CASH-OUT HEALTH (#SmarterDesign). The chrome is ArenaWorkspace.css:
+   arena-case, arena-meter, arena-switch and arena-ledger-row. This sheet only
+   lays the section out and types on it. */
+
+.promo-health > * {
+  position: relative;
+  z-index: 2;
+}
+
+.promo-health__meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 7px 0;
+}
+
+@media (min-width: 900px) {
+  .promo-health__meters {
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  }
+}
+
+.arena-workspace .promo-health .arena-meter {
+  display: grid;
+  gap: 3px;
+  align-content: center;
+  padding: 7px 4px;
+  color: #dce5ef;
+}
+
+.promo-health__label {
+  color: #9fbacc;
+  font:
+    700 14px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.promo-health .arena-meter strong {
+  color: #f1f5fc;
+  font:
+    800 21px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.promo-health .arena-meter strong[data-tone='live'] {
+  color: #74dfff;
+}
+
+.promo-health small {
+  color: #9fbacc;
+  font:
+    13px/1.35 Arial,
+    sans-serif;
+}
+
+.promo-health small[data-tone='alert'] {
+  color: #ff5b6e;
+  font-weight: 700;
+}
+
+.promo-health__tile {
+  cursor: pointer;
+}
+
+.promo-health__tile:active,
+.promo-health__row:is(button):active {
+  filter: brightness(0.86);
+}
+
+.promo-health button:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+.promo-health__section {
+  margin-top: 12px;
+}
+
+.promo-health__section h4 {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  padding: 0 3px 5px;
+  border-bottom: 1px solid #253e57;
+  color: #f1f5fc;
+  font:
+    800 18px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.promo-health__section p {
+  margin: 6px 3px;
+  color: #dce5ef;
+  font:
+    14px/1.45 Arial,
+    sans-serif;
+}
+
+.arena-workspace .promo-health__row {
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 4px;
+  padding: 6px 10px;
+  color: #dce5ef;
+  text-align: left;
+}
+
+.promo-health__row > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.promo-health__row > .promo-health__figure {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.promo-health__row strong,
+.promo-health__source > strong {
+  color: #f1f5fc;
+  font:
+    800 17px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-workspace .promo-health .arena-switch > .promo-health__primary {
+  background: #0b57c2;
+  color: #fff;
+}
+
+.arena-workspace .promo-health .arena-switch > .promo-health__primary::after {
+  border-image-source: var(--arena-active);
+}
+
+.arena-workspace .promo-health__source {
+  margin: 0 0 4px;
+  padding: 8px 10px;
+}
+
+.promo-health__source > strong {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.promo-health__source dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+@media (min-width: 900px) {
+  .promo-health__source dl {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.promo-health__source dt {
+  color: #9fbacc;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.promo-health__source dd {
+  margin: 0;
+  color: #f1f5fc;
+  font:
+    700 15px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}

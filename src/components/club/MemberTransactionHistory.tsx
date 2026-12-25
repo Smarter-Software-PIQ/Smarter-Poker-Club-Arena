@@ -10,6 +10,7 @@ import { toTitleCase } from '../../utils/titleCase';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
 import {
+  isAgentPromoSendTransaction,
   ledgerDirection,
   ledgerRowTitle,
   walletRoute,
@@ -158,7 +159,9 @@ export default function MemberTransactionHistory({ clubId, memberId, revision, s
       } catch (error) {
         if (!controller.signal.aborted) {
           reportError(error, 'MemberTransactionHistory.read');
-          setRows(null);
+          // A changed view (filters, page, See All) clears its rows before it
+          // reads, so rows still here belong to this same view: a failed
+          // re-read of it keeps them on screen under a stale note.
           setFailed(true);
         }
       }
@@ -262,9 +265,11 @@ export default function MemberTransactionHistory({ clubId, memberId, revision, s
           </button>
         </form>
       )}
-      {failed ? (
+      {failed && (
         <p role="alert">
-          Transaction History Could Not Be Loaded.{' '}
+          {rows === null
+            ? 'Transaction History Could Not Be Loaded.'
+            : 'Could Not Refresh Transactions. Showing The Previous Successful Read.'}{' '}
           <button
             type="button"
             className="mm-downline__show-more"
@@ -276,7 +281,8 @@ export default function MemberTransactionHistory({ clubId, memberId, revision, s
             Retry
           </button>
         </p>
-      ) : rows === null ? (
+      )}
+      {failed && rows === null ? null : rows === null ? (
         <p role="status">Loading Transactions…</p>
       ) : rows.length === 0 ? (
         <p>
@@ -287,8 +293,7 @@ export default function MemberTransactionHistory({ clubId, memberId, revision, s
       ) : (
         rows.slice(0, limit).map((row) => {
           const route = walletRoute(row);
-          const used =
-            row.transaction_type === 'promo_wallet_send' && row.metadata?.promo_used_after_send;
+          const used = isAgentPromoSendTransaction(row) && row.metadata?.promo_used_after_send;
           const direction = ledgerDirection(row, memberId);
           return (
             <div className="mm-stat" key={`${row.entry_source ?? 'receipt'}:${row.id}`}>

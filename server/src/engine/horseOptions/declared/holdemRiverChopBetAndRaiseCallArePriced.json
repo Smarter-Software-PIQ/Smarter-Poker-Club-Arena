@@ -1,0 +1,97 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemRiverChopBetAndRaiseCallArePriced",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-13 PLO lead-20 worker riverraise2, successor of holdemRiverRaiseIsPricedWithTies (PR #13368, Evidence NOT MET). Hand f7bd67ae: the board was a five-high straight, the Horse bet the pot with a hand that played the board and called a 144 bb all-in raise it could only tie or lose to. Default off (read === true). NLH cash (table and Lightning), one board, the river, one live opponent; tournaments, bomb pots, all-in-or-fold, short deck, fixed limit and every Omaha game are untouched. Betting a hand that beats no holding he can have: never a value bet, a bluff only when his measured fold pays for it with chops counted as chops (people's measured play of a tying hand, HorseHoldemRiverChopAndRaiseTables.json) and the cost of being raised off the chop included, otherwise a check. Facing a river raise: a call or a fold by the Horse's exact win and tie shares on his own shown river raises once they differ from people's by more than noise, else people's measured river-raise showdowns only when the cell holds at least 30 distinct players (each once, none over 30%), else today's decision; never folds a straight or better that beats a holding on people's table; a re-raise is today's decision; the option never raises. No random draw; no account, name or person/Horse label is read.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_river_chop_bet_check",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "holdemRiverChopBetAndRaiseCallArePriced turned a river bet by a hand that beats no holding he can have (a hand that plays the board) into a check: with chops counted as chops and the cost of being raised off the chop included, his measured fold does not pay for the bet",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_chop_bet_kept_seen",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "default-off holdemRiverChopBetAndRaiseCallArePriced priced a river bet by a hand that beats no holding and kept it (his measured fold pays for it with chops counted as chops); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_fold_on_own",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "holdemRiverChopBetAndRaiseCallArePriced turned a call of a river raise into a fold: the exact win and tie shares priced on his own shown river raises (they differ from people's by more than noise) put the call below zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_call_on_own",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "holdemRiverChopBetAndRaiseCallArePriced turned a fold to a river raise into a call: the exact win and tie shares priced on his own shown river raises (they differ from people's by more than noise) put the call above zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_fold_on_people",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "holdemRiverChopBetAndRaiseCallArePriced turned a call of a river raise into a fold: the exact win and tie shares priced on people's measured river-raise showdowns (at least 30 distinct players, each once, none over 30%) put the call below zero by its error; never a straight or better that beats a holding",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_call_on_people",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "holdemRiverChopBetAndRaiseCallArePriced turned a fold to a river raise into a call: the exact win and tie shares priced on people's measured river-raise showdowns (at least 30 distinct players, each once, none over 30%) put the call above zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_stands_seen",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "default-off holdemRiverChopBetAndRaiseCallArePriced priced a call or a fold facing a river raise and kept it (the value did not clear its error the way of a change, or a straight or better on people's table); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_no_source_seen",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "default-off holdemRiverChopBetAndRaiseCallArePriced met a river raise with no usable source (no own record that differs from people's, people's cell under 30 players or dominated) and kept today's decision without pricing; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raised_unpriced_seen",
+        "consumer": "HorseLogic.holdemRiverChopAndRaise (holdemRiverChopBetAndRaiseCallArePriced)",
+        "note": "default-off holdemRiverChopBetAndRaiseCallArePriced could not price the river node (cards do not make a river, no price, or the call is not legal) and kept the decision; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_river_chop_bet_check",
+      "holdem_river_raised_fold_on_own",
+      "holdem_river_raised_call_on_own",
+      "holdem_river_raised_fold_on_people",
+      "holdem_river_raised_call_on_people"
+    ]
+  },
+  "costLaw": "engine/aHoldemRiverChopBetAndRaiseCallArePricedIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_river_chop_bet_", "holdem_river_raised_"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_river_chop_bet_and_raise_call_are_priced",
+      "variant": "nlh",
+      "pairs": 6000,
+      "a": {
+        "holdemRiverChopBetAndRaiseCallArePriced": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemRiverChopAndRaise.ts": "the default-off river chop-bet and raise-call price (lead-20 riverraise2, 2026-12-13, holdemRiverChopBetAndRaiseCallArePriced): the gain of a river bet by a hand that beats no holding with chops counted as chops, and the Horse's exact win and tie shares against a river raise on his own shown raises or people's measured raises from 30 distinct players; pure arithmetic, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemRiverChopAndRaiseTables.json": "the fitted table the default-off river chop-bet and raise-call price reads (server/scripts/holdem-river-chop-and-raise-fit/fit.py, holdemRiverChopBetAndRaiseCallArePriced): people's shown river raises in NLH before 2026-12-14, each player counted once, a cell with one player over 30% refused, read only from 30 distinct players; people's play of a tying holding facing a river bet; shown cards and Horses' own cards only"
+  }
+}

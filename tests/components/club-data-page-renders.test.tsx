@@ -1,3 +1,4 @@
+import { useReducer as useRouteUpdate } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -253,12 +254,16 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ clubId: routeState.clubId }),
-  useSearchParams: () => [
-    routeState.search,
-    (next: URLSearchParams) => {
-      routeState.search = next;
-    },
-  ],
+  useSearchParams: () => {
+    const [, refresh] = useRouteUpdate((v: number) => v + 1, 0);
+    return [
+      routeState.search,
+      (next: URLSearchParams) => {
+        routeState.search = next;
+        refresh();
+      },
+    ];
+  },
 }));
 
 // Its own reads are pinned in ClubRakebackVerifiedSoFar.test.tsx; here it would
@@ -382,17 +387,103 @@ describe('ClubDataPage', () => {
       },
     };
     const prior = rpcMock.getMockImplementation()!;
-    rpcMock.mockImplementation((fn: string, args?: Record<string, unknown>) =>
-      fn === 'ca_club_data_snapshot_v2'
-        ? Promise.resolve({ data: report, error: null })
-        : prior(fn, args)
-    );
+    rpcMock.mockImplementation((fn: string, args?: Record<string, unknown>) => {
+      if (fn === 'ca_club_data_snapshot_v2') return Promise.resolve({ data: report, error: null });
+      if (fn === 'ca_club_union_invoices')
+        return Promise.resolve({
+          data: [
+            latestInvoice,
+            { ...latestInvoice, invoice_id: 'prior', issued_at: '2026-08-20T00:00:00Z' },
+          ],
+          error: null,
+        });
+      return prior(fn, args);
+    });
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     expect(await screen.findByText('BBJ Collected')).toBeInTheDocument();
     expect(screen.getByText('42.25')).toBeInTheDocument();
     expect(screen.getByText('Posted Totals Verified')).toBeInTheDocument();
     expect(screen.getByText('Final Billing Pending')).toBeInTheDocument();
+    for (const [control, destination] of [
+      ['View Player Totals', 'Players'],
+      ['View Contributing Games', 'Games'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: control }));
+      const tab = screen.getByRole('tab', { name: destination });
+      await waitFor(() => expect(tab).toHaveFocus());
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+    }
+    fireEvent.click(screen.getByText('Closing And Source Evidence'));
+    fireEvent.click(screen.getByRole('button', { name: 'View Issued Invoices' }));
+    await waitFor(() => expect(document.getElementById('club-data-statement')).toHaveFocus());
+    expect(document.getElementById('club-data-invoice-history')).toBeVisible();
+    expect(document.getElementById('club-data-invoice-detail')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Earlier Statements' }));
+    expect(document.getElementById('club-data-invoice-history')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Statement' }));
+    expect(document.getElementById('club-data-invoice-detail')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View Statement' }));
+    expect(document.getElementById('club-data-invoice-detail')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier Statements (1)' }));
+    expect(document.getElementById('club-data-invoice-history')).toBeVisible();
+  });
+  it('retains the cash stakes choice while reading tournament reports without cash restrictions', async () => {
+    routeState.search = new URLSearchParams(
+      'report=open&dataTab=games&dataGame=OMAHA&dataStakes=HIGH'
+    );
+    const prior = rpcMock.getMockImplementation()!;
+    rpcMock.mockImplementation((fn: string, args: Record<string, unknown> = {}) => {
+      if (fn !== 'ca_club_data_snapshot_v2') return prior(fn, args);
+      const name =
+        args.p_game === 'MTT'
+          ? 'Nightly Event'
+          : args.p_game === 'SNG'
+            ? 'Sit And Go Event'
+            : 'Omaha Table';
+      const base = args.p_stakes === 'HIGH' && args.p_game !== 'OMAHA' ? zeroSnapshot : snapshot;
+      return Promise.resolve({
+        data: {
+          ...base,
+          filters: { game: args.p_game, stakes: args.p_stakes, search: null },
+          rows: base.rows.map((row) => ({ ...row, name })),
+        },
+        error: null,
+      });
+    });
+    render(<ClubDataPage inline />);
+    await screen.findByText('Omaha Table');
+    for (const [button, game, name] of [
+      ['MTT', 'MTT', 'Nightly Event'],
+      ['Sit & Go', 'SNG', 'Sit And Go Event'],
+      ['Omaha', 'OMAHA', 'Omaha Table'],
+    ]) {
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Game Type' })).getByRole('button', {
+          name: button,
+        })
+      );
+      await waitFor(() =>
+        expect(rpcMock).toHaveBeenCalledWith(
+          'ca_club_data_snapshot_v2',
+          expect.objectContaining({
+            p_game: game,
+            p_stakes: game === 'OMAHA' ? 'HIGH' : 'ALL',
+          })
+        )
+      );
+      await screen.findByText(name);
+      expect(Boolean(screen.queryByRole('group', { name: 'Stakes' }))).toBe(game === 'OMAHA');
+    }
+    expect(screen.getByRole('button', { name: 'High' })).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('returns to the containing Data page from a bookmarked inline report', async () => {
+    routeState.search = new URLSearchParams('report=open&dataTab=games');
+    const close = vi.fn();
+    render(<ClubDataPage inline onClose={close} />);
+    await screen.findByText('Shark Table One');
+    fireEvent.click(screen.getByRole('button', { name: 'Go Back', exact: true }));
+    expect(close).toHaveBeenCalledOnce();
   });
   it('uses the club host instead of an individual creator or identifier', async () => {
     const unnamedCreator = {
@@ -414,7 +505,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     expect(await screen.findByText('By Shark Club')).toBeVisible();
     expect(screen.queryByText(/11111111/i)).toBeNull();
@@ -449,7 +540,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     expect(await screen.findByText('Cached Table')).toBeInTheDocument();
     expect(screen.getByText('Recent Verified Snapshot')).toBeInTheDocument();
@@ -492,7 +583,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await waitFor(() => expect(resolveSnapshot).toBeTypeOf('function'));
     expect(screen.queryByText('Invalid Cached Game')).not.toBeInTheDocument();
@@ -538,7 +629,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await waitFor(() =>
       expect(rpcMock).toHaveBeenCalledWith('ca_club_data_snapshot_v2', expect.any(Object))
@@ -586,7 +677,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
 
@@ -635,7 +726,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
 
@@ -648,19 +739,18 @@ describe('ClubDataPage', () => {
     expect(await screen.findByText('Table Regular')).toBeVisible();
   });
 
-  it('wires scoped realtime tables and coalesces a mutation into an authoritative refresh', async () => {
+  // tables and tournaments left the realtime publication (20260919141903):
+  // those joins delivered nothing and were counted as live feeds. A burst of
+  // member rows is one authoritative read on the page's own 60 s floor, and
+  // the short-lived caches survive it (2026-11-29).
+  it('wires the scoped realtime feeds that deliver and floors a mutation burst into one authoritative refresh', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
 
     const latestByTable = new Map<string, Record<string, any>>();
     for (const channel of realtimeState.channels) latestByTable.set(channel.table, channel);
-    expect([...latestByTable.keys()].sort()).toEqual([
-      'club_members',
-      'settlement_invoices',
-      'tables',
-      'tournaments',
-    ]);
+    expect([...latestByTable.keys()].sort()).toEqual(['club_members', 'settlement_invoices']);
     for (const channel of latestByTable.values()) {
       expect(channel.filter).toBe(`club_id=eq.${CLUB_ID}`);
       expect(channel.enabled).toBe(true);
@@ -668,31 +758,44 @@ describe('ClubDataPage', () => {
     act(() => {
       for (const channel of latestByTable.values()) channel.onSubscriptionStatus('SUBSCRIBED');
     });
-    expect(screen.getByText('4 / 4')).toBeInTheDocument();
-    act(() => latestByTable.get('tables')?.onSubscriptionStatus('CLOSED'));
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    act(() => latestByTable.get('club_members')?.onSubscriptionStatus('CLOSED'));
     expect(
       screen.getByText('The 60-Second Verified Poll Remains Active While Live Feeds Reconnect.')
     ).toBeInTheDocument();
 
-    const before = rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_data_snapshot_v2').length;
-    act(() => latestByTable.get('tables')?.onPayload({ eventType: 'UPDATE' }));
-    expect(
-      Object.keys(sessionStorage).filter((key) => key.startsWith(CLUB_DATA_CACHE_PREFIX))
-    ).toHaveLength(0);
-    await waitFor(
-      () =>
-        expect(rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_data_snapshot_v2').length).toBe(
-          before + 1
-        ),
-      { timeout: 2_000 }
-    );
+    const reads = () =>
+      rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_data_snapshot_v2').length;
+    const cached = () =>
+      Object.keys(sessionStorage).filter((key) => key.startsWith(CLUB_DATA_CACHE_PREFIX)).length;
+    const before = reads();
+    const cachedBefore = cached();
+    expect(cachedBefore).toBeGreaterThan(0);
+    vi.useFakeTimers({ now: Date.now() });
+    try {
+      for (let row = 0; row < 6; row++) {
+        act(() => latestByTable.get('club_members')?.onPayload({ eventType: 'UPDATE' }));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(9_000);
+        });
+      }
+      // Six rows over 54 seconds: nothing yet, and nothing wiped.
+      expect(reads()).toBe(before);
+      expect(cached()).toBe(cachedBefore);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_000);
+      });
+      expect(reads()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders the operator hero and live financial summary', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
-    expect(screen.getByRole('heading', { name: /Read The Room/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Report Status/i })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('2,450')).toBeInTheDocument());
     expect(screen.getByText('Shark Table One')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Games' })).toHaveAttribute('tabindex', '0');
@@ -722,7 +825,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
       expect(await screen.findByText('Shark Table One')).toBeInTheDocument();
       expect(screen.getByText('Club Intelligence')).toBeInTheDocument();
@@ -789,7 +892,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     const exportButton = await screen.findByRole('button', { name: 'Export As CSV' });
     // The control exists during the cold snapshot read but is intentionally
     // disabled. Clicking it before the ledger is verified is a no-op in the
@@ -860,7 +963,7 @@ describe('ClubDataPage', () => {
     });
 
     const view = render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     const exportButton = await screen.findByRole('button', { name: 'Export As CSV' });
     await waitFor(() => expect(exportButton).toBeEnabled());
     fireEvent.click(exportButton);
@@ -870,7 +973,7 @@ describe('ClubDataPage', () => {
 
     routeState.clubId = 'b52545cc-9e1d-411b-901e-f9c4e76bfee5';
     view.rerender(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     expect(guard?.()).toBe(false);
     finishHandoff?.(true);
 
@@ -912,7 +1015,7 @@ describe('ClubDataPage', () => {
 
       try {
         render(<ClubDataPage />);
-        fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
         const exportButton = await screen.findByRole('button', { name: 'Export As CSV' });
         await waitFor(() => expect(exportButton).toBeEnabled());
         fireEvent.click(exportButton);
@@ -959,7 +1062,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       await screen.findByText('Table Regular');
       const exportButton = screen.getByRole('button', { name: 'Export As CSV' });
@@ -987,7 +1090,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
       expect(
         await screen.findByText('Could Not Refresh Your Union Statement.')
@@ -1012,7 +1115,7 @@ describe('ClubDataPage', () => {
    */
   it('never names a horse, even for the staff who could once see the flag', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await waitFor(() => expect(screen.getByText('Table Regular')).toBeInTheDocument());
@@ -1074,7 +1177,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await waitFor(() => expect(screen.getByText('Winner 0')).toBeInTheDocument());
 
@@ -1124,7 +1227,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await waitFor(() => expect(screen.getByText('Table Regular')).toBeInTheDocument());
 
@@ -1145,7 +1248,7 @@ describe('ClubDataPage', () => {
 
     authState.current = { user: { id: 'owner-1' }, isHydrating: false };
     rerender(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await waitFor(() =>
       expect(rpcMock).toHaveBeenCalledWith('ca_club_data_snapshot_v2', expect.any(Object))
@@ -1174,12 +1277,12 @@ describe('ClubDataPage', () => {
     });
 
     const { rerender } = render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
 
     routeState.clubId = secondClubId;
     rerender(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     expect(screen.queryByText('Shark Table One')).not.toBeInTheDocument();
     expect(screen.queryByText('2.4K')).not.toBeInTheDocument();
@@ -1219,13 +1322,13 @@ describe('ClubDataPage', () => {
     });
 
     const view = render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
     await screen.findByText('-350');
 
     authState.current = { user: { id: 'owner-2' }, isHydrating: false };
     view.rerender(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     expect(screen.queryByText('Shark Table One')).toBeNull();
     expect(screen.queryByText('-350')).toBeNull();
@@ -1247,7 +1350,7 @@ describe('ClubDataPage', () => {
         : defaultRpc(fn, args)
     );
     const view = render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await waitFor(() => expect(pending).toHaveLength(1));
     routeState.search = new URLSearchParams(
       'view=advanced&dataStart=2020-01-01&dataEnd=2020-01-01'
@@ -1277,7 +1380,7 @@ describe('ClubDataPage', () => {
         : defaultRpc(fn, args)
     );
     const view = render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await waitFor(() => expect(pending).toHaveLength(2));
@@ -1312,7 +1415,10 @@ describe('ClubDataPage', () => {
 
   it('supports arrow-key tab navigation with a roving tab stop', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
+    const expectedQuery = new URLSearchParams(routeState.search);
+    expect(expectedQuery.get('dataDays')).toBe('7');
     const gamesTab = screen.getByRole('tab', { name: 'Games' });
     const playersTab = screen.getByRole('tab', { name: 'Players' });
 
@@ -1323,11 +1429,13 @@ describe('ClubDataPage', () => {
     await waitFor(() => expect(playersTab).toHaveAttribute('aria-selected', 'true'));
     expect(playersTab).toHaveAttribute('tabindex', '0');
     await waitFor(() => expect(playersTab).toHaveFocus());
+    expectedQuery.set('dataTab', 'players');
+    expect(routeState.search.toString()).toBe(expectedQuery.toString());
   });
 
   it('refreshes the game ledger and union statement together', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     const refresh = screen.getByRole('button', { name: 'Refresh Club Ledger' });
 
     await waitFor(() => expect(refresh).toBeEnabled());
@@ -1371,7 +1479,7 @@ describe('ClubDataPage', () => {
     };
     try {
       const view = render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       await waitFor(() => expect(pending).toHaveLength(2));
@@ -1401,7 +1509,10 @@ describe('ClubDataPage', () => {
       const outgoing = pending.splice(0);
       routeState.clubId = 'b52545cc-9e1d-411b-9f1e-f9c4e76bf0e5';
       view.rerender(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      expect(screen.getByRole('button', { name: 'Report Tools' })).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      );
       await waitFor(() => expect(pending).toHaveLength(2));
       await act(async () => finish(outgoing, 'Outgoing Player'));
       expect(screen.queryByText('Outgoing Player')).not.toBeInTheDocument();
@@ -1416,7 +1527,7 @@ describe('ClubDataPage', () => {
 
   it('keeps manual recovery available during a silent player reconciliation', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await screen.findByText('Table Regular');
 
@@ -1439,7 +1550,16 @@ describe('ClubDataPage', () => {
     });
 
     const before = rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_player_breakdown').length;
-    act(() => realtimeState.busHandler?.({ clubId: CLUB_ID }));
+    // The background refresh is due on the page's 60 s floor (2026-11-29).
+    vi.useFakeTimers({ now: Date.now() });
+    try {
+      act(() => realtimeState.busHandler?.({ clubId: CLUB_ID }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(
       () =>
         expect(rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_player_breakdown').length).toBe(
@@ -1470,7 +1590,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       const refresh = screen.getByRole('button', { name: 'Refresh Club Ledger' });
       await waitFor(() => expect(refresh).toBeEnabled());
@@ -1509,7 +1629,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       returnMalformed = true;
 
@@ -1548,7 +1668,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText('Shark Table One');
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await screen.findByText('Loading Players');
@@ -1583,7 +1703,7 @@ describe('ClubDataPage', () => {
     });
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       const retry = await screen.findByRole('button', { name: 'Try Again' });
@@ -1602,7 +1722,7 @@ describe('ClubDataPage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       await screen.findByText('Table Regular');
 
@@ -1616,7 +1736,18 @@ describe('ClubDataPage', () => {
       });
 
       const before = rpcMock.mock.calls.filter(([fn]) => fn === 'ca_club_player_breakdown').length;
-      act(() => realtimeState.busHandler?.({ clubId: CLUB_ID }));
+      // The background refresh is due on the page's 60 s floor (2026-11-29).
+      vi.useFakeTimers({ now: Date.now() });
+      try {
+        act(() => realtimeState.busHandler?.({ clubId: CLUB_ID }));
+        // Exactly the floor: the refused read's own retry ladder starts 350 ms
+        // later, and this test counts the refresh, not the retries.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(60_000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
 
       await waitFor(
         () =>
@@ -1651,7 +1782,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText(/-350/);
       const refresh = screen.getByRole('button', { name: 'Refresh Club Ledger' });
       await waitFor(() => expect(refresh).toBeEnabled());
@@ -1685,7 +1816,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await screen.findByText('Shark Table One');
     expect(snapshotRequest).toBe(2);
@@ -1709,7 +1840,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await screen.findByText('Shark Table One', {}, { timeout: 5_000 });
     // Four calls prove that three transient cancellations healed. A concurrent
@@ -1742,7 +1873,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await waitFor(() => expect(gamesAlert()).toBeTruthy());
       expect(screen.queryByText('No Games In This Period.')).not.toBeInTheDocument();
 
@@ -1782,7 +1913,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
       expect(await screen.findByText('Ledger Unavailable')).toBeInTheDocument();
       expect(screen.queryByText('Shark Table One')).not.toBeInTheDocument();
@@ -1825,7 +1956,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
       expect(await screen.findByText('Ledger Unavailable')).toBeInTheDocument();
       expect(screen.queryByText('Shark Table One')).not.toBeInTheDocument();
@@ -1862,7 +1993,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
       expect(await screen.findByText('Ledger Unavailable')).toBeInTheDocument();
       expect(screen.queryByText('Shark Table One')).not.toBeInTheDocument();
@@ -1894,7 +2025,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
 
@@ -1928,7 +2059,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
 
@@ -1963,7 +2094,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       // Settle request-starting effects before advancing the clock. A single
       // large advance inside act can defer a React effect until after the
       // deadline and replace the captured signal with a newly started retry.
@@ -2115,7 +2246,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       await screen.findByText('Table Regular');
       await waitFor(() => expect(resolveWinners).toBeTypeOf('function'));
@@ -2249,7 +2380,7 @@ describe('ClubDataPage', () => {
 
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
       const first = await screen.findByRole('button', { name: 'Load More Players - 100 Of 101' });
       fireEvent.click(first);
@@ -2302,7 +2433,7 @@ describe('ClubDataPage', () => {
 
   it('asks the server for the selected player order before slicing the page', async () => {
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Players' }));
     await screen.findByText('Table Regular');
 
@@ -2345,7 +2476,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     await screen.findByText('Shark Table Two');
     expect(screen.getAllByText('Shark Table One')).toHaveLength(1);
@@ -2392,7 +2523,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     const loadMore = await screen.findByRole('button', {
       name: 'Load More Games - 100 Of 250',
@@ -2454,7 +2585,7 @@ describe('ClubDataPage', () => {
 
     try {
       const { rerender } = render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       const loadMore = await screen.findByRole('button', {
         name: 'Load More Games - 100 Of 250',
       });
@@ -2473,7 +2604,7 @@ describe('ClubDataPage', () => {
       // first-page reload.
       authState.current = { user: { id: 'owner-1' }, isHydrating: false };
       rerender(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       // Two hundred ledger rows render after the page lands; under a loaded CI
       // runner that took longer than the default 1s (publish run 38981365558).
       await screen.findByRole(
@@ -2546,7 +2677,7 @@ describe('ClubDataPage', () => {
     });
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       await screen.findByText('Shark Table One');
       await waitFor(() => expect(resolveRecent).toBeTypeOf('function'));
       fireEvent.click(screen.getByRole('button', { name: 'Highest Fee' }));
@@ -2629,7 +2760,7 @@ describe('ClubDataPage', () => {
     });
     try {
       render(<ClubDataPage />);
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
       const first = await screen.findByRole('button', { name: 'Load More Games - 100 Of 250' });
       await waitFor(() => expect(resolveRecent).toBeTypeOf('function'));
       fireEvent.click(first);
@@ -2724,7 +2855,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
 
     const recentLoadMore = await screen.findByRole('button', {
       name: 'Load More Games - 100 Of 250',
@@ -2821,7 +2952,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Players' }));
 
     const loadMore = await screen.findByRole('button', {
@@ -2892,7 +3023,7 @@ describe('ClubDataPage', () => {
     });
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText(snapshot.rows[0].name);
     await waitFor(() => expect(recentCalls).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Highest Fee' }));
@@ -2949,7 +3080,7 @@ describe('ClubDataPage', () => {
       );
 
     render(<ClubDataPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
     await screen.findByText(snapshot.rows[0].name);
     const snapshotsBeforeSort = rpcMock.mock.calls.filter(
       ([fn]) => fn === 'ca_club_data_snapshot_v2'
@@ -3066,7 +3197,7 @@ it('rejects a future Pacific date before its first read', async () => {
 
 it('clears Advanced totals and cached rows when Pacific source coverage becomes incomplete', async () => {
   render(<ClubDataPage />);
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
   await screen.findByText('Shark Table One');
   expect(Object.keys(sessionStorage).some((key) => key.includes('kind=games'))).toBe(true);
   const previousRpc = rpcMock.getMockImplementation()!;

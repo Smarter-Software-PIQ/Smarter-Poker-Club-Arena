@@ -326,6 +326,7 @@ export interface SeatedPlayer {
     is_vip?: boolean | null;
     vip_tier?: string | null;
     vip_expires_at?: string | null;
+    entitled_until_ms?: number;
   };
   user_id: string;
   username: string;
@@ -674,6 +675,8 @@ export type HandEvent =
       record?: Readonly<ActionRecord>;
       publicNode?: import('./engine/HorsePublicActionNode.js').HorsePublicActionNode;
       origin?: AcceptedActionOrigin;
+      /** Why the engine made a forced fold/check (2026-12-06). Absent otherwise. */
+      autoReason?: string;
     }
   | { type: 'POT_UPDATE'; pot: number; pots: Pot[] }
   | { type: 'TURN_CHANGE'; seat: number; availableActions: ActionType[] }
@@ -1084,6 +1087,10 @@ export interface HorseDecision {
    * uncalibrated later joint proposal cannot reopen its rejected call-off. */
   // Cold multiway flush pressure is physical action evidence and survives
   // maniac recovery; generic equity floors may still adapt to a maniac.
+  /** vpipFloorLimpFoldsToARaise (default OFF): this call is the VPIP floor's one action, the limp
+   *  (HorseLogic.vpipFloorLimpOnlyStep). Private; the table engine / Lightning hand host reads it once the call is
+   *  accepted and remembers the limp for the hand (gs.ownVpipFloorLimpThisHand). Absent with the option off. */
+  vpipFloorLimp?: true;
   continuationGuard?:
     | 'multiway_commitment_floor'
     | 'dominated_commitment_floor'
@@ -1103,6 +1110,11 @@ export interface HorseDecision {
   /** omahaPreflopJamFacingReraiseIsPriced (default OFF): fold, call and raise priced facing a 3-bet or more, on the
    *  decision it priced, whichever way the verdict went. Absent with the option off. */
   omahaPreflopThreeWay?: import('./engine/HorseOmahaReraisedRaisePriced.js').OmahaThreeWayReceipt;
+  /** omahaOopReraiseRangeHoldsVsReraise / holdemOopReraiseRangeHoldsVsReraise (default OFF): every number of the priced
+   *  out-of-position 3-bet (the opener's answers, equities, realizations, EVs, the Horse's own answer to the 4-bet, the
+   *  planned-fold keep frequency and its seeded unit), on the decision it priced, whichever way the verdict went.
+   *  Absent with both options off. */
+  oopReraiseRangeHolds?: import('./engine/HorseOopReraiseRangeHolds.js').OopReraiseReceipt;
   remainingVariantPolicy?: import('./engine/remainingVariants/RemainingVariantLivePolicy.js').RemainingVariantReceipt;
   jointPolicy?: import('./engine/multiway/JointLivePolicy.js').JointPolicyReceipt;
   tournamentPostflop?: import('./engine/HorseTournamentPostflop.js').HorseTournamentPostflopLedger;

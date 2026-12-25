@@ -1,9 +1,12 @@
+import { mttTitle } from '../utils/mttTitle';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   isTournamentEntryUnavailable,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentEntryWindowOpen } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ENGINE - XMTT (Cross-Club Multi-Table Tournament) Lobby
@@ -45,18 +48,17 @@ import { reportError } from '../utils/errorReporter';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { useXmttLobby } from '../hooks/useXmttLobby';
 import {
   readXmttWaitlistPositions,
   type XmttTournament as Tournament,
 } from '../services/xmttLobbyReads';
-import {
-  SpadeConsole,
-  type ConsoleInk,
-  type PlateButtonProps,
-} from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import { type ConsoleInk, type PlateButtonProps } from '../components/console/SpadeConsole';
+import { ClubPageSection } from '../components/club/ClubPageSection';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 
 const formatDate = (ts: string | null) => {
   if (!ts) return '';
@@ -75,12 +77,19 @@ const formatDate = (ts: string | null) => {
 const STATUS_INK: Record<string, { ink: ConsoleInk; label: string }> = {
   registering: { ink: 'green', label: 'Reg Open' },
   running: { ink: 'blue', label: 'Running' },
+  late_reg: { ink: 'blue', label: 'Late Reg' },
+  completing: { ink: 'blue', label: 'Finishing' },
+  bagged: { ink: 'blue', label: 'Day Complete' },
+  announced: { ink: 'blue', label: 'Announced' },
   completed: { ink: 'muted', label: 'Complete' },
   cancelled: { ink: 'red', label: 'Cancelled' },
 };
 
+/** The database writes statuses in capitals (tournaments_status_check). */
+const statusKey = (status: unknown): string => String(status ?? '').toLowerCase();
+
 function statusInk(status: string): { ink: ConsoleInk; label: string } {
-  return STATUS_INK[status] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
+  return STATUS_INK[statusKey(status)] ?? { ink: 'muted', label: status?.toUpperCase() || '-' };
 }
 
 interface TournamentDetail {
@@ -109,6 +118,7 @@ interface TournamentDetail {
 
 export default function XMTTPage() {
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   const { user } = useAuthUser();
   const toast = useToast();
@@ -131,9 +141,17 @@ export default function XMTTPage() {
   const [detail, setDetail] = useState<TournamentDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [unregisteringId, setUnregisteringId] = useState<string | null>(null);
+  const unregisteringIdRef = useRef<string | null>(null);
 
   const mountedRef = useIsMounted();
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(errorTimerRef.current);
+    };
+  }, []);
 
   const loadTournaments = useCallback((_clubId?: string) => lobby.refresh(), [lobby.refresh]);
   const detailRead = useRef(0);
@@ -150,13 +168,16 @@ export default function XMTTPage() {
         setDetailLoading(true);
         setDetail(null);
         const [tournamentRead, registrationRead] = await Promise.all([
-          supabase
-            .from('tournaments')
-            .select(
-              'format_contract, id, name, status, type:tournament_type, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, is_bounty, bounty_amount, is_pko, is_mystery_bounty'
-            )
-            .eq('id', tournamentId)
-            .maybeSingle(),
+          readMttArtworkProjection<Tournament | null>((extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'format_contract, id, name, status, type:tournament_type, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, is_bounty, bounty_amount, is_pko, is_mystery_bounty, union_id, game_type' +
+                  extra
+              )
+              .eq('id', tournamentId)
+              .maybeSingle()
+          ),
           supabase
             .from('tournament_players')
             .select(`*, profiles(${PLAYER_NAME_COLUMNS})`)
@@ -188,8 +209,10 @@ export default function XMTTPage() {
           mountedRef.current &&
           viewScopeRef.current === scope &&
           generation === detailRead.current
-        )
+        ) {
+          clearTimeout(errorTimerRef.current);
           setActionError('Tournament Details Unavailable. Please Try Again.');
+        }
       } finally {
         if (
           mountedRef.current &&
@@ -256,10 +279,14 @@ export default function XMTTPage() {
     await registerMtt(
       {
         id: t.id,
+        artworkTournament: t,
+        union_id: t.union_id ?? null,
         name: t.name,
         // This page aliases the column as `buy_in` in its select.
         buy_in_amount: Number((t as any).buy_in ?? (t as any).buy_in_amount ?? 0),
         buy_in_fee: Number(t.buy_in_fee ?? 0),
+        free_buy: t.free_buy ?? null,
+        tournament_type: t.type ?? null,
         start_time: (t as any).start_time ?? null,
         startsWhenFull: tournamentStartsWhenFull(t),
         /* The player's OWN club, never the row's `club_id`: a union tournament
@@ -281,7 +308,10 @@ export default function XMTTPage() {
 
   const handleUnregister = async (tournamentId: string) => {
     if (!user || !clubId) return;
+    if (unregisteringIdRef.current !== null || isRegisteringMtt) return;
     const commandScope = viewScope;
+    unregisteringIdRef.current = tournamentId;
+    setUnregisteringId(tournamentId);
     try {
       // unregisterPlayer handles buy-in refund, status validation, CAS deletion, and rollback
       const result = await tournamentService.unregisterPlayer(tournamentId, user.id);
@@ -293,7 +323,16 @@ export default function XMTTPage() {
       if (!mountedRef.current || viewScopeRef.current !== commandScope) return;
       setActionError(safeErrorMessage(err));
       clearTimeout(errorTimerRef.current);
-      errorTimerRef.current = setTimeout(() => setActionError(null), 5000);
+      errorTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setActionError(null);
+      }, 5000);
+    } finally {
+      if (unregisteringIdRef.current === tournamentId) {
+        unregisteringIdRef.current = null;
+      }
+      if (mountedRef.current && viewScopeRef.current === commandScope) {
+        setUnregisteringId(null);
+      }
     }
   };
 
@@ -367,7 +406,9 @@ export default function XMTTPage() {
       if (!mountedRef.current || viewScopeRef.current !== commandScope) return;
       setActionError(safeErrorMessage(err));
       clearTimeout(errorTimerRef.current);
-      errorTimerRef.current = setTimeout(() => setActionError(null), 5000);
+      errorTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setActionError(null);
+      }, 5000);
     } finally {
       if (mountedRef.current && viewScopeRef.current === commandScope) setWaitlistProcessing(null);
     }
@@ -377,6 +418,8 @@ export default function XMTTPage() {
     clearTimeout(errorTimerRef.current);
     setActionError(null);
     setWaitlistProcessing(null);
+    unregisteringIdRef.current = null;
+    setUnregisteringId(null);
   }, [viewScope]);
 
   const filtered = tournaments;
@@ -385,7 +428,9 @@ export default function XMTTPage() {
 
   /** The two plates a listed tournament offers. Both, or neither. */
   const platesFor = (t: Tournament): { secondary: PlateButtonProps; primary: PlateButtonProps } => {
-    if (t.status !== 'registering') {
+    if (statusKey(t.status) !== 'registering') {
+      const lateRegOpen = tournamentEntryWindowOpen(t, Date.now());
+      const entryUnavailable = isTournamentEntryUnavailable(t, t.registered_count ?? 0);
       return {
         secondary: {
           label: 'Details',
@@ -395,7 +440,25 @@ export default function XMTTPage() {
             loadDetail(t.id);
           },
         },
-        primary: { label: statusInk(t.status).label, ink: 'muted', disabled: true },
+        primary: lateRegOpen
+          ? {
+              label: entryUnavailable
+                ? 'Entry Unavailable'
+                : isRegisteringMtt
+                  ? 'Working...'
+                  : (entryHeld ?? 'Late Register'),
+              ink: entryUnavailable || entryHeld ? 'muted' : 'white',
+              disabled:
+                isRegisteringMtt ||
+                unregisteringId === t.id ||
+                entryUnavailable ||
+                entryHeld !== undefined,
+              onClick: (e) => {
+                e.stopPropagation();
+                handleRegister(t.id);
+              },
+            }
+          : { label: statusInk(t.status).label, ink: 'muted', disabled: true },
       };
     }
 
@@ -427,6 +490,7 @@ export default function XMTTPage() {
       secondary: {
         label: 'Unregister',
         ink: 'red',
+        disabled: unregisteringId === t.id || isRegisteringMtt,
         onClick: (e) => {
           e.stopPropagation();
           handleUnregister(t.id);
@@ -437,9 +501,14 @@ export default function XMTTPage() {
           ? 'Entry Unavailable'
           : isRegisteringMtt
             ? 'Working...'
-            : 'Register',
-        ink: isTournamentEntryUnavailable(t, t.registered_count ?? 0) ? 'muted' : 'white',
-        disabled: isRegisteringMtt || isTournamentEntryUnavailable(t, t.registered_count ?? 0),
+            : (entryHeld ?? 'Register'),
+        ink:
+          isTournamentEntryUnavailable(t, t.registered_count ?? 0) || entryHeld ? 'muted' : 'white',
+        disabled:
+          isRegisteringMtt ||
+          unregisteringId === t.id ||
+          entryHeld !== undefined ||
+          isTournamentEntryUnavailable(t, t.registered_count ?? 0),
         onClick: (e) => {
           e.stopPropagation();
           handleRegister(t.id);
@@ -449,13 +518,10 @@ export default function XMTTPage() {
   };
 
   return (
-    <div className={styles.page} data-xmtt-total={lobby.total ?? undefined}>
-      {/* Dan, 2026-10-17: "PAGES DON'T NEED TITLES LIKE THIS". The eyebrow and
-          the descriptive subtitle moved behind the painted "?"; the head keeps
-          its title and its live pill. */}
-      <PageBar
+    <div className={`${styles.page} arena-workspace`} data-xmtt-total={lobby.total ?? undefined}>
+      <ArenaWorkspaceHeader
+        area="dashboard"
         title="XMTT Lobby"
-        titleAs={false}
         summary="Cross Club Multi-Table Tournaments. Filter By Status, Then Tap A Tournament To See Its Details And Register."
         steps={[
           {
@@ -466,15 +532,18 @@ export default function XMTTPage() {
         ]}
       />
       {/* ── The lobby head: title, filters, and the two ways out ─────────── */}
-      <SpadeConsole
+      <ClubPageSection
         as="section"
+        arena
         className={styles.head}
         title="XMTT Lobby"
         pill={lobby.total === null ? 'Unknown' : lobby.total.toLocaleString()}
         pillInk="blue"
-        foot="foot"
       >
-        <nav className={styles.filters} aria-label="Tournament Filters">
+        <nav
+          className={`arena-switch arena-ops-keys ${styles.filters}`}
+          aria-label="Tournament Filters"
+        >
           {(['all', 'registering', 'running', 'completed'] as const).map((f) => (
             <button
               key={f}
@@ -489,29 +558,29 @@ export default function XMTTPage() {
           ))}
         </nav>
 
-        <p className={styles.links}>
-          <Link to="/tournaments" className={`${styles.link} sc-ink--blue`}>
+        <div className={`arena-switch arena-ops-keys ${styles.links}`}>
+          <Link to="/tournaments" className={styles.link}>
             All Tournaments
           </Link>
-          <Link to="/" className={`${styles.link} sc-ink--blue`}>
+          <Link to="/" className={styles.link}>
             Lobby
           </Link>
-        </p>
+        </div>
 
         {lobby.error && (
-          <p role="alert" className="sc-copy">
-            {lobby.error}{' '}
-            <button type="button" className={styles.link} onClick={lobby.refresh}>
+          <p role="alert" className={`arena-ledger-row ${styles.notice}`}>
+            <span className={styles.actionError}>{lobby.error}</span>{' '}
+            <button type="button" className={styles.inlineAction} onClick={lobby.refresh}>
               Try Again
             </button>
           </p>
         )}
         {waitlistState?.scope === viewScope && waitlistState.error && (
-          <p role="status" className="sc-copy">
-            Waitlist Status Unavailable.{' '}
+          <p role="status" className={`arena-ledger-row ${styles.notice}`}>
+            <span className={styles.copy}>Waitlist Status Unavailable.</span>{' '}
             <button
               type="button"
-              className={styles.link}
+              className={styles.inlineAction}
               onClick={() => setWaitlistRetry((value) => value + 1)}
             >
               Try Again
@@ -519,50 +588,51 @@ export default function XMTTPage() {
           </p>
         )}
         {actionError && (
-          <div className={styles.error} role="alert">
+          <div className={`arena-ledger-row ${styles.error}`} role="alert">
             <span className={styles.actionError}>{actionError}</span>
             <button
               type="button"
               onClick={() => setActionError(null)}
-              className={`${styles.link} sc-ink--muted`}
+              className={styles.inlineAction}
             >
               Dismiss
             </button>
           </div>
         )}
-      </SpadeConsole>
+      </ClubPageSection>
 
       {/* ── The tournaments ──────────────────────────────────────────────── */}
       {filtered.length === 0 ? (
-        <SpadeConsole
+        <ClubPageSection
           as="div"
+          arena
           className={styles.card}
           title={lobby.error ? 'Tournaments Unavailable' : 'No Tournaments'}
-          foot="foot"
         >
-          <p className="sc-copy sc-copy--center">
+          <p className={styles.copy}>
             {lobby.error
               ? 'Tournament List Unavailable.'
               : 'No MTT Tournaments Found For This Filter.'}
           </p>
-          <p className={styles.links}>
-            <Link to="/" className={`${styles.link} sc-ink--blue`}>
+          <div className={`arena-switch arena-ops-keys arena-ops-primary ${styles.links}`}>
+            <Link to="/" className={styles.link}>
               Go To Lobby
             </Link>
-          </p>
-        </SpadeConsole>
+          </div>
+        </ClubPageSection>
       ) : (
         filtered.map((t) => {
           const s = statusInk(t.status);
           const inLine = waitlistPositions[t.id];
           return (
-            <SpadeConsole
+            <ClubPageSection
               key={t.id}
               data-tournament-id={t.id}
               as="div"
+              arena
               className={`${styles.card} ${selectedTournament === t.id ? styles.cardSelected : ''}`}
               eyebrow="Tournament"
-              title={t.name || 'Tournament'}
+              title={mttTitle(t, t.name || 'Tournament')}
               pill={s.label}
               pillInk={s.ink}
               onClick={() => {
@@ -573,86 +643,86 @@ export default function XMTTPage() {
               plates={platesFor(t)}
             >
               <div className={styles.rows}>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Buy-In</span>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Buy-In</span>
                   {/* The advertised buy-in is the TOTAL (prize + fee), as whole
                       chips, and EXACT: it is what the server charges.
                       buy_in_amount alone understated it by the fee and could
                       print a decimal on legacy rows. */}
-                  <span className={`${styles.value} sc-ink--silver`}>
-                    {money(totalBuyIn(t.buy_in, t.buy_in_fee))}
-                  </span>
+                  <span className={styles.value}>{money(totalBuyIn(t.buy_in, t.buy_in_fee))}</span>
                 </div>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Entries</span>
-                  <span className={`${styles.value} sc-ink--silver`}>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Entries</span>
+                  <span className={styles.value}>
                     {(t.registered_count || 0).toLocaleString()}
                     {t.max_players ? ` / ${t.max_players.toLocaleString()}` : ' / Open'}
                   </span>
                 </div>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Starts</span>
-                  <span className={`${styles.value} sc-ink--silver`}>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Starts</span>
+                  <span className={styles.value}>
                     {tournamentStartsWhenFull(t)
                       ? 'When Full'
                       : formatDate(t.start_time || t.created_at)}
                   </span>
                 </div>
                 {inLine ? (
-                  <div className={styles.row}>
-                    <span className="sc-label sc-ink--blue">Waitlist</span>
-                    <span className={`${styles.value} sc-ink--gold`}>Position #{inLine}</span>
+                  <div className={`arena-ledger-row ${styles.row}`}>
+                    <span className={styles.label}>Waitlist</span>
+                    <span className={`${styles.value} ${styles.valueGold}`}>
+                      Position #{inLine}
+                    </span>
                   </div>
                 ) : null}
               </div>
-            </SpadeConsole>
+            </ClubPageSection>
           );
         })
       )}
 
       {lobby.hasMore && (
-        <SpadeConsole as="section" className={styles.card} title="More Events" foot="foot">
-          <p className="sc-copy sc-copy--center" role="status">
+        <ClubPageSection as="section" arena className={styles.card} title="More Events">
+          <p className={styles.copy} role="status">
             Showing {tournaments.length.toLocaleString()} Of {lobby.total?.toLocaleString()}
           </p>
-          <p className={styles.links}>
+          <div className={`arena-switch arena-ops-keys arena-ops-primary ${styles.links}`}>
             <button
               type="button"
-              className={`${styles.link} sc-ink--blue`}
+              className={styles.link}
               disabled={lobby.pending}
               onClick={lobby.loadMore}
             >
               {lobby.pending ? 'Loading...' : 'Load More'}
             </button>
-          </p>
-        </SpadeConsole>
+          </div>
+        </ClubPageSection>
       )}
 
       {/* ── The detail pane ──────────────────────────────────────────────── */}
       {selectedTournament && (
-        <SpadeConsole
+        <ClubPageSection
           as="div"
+          arena
           className={styles.card}
           eyebrow="Tournament"
           title={detail?.tournament?.name || 'Tournament Details'}
           pill={detail ? statusInk(detail.tournament?.status).label : undefined}
           pillInk={detail ? statusInk(detail.tournament?.status).ink : 'muted'}
-          foot="foot"
         >
           {detailLoading ? (
-            <p className="sc-copy sc-copy--center">Loading Details...</p>
+            <p className={styles.copy}>Loading Details...</p>
           ) : detail ? (
             <>
               <div className={styles.rows}>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Buy-In</span>
-                  <span className={`${styles.value} sc-ink--silver`}>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Buy-In</span>
+                  <span className={styles.value}>
                     {formatBuyIn(detail.tournament?.buy_in ?? 0, detail.tournament?.buy_in_fee)}
                   </span>
                 </div>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Prize Pool</span>
-                  <span className={`${styles.value} sc-ink--gold`}>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Prize Pool</span>
+                  <span className={`${styles.value} ${styles.valueGold}`}>
                     {compactChips(
                       displayTotalPool(
                         detail.tournament?.prize_pool,
@@ -664,25 +734,25 @@ export default function XMTTPage() {
                     )}
                   </span>
                 </div>
-                <div className={styles.row}>
-                  <span className="sc-label sc-ink--blue">Registered</span>
-                  <span className={`${styles.value} sc-ink--silver`}>
+                <div className={`arena-ledger-row ${styles.row}`}>
+                  <span className={styles.label}>Registered</span>
+                  <span className={styles.value}>
                     {(detail.registrations?.length || 0).toLocaleString()}
                   </span>
                 </div>
               </div>
 
-              <h4 className={`${styles.sectionTitle} sc-ink--silver`}>Registered Players</h4>
+              <h4 className={styles.sectionTitle}>Registered Players</h4>
               <div className={styles.rows}>
                 {(detail.registrations || []).length === 0 ? (
-                  <p className="sc-copy sc-copy--center">No Registrations Yet</p>
+                  <p className={styles.copy}>No Registrations Yet</p>
                 ) : (
                   (detail.registrations || []).map((r, i) => (
-                    <div key={r.user_id || i} className={styles.row}>
-                      <span className={`${styles.player} sc-ink--silver`}>
+                    <div key={r.user_id || i} className={`arena-ledger-row ${styles.row}`}>
+                      <span className={styles.player}>
                         {r.display_name || r.username || 'Player'}
                       </span>
-                      <span className={`${styles.value} sc-ink--blue`}>
+                      <span className={`${styles.value} ${styles.valueLive}`}>
                         {fmtChips(r.chips ?? 0)}
                       </span>
                     </div>
@@ -691,9 +761,9 @@ export default function XMTTPage() {
               </div>
             </>
           ) : (
-            <p className="sc-copy sc-copy--center">Select A Tournament</p>
+            <p className={styles.copy}>Select A Tournament</p>
           )}
-        </SpadeConsole>
+        </ClubPageSection>
       )}
     </div>
   );

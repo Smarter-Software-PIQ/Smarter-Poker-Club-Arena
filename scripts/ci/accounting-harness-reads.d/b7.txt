@@ -1,0 +1,10 @@
+scripts/ci/probes/production-alert-core/notification/readback.sql
+scripts/ci/test-satellite-seat-context.mjs
+scripts/qualification/fixtures/direct-operational-source-intake/prepare.sql
+supabase/accounting/weekly-v3/components/20260914132449_rakeback_follows_recorded_hierarchy_in_one_funded_transaction.sql
+supabase/migrations/20260908201749_the_solver_holdout_must_change_board_ranks.sql
+supabase/migrations/20260909172537_v31_dataset_and_source_integers_are_canonical.sql
+supabase/migrations/20260928133817_the_disposal_batch_says_which_rows_it_clears.sql
+supabase/migrations/20261017065530_deleted_wallets_settle_recorded_weekly_obligations_before_fr.sql
+supabase/migrations/20261029170914_original_claim_attests_exact_authorized_chairs.sql
+tests/fixtures/satellite-value-awards/read-my-committed-award.sql

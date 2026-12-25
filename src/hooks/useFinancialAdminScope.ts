@@ -50,6 +50,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { useAuthUser } from './useAuthUser';
 import { reportError } from '../utils/errorReporter';
 import { isPlatformStaffRole } from '../utils/platformRoles';
@@ -126,11 +127,16 @@ export function useFinancialAdminScope(): FinancialAdminScope {
 
     (async () => {
       try {
-        const profileResult = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', userId)
-          .maybeSingle();
+        const cachedOwn =
+          typeof ownProfileMod.readCachedOrInFlightOwnProfile === 'function'
+            ? await ownProfileMod.readCachedOrInFlightOwnProfile<{ role?: string | null }>(
+                userId,
+                'role'
+              )
+            : null;
+        const profileResult =
+          cachedOwn ??
+          (await supabase.from('profiles').select('role').eq('id', userId).maybeSingle());
         if (cancelled) return;
         if (profileResult.error) {
           reportError(profileResult.error, 'FinancialAdminScope.platform_role_lookup');

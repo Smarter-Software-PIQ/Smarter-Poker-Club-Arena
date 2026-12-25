@@ -1,0 +1,9 @@
+scripts/dev/fixtures/lightning-canonical-pineapple-retire.sql
+scripts/dev/qualify-rake-report-installation-fixture.mjs
+supabase/migrations/20260901073000_club_opening_setup_wizard.sql
+supabase/migrations/20260905053000_join_game_seats_you_at_the_right_table_or_holds_your_place.sql
+supabase/migrations/20261026174211_the_retention_scan_bounds_work_before_evaluating_guards.sql
+supabase/migrations/20261118192000_a_refused_hand_obligation_never_holds_its_table.sql
+supabase/migrations/20261207224942_connect_blocked_invites_to_their_automatic_placements.sql
+tests/fixtures/satellite-value-awards/live-field-cases.sql
+tests/sql/fixtures/horse-overlay-risk-before.sql

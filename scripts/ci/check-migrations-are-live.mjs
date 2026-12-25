@@ -90,6 +90,7 @@
  *   ... --require-proof      an unverifiable migration also fails
  * Exit: 0 every migration in the window is live · 1 one is not · 2 could not ask
  */
+import { committedVersions } from './recorded-as-this-file.mjs';
 import { declaresMaintenanceWindow } from './maintenance-window-migrations.mjs';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -140,10 +141,36 @@ const WINDOW_QUEUE_GRACE_HOURS = 7 * 24;
  * MERGED BUT NOT LIVE, and `Installed and merged migrations agree` went red on
  * main and on every pull request for as long as the freeze lasted.
  */
-export function matchedByName(file, recorded, recordedPrefixes) {
+/**
+ * A FILE WHOSE OWN OBJECTS ARE MISSING IS ALREADY ANSWERED (2026-11-26).
+ * Step 2 proves it not live, and its proofs almost always name exactly those
+ * objects, so asking them can only make Postgres raise: from the merge of
+ * #12044 at 07:28 UTC until its migration installed at 10:17 UTC this check
+ * sent `'public.fn_cashier_mint_scope(uuid)'::regprocedure` 64 times and
+ * production logged 64 ERRORs (42883) that were this check, not a player.
+ * The verdict is the same without the query: not live (or in flight).
+ */
+export function hasMissingObject(m, missing) {
+  return (m.objects || []).some((o) => missing.has(`${o.kind}\t${o.name}`));
+}
+
+export function matchedByName(file, recorded, recordedPrefixes, owners = null) {
   const stem = String(file).replace(/\.sql$/, '');
   const slug = stem.slice(stem.indexOf('_') + 1);
-  return [slug, stem].some((n) => recorded.has(n) || recordedPrefixes.has(n.slice(0, NAME_PREFIX)));
+  // With owners ({ byName, byPrefix } maps to the recorded versions, and the
+  // committed versions), a name recorded only under ANOTHER committed file's
+  // version records that file, not this one (recorded-as-this-file.mjs).
+  const ownedHere = (versions) => {
+    if (!owners) return true;
+    const own = stem.slice(0, stem.indexOf('_'));
+    return [...(versions || [])].some((v) => v === own || !owners.committed.has(v));
+  };
+  return [slug, stem].some(
+    (n) =>
+      (recorded.has(n) && ownedHere(owners?.byName.get(n))) ||
+      (recordedPrefixes.has(n.slice(0, NAME_PREFIX)) &&
+        ownedHere(owners?.byPrefix.get(n.slice(0, NAME_PREFIX))))
+  );
 }
 
 /**
@@ -167,6 +194,50 @@ export function matchedByOwnBytes(file, sql, appliedMd5ByVersion) {
   const applied = appliedMd5ByVersion.get(m[1]);
   if (!applied) return false;
   return createHash('md5').update(String(sql)).digest('hex') === applied;
+}
+
+/**
+ * A HELD MIGRATION IS IN FLIGHT FROM ITS MERGE, NOT FROM ITS STAMP (2026-11-25).
+ *
+ * --min-age-hours used to read a file's age from its version stamp alone. The
+ * merged-migration dispatcher now holds an ordinary file up to 160 minutes in
+ * daytime and 345 minutes across the nightly freeze before it may send it
+ * (O21, 150-minute pre-cutover deferral). A file whose pull request sat for a
+ * day carries a day-old stamp, so for those hours every pull request went red
+ * on "Installed and merged migrations agree" for a migration that was exactly
+ * where the dispatcher had put it (20261124171043, merged 2026-11-26 02:56Z,
+ * held to 04:10Z).
+ *
+ * The age is now measured from the later of the stamp and the commit that
+ * added the file to the checked-out branch (`git log --diff-filter=A`, the
+ * squash merge on main). A history that cannot answer (shallow past the merge,
+ * no git) returns null and the stamp alone decides, exactly as before.
+ */
+export function mergedAt(file, { cwd = ROOT, spawn = execFileSync } = {}) {
+  try {
+    const out = String(
+      spawn(
+        'git',
+        ['log', '-1', '--no-renames', '--diff-filter=A', '--format=%ct', '--', `supabase/migrations/${file}`],
+        {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: 20_000,
+        }
+      )
+    ).trim();
+    return /^\d+$/.test(out) ? Number(out) * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The instant a not-yet-live file's grace counts from: its stamp or its merge, whichever is later. */
+export function inFlightSince(file, merged = mergedAt(file)) {
+  const stamp = stampedAt(file);
+  if (stamp === null) return merged;
+  return merged !== null && merged > stamp ? merged : stamp;
 }
 
 export function stampedAt(file) {
@@ -439,7 +510,7 @@ export function declaredObjects(sql) {
  * the same lines, which tests/a-merged-migration-must-be-live.law.test.ts pins
  * per Lightning file against the raw line count.
  */
-function inlineDeclaredProofs(sql) {
+export function inlineDeclaredProofs(sql) {
   return [...sql.matchAll(/^-- @live-proof: (.*)$/gm)].map((m) => m[1].trim());
 }
 export function declaredProofs(sql) {
@@ -676,11 +747,31 @@ function main() {
   }
 
   // ── 1. names ───────────────────────────────────────────────────────────────
-  const recorded = new Set(
-    rows(psql(`select name from supabase_migrations.schema_migrations where name is not null`))
-  );
+  const nameRows = rows(
+    psql(
+      `select version || '|' || name from supabase_migrations.schema_migrations where name is not null`
+    )
+  ).map((line) => {
+    const i = line.indexOf('|');
+    return { version: line.slice(0, i), name: line.slice(i + 1) };
+  });
+  const recorded = new Set(nameRows.map((r) => r.name));
   if (recorded.size === 0) die('schema_migrations returned no names at all');
   const recordedPrefixes = new Set([...recorded].map((n) => n.slice(0, NAME_PREFIX)));
+  const owners = {
+    byName: new Map(),
+    byPrefix: new Map(),
+    committed: committedVersions(readdirSync(DIR)),
+  };
+  for (const r of nameRows) {
+    for (const [map, key] of [
+      [owners.byName, r.name],
+      [owners.byPrefix, r.name.slice(0, NAME_PREFIX)],
+    ]) {
+      if (!map.has(key)) map.set(key, new Set());
+      map.get(key).add(r.version);
+    }
+  }
   if (!/^\d{8,14}$/.test(floor))
     die(`the window floor ${JSON.stringify(floor)} is not a version stamp`);
   const appliedMd5ByVersion = new Map(
@@ -713,7 +804,7 @@ function main() {
   const superseded = [];
   for (const file of files) {
     const slug = file.slice(file.indexOf('_') + 1, -4);
-    if (matchedByName(file, recorded, recordedPrefixes)) continue;
+    if (matchedByName(file, recorded, recordedPrefixes, owners)) continue;
     if (aliasedLive(file)) continue;
     const sql = readFileSync(join(DIR, file), 'utf8');
     if (matchedByOwnBytes(file, sql, appliedMd5ByVersion)) continue;
@@ -808,6 +899,9 @@ function main() {
     }
   }
 
+  // A file step 2 already proved not live is not asked again (hasMissingObject).
+  for (const m of unmatched) if (hasMissingObject(m, missing)) m.runnableProofs = [];
+
   const proofChecks = unmatched.flatMap((m) => m.runnableProofs.map((p) => ({ m, p })));
   if (proofChecks.length > 0) {
     const record = ({ m, p }, answer) => {
@@ -884,7 +978,8 @@ function main() {
         windowQueued.push(m);
         continue;
       }
-      if (MIN_AGE_HOURS > 0 && at !== null && Date.now() - at < MIN_AGE_HOURS * 3600000) {
+      const since = MIN_AGE_HOURS > 0 ? inFlightSince(m.file) : at;
+      if (MIN_AGE_HOURS > 0 && since !== null && Date.now() - since < MIN_AGE_HOURS * 3600000) {
         inFlight.push({ ...m, gone, bad });
         continue;
       }
@@ -925,7 +1020,7 @@ function main() {
 
   for (const m of inFlight) {
     console.log(
-      `[migrations-are-live] in flight (younger than ${MIN_AGE_HOURS}h, not failed yet): ${m.file}`
+      `[migrations-are-live] in flight (merged or stamped under ${MIN_AGE_HOURS}h ago, not failed yet): ${m.file}`
     );
   }
 

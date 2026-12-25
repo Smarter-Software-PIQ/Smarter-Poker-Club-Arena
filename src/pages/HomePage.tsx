@@ -1,3 +1,4 @@
+import { readKingsClubDisplayTotals } from '../services/KingsClubDisplayService';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -16,6 +17,7 @@ import {
   useRef,
   useCallback,
   Suspense,
+  lazy,
   Component,
   useMemo,
   type ReactNode,
@@ -27,6 +29,7 @@ import { unionRouteRef } from '../utils/unionIdResolver';
    club is resolved, so it inherits the same rule. See InTabLobbyContext.tsx. */
 import { useAppNavigate, useInTabLobby } from '../context/InTabLobbyContext';
 import { COUNT_UNKNOWN } from '../lib/countFigure';
+import { clubCardActiveSource } from '../lib/clubCardActiveSource';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID } from '../lib/constants';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { ClubsService } from '../services/ClubsService';
@@ -57,16 +60,13 @@ import CarouselSection from '../components/home/CarouselSection';
 import { savedPinnedClubIds } from '../components/home/arenaSelection';
 import ClubEntryActionBar from '../components/home/ClubEntryActionBar';
 import { getClubLevelFromMembers } from '../utils/clubLevels';
-import type {
-  UserClub,
-  ClubStats,
-  KingsClubDisplayTotals,
-} from '../components/home/CarouselSection';
+import type { UserClub, ClubStats } from '../components/home/CarouselSection';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 import { STORAGE_KEYS } from '../lib/storage';
+import '../components/ops/ArenaOps.css';
 /* Before the module sheet: SpadeConsole.css must load first so this page's
-   .consoleNarrow (--sc-max) can narrow the console it lays out. */
+   .consoleNarrow (--sc-max) can narrow the modal consoles it lays out. */
 import { SpadeConsole } from '../components/console/SpadeConsole';
 import styles from './HomePage.module.css';
 import { titleCase } from '../utils/titleCase';
@@ -80,6 +80,11 @@ const CreateClubModal = lazyWithRetry(() => import('../components/modals/CreateC
 const JoinClubModal = lazyWithRetry(() => import('../components/modals/JoinClubModal'));
 const DailyBonusEntry = lazyWithRetry(() => import('../components/daily-bonus/DailyBonusEntry'));
 const FindPlayerModal = lazyWithRetry(() => import('../components/modals/FindPlayerModal'));
+/* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
+   and never costs the lobby a reload. */
+const VipWeekOffer = lazy(() =>
+  import('../components/vip/VipWeekOffer').catch(() => ({ default: () => null }))
+);
 
 const SWR_CACHE_TTL = 60 * 60 * 1000; // 1 hour — skip stale cache from old sessions
 
@@ -126,29 +131,29 @@ class HomePageErrorBoundary extends Component<{ children: ReactNode }, ErrorBoun
   render() {
     if (this.state.hasError) {
       return (
-        <div className={styles.errorBoundary}>
-          <SpadeConsole
-            className={styles.consoleNarrow}
-            title="Something Went Wrong"
-            titleId="home-error-boundary-title"
-            pill="Error"
-            pillInk="red"
-            foot="foot"
+        <div className={`${styles.errorBoundary} arena-workspace`}>
+          <section
+            className={`arena-case arena-ops-case ${styles.stateCase}`}
             role="alert"
             aria-labelledby="home-error-boundary-title"
           >
-            <p className={`${styles.errorBoundaryMessage} sc-copy sc-copy--center`}>
+            <div className="arena-section-title">
+              <h2 id="home-error-boundary-title">Something Went Wrong</h2>
+              <small>Error</small>
+            </div>
+            <p className={styles.errorBoundaryMessage}>
               {titleCase(this.state.errorMessage) ||
                 'An Unexpected Error Occurred. Please Try Again.'}
             </p>
-            <button
-              type="button"
-              className={`${styles.word} sc-ink--blue`}
-              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
-            >
-              Retry
-            </button>
-          </SpadeConsole>
+            <div className={`${styles.stateActions} arena-switch arena-ops-keys arena-ops-primary`}>
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              >
+                Retry
+              </button>
+            </div>
+          </section>
         </div>
       );
     }
@@ -231,6 +236,16 @@ function HomePageInner() {
   const [leaveConfirm, setLeaveConfirm] = useState<{ visible: boolean; club: UserClub } | null>(
     null
   );
+  /* A leave request is in flight. The ref guards against a double tap
+     firing two ClubsService.leave calls before React re-renders; the state
+     drives the disabled plates and blocks every dismiss path (backdrop, X,
+     Cancel, Escape) so the player cannot lose sight of the outcome. */
+  const [leavingClub, setLeavingClub] = useState(false);
+  const leaveInFlightRef = useRef(false);
+  const dismissLeaveConfirm = useCallback(() => {
+    if (leaveInFlightRef.current) return;
+    setLeaveConfirm(null);
+  }, []);
   /* What the member holds in the club they are about to leave: `undefined`
      while it is being read (the Leave plate waits), `null` when it could not
      be read, otherwise the balance. Leaving sends it all to the club treasury,
@@ -719,15 +734,24 @@ function HomePageInner() {
   // #1: Keyboard shortcut navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Browser and OS chords (Cmd+1, Ctrl+F, Alt+C ...) belong to the browser.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       // Don't trigger when typing in inputs or when modals are open
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      )
+        return;
       if (showJoinModal || showCreateClubModal || showFindPlayerModal) {
         // Each dialog owns Escape so Create can protect a draft and nested
         // logo/privacy dialogs can close in the right order.
         return;
       }
       if (leaveConfirm?.visible) {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !leaveInFlightRef.current) {
           setContextMenu(null);
           setLeaveConfirm(null);
           setShowShortcutHint(false);
@@ -736,6 +760,8 @@ function HomePageInner() {
       }
       if (typeof e.key !== 'string') return;
       const key = e.key.toLowerCase();
+      // The shortcut sheet is a modal: only its own toggle and Escape act.
+      if (showShortcutHint && key !== 'escape' && key !== '?') return;
       switch (key) {
         case '1':
           haptic.light();
@@ -822,6 +848,7 @@ function HomePageInner() {
     entryFlags,
     toast,
     leaveConfirm?.visible,
+    showShortcutHint,
   ]);
 
   // #2: Pin/unpin club
@@ -837,9 +864,18 @@ function HomePageInner() {
   // #4: Leave club with confirmation
   const handleLeaveClub = useCallback(
     async (club: UserClub) => {
-      // #2: Optimistic UI — immediately remove from list
-      const previousClubs = [...userClubs];
-      setUserClubs((prev) => prev.filter((c) => c.id !== club.id));
+      // One leave request at a time: a double tap must not send two.
+      if (leaveInFlightRef.current) return;
+      leaveInFlightRef.current = true;
+      setLeavingClub(true);
+      // #2: Optimistic UI — immediately remove from list. The snapshot is
+      // taken from the state the removal is applied to (not a render-time
+      // closure), so the rollback restores exactly what was shown.
+      const snapshot: { previousClubs: UserClub[] | null } = { previousClubs: null };
+      setUserClubs((prev) => {
+        snapshot.previousClubs = prev;
+        return prev.filter((c) => c.id !== club.id);
+      });
       try {
         await ClubsService.leave(club.id);
         if (!isMountedRef.current) return;
@@ -851,11 +887,15 @@ function HomePageInner() {
       } catch (err: any) {
         if (!isMountedRef.current) return;
         // Rollback optimistic update
-        setUserClubs(previousClubs);
-        toast.error(err.message || 'Failed to leave club');
+        const restore = snapshot.previousClubs;
+        if (restore) setUserClubs(restore);
+        toast.error(err?.message || 'Failed to leave club');
+      } finally {
+        leaveInFlightRef.current = false;
+        if (isMountedRef.current) setLeavingClub(false);
       }
     },
-    [toast, fetchUserData, userClubs]
+    [toast, fetchUserData]
   );
 
   // ═══════════════════════════════════════════════════════════════════════════════
@@ -977,17 +1017,12 @@ function HomePageInner() {
           : null;
 
         const kingsClub = displayClubs.find((club) => Number(club.club_id) === SHARK_CLUB_ID);
-        const kingsDisplayPromise = kingsClub
-          ? supabase.rpc('fn_kings_club_display_totals').then(
-              (result) => result,
-              (error) => ({ data: null, error })
-            )
-          : null;
+        const kingsDisplayPromise = kingsClub ? readKingsClubDisplayTotals() : null;
 
         const { data: clubRows, error: clubRowsError } = await supabase
           .from('clubs')
           .select(
-            'id, union_id, member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
+            'id, union_id, settings, member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .in('id', clubIds);
         if (clubRowsError) reportError(clubRowsError, 'HomePage.Failed_to_fetch_club_stats');
@@ -1006,13 +1041,17 @@ function HomePageInner() {
            prints the split under the total. */
         const activeSplitMap = new Map<string, { cash: number; events: number }>();
         try {
-          const { data: batchCounts } = await activeCountsPromise;
-          for (const r of batchCounts || []) {
-            activeCountMap.set(r.club_id, Number(r.active_count) || 0);
-            activeSplitMap.set(r.club_id, {
-              cash: Number((r as any).cash_count) || 0,
-              events: Number((r as any).event_count) || 0,
-            });
+          const { data: batchCounts, error: batchCountsErr } = await activeCountsPromise;
+          if (batchCountsErr) {
+            reportError(batchCountsErr, 'HomePage.batchActiveCounts');
+          } else {
+            for (const r of batchCounts || []) {
+              activeCountMap.set(r.club_id, Number(r.active_count) || 0);
+              activeSplitMap.set(r.club_id, {
+                cash: Number((r as any).cash_count) || 0,
+                events: Number((r as any).event_count) || 0,
+              });
+            }
           }
         } catch (e) {
           reportError(e, 'HomePage.batchActiveCounts');
@@ -1027,9 +1066,13 @@ function HomePageInner() {
            column silently wrongs three stats at once. */
         const memberCountMap = new Map<string, number>();
         try {
-          const { data: batchCounts } = await memberCountsPromise;
-          for (const r of batchCounts || [])
-            memberCountMap.set(r.club_id, Number(r.member_count) || 0);
+          const { data: batchCounts, error: memberCountsErr } = await memberCountsPromise;
+          if (memberCountsErr) {
+            reportError(memberCountsErr, 'HomePage.batchRealtimeMemberCounts');
+          } else {
+            for (const r of batchCounts || [])
+              memberCountMap.set(r.club_id, Number(r.member_count) || 0);
+          }
         } catch (e) {
           reportError(e, 'HomePage.batchRealtimeMemberCounts');
         }
@@ -1111,25 +1154,8 @@ function HomePageInner() {
         );
 
         if (kingsClub && kingsDisplayPromise) {
-          const { data, error } = await kingsDisplayPromise;
-          if (error) reportError(error, 'HomePage.kingsClubDisplayTotals');
-          const totals = data as Partial<KingsClubDisplayTotals> | null;
-          if (totals && statsMap[kingsClub.id]) {
-            const { member_total, active_total, member_addition, active_addition } = totals;
-            if (
-              (typeof member_total === 'number' || member_total === null) &&
-              (typeof active_total === 'number' || active_total === null) &&
-              typeof member_addition === 'number' &&
-              typeof active_addition === 'number'
-            ) {
-              statsMap[kingsClub.id].kingsDisplayTotals = {
-                member_total,
-                active_total,
-                member_addition,
-                active_addition,
-              };
-            }
-          }
+          const totals = await kingsDisplayPromise;
+          if (totals && statsMap[kingsClub.id]) statsMap[kingsClub.id].kingsDisplayTotals = totals;
         }
 
         /* ── A UNION MEMBER CLUB'S CASH / EVENTS SPLIT IS THE UNION FLOOR ──
@@ -1146,11 +1172,22 @@ function HomePageInner() {
            same RPC the union's own card uses) and the card names that union
            over the split, so the figure says whose floor it is. A standalone
            club keeps its own floor. The ACTIVE total is untouched. */
+        /* Dan 2026-11-26: "ONCE A CLUB 'JOINS THE UNION' THERE CLUB DATA SHOULD
+           REPORT WHATS 'LIVE IN THE UNION' AT THAT MOMENT. IT SHOULD NO LONGER
+           DISPLAY THERE CLUB DATA BY DEFAULT. THEY CAN CHANGE IT IN THE CLUB
+           SETTINGS." So a member club's ACTIVE total is the union floor too,
+           unless its settings chose 'club' (clubCardActiveSource, the same rule
+           as public.fn_club_card_active_source). A club that chose its own data
+           keeps its own total AND its own split. */
         const memberClubUnion = new Map<string, string>();
         for (const row of clubRows as any[]) {
           const shown = displayClubs.find((c) => c.id === row.id);
           if (!row.union_id || !shown || shown.entity_type === 'union') continue;
           if (row.id === DIAMOND_ARENA_CLUB_ID || !statsMap[row.id]) continue;
+          if (clubCardActiveSource(row) !== 'union') {
+            statsMap[row.id] = { ...statsMap[row.id], activeSource: 'club' };
+            continue;
+          }
           memberClubUnion.set(row.id, String(row.union_id));
         }
         if (memberClubUnion.size > 0 && isMounted) {
@@ -1176,6 +1213,8 @@ function HomePageInner() {
             const floorPlayers = new Map<string, number>();
             for (const r of (floorPlayersResult.data as any[]) || [])
               floorPlayers.set(String(r.union_id), Number(r.active_count) || 0);
+            if (floorNamesResult.error)
+              reportError(floorNamesResult.error, 'HomePage.memberClubUnionFloorNames');
             const floorName = new Map<string, string>();
             for (const r of (floorNamesResult.data as any[]) || [])
               if (r?.name) floorName.set(String(r.id), String(r.name));
@@ -1184,13 +1223,20 @@ function HomePageInner() {
               // No answer for the union leaves the club's own split in place;
               // an unknown never becomes a zero.
               if (!split) continue;
+              const unionPlaying = floorPlayers.get(unionId) ?? null;
               statsMap[clubId] = {
                 ...statsMap[clubId],
+                /* The ACTIVE total is what is live in the union right now.
+                   No union read, no union total: the club's own figure stays
+                   rather than printing an unknown as a zero. */
+                ...(unionPlaying != null
+                  ? { activePlayers: unionPlaying, activeSource: 'union' as const }
+                  : {}),
                 activeCash: split.cash,
                 activeEvents: split.events,
                 splitFloorLabel: (floorName.get(unionId) || 'Union').toUpperCase(),
                 // Unknown stays unknown: no union total is printed without its read.
-                floorPlaying: floorPlayers.get(unionId) ?? null,
+                floorPlaying: unionPlaying,
               };
             }
           } catch (e) {
@@ -1232,6 +1278,12 @@ function HomePageInner() {
                 p_union_ids: realUnionIds,
               }),
             ]);
+            if (unionRowsResult.error)
+              reportError(unionRowsResult.error, 'HomePage.unionStatsOverlay.unions');
+            if (unionMembersResult.error)
+              reportError(unionMembersResult.error, 'HomePage.unionStatsOverlay.members');
+            if (unionActiveResult.error)
+              reportError(unionActiveResult.error, 'HomePage.unionStatsOverlay.active');
             const unionRows = unionRowsResult.data;
 
             if (unionRows && isMounted) {
@@ -1359,7 +1411,7 @@ function HomePageInner() {
 
   return (
     <div
-      className={styles.container}
+      className={`${styles.container} arena-workspace`}
       style={
         SEASONAL_GRADIENTS[seasonalTheme]
           ? { background: SEASONAL_GRADIENTS[seasonalTheme] }
@@ -1382,6 +1434,9 @@ function HomePageInner() {
 
       {/* GLOBAL HEADER (the container supplies it inside a "+" tab) */}
       {!renderedInTab && <GlobalHeader />}
+      {/* In-flow clearance below GlobalHeader for the fixed ticker and pinned
+          table action bar whenever either is active on the standalone lobby. */}
+      {!renderedInTab && <div className={styles.pinnedActionBarClearance} aria-hidden="true" />}
 
       {/* #15: Offline indicator banner */}
       {!isOnline && (
@@ -1446,7 +1501,9 @@ function HomePageInner() {
                 MAIN CONTENT — Scrollable card layout
             ═══════════════════════════════════════════════════════════════════════ */}
       <div className={styles.mainContent}>
-        <h1 className={`${styles.arenaTitle} sc-ink--silver`}>Poker Arena</h1>
+        {/* Dan 2026-11-28: no image header banner above the action bar on the Poker Arena lobby;
+            keep a screen-reader h1 so landmark/heading accessibility stays intact. */}
+        <h1 className={styles.srOnly}>Poker Arena</h1>
         {/* ═══════════════════════════════════════════════════════════════════════
                     HORIZONTAL ACTION BAR — Dan 2026-10-23: Create A Club, Find A Player
                     and Join A Club lead the arena again; the Play Poker plate is retired.
@@ -1505,62 +1562,68 @@ function HomePageInner() {
             statements and must not render the same. */}
         {!isLoading && loadFailed && (
           <div className={styles.emptyStateCard}>
-            <SpadeConsole
-              className={styles.consoleNarrow}
-              crest="flat"
-              title="Could Not Load Your Clubs"
-              pill="Error"
-              pillInk="red"
-              foot="foot"
-              role="status"
-            >
-              <p className={`${styles.emptyStateDesc} sc-copy sc-copy--center`}>
+            <section className={`arena-case arena-ops-case ${styles.stateCase}`} role="status">
+              <div className="arena-section-title">
+                <h2>Could Not Load Your Clubs</h2>
+                <small>Error</small>
+              </div>
+              <p className={styles.emptyStateDesc}>
                 Your Clubs Are Still There - We Just Could Not Reach Them Right Now. This Is Usually
                 Brief. Try Again In A Moment.
               </p>
-              <button
-                type="button"
-                className={`${styles.word} sc-ink--blue`}
-                onClick={() => {
-                  setLoadFailed(false);
-                  fetchUserData(false, () => true);
-                }}
+              <div
+                className={`${styles.stateActions} arena-switch arena-ops-keys arena-ops-primary`}
               >
-                Try Again
-              </button>
-            </SpadeConsole>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoadFailed(false);
+                    fetchUserData(false, () => true);
+                  }}
+                >
+                  Try Again
+                </button>
+              </div>
+            </section>
           </div>
         )}
 
-        {/* Empty state — premium onboarding when user has no clubs */}
+        {/* Empty state — onboarding when user has no clubs */}
         {!isLoading && !loadFailed && hasFetchedOnceRef.current && displayClubs.length === 0 && (
           <div className={styles.emptyStateCard}>
-            <SpadeConsole
-              className={styles.consoleNarrow}
-              title="Welcome To Poker Arena"
-              pill="New"
-              plates={{
-                secondary: {
-                  label: 'Create One',
-                  onClick: () => {
-                    haptic.light();
-                    setShowCreateClubModal(true);
-                  },
-                },
-                primary: {
-                  label: 'Join A Club',
-                  ink: 'white',
-                  onClick: () => {
-                    haptic.medium();
-                    setShowJoinModal(true);
-                  },
-                },
-              }}
-            >
-              <p className={`${styles.emptyStateDesc} sc-copy sc-copy--center`}>
+            <section className={`arena-case arena-ops-case ${styles.stateCase}`}>
+              <div className="arena-section-title">
+                <h2>Welcome To Poker Arena</h2>
+                <small>New</small>
+              </div>
+              <p className={styles.emptyStateDesc}>
                 Join A Club To Play Poker With Friends, Compete On Leaderboards, And Earn Rewards.
               </p>
-            </SpadeConsole>
+              <div className={`${styles.stateActions} ${styles.stateActionsDual}`}>
+                <div className="arena-switch arena-ops-keys">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.light();
+                      setShowCreateClubModal(true);
+                    }}
+                  >
+                    Create One
+                  </button>
+                </div>
+                <div className="arena-switch arena-ops-keys arena-ops-primary">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.medium();
+                      setShowJoinModal(true);
+                    }}
+                  >
+                    Join A Club
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
         )}
 
@@ -1586,7 +1649,7 @@ function HomePageInner() {
 
       {/* #4: Leave Confirmation Modal */}
       {leaveConfirm?.visible && (
-        <div className={styles.leaveOverlay} onClick={() => setLeaveConfirm(null)}>
+        <div className={styles.leaveOverlay} onClick={dismissLeaveConfirm}>
           <div
             ref={leaveModalRef}
             className={styles.leaveSheet}
@@ -1596,18 +1659,23 @@ function HomePageInner() {
             aria-labelledby="leave-confirm-title"
           >
             <SpadeConsole
-              onClose={() => setLeaveConfirm(null)}
+              onClose={dismissLeaveConfirm}
+              closeDisabled={leavingClub}
               eyebrow={titleCase(leaveConfirm.club?.name) || 'This Club'}
               title="Leave Club?"
               titleId="leave-confirm-title"
               pill="Leave"
               pillInk="red"
               plates={{
-                secondary: { label: 'Cancel', onClick: () => setLeaveConfirm(null) },
+                secondary: {
+                  label: 'Cancel',
+                  disabled: leavingClub,
+                  onClick: dismissLeaveConfirm,
+                },
                 primary: {
-                  label: 'Yes, Leave Club',
+                  label: leavingClub ? 'Leaving...' : 'Yes, Leave Club',
                   ink: 'red',
-                  disabled: leaveChips === undefined,
+                  disabled: leaveChips === undefined || leavingClub,
                   onClick: () => handleLeaveClub(leaveConfirm.club),
                 },
               }}
@@ -1692,6 +1760,9 @@ export default function HomePage() {
     <HomePageErrorBoundary>
       <PendingInviteForward />
       <HomePageInner />
+      <Suspense fallback={null}>
+        <VipWeekOffer />
+      </Suspense>
     </HomePageErrorBoundary>
   );
 }

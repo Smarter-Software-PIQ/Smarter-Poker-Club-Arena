@@ -106,10 +106,13 @@ export function withTournamentCreateIntent<T extends { id: string }>(
   actorId: string,
   clubId: string,
   prepare: () => Promise<PreparedTournamentCreate[]>,
-  submit: (request: TournamentCreateRequest, signal: AbortSignal) => Promise<T>
+  submit: (request: TournamentCreateRequest, signal: AbortSignal) => Promise<T>,
+  expectedRequestId?: string
 ): Promise<T[]> {
   const key = prefix + actorId + ':' + clubId;
   const active = running.get(key);
+  if (active && expectedRequestId)
+    return Promise.reject(new Error('The Original Tournament Request Is Already In Progress.'));
   if (active) return active as Promise<T[]>;
   const promise = (async () => {
     if (!globalThis.navigator?.locks || !globalThis.crypto?.randomUUID)
@@ -135,6 +138,13 @@ export function withTournamentCreateIntent<T extends { id: string }>(
             : currentRaw !== invoked
               ? current
               : null;
+      // A recovery form is bound to the request it opened. Never use a
+      // different pending bundle or turn a resolved one into a fresh create.
+      if (
+        expectedRequestId &&
+        (!unresolved(bundle) || bundle.requests[0].requestId !== expectedRequestId)
+      )
+        throw new Error('The Original Tournament Request Changed. Reopen The Creator.');
       if (bundle?.state === 'retired')
         throw new TournamentCreateRetiredError(
           'The Original Tournament Was Retired. Submit Again To Create A New Event.'

@@ -221,3 +221,32 @@ export function describeThaw(result) {
     `of a ${seconds(result.budgetMs)} budget read from engine_maintenance_break (${measured})`
   );
 }
+
+/**
+ * The weekly round runner holds clubs and agents across an entire payout
+ * transaction. It is explicitly excluded from the engine's pause RPC. Read
+ * its own durable phase before a reserved join or departure, including when
+ * health already shows idle. The database clock decides expiry. Never pass
+ * a membership write into this bounded read-only wait.
+ */
+export async function awaitMembershipWindow(read, sleep) {
+  const path =
+    '/rest/v1/weekly_accounting_payout_pauses?select=phase&instance_id=eq.weekly-payout-rounds' +
+    '&phase=neq.released&expires_at=gt.now&limit=1';
+  const result = await awaitPlatformThaw({
+    budgetMs: PLATFORM_FREEZE_WORST_CASE_MS,
+    sleep,
+    isFrozen: async () => {
+      const rows = await read(path, AbortSignal.timeout(15_000));
+      if (!Array.isArray(rows) || rows.length > 1 ||
+          (rows.length && !['draining', 'ready', 'paying'].includes(rows[0]?.phase))) {
+        throw new Error('Invalid weekly payout phase');
+      }
+      return rows.length === 1;
+    },
+    onPoll: ({ frozen }) => {
+      if (frozen === null) throw new Error('Weekly payout state unreadable before reserved membership');
+    },
+  });
+  if (result.outcome !== 'thawed') throw new Error('Weekly payout still busy before reserved membership');
+}

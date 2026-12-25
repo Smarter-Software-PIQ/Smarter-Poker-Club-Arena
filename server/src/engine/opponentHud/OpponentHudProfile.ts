@@ -7,7 +7,7 @@
  * SHOULDN'T HAVE ACCESS TO HOLE CARDS, BUT THEY SHOULD HAVE ACCESS TO ALL PREVIOUSLY PLAYED HANDS AND ACCESS TO HOW
  * THEIR OPPONENTS PLAY".
  *
- * One profile per opponent per game family (plo4, plo5), built by ONE set of formulas for every opponent: there is no
+ * One profile per opponent per game family (plo4, plo5, nlh, plo6), built by ONE set of formulas for every opponent: there is no
  * person/Horse input anywhere in this file and no named player. Inputs are public only: the action log (seat, user,
  * action, amount, street, the public node when recorded), the button, the dealt seats and their stacks, the board,
  * the showdown list (who showed, who mucked, the made-hand NAME the showdown revealed) and the winners. The hand
@@ -29,20 +29,79 @@
  * forward); a replayed or retried hand changes nothing.
  */
 
-export const HUD_PROFILE_VERSION = 1 as const;
-export const HUD_FAMILIES = ['plo4', 'plo5', 'nlh'] as const;
-export type HudFamily = (typeof HUD_FAMILIES)[number];
+import {
+  applyRecordHand,
+  emptyRecordSections,
+  recordHandIncrements,
+  recordSizeOf,
+  validRecordSections,
+  applyRecordBetRows,
+  applyRecordVsl,
+  applyRecordStyle,
+  recordStyleOfHand,
+  type RecordStyleHand,
+  type OpponentRecordSections,
+  type RecordSpeed,
+} from '../opponentRecord/OpponentRecordSections.js';
+import { recordBetRowsOfHand, type RecordBetRows } from '../opponentRecord/RecordBetRead.js';
 
-/** True iff `x` is a canonical HUD family ('plo4', 'plo5', or 'nlh'). */
-export function isHudFamily(x: unknown): x is HudFamily {
-  return x === 'plo4' || x === 'plo5' || x === 'nlh';
+/**
+ * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
+ * main thread's store has it on, every applied hand also feeds the profile's per-context sections (`orec`), inside
+ * applyHudHand itself so the live update, the load-time ring, the boot catch-up and the backfill are ONE writer. Off
+ * (the default), nothing reads the hand's speed, no `orec` is written and every profile is byte-identical.
+ */
+let recordSectionsOn = false;
+export function setOpponentRecordSections(on: boolean): void {
+  recordSectionsOn = on === true;
+}
+export function opponentRecordSectionsOn(): boolean {
+  return recordSectionsOn;
 }
 
-/** Map a game variant string to its canonical HUD family, or null when out of scope. */
-export function familyForVariant(variant: unknown): HudFamily | null {
+export const HUD_PROFILE_VERSION = 1 as const;
+/**
+ * THE FAMILIES A DECISION CAN READ ('plo4', 'plo5', 'nlh'). Every decision-facing reader (the HUD packet, the one
+ * opponent record, the read instants) and the player HUD's lifetime families go by this list, unchanged since #11722.
+ */
+export const HUD_FAMILIES = ['plo4', 'plo5', 'nlh'] as const;
+/**
+ * THE FAMILIES THE STORE KEEPS AND NO DECISION READS (plo6mem31, 2026-12-25). Root cause, docs/horse-root-causes.d/
+ * six-card-omaha-had-no-lifetime-profile.md: the lifetime store was built for PLO4/PLO5 (#11680), widened to NLH
+ * (#11722), and six-card Omaha was never added, so the platform kept no lifetime record of anyone's PLO6 play and a
+ * PLO6 decision record stored no `kh`. PLO6 is its own family: its own rows, its own population row, never a PLO5
+ * row or prior. It is kept by the same writer (applyHudHand) and nothing reads it to decide: a reader is a
+ * default-OFF option with its own bars. The player HUD keeps serving PLO6 from its format profiles
+ * (services/playerHud/PlayerHudFamilies.ts): that product is not changed by this list.
+ */
+export const HUD_STORE_ONLY_FAMILIES = ['plo6'] as const;
+/** Every family the lifetime store keeps a profile for: the decision families first, then the store-only ones. */
+export const HUD_STORE_FAMILIES = [...HUD_FAMILIES, ...HUD_STORE_ONLY_FAMILIES] as const;
+/** A family a decision can read. */
+export type HudReadFamily = (typeof HUD_FAMILIES)[number];
+/** A family the store keeps (a profile's `family`). */
+export type HudFamily = (typeof HUD_STORE_FAMILIES)[number];
+
+/** True iff `x` is a family a decision can read ('plo4', 'plo5', or 'nlh'). */
+export function isHudFamily(x: unknown): x is HudReadFamily {
+  return x === 'plo4' || x === 'plo5' || x === 'nlh';
+}
+/** True iff `x` is a family the store keeps a profile for (the decision families and 'plo6'). */
+export function isHudStoreFamily(x: unknown): x is HudFamily {
+  return isHudFamily(x) || x === 'plo6';
+}
+
+/** Map a game variant string to the family a decision can read, or null when out of scope (PLO6 included). */
+export function familyForVariant(variant: unknown): HudReadFamily | null {
   if (typeof variant !== 'string') return null;
   const v = variant.toLowerCase();
   return v === 'plo4' || v === 'plo5' || v === 'nlh' ? v : null;
+}
+/** Map a game variant string to the family the store keeps it under, or null when the store keeps none. */
+export function storeFamilyForVariant(variant: unknown): HudFamily | null {
+  if (typeof variant !== 'string') return null;
+  const v = variant.toLowerCase();
+  return isHudStoreFamily(v) ? v : null;
 }
 export const HUD_RECENCY_HALF_LIFE_MS = 7 * 24 * 3600 * 1000;
 export const HUD_LIFETIME_FLOOR = 0.25;
@@ -160,6 +219,10 @@ export interface HudHandRecord {
   winners: string[];
   /** a tournament hand (lead ruling 18:38Z: tournaments are counted; their big blind is chips, never a stake band) */
   tournament?: true;
+  /** the hand's speed from its public memory domain; read only while the one-record sections are on */
+  speed?: RecordSpeed;
+  /** the one record's derived bet-read rows per player (RecordBetRead; counts only, no card); only while on */
+  br?: Record<string, RecordBetRows>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -207,9 +270,24 @@ export type HudRowRefusal =
  * update and the reconciliation.
  */
 export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
+  return handRecordOfFamily(row, familyForVariant);
+}
+/**
+ * THE STORE'S PARSER (plo6mem31, 2026-12-25): handRecordFromRow for every family the store keeps, so a six-card
+ * Omaha hand gives a record of family 'plo6'. The same code reads the same public fields; only the family list
+ * differs. handRecordFromRow itself still refuses PLO6 ('not_plo45'): the player HUD and the decision-side builders
+ * that call it are unchanged.
+ */
+export function storeHandRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
+  return handRecordOfFamily(row, storeFamilyForVariant);
+}
+function handRecordOfFamily(
+  row: unknown,
+  familyOf: (variant: unknown) => HudFamily | null
+): HudHandRecord | HudRowRefusal {
   const r = obj(row);
   if (!r) return 'bad_row';
-  const family = familyForVariant(r.game_variant);
+  const family = familyOf(r.game_variant);
   if (!family) return 'not_plo45';
   const tournament = r.tournament_id != null;
   const bomb = obj(r.bomb_pot);
@@ -299,7 +377,21 @@ export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
     showdown,
     winners: [...winners].sort(),
     ...(tournament ? { tournament: true as const } : {}),
+    ...(recordSectionsOn ? speedOf(r.public_memory_domain) : {}),
+    ...(recordSectionsOn ? betRowsOf(row) : {}),
   };
+}
+/** The one record's derived bet-read rows of the hand (RecordBetRead: its one card input is the showdown reveal). */
+function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
+  const br = recordBetRowsOfHand(row);
+  return br ? { br } : {};
+}
+/** R5: one hand's style increments, computed once per hand record for all its players. */
+const styleOfHand = new WeakMap<HudHandRecord, RecordStyleHand>();
+/** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
+function speedOf(domain: unknown): { speed?: RecordSpeed } {
+  const d = obj(domain);
+  return d && (d.speed === 'table' || d.speed === 'lightning') ? { speed: d.speed } : {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -370,10 +462,13 @@ function registry(): string[] {
 /** Every statistic the profile keeps; a new one must be added here AND covered by OpponentHudProfile.test.ts
  *  (the registry law enumerates this list against the tests' coverage table). */
 export const HUD_STATS: readonly string[] = Object.freeze(registry());
-/** The context statistics (MATHCORE-2 opponent layer, STAB-DEFENCE) whose RAW lifetime counts ride in the packet. */
+/** The context statistics (MATHCORE-2 opponent layer, STAB-DEFENCE) whose RAW lifetime counts ride in the packet.
+ *  t.probe / r.probe (lane LINEREC 2026-11-29): his first wager on an unopened street after the previous street
+ *  checked through, the line record omahaRiverCheckedTurnBetReadsHisLineFrequency reads (counted since every
+ *  profile's first hand; only its raw lifetime count is shipped, nothing about the statistic changes). */
 export const HUD_CONTEXT_STATS: readonly string[] = Object.freeze(
   HUD_STATS.filter((s) =>
-    /^[ftr]\.(fb|stab|stabsz|lead)\.|^vs\.|^[ftr]\.(fBet|fRaise|rBet|rRaise)$/.test(s)
+    /^[ftr]\.(fb|stab|stabsz|lead)\.|^vs\.|^[ftr]\.(fBet|fRaise|rBet|rRaise|probe)$/.test(s)
   )
 );
 const STAT_SET = new Set(HUD_STATS);
@@ -543,6 +638,8 @@ export interface OpponentHudProfile {
   /** exact lifetime counters (HUD_EXACT_COUNTERS; sparse, absent = 0). The whole map is absent on a profile built
    *  before they existed: it then reads as null, never as zeros. */
   xc?: Record<string, number>;
+  /** THE ONE OPPONENT RECORD's per-context sections (OpponentRecordSections); absent while the option is off */
+  orec?: OpponentRecordSections;
 }
 
 /**
@@ -635,7 +732,7 @@ export function validHudProfile(x: unknown): x is OpponentHudProfile {
   if (!p) return false;
   if (p.v !== HUD_PROFILE_VERSION) return false;
   if (typeof p.user !== 'string' || !p.user) return false;
-  if (!isHudFamily(p.family)) return false;
+  if (!isHudStoreFamily(p.family)) return false;
   if (!Number.isSafeInteger(p.hands) || (p.hands as number) < 0) return false;
   if (typeof p.wm !== 'number' || typeof p.recAt !== 'number') return false;
   if (!Array.isArray(p.ids) || p.ids.some((i) => typeof i !== 'string')) return false;
@@ -690,6 +787,7 @@ export function validHudProfile(x: unknown): x is OpponentHudProfile {
     for (const [k, v] of Object.entries(xc))
       if (!EXACT_SET.has(k) || !Number.isSafeInteger(v) || (v as number) < 0) return false;
   }
+  if (p.orec !== undefined && !validRecordSections(p.orec)) return false;
   return true;
 }
 
@@ -709,6 +807,13 @@ export interface HudHandDelta {
   won: 0 | 1;
   /** exact lifetime counters of this hand (HUD_EXACT_COUNTERS); absent when the hand adds none */
   xc?: Map<string, number>;
+  /**
+   * AGGREAD v2 (the one record's `vsl`, written only while the one-record sections are on): his turn/river wagers that
+   * CLOSED the street's betting, were CALLED and were resolved at showdown, each [cell `${s}.${line}.${size}`,
+   * non-value]: non-value = he mucked, or his shown made-hand class is below the vs.* value class. Shown names and the
+   * public muck only.
+   */
+  vsl?: [string, boolean][];
 }
 
 function positionsOf(rec: HudHandRecord): Map<number, HudPosition> {
@@ -834,6 +939,18 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     string,
     { s: PostKey; ln: 'stab' | 'lead' | 'raise'; z: 'sm' | 'bg' }[]
   >();
+  // AGGREAD v2 (vsl): the street's latest wager and whether an opponent called it; it closes the street when no later
+  // wager supersedes it
+  let streetLastWager: { user: string; cell: string; called: boolean } | null = null;
+  const calledWagers = new Map<string, string[]>();
+  const closeWager = (): void => {
+    if (streetLastWager?.called) {
+      const l = calledWagers.get(streetLastWager.user) ?? [];
+      l.push(streetLastWager.cell);
+      calledWagers.set(streetLastWager.user, l);
+    }
+    streetLastWager = null;
+  };
   let prevStreetAggressor: string | null = null;
   let streetAggressor: string | null = null;
   let prevStreetHadBet = true; // preflop always has the blinds
@@ -852,6 +969,7 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (street === 'preflop') prevStreetAggressor = pfLastRaiser;
     else prevStreetAggressor = streetAggressor;
     prevStreetHadBet = street === 'preflop' ? true : streetAggressions > 0;
+    closeWager();
     street = next;
     currentBet = 0;
     streetAggressions = 0;
@@ -922,6 +1040,8 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
       st.allIn = true;
     } else continue; // unknown action word: no evidence
     const aggressive = code === 'r' || code === 'b';
+    if (code === 'c' && streetLastWager && streetLastWager.user !== user)
+      streetLastWager.called = true;
     const ratio = aggressive ? (raiseTo - betBefore) / Math.max(1e-9, potBefore + toCall) : null;
     const position = pos.get(a.seat) ?? 'EP';
     const depth = depthOf.get(user) ?? '-';
@@ -1106,6 +1226,11 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
           z: wagerBig ? 'bg' : 'sm',
         });
         wagerLines.set(user, ws);
+        const lw = ws[ws.length - 1]!;
+        streetLastWager =
+          sk === 't' || sk === 'r'
+            ? { user, cell: `${lw.s}.${lw.ln}.${lw.z}`, called: false }
+            : null;
         lastAggressionBig = wagerBig;
         liveAtLastAggression = liveNow;
         st.aggressedThisStreet = true;
@@ -1126,6 +1251,7 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (a.node) currentBet = Math.max(a.node.currentBet, raiseTo);
   }
 
+  closeWager();
   // an all-in before the flop: the board was run out without flop actions; whoever had not folded saw the flop
   if (street === 'preflop' && rec.board.length >= 3)
     for (const s of seats.values()) if (!s.folded) sawFlop.add(s.user);
@@ -1182,6 +1308,11 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (cls !== null)
       for (const w of wagerLines.get(d.user) ?? [])
         add(d.user, `vs.${w.s}.${w.ln}.${w.z}`, cls >= STRONG_MIN);
+    // AGGREAD v2 (vsl): only while the one-record sections are on (off: no field, byte-identical deltas)
+    if (recordSectionsOn && e && (e.mucked || cls !== null)) {
+      const called = calledWagers.get(d.user);
+      if (called?.length) d.vsl = called.map((c) => [c, e.mucked || (cls as number) < STRONG_MIN]);
+    }
   }
   return [...deltas.values()];
 }
@@ -1430,6 +1561,66 @@ export function applyHudHand(
   }
   for (const k of Object.keys(sums)) if (!(k in days)) delete sums[k];
   if (rec.at > profile.wm) profile.wm = rec.at;
+  // THE ONE OPPONENT RECORD: the same hand, once (the refusals above ran first), into its context section.
+  if (recordSectionsOn && rec.speed) {
+    const inc = recordHandIncrements(
+      rec.actions.map((a) => ({
+        ...(a.userId ? { userId: a.userId } : {}),
+        stage: a.stage,
+        action: a.action,
+        amount: a.amount,
+      }))
+    ).get(profile.user);
+    if (inc)
+      applyRecordHand(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        rec.at,
+        prefix,
+        inc
+      );
+  }
+  // AGGREAD v2: his called, resolved wagers of this hand into the record's vsl cells
+  if (recordSectionsOn && d.vsl?.length)
+    applyRecordVsl((profile.orec ??= emptyRecordSections()), d.vsl);
+  if (recordSectionsOn && rec.br) {
+    const mine = rec.br[profile.user.toLowerCase()];
+    if (mine) applyRecordBetRows((profile.orec ??= emptyRecordSections()), mine);
+  }
+  // R5: his postflop aggression and river size-shown from the same hand (public actions + showdown names only)
+  if (recordSectionsOn && rec.speed) {
+    let sty = styleOfHand.get(rec);
+    if (!sty) {
+      sty = recordStyleOfHand(
+        rec.actions.map((a) => ({
+          ...(a.userId ? { userId: a.userId } : {}),
+          stage: a.stage,
+          action: a.action,
+          amount: a.amount,
+        })),
+        rec.showdown
+      );
+      styleOfHand.set(rec, sty);
+    }
+    const u = profile.user.toLowerCase();
+    const agg = sty.agg.get(u);
+    const river = sty.river.get(u);
+    if (agg || river)
+      applyRecordStyle(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        agg,
+        river
+      );
+  }
   return null;
 }
 

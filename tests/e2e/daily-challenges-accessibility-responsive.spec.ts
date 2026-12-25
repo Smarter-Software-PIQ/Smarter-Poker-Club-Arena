@@ -389,12 +389,30 @@ test.describe('Daily Challenges accessibility and responsive certification', () 
               clientWidth: frame.clientWidth,
               scrollWidth: frame.scrollWidth,
             })),
-          ornamentedFrameChildrenFit: ornamentedFrames.every((frame) => {
+          /* A child that renders no box (display: none) reports a zero rect at
+             the viewport origin, which reads as escaping its frame. The Arena
+             rewards workspace (#12659) hides the painted bevel and ornament
+             spans that way, so only rendered children are measured, and each
+             escapee is named (2026-12-04). */
+          ornamentedFrameOffenders: ornamentedFrames.flatMap((frame) => {
             const bounds = frame.getBoundingClientRect();
-            return Array.from(frame.children).every((child) => {
-              const childBounds = child.getBoundingClientRect();
-              return childBounds.left >= bounds.left - 1 && childBounds.right <= bounds.right + 1;
-            });
+            return Array.from(frame.children)
+              .filter((child) => child.getClientRects().length > 0)
+              .filter((child) => {
+                const childBounds = child.getBoundingClientRect();
+                return childBounds.left < bounds.left - 1 || childBounds.right > bounds.right + 1;
+              })
+              .map((child) => {
+                const childBounds = child.getBoundingClientRect();
+                return {
+                  frame: frame.getAttribute('data-mission-state') ?? frame.tagName.toLowerCase(),
+                  child: `${child.tagName.toLowerCase()}.${child.getAttribute('class') ?? ''}`,
+                  left: childBounds.left,
+                  right: childBounds.right,
+                  frameLeft: bounds.left,
+                  frameRight: bounds.right,
+                };
+              });
           }),
           cardInnerOffenders,
           glyphsFitHousing: glyphs.every((glyph) => {
@@ -436,7 +454,7 @@ test.describe('Daily Challenges accessibility and responsive certification', () 
         tabsFit: true,
         cardToplinesFit: true,
         overflowingFrames: [],
-        ornamentedFrameChildrenFit: true,
+        ornamentedFrameOffenders: [],
         cardInnerOffenders: [],
         glyphsFitHousing: true,
         toastStackBounded: true,
@@ -448,13 +466,16 @@ test.describe('Daily Challenges accessibility and responsive certification', () 
       expect(reflow.toastFontSize).toBeGreaterThanOrEqual(baseTypography.toast * 1.5);
 
       const toastStack = page.locator('[data-daily-mission-toast-probe]');
+      await expect(
+        toastStack.getByRole('button', { name: 'Dismiss Probe Notification 1' })
+      ).toBeInViewport({ ratio: 1 });
       await toastStack.evaluate((container) => {
         container.scrollTop = container.scrollHeight;
       });
       const lastToastClose = toastStack.getByRole('button', {
         name: 'Dismiss Probe Notification 2',
       });
-      await expect(lastToastClose).toBeInViewport();
+      await expect(lastToastClose).toBeInViewport({ ratio: 1 });
 
       await page.getByRole('tab', { name: /^Daily/i }).click();
       const reroll = page

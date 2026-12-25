@@ -178,7 +178,12 @@ describe('the registration hook shows the tickets and refuses before Confirm whe
     expect(screen.getByText('Uses 1 Of 3 Left Today')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await act(async () => registration);
-    expect(mocks.registerPlayer).toHaveBeenCalledWith('free-buy-1', 'user-1', 'Player', null);
+    expect(mocks.registerPlayer).toHaveBeenCalledWith('free-buy-1', 'user-1', 'Player', null, {
+      buyInAmount: 0,
+      buyInFee: 0,
+      unitCents: 1,
+      isLateRegistration: false,
+    });
     expect(mocks.ticketBook).toHaveBeenCalledTimes(2);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       'You Are Registered For Morning Free Buy (NLH). 2 Of 5 Free Buy Tickets Left Today.'

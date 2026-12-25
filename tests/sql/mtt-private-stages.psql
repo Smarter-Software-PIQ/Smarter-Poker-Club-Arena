@@ -1,0 +1,72 @@
+-- Synthetic capability answer. Exercise both admission doors with their
+-- genuine stage SQL, even when the public capability is unavailable.
+CREATE FUNCTION public.fn_capability_available(text) RETURNS boolean LANGUAGE sql AS
+  $$ SELECT $1='tournament.multi_day.single_flight' $$;
+ALTER TABLE public.tournaments ADD COLUMN late_reg_levels integer, ADD COLUMN rebuy_levels integer,
+  ADD COLUMN addon_levels integer;
+CREATE TABLE public.tournament_stages(
+ tournament_id uuid,stage_no integer,kind text,day_no integer,end_after_level integer,scheduled_start_utc timestamptz);
+ALTER TABLE public.tournament_stage_transitions ADD COLUMN idempotency_key text;
+SET test.live='true';
+
+DO $case$
+DECLARE
+  host uuid:=gen_random_uuid();
+  actor uuid:=gen_random_uuid();
+  one uuid:=gen_random_uuid();
+  two uuid:=gen_random_uuid();
+  denied uuid:=gen_random_uuid();
+  secret jsonb:=jsonb_build_object('name','Code','isPrivate',true,'mttEntryHash',repeat('a',64));
+  regular jsonb:='{"name":"Ordinary","isPrivate":true}';
+  days jsonb:='{"time_zone":"UTC","stages":[{"stage_no":1,"end_after_level":20},{"stage_no":2,"scheduled_start_utc":"2099-12-02T12:00:00Z"}]}';
+  receipt jsonb;
+  replay jsonb;
+  target uuid;
+BEGIN
+  INSERT INTO public.clubs(id,owner_id) VALUES(host,actor);
+  PERFORM set_config('test.actor',actor::text,true);
+  BEGIN
+    PERFORM public.fn_create_staged_tournament_request(host,secret,denied,actor,days);
+    RAISE EXCEPTION 'staged request accepted an entry code';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='private_mtt_creation_unavailable'; END;
+  ASSERT NOT EXISTS(SELECT FROM public.tournaments WHERE club_id=host);
+  ASSERT NOT EXISTS(SELECT FROM smarter_private.tournament_create_receipts WHERE request_id=denied);
+  ASSERT NOT EXISTS(SELECT FROM smarter_private.mtt_entry_keys WHERE actor_id=actor);
+
+  receipt:=public.create_private_mtt_request(host,secret,one,actor);
+  target:=(receipt->>'tournament_id')::uuid;
+  ASSERT receipt->>'request_state'='accepted';
+  BEGIN
+    PERFORM public.fn_operator_seal_stage_plan(target,days);
+    RAISE EXCEPTION 'operator added stages to protected private event';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='private_mtt_cannot_add_stages'; END;
+  ASSERT NOT EXISTS(SELECT FROM public.tournament_stage_plans WHERE tournament_id=target);
+  ASSERT NOT EXISTS(SELECT FROM public.tournament_stage_transitions WHERE tournament_id=target);
+  ASSERT public.create_private_mtt_request(host,secret,one,actor)=receipt;
+  ASSERT public.fn_create_staged_tournament_request(host,secret,one,actor,days)->>'error'='tournament_request_payload_changed';
+
+  -- A private flag by itself does not imply a code. Existing legitimate
+  -- stages and original keyed receipts must replay without new plan writes.
+  receipt:=public.fn_create_staged_tournament_request(host,regular,two,actor,days);
+  target:=(receipt->>'tournament_id')::uuid;
+  ASSERT receipt#>>'{stage_plan,ok}'='true';
+  replay:=public.fn_create_staged_tournament_request(host,regular,two,actor,days);
+  ASSERT replay-'stage_plan'=receipt-'stage_plan' AND replay#>>'{stage_plan,replay}'='true';
+  ASSERT public.create_private_mtt_request(host,secret,two,actor)->>'error'='tournament_request_payload_changed';
+  ASSERT NOT EXISTS(SELECT FROM smarter_private.mtt_entry_keys WHERE tournament_id=target);
+  ASSERT (SELECT count(*)=1 FROM public.tournament_stage_transitions WHERE tournament_id=target AND kind='seal');
+  ASSERT (SELECT count(*)=2 FROM public.tournaments WHERE club_id=host);
+
+  -- Exercise the reverse order independently of the stagePlan payload.
+  -- A legacy staged event may lack a keyed creation receipt altogether.
+  target:=gen_random_uuid();
+  INSERT INTO public.tournaments(id,club_id,is_private) VALUES(target,host,true);
+  ASSERT public.fn_operator_seal_stage_plan(target,days)->>'ok'='true';
+  BEGIN
+    INSERT INTO smarter_private.tournament_create_receipts(tournament_id,actor_id,club_id,payload,request_id)
+      VALUES(target,actor,host,secret,gen_random_uuid());
+    RAISE EXCEPTION 'an existing staged event obtained a private code';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='private_mtt_creation_unavailable'; END;
+  ASSERT NOT EXISTS(SELECT FROM smarter_private.mtt_entry_keys WHERE tournament_id=target);
+  ASSERT public.fn_operator_seal_stage_plan(target,days)->>'replay'='true';
+END $case$;

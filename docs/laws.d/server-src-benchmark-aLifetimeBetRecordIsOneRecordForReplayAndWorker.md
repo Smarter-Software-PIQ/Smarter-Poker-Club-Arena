@@ -1,0 +1,3 @@
+# server/src/benchmark/aLifetimeBetRecordIsOneRecordForReplayAndWorker.law.test.ts
+
+Under omahaBetReadIsLifetime a worker's bet record (its 72 h boot read and live hands, plus its game's lifetime layer built from the durable own-record rows of every hand at or before the boot read's start, unweighted) equals, row for row and in population membership, the record the replay reads with --betread-hand-asof and no boots, at every node after a boot of a ten-day export with three boots; without the layer (today's record) it differs; the layer is per game, takes no hand the recent store holds and no later one, and off reads exactly as before. Record: docs/horse-root-causes.d/the-bet-record-was-a-boot-window-not-a-lifetime.md

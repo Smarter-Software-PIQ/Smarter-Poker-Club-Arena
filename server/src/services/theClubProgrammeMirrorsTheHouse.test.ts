@@ -141,9 +141,9 @@ describe('3. a club spin board is the house board, and cannot be starved', () =>
   it('an owner board is the house SPIN_CONFIGS filtered only by its own stake cap', () => {
     expect(RECURRING).toMatch(/SPIN_CONFIGS\.filter\(\(c\) => c\.buyIn <= board\.maxStake\)/);
   });
-  it('the horse-seeded board is eleven Spins and two Heads-Up, platform-wide (Dan 2026-11-22)', () => {
-    expect(SPIN_BOARD_OPEN_TARGET).toBe(11);
-    expect(SNG_BOARD_OPEN_TARGET).toBe(2);
+  it('the horse-seeded board is four Spins and one Heads-Up, platform-wide (Dan 2026-11-22, cut 2026-12-03)', () => {
+    expect(SPIN_BOARD_OPEN_TARGET).toBe(4);
+    expect(SNG_BOARD_OPEN_TARGET).toBe(1);
   });
   it('which price points are open is drawn fresh, so the ladder is not pinned', () => {
     // 64 Spin and 32 Heads-Up configs share 11 and 6 slots. Config order would
@@ -516,7 +516,7 @@ describe('2. a table over the cap drains through the engine, never a mid-hand cu
     // (Slice 2, 2026-09-05: the select also carries cluster_id and lifecycle,
     //  so the fleet can keep its hands off the controller's tables.)
     expect(FLEET).toMatch(
-      /current_players, created_at, settings, cluster_id, lifecycle, role, main_index, last_human_seen_at, bomb_pot_enabled, big_blind_ante_enabled, nit_game, maintain_percent_min, cluster:cash_games!tables_cluster_id_fkey\(rules_profile:ruleset_snapshot->>rules_profile\)'/
+      /current_players, created_at, settings, cluster_id, lifecycle, role, main_index, last_human_seen_at, bomb_pot_enabled, big_blind_ante_enabled, nit_game, maintain_percent_min, cluster:cash_games!tables_cluster_id_fkey\(rules_profile:ruleset_snapshot->>rules_profile, must_move, cluster_mode\)'/
     );
     expect(FLEET).toMatch(
       /if \(isRetiringTable\(t as \{ settings\?: unknown \}\)\) \{\s*surplusTableIds\.add\(t\.id\);/

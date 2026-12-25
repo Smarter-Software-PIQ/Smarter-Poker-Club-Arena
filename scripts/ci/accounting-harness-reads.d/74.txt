@@ -1,0 +1,6 @@
+scripts/ci/check-migrations-are-live.mjs
+scripts/ci/fixtures/split-late-return/wiring.sql
+scripts/ci/test-member-activity-breakdown.py
+supabase/migrations/20260921142954_lightning_phase_4_remediation_a_threshold_reader_that_never_.sql
+tests/fixtures/cash-source-compatibility/producer-order.sql
+tests/fixtures/satellite-value-awards/jackpot-columns.json

@@ -1,0 +1,4 @@
+{
+  "_owner": "20261223063806_a_premium_day_pass_is_bought_in_one_server_transaction.sql",
+  "functions": ["fn_premium_pass_catalog", "fn_purchase_premium_pass"]
+}

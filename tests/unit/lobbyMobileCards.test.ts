@@ -579,11 +579,15 @@ describe('no card claims a clock it does not have', () => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('a game the player is already in (Dan 7)', () => {
-  it('renders the chip in the title, which no breakpoint hides', () => {
-    const nameCol = TSX.slice(TSX.indexOf('const COL_NAME'), TSX.indexOf('const COL_TNAME'));
-    expect(nameCol).toContain('PlayerStateChip');
-    // ...on every kind of card, not just cash.
-    expect(nameCol.match(/PlayerStateChip/g)?.length).toBeGreaterThanOrEqual(3);
+  it('removes state pills from every card heading after the 2026-12-09 owner correction', () => {
+    const heading = TSX.slice(
+      TSX.indexOf('function TournamentHeadingRow'),
+      TSX.indexOf('function CashStyleLine')
+    );
+    expect(heading).not.toContain('PlayerStateChip');
+    expect(TSX).not.toContain('<PlayerStateChip');
+    expect(TSX).not.toContain('playerState={mine}');
+    expect(TSX).not.toContain('playerState={playerStateOf(entry, rowCtx)}');
   });
 
   it('no longer hides it inside the status cell that MTT cards drop', () => {
@@ -591,7 +595,7 @@ describe('a game the player is already in (Dan 7)', () => {
     expect(statusCol).not.toContain('<PlayerStateChip');
   });
 
-  it('outlines the row as well as labelling it', () => {
+  it('keeps the existing row outline after removing the pill', () => {
     expect(TSX).toContain("mine ? ' is-mine' : ''");
     expect(PHONE_BLOCK).toMatch(/tr\.is-mine \{[^}]*border-left-color: #2ed573/);
   });

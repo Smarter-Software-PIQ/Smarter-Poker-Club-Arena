@@ -201,7 +201,7 @@ function expectIdentityAndPrivacy(holeCards: string[]) {
 
 beforeEach(() => {
   h.inserts.length = 0;
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
 
 afterEach(() => {

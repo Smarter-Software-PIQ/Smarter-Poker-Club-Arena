@@ -16,6 +16,7 @@ scripts=(
   scripts/dev/test-stats-financial-reports-postgres.sh
   scripts/dev/test-stats-operational-quality-postgres.sh
   scripts/dev/test-stats-owner-workspace-postgres.sh
+  scripts/dev/test-stats-saved-hand-evidence-postgres.sh
   scripts/dev/test-financial-admin-revenue-postgres.sh
   scripts/dev/test-rake-agent-report-postgres.sh
   scripts/dev/test-union-ops-financial-admin-postgres.sh
@@ -165,3 +166,9 @@ PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
 PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
   TMPDIR="$DATA_CONSOLE_PG_SCRATCH_PARENT" \
   python3 -B "$repo/scripts/ci/test-member-activity-breakdown.py"
+
+# A player's hand result counts the bomb-pot ante and charges no blind nobody
+# posted; ordinary hands project exactly as the live bodies did.
+PG_BIN="${PG_BIN:-${PG17_BINDIR:-/usr/lib/postgresql/17/bin}}" \
+  TMPDIR="$DATA_CONSOLE_PG_SCRATCH_PARENT" \
+  bash "$repo/scripts/ci/test-hand-player-facts-bomb-pot.sh"

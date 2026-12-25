@@ -543,7 +543,7 @@ describe('an ad destination is resolved by the server, never by a template a cli
      The data change went live; the client that understands it had not shipped.
      A real click on the lobby strip landed on
      /hub/club-arena/invite/%7BclubId%7D -- the literal placeholder -- and the
-     page said "Club not found or invitation expired".
+     page said "Club Not Found Or Invitation Expired".
 
      Three clients across two repos and two deploy pipelines read this column.
      A placeholder only one of them expands is a literal string in the other
@@ -846,7 +846,7 @@ describe('the referral funnel the ads point at does not drop the referral', () =
   const DASH = read('src/components/social/ReferralDashboard.tsx');
 
   it('shares a url that carries the code', () => {
-    expect(DASH).toMatch(/\?ref=\$\{encodeURIComponent\(stats\.code\)\}/);
+    expect(DASH).toMatch(/\/auth\/signup\?ref=\$\{encodeURIComponent\(stats\.code\)\}/);
     const share = DASH.slice(DASH.indexOf('const handleShare'), DASH.indexOf('if (loading)'));
     expect(share).toMatch(/const url = referralUrl\(\)/);
     expect(share).toMatch(/^\s*url,$/m);

@@ -308,11 +308,11 @@ printf 'ADMITTED:%s\\n' "$SHA"
 
     def test_certification_preserves_exact_deployed_trigger_behind_main(self):
         self.accepted(self.harness(CERTIFICATION_GATE, trigger=self.b))
-        self.assertEqual((self.directory / 'outputs').read_text(), 'sha=' + self.b + '\n')
+        self.assertEqual((self.directory / 'outputs').read_text(), 'source=pinned\nsha=' + self.b + '\n')
 
     def test_client_certification_uses_exact_healthy_serving_component(self):
         self.accepted(self.harness(CERTIFICATION_GATE))
-        self.assertEqual((self.directory / 'outputs').read_text(), 'sha=' + self.b + '\n')
+        self.assertEqual((self.directory / 'outputs').read_text(), 'source=serving\nsha=' + self.b + '\n')
 
     def test_certification_refuses_trigger_outside_protected_main(self):
         self.refused(self.harness(CERTIFICATION_GATE, trigger=self.side))

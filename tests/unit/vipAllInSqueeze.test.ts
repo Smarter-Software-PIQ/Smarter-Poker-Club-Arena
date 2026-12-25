@@ -348,7 +348,7 @@ describe('the equity the squeezer sees waits for the card (Dan 2026-08-28)', () 
     );
     // ...and eligibility is every clause of Dan's rule, computed locally.
     expect(page).toMatch(
-      /heroSqueezeEligible = viewerMaySqueeze\(\{[\s\S]*heroAllIn:[\s\S]*isVip: viewerIsVip,[\s\S]*settingOn: v8Settings\.all_in_squeeze,[\s\S]*runItMultiple: ritRunsThisHand > 1/
+      /heroSqueezeEligible = viewerMaySqueeze\(\{[\s\S]*heroAllIn:[\s\S]*isVip: viewerIsVip \|\| squeezeSession,[\s\S]*settingOn: v8Settings\.all_in_squeeze,[\s\S]*runItMultiple: ritRunsThisHand > 1/
     );
     // The RIT boards are told they are several.
     expect(page).toContain('runs={Math.max(2, ritBoardsView.length)}');
@@ -415,7 +415,9 @@ describe('the setting (R4, R5)', () => {
   });
   it('the panel answers a non-VIP tap with the upsell and NO write', () => {
     const panel = read('src/components/table/TableSettingsPanel.tsx');
-    expect(panel).toMatch(/if \(!isVIP\) \{\s*announceVipRequired\(\);\s*return;\s*\}/);
+    expect(panel).toMatch(
+      /if \(!isVIP\) \{\s*announceVipRequired\(vipIntro\.priceLine\);\s*return;\s*\}/
+    );
     expect(panel).toContain("masterBus.emit('SHOW_TOAST'");
     expect(panel).toContain('onClick={onClick}');
   });

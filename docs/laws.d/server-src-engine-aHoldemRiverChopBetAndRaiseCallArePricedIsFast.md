@@ -1,0 +1,3 @@
+# server/src/engine/aHoldemRiverChopBetAndRaiseCallArePricedIsFast.law.test.ts
+
+`holdemRiverChopBetAndRaiseCallArePriced`, timed per spot in the live order (off then on, twenty-one rounds, thread CPU less the major collection, bytes allocated; `src/testing/tailCost.ts`) on heads-up NLH cash river spots where it runs (facing a raise by a raiser with a record, first to act, boards that play and boards that do not, telemetry off and on), stays within the tail bars of the staged tail law: tail <= 2, max <= 3, allocation <= 1.5, allocation tail <= 2. The whole fixture, on over off in alternating rounds (`src/testing/relativeCost.ts`), costs less than 1.5 times off.

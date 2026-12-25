@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  SPIN-IT INTRO — the multiplier draw, PokerBros grammar (2026-08-20, v2)
@@ -42,21 +43,22 @@ import {
 import { fireVibration } from '../../utils/vibrationGate';
 import { reportError } from '../../utils/errorReporter';
 import {
-  SPIN_TIERS,
   spinTier,
   spinCelebration,
   SPIN_REVEAL,
   spinRevealTotalMs,
   spinPostRevealMs,
 } from '../../config/spinSpec';
+import {
+  DEFAULT_SPIN_TIERS,
+  parseLockedTiers,
+  type SpinLockedTier,
+  type SpinTier,
+} from './spinWheelHelpers';
 import './SpinWheel.css';
 import { moneyWordAtUnit } from '../../utils/format';
 
-export interface SpinTier {
-  multiplier: number;
-  /** Relative weight. Only used for ordering context, never to pick a winner. */
-  weight?: number;
-}
+export { DEFAULT_SPIN_TIERS, parseLockedTiers, type SpinLockedTier, type SpinTier };
 
 export interface SpinWheelData {
   /** The SERVER's result. This component never decides it. */
@@ -65,77 +67,13 @@ export interface SpinWheelData {
   buyIn: number;
   /** Tier ladder for this Spin type, biggest last. */
   tiers: SpinTier[];
-  /**
-   * THE SHARED CLOCK (Dan 2026-08-21). The wall-clock instant the ENGINE
-   * named for this reveal, broadcast to every seat.
-   *
-   * Without it each client began its own wheel whenever it finished loading,
-   * so three players watched three different wheels at three different
-   * moments. Animating against the engine's instant puts them in step, and
-   * a client that connects mid-sequence joins PARTWAY THROUGH rather than
-   * replaying the countdown after everyone else has seen the result.
-   *
-   * Omitted (older rows, tests) = start from the top, the previous behaviour.
-   */
+  /** Shared server epoch-ms start of the reveal sequence so all seats lock to one clock. */
   revealAtMs?: number;
-  /**
-   * ═══════════════════════════════════════════════════════════════════════════
-   *  THE SERVER'S HOLD, AS AN ABSOLUTE INSTANT (2026-08-27)
-   * ═══════════════════════════════════════════════════════════════════════════
-   *
-   * Wall-clock ms at which the engine will allow the first CARD to be dealt.
-   * The engine already computes it — `TournamentManagerBase`:
-   *
-   *     const holdUntil = revealAt + spinRevealToDealMs();
-   *     engine.holdDealingUntil(holdUntil);
-   *
-   * and puts it on the `spin_reveal` packet as `hold_until` (`replay_until`
-   * carries the same value on older broadcasts). It is the ONE fact that makes
-   * the reveal shared: the moment the table stops waiting, whoever is watching
-   * and whatever their settings say.
-   *
-   * WHY THIS EXISTS. Every phase below used to be multiplied by
-   * `getAnimationSpeed()` — a per-client preference clamped to 0.25..3.0 and
-   * read from a CSS variable — against a hold that is fixed. At speed 3 the
-   * sequence ran 44,400 ms against a 16,600 ms hold, so cards were dealt about
-   * twenty-eight seconds before the wheel landed: the player watched a wheel
-   * decide what they were playing for while already playing for it. Three
-   * players with three different speed settings watched three different
-   * animations, which is exactly the fault the shared clock was introduced to
-   * end.
-   *
-   * A player's speed preference is a preference about ANIMATION, not a licence
-   * to reschedule a table-wide moment. So it is clamped against this: the
-   * sequence may finish early, it may never finish late.
-   *
-   * Omitted (older rows, the DB fallback path, tests) = the spec default,
-   * `revealAtMs + spinRevealTotalMs()`, which is derived from the same file the
-   * engine derives its hold from.
-   */
   revealDeadlineMs?: number;
   currency?: string;
-  /** Names of the three players, shown while the chase decides. */
   playerNames?: string[];
-  /**
-   * Multipliers the Reserve Pool cannot currently fund. Shown on the disc as
-   * LOCKED rather than hidden: a visible 100x you cannot win yet is
-   * anticipation and is honest about the ceiling. The engine excludes these
-   * from the draw entirely, so a locked tier can never be the result.
-   */
   lockedMultipliers?: number[];
-  /**
-   * The same information with the reason and the unlock threshold attached,
-   * exactly as `fn_spin_draw_multiplier` recorded it for THIS draw. Preferred
-   * over `lockedMultipliers` when present.
-   */
   lockedTiers?: SpinLockedTier[];
-}
-
-export interface SpinLockedTier {
-  multiplier: number;
-  reason?: string;
-  /** Reserve balance at which this tier becomes drawable. */
-  unlocksAt?: number;
 }
 
 export interface SpinWheelProps {
@@ -150,14 +88,7 @@ export interface SpinWheelProps {
 
 type Phase = 'idle' | 'countdown' | 'chase' | 'result';
 
-/**
- * The ladder shown on the disc, derived from the canonical spec so the disc
- * can never advertise a tier the engine cannot draw (or omit one it can).
- */
-export const DEFAULT_SPIN_TIERS: SpinTier[] = SPIN_TIERS.map((t) => ({
-  multiplier: t.multiplier,
-  weight: t.freq,
-}));
+// DEFAULT_SPIN_TIERS lives in ./spinWheelHelpers and is re-exported above.
 
 // ── Timing ──────────────────────────────────────────────────────────────────
 //
@@ -210,38 +141,7 @@ export function buildWheelOrder(tiers: SpinTier[]): SpinTier[] {
   return out;
 }
 
-/**
- * Read `tournaments.spin_locked_tiers` into the shape this component wants.
- *
- * The column is jsonb and PostgREST may hand it back as a parsed array or a
- * string, and it is NULL on every Spin created before the column existed.
- * Anything unrecognisable yields an empty list: a disc that fails to dim a
- * segment is a small loss, and a disc that throws while a player is watching
- * their prize be decided is a large one.
- */
-export function parseLockedTiers(raw: unknown): SpinLockedTier[] {
-  let value = raw;
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return [];
-    }
-  }
-  if (!Array.isArray(value)) return [];
-  const out: SpinLockedTier[] = [];
-  for (const entry of value) {
-    const multiplier = Number((entry as any)?.multiplier);
-    if (!Number.isFinite(multiplier)) continue;
-    const unlocksAt = Number((entry as any)?.unlocksAt);
-    out.push({
-      multiplier,
-      reason: (entry as any)?.reason ? String((entry as any).reason) : undefined,
-      unlocksAt: Number.isFinite(unlocksAt) && unlocksAt > 0 ? unlocksAt : undefined,
-    });
-  }
-  return out;
-}
+// parseLockedTiers lives in ./spinWheelHelpers and is re-exported above.
 
 /**
  * SVG geometry for the disc.
@@ -803,6 +703,8 @@ export default function SpinWheel({
 
         {(phase === 'chase' || phase === 'result') && (
           <div className="sw__disc-wrap">
+            <TableEffect kind="wheel" />
+            {phase === 'result' && <TableEffect kind="burst" />}
             <div className={`sw__disc${phase === 'result' ? ' sw__disc--settled' : ''}`}>
               {/* Dark carbon, one flat colour. Dan 2026-08-21: "REMOVE THE
                   GRADIENT ON THE OUTSIDE OF THE WHEEL... KEEP IT A SOLID

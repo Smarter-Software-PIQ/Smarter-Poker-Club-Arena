@@ -1,4 +1,4 @@
-import { scheduleRpcResponse } from '../helpers/scheduleCreateFixture';
+import { scheduleReceipt, scheduleRpcResponse } from '../helpers/scheduleCreateFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as db from '../../src/lib/supabase';
 import { tournamentScheduleService } from '../../src/services/TournamentScheduleService';
@@ -310,4 +310,85 @@ describe('accepted request whose original schedule was retired', () => {
     );
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+});
+
+it('recovers the exact old member-hosted schedule before using the union for a new one', async () => {
+  const rpc = vi
+    .spyOn(db.supabase, 'rpc')
+    .mockClear()
+    .mockReturnValueOnce(scheduleRpcResponse(Promise.reject(new Error('Lost'))) as never)
+    .mockImplementation(
+      (_name, args: any) =>
+        scheduleRpcResponse({
+          data: { ok: true, schedule_id: 'schedule', request_id: args.p_request_id, user_id: user },
+          error: null,
+        }) as never
+    );
+  const legacy = { ...draft, unionId: 'union' };
+  const fresh = { ...legacy, clubId: 'union' };
+  await expect(tournamentScheduleService.upsert(legacy)).rejects.toThrow('Lost');
+  sessionStorage.clear();
+  await expect(tournamentScheduleService.upsert({ ...fresh, name: 'Other' })).rejects.toThrow(
+    'Earlier Schedule Save Is Unconfirmed'
+  );
+  expect(rpc).toHaveBeenCalledTimes(1);
+  await tournamentScheduleService.upsert(fresh);
+  expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+  await tournamentScheduleService.upsert({ ...fresh, name: 'Other' });
+  expect(rpc.mock.calls[2][1]).toMatchObject({ p_schedule: { clubId: 'union', unionId: 'union' } });
+  expect((rpc.mock.calls[2][1] as any).p_request_id).not.toEqual(
+    (rpc.mock.calls[0][1] as any).p_request_id
+  );
+});
+
+it.each([
+  'branding_default_locked',
+  'branding_editor_restricted',
+  'fixed_board_artwork_locked',
+  'mtt_operator_permission_denied',
+])('allows correcting a schedule after rollback (%s)', async (message) => {
+  const rpc = vi
+    .spyOn(db.supabase, 'rpc')
+    .mockReset()
+    .mockReturnValueOnce(
+      scheduleRpcResponse({ data: null, error: { code: '42501', message } }) as never
+    )
+    .mockImplementationOnce((_name, args) => scheduleReceipt(args, 'schedule') as never);
+  await expect(
+    tournamentScheduleService.upsert({
+      ...draft,
+      config: { ...draft.config, mttArtwork: { theme: 'major' } },
+    })
+  ).rejects.toThrow(
+    message === 'mtt_operator_permission_denied' ? 'Tournament Permissions' : 'Clear All Artwork'
+  );
+  sessionStorage.clear();
+  await expect(tournamentScheduleService.upsert(draft)).resolves.toBe('schedule');
+  expect(rpc.mock.calls[1][1]).toMatchObject({
+    p_request_id: (rpc.mock.calls[0][1] as any).p_request_id,
+  });
+  expect((rpc.mock.calls[1][1] as any).p_schedule.config).not.toHaveProperty('mttArtwork');
+});
+
+it('retains schedule settings after an unrelated permissions error', async () => {
+  const rpc = vi
+    .spyOn(db.supabase, 'rpc')
+    .mockReset()
+    .mockReturnValueOnce(
+      scheduleRpcResponse({
+        data: null,
+        error: { code: '42501', message: 'not_authorised' },
+      }) as never
+    );
+  await expect(
+    tournamentScheduleService.upsert({
+      ...draft,
+      config: { ...draft.config, mttArtwork: { theme: 'major' } },
+    })
+  ).rejects.toThrow('Could Not Be Confirmed');
+  sessionStorage.clear();
+  await expect(tournamentScheduleService.upsert(draft)).rejects.toThrow(
+    'Earlier Schedule Save Is Unconfirmed'
+  );
+  expect(rpc).toHaveBeenCalledTimes(1);
 });

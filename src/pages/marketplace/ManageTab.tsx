@@ -71,6 +71,10 @@ const MARKETPLACE_THEME_IDS = new Set(MARKETPLACE_THEME_PRESETS.map((preset) => 
 const ALL_THROWABLES_NAME = 'All Throwables Pack (10)';
 const ALL_THROWABLES_DESCRIPTION =
   'Ten Uses Across All 49 Table Throwables, Including Boxing Gloves, Water Guns, Eggs, Tomatoes, Snowballs, And More.';
+// Canonical DB row value enforced by PostgreSQL CHECK constraint
+// `club_shop_active_throwable_is_all_access` on `public.club_shop_items.image_url`.
+// Browser surfaces (`ItemArt.tsx`, `VIPPage.tsx`) render the additive
+// `all-throwables-access-v1-opt-v1.webp` variant instead of fetching the 2 MB PNG.
 const ALL_THROWABLES_IMAGE_URL =
   '/hub/club-arena/images/marketplace/throwables/all-throwables-access-v1.png';
 
@@ -193,7 +197,9 @@ export default function ManageTab({
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
       const token = session?.access_token;
       if (!token || session?.user?.id !== expectedUserId) {
         throw new Error('The Signed-In Player Changed Before This Request Started.');

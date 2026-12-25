@@ -1,0 +1,5 @@
+scripts/ci/fixtures/mtt-fifteen-provisional-authorities.json
+scripts/ci/fixtures/player-command-hand-totals/statistics-preimage.sql
+scripts/ci/test-daily-maintenance-observation.py
+tests/fixtures/union-pnl-blocked-resolution/seed.sql
+tests/sql/diamond-spin-statement-history.sql

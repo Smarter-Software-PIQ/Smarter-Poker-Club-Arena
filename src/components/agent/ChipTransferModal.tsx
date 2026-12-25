@@ -29,37 +29,37 @@ import { formatWalletChips } from '../../utils/format';
  * CashierPage.tsx:1430-1455 documented this exact bug when the Cashier was
  * fixed on 2026-08-27. The Cashier was fixed and this modal was left behind.
  *
- * It is now the same two calls every other surface makes. The four bank roles
- * spend the CLUB BANK (fn_club_bank_send, self-send permitted - that is how an
- * owner funds their own float); the three agent roles spend their AGENT WALLET
- * (fn_agent_wallet_send, downline enforced server-side). Both carry a uuid
- * op_id, write one chip_transactions row, and open a ten minute clawback window.
- *
- * Owner direction 2026-10-15: every sender chooses the recipient wallet.
- * Both bank and agent sends honor that choice, restricted to wallets the
- * recipient actually holds. Retry identity includes the selected wallet.
+ * Use Cashier's existing source-specific RPCs. An eligible sender chooses
+ * both wallets. The operation ID binds that pair and survives a lost response.
  */
 
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { useIsMounted } from '../../hooks/useIsMounted';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { masterBus } from '../../core/MasterBus';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { holdUnsavedWork } from '../../lib/navigationGuard';
 import { useToast } from '../common/Toast';
-import { CLUB_BANK_ROLES } from '../wallet/walletRows';
+import { CLUB_BANK_ROLES, canHoldAgentWallet, holdsPlayerWallet } from '../wallet/walletRows';
 import {
   clubBankDestinationFor,
   clubBankRecipientWallets,
   type ClubBankRecipientWallet,
 } from '../wallet/cashierModes';
+import { sendKindLine } from '../wallet/sendKind';
 import { normaliseRole } from '../../types/clubRoles';
 import {
   assertChipAmount,
+  cashierSendRoute,
   runAgentWalletOperation,
   confirmedAgentWalletReceipt,
 } from '../../services/AgentWalletIntent';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../../utils/strictClubIdResolver';
-import { SEND_DESTINATION_LABELS } from '../../utils/cashierSendWallets';
+import {
+  SEND_DESTINATION_LABELS,
+  SEND_SOURCE_LABELS,
+  type SendSource,
+} from '../../utils/cashierSendWallets';
 import {
   useRecipientWalletBalances,
   walletOptionLabel,
@@ -84,15 +84,34 @@ interface ChipTransferModalProps {
   onTransferComplete?: () => void;
 }
 
-export default function ChipTransferModal({
+export default function ChipTransferModal(props: ChipTransferModalProps) {
+  const { user } = useAuthUser();
+  if (!props.isOpen || !user?.id) return null;
+  // A draft, late read or confirmation belongs to one open account and target.
+  return (
+    <TransferForm
+      key={JSON.stringify([user.id, props.clubId, props.recipientId])}
+      {...props}
+      user={user}
+    />
+  );
+}
+
+function TransferForm({
+  user,
   isOpen,
   onClose,
   clubId,
   recipientId,
   onTransferComplete,
-}: ChipTransferModalProps) {
-  const isMounted = useIsMounted();
-  const { user } = useAuthUser();
+}: ChipTransferModalProps & { user: { id: string } }) {
+  const isMounted = useRef(false);
+  useLayoutEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
   const toast = useToast();
 
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -108,11 +127,10 @@ export default function ChipTransferModal({
   const [success, setSuccess] = useState<string | null>(null);
   /* null means UNKNOWN, not zero. senderBalance gates the send below, and a
      failed read that collapses to 0 blocks a send the server would allow. */
-  const [senderBalance, setSenderBalance] = useState<number | null>(null);
-  /* null means UNKNOWN. The sender's role decides which RPC runs and which
-     account is debited (club bank or agent wallet), so it is never guessed:
-     a failed read used to default to 'member', which routed an owner through
-     fn_agent_wallet_send. Confirm stays disabled until the role is read. */
+  const [defaultBalance, setSenderBalance] = useState<number | null>(null);
+  const [clubPromo, setClubPromo] = useState<number | null>(null);
+  const [selectedSource, setSelectedSource] = useState<SendSource | null>(null);
+  // No spendable sources until the server confirms the sender's role.
   const [senderRole, setSenderRole] = useState<string | null>(null);
   const [senderRoleFailed, setSenderRoleFailed] = useState(false);
   const [clubName, setClubName] = useState<string>('');
@@ -135,12 +153,36 @@ export default function ChipTransferModal({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const successCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /* The four bank roles spend the club treasury; everyone else spends their own
-     agent wallet. walletRows is the one place this rule lives, and
-     fn_can_use_club_bank enforces the same four roles server-side. */
   const senderKnown = senderRole !== null;
   const viaClubBank = senderKnown && CLUB_BANK_ROLES.includes(normaliseRole(senderRole));
-  const sourceLabel = !senderKnown ? 'Wallet' : viaClubBank ? 'Club Bank' : 'Agent Wallet';
+  const [balanceRefresh, setBalanceRefresh] = useState(0);
+  const own = useRecipientWalletBalances(
+    isOpen && senderKnown && canHoldAgentWallet(senderRole) ? clubId : null,
+    user?.id,
+    balanceRefresh
+  );
+  const self = selectedRecipient === user?.id;
+  const source = selectedSource ?? (viaClubBank ? 'club_bank' : 'agent_wallet');
+  const balances: Partial<Record<SendSource, number | null>> = {};
+  if (viaClubBank) {
+    balances.club_bank = defaultBalance;
+    balances.club_promo_wallet = clubPromo;
+  }
+  if (senderKnown && canHoldAgentWallet(senderRole)) {
+    if (!self || holdsPlayerWallet(senderRole))
+      balances.agent_wallet = viaClubBank ? own?.agent_wallet : defaultBalance;
+    if (!self) balances.promo_wallet = own?.promo_wallet;
+    if (holdsPlayerWallet(senderRole)) balances.player_wallet = own?.player_wallet;
+  }
+  // A missing balance never substitutes a different source for the chosen one.
+  const senderBalance = balances[source] ?? null;
+  const sourceLabel = !senderKnown
+    ? 'Wallet'
+    : source === 'club_bank'
+      ? 'Club Bank'
+      : SEND_SOURCE_LABELS[source].replace(/^(Your|The) /, '');
+
+  useEffect(() => (isOpen ? holdUnsavedWork() : undefined), [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -177,7 +219,13 @@ export default function ChipTransferModal({
   // Load sender's wallet balance and role
   useEffect(() => {
     if (!isOpen || !user?.id) return;
+    setSelectedSource(null);
+    setSenderRole(null);
+    setSenderRoleFailed(false);
     loadSenderInfo();
+    return () => {
+      senderReadRef.current++;
+    };
   }, [isOpen, user?.id, clubId]);
 
   // Load recipients when modal opens. The Agent Team console reuses ONE
@@ -199,6 +247,7 @@ export default function ChipTransferModal({
     const isLatest = () => isMounted.current && read === senderReadRef.current;
     // Unknown until this read answers: never the previous club's figure.
     setSenderBalance(null);
+    setClubPromo(null);
     try {
       /* THE BALANCE SHOWN MUST BE THE ACCOUNT THAT GETS DEBITED.
          This used to read WalletService.readPlayerBalance - the viewer's GLOBAL
@@ -278,6 +327,9 @@ export default function ChipTransferModal({
           );
         }
         setSenderBalance(Number.isFinite(treasury) ? treasury : null);
+        const promo = (panel as { club_promo_wallet?: unknown } | null)?.club_promo_wallet;
+        if (Number.isFinite(treasury) && typeof promo === 'number' && Number.isFinite(promo))
+          setClubPromo(promo);
       } else {
         const { data: float_, error: floatErr } = await supabase
           .from('agents')
@@ -293,13 +345,17 @@ export default function ChipTransferModal({
 
       // Get the club name for the audit description.
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
-      const { data: club } = await supabase
+      const { data: club, error: clubErr } = await supabase
         .from('clubs')
         .select('name')
         .eq(clubCol, clubVal)
         .maybeSingle();
       if (!isLatest()) return;
-      setClubName(club?.name || '');
+      if (clubErr) {
+        reportError(clubErr, 'ChipTransferModal.club_name_read');
+      } else {
+        setClubName(club?.name || '');
+      }
     } catch (err) {
       reportError(err, 'ChipTransferModal.Failed_to_load_sender_info');
     }
@@ -402,6 +458,7 @@ export default function ChipTransferModal({
           `
                     user_id,
                     role,
+                    chip_balance,
                     users:user_id(
                         id,
                         username,
@@ -419,26 +476,13 @@ export default function ChipTransferModal({
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
 
-      // Get wallet balances for all recipients
-      const recipientIds = (data || []).map((m: any) => m.users?.id).filter(Boolean);
       /* ═══ THE AGENT WAS SHOWN SIX-DAY-OLD BALANCES (fixed 2026-08-27) ═══
          This read the retired global wallet table, frozen since 2026-08-21,
-         to decide what each recipient already holds - the number an agent
-         looks at when choosing how many chips to send. Measured that day, one
-         player read 3,313,727.73 there against a true 34,818.60. It reads the
-         live club-scoped pool now, and scopes to THIS club, which is also the
-         only balance that means anything in a club-chip transfer. */
-      const { data: wallets } = await supabase
-        .from('club_members')
-        .select('user_id, chip_balance')
-        .in('user_id', recipientIds)
-        .eq('club_id', resolvedClub);
-
-      const walletMap: Record<string, number> = {};
-      (wallets || []).forEach((w: any) => {
-        walletMap[w.user_id] = Number(w.chip_balance ?? 0) || 0;
-      });
-
+         to decide what each recipient already holds. It now reads the live
+         club-scoped `chip_balance` directly from the same `club_members`
+         select above, eliminating the redundant unchunked `.in('user_id', ...)`
+         query that failed on large clubs (HTTP 414) and sent `.in([])` when
+         a club had zero eligible recipients. */
       const recipientList: Recipient[] = (data || [])
         .filter((m: any) => m.users?.id)
         .map((m: any) => ({
@@ -446,7 +490,7 @@ export default function ChipTransferModal({
           username: m.users.username || 'Unknown',
           avatar_url: m.users.avatar_url || '',
           role: m.role,
-          balance: walletMap[m.users.id] || 0,
+          balance: Number(m.chip_balance ?? 0) || 0,
         }))
         .sort((a: Recipient, b: Recipient) => {
           // Sort: agents first, then players
@@ -500,11 +544,19 @@ export default function ChipTransferModal({
   const previewDestination: ClubBankRecipientWallet = selectedRecipientData
     ? clubBankDestinationFor(selectedRecipientData.role, chosenWallet)
     : 'player_wallet';
+  const invalidSelf =
+    self &&
+    (source === 'agent_wallet'
+      ? previewDestination !== 'player_wallet'
+      : source === previewDestination || source === 'promo_wallet');
   const destinationLabel = SEND_DESTINATION_LABELS[previewDestination];
+  const sendKind =
+    selectedRecipientData && senderKnown && !invalidSelf
+      ? sendKindLine({ source, destination: previewDestination, toSelf: self })
+      : null;
   // Every wallet the recipient holds, with its current balance, from the same
   // cashier read the Send Out screen uses (Dan 2026-10-15: "AND IT SHOULD HAVE
   // THERE CURRENT CHIP BALANCES AS WELL").
-  const [balanceRefresh, setBalanceRefresh] = useState(0);
   const recipientBalances = useRecipientWalletBalances(
     isOpen ? clubId : null,
     selectedRecipientData?.id,
@@ -548,17 +600,12 @@ export default function ChipTransferModal({
           ? `Sub-Agent ${recipientData.username}`
           : recipientData.username;
 
-    /* THE REASON MUST NAME THE ACCOUNT THAT PAID, because it is written into
-       the chip_transactions row and is what somebody reads back months later.
-       This asked isClubStaff, which is owner, co-owner and admin - one role
-       short of the four that spend the club bank. A SUPER AGENT therefore
-       debited the club treasury while the ledger recorded "Agent -> ...:
-       player funding", describing the wrong source. It follows the same
-       viaClubBank the send itself routes on, so the row and the money cannot
-       disagree. */
-    if (viaClubBank) {
+    // Keep the transaction description aligned with the account actually debited.
+    if (source === 'club_bank') {
       return `${clubName} → ${recipientLabel}: chip allocation`;
     }
+    if (source !== 'agent_wallet')
+      return sourceLabel + ' → ' + recipientLabel + ' (' + clubName + ')';
     return `Agent → ${recipientLabel}: player funding (${clubName})`;
   };
 
@@ -591,15 +638,16 @@ export default function ChipTransferModal({
       setError('Enter A Positive Chip Amount With At Most Two Decimal Places');
       return;
     }
-    // Only the club bank is a hard ceiling. An agent wallet can draw on a
+    if (senderBalance === null || invalidSelf) return;
+    // An agent wallet can draw on a
     // credit line the server knows about and this browser does not, so the
     // server is the one to refuse an agent send.
-    if (viaClubBank && senderBalance !== null && transferAmount > senderBalance) {
+    if (source !== 'agent_wallet' && senderBalance !== null && transferAmount > senderBalance) {
       setError(`Your ${sourceLabel} Only Holds ${formatWalletChips(senderBalance)} Chips.`);
       return;
     }
     if (!user?.id) return;
-    if (transferInFlightRef.current) return;
+    if (transferInFlightRef.current || success) return;
     transferInFlightRef.current = true;
 
     setIsLoading(true);
@@ -609,17 +657,13 @@ export default function ChipTransferModal({
       const recipientData = selectedRecipientData;
       const description = note || getTransferDescription();
 
-      /* ONE MONEY PATH. The route follows the CALLER's role. The destination
-         is a wallet the RECIPIENT holds: fn_club_bank_send HONOURS
-         p_destination (it credits chip_balance for 'player_wallet' and the
-         agent wallet otherwise), so the recipient's role is read before this
-         runs, never defaulted, and an owner may be paid into either wallet. */
       const resolvedForSend = (await resolveClubUUID(clubId)) || clubId;
 
       // Read from the recipient's real row, after the check above, never
       // defaulted. Both money paths honor the wallet the sender chose.
       const destination = clubBankDestinationFor(recipientData.role, chosenWallet);
-      const kind = viaClubBank ? 'club_bank_send' : 'agent_send';
+      const route = cashierSendRoute(source, destination);
+      const { kind } = route;
       let confirmationHeadline: string | undefined;
       await runAgentWalletOperation(
         {
@@ -631,20 +675,42 @@ export default function ChipTransferModal({
           amount: transferAmount,
         },
         async (operation) => {
-          const { data: sendData, error: sendError } = await supabase.rpc(
-            viaClubBank ? 'fn_club_bank_send' : 'fn_agent_wallet_send',
-            {
-              p_club_id: resolvedForSend,
-              p_to_user_id: selectedRecipient,
-              p_amount: transferAmount,
-              p_destination: destination,
-              p_reason: description,
-              p_op_id: operation.operationId,
-            }
-          );
+          // A club lookup or another tab's reservation can outlive a login.
+          // Bind this request to the reviewed actor after both waits.
+          const { data, error } = await supabase.auth.getSession();
+          const session = data?.session;
+          if (
+            !isMounted.current ||
+            error ||
+            !session?.access_token ||
+            session.user?.id !== user.id
+          ) {
+            throw new Error('Account Changed. Close And Reopen The Transfer.');
+          }
+          const request = supabase.rpc(route.rpc, {
+            p_club_id: resolvedForSend,
+            p_to_user_id: selectedRecipient,
+            p_amount: transferAmount,
+            p_destination: route.destination,
+            p_reason: description,
+            p_op_id: operation.operationId,
+          });
+          const { data: sendData, error: sendError } = await request
+            .setHeader('Authorization', 'Bearer ' + session.access_token)
+            .abortSignal(AbortSignal.timeout(30000));
           if (sendError) throw sendError;
           if (!confirmedAgentWalletReceipt(sendData, transferAmount, kind, destination)) {
             throw new Error(sendData?.error || 'The Cashier Did Not Confirm That Transfer');
+          }
+          // Publish only the invalidation. An old receipt is not a current balance.
+          try {
+            masterBus.emit('BALANCE_UPDATED', {
+              source: 'cashier',
+              clubId: resolvedForSend,
+              userId: selectedRecipient,
+            });
+          } catch (failure) {
+            reportError(failure, 'ChipTransferModal.balance_refresh');
           }
           const drawn = Number(sendData.credit_drawn ?? 0) || 0;
           const drawnNote = drawn > 0 ? ` (${drawn.toLocaleString()} On Credit)` : '';
@@ -670,9 +736,9 @@ export default function ChipTransferModal({
 
       // Refresh sender balance, and the recipient's wallets beside the choice.
       setBalanceRefresh((n) => n + 1);
-      await loadSenderInfo();
+      void loadSenderInfo();
 
-      if (onTransferComplete) onTransferComplete();
+      onTransferComplete?.();
 
       successCloseTimerRef.current = setTimeout(() => {
         onClose();
@@ -687,7 +753,9 @@ export default function ChipTransferModal({
     transferInFlightRef.current = false;
   };
 
+  const locked = isLoading || !!success;
   const handleClose = () => {
+    if (transferInFlightRef.current) return;
     if (successCloseTimerRef.current) {
       clearTimeout(successCloseTimerRef.current);
       successCloseTimerRef.current = null;
@@ -751,6 +819,7 @@ export default function ChipTransferModal({
             type="button"
             className="close-btn"
             onClick={handleClose}
+            disabled={isLoading}
             aria-label="Close"
           >
             X
@@ -758,8 +827,6 @@ export default function ChipTransferModal({
         </div>
 
         <div className="agent-balance">
-          {/* Name the account, because it decides what the send can spend and
-              which of two RPCs moves it. "Your Balance" was true of neither. */}
           <span>Your {sourceLabel}:</span>
           <span className="balance-amount">
             {senderBalance === null ? 'Unknown' : formatWalletChips(senderBalance)}
@@ -783,12 +850,47 @@ export default function ChipTransferModal({
         )}
 
         <div className="chip-transfer-form">
+          <div className="form-group">
+            <label htmlFor="chip-transfer-source">Send From</label>
+            <select
+              id="chip-transfer-source"
+              className="player-select"
+              value={source}
+              disabled={locked || !senderKnown}
+              onChange={(e) => {
+                setSelectedSource(e.target.value as SendSource);
+                setError(null);
+              }}
+            >
+              {!(source in balances) && (
+                <option value={source} disabled>
+                  {sourceLabel} · Unavailable
+                </option>
+              )}
+              {(Object.keys(balances) as SendSource[]).map((key) => {
+                const balance = balances[key];
+                return (
+                  <option key={key} value={key} disabled={balance == null}>
+                    {SEND_SOURCE_LABELS[key]} ·{' '}
+                    {balance == null ? 'Unknown' : formatWalletChips(balance)}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          {invalidSelf && (
+            <div className="message error" role="alert">
+              {source === 'agent_wallet'
+                ? 'Choose Your Player Wallet As Recipient'
+                : 'Choose A Different Wallet'}
+            </div>
+          )}
           {/* WHICH WALLET (Dan 2026-10-11). Offered when the recipient holds two - an owner, co-owner or super agent.
               The owner's player wallet is the one they sit down with. */}
           {recipientWallets.length > 1 && (
             <div className="form-group">
               <span className="form-label" id="chip-transfer-wallet-label">
-                Which Wallet
+                Recipient Wallet
               </span>
               <div
                 className="quick-amounts chip-transfer-wallets"
@@ -802,6 +904,7 @@ export default function ChipTransferModal({
                     role="radio"
                     aria-checked={previewDestination === wallet}
                     className={previewDestination === wallet ? 'is-on' : undefined}
+                    disabled={locked}
                     onClick={() => setChosenWallet(wallet)}
                   >
                     {walletOptionLabel(
@@ -823,6 +926,7 @@ export default function ChipTransferModal({
                 id="chip-transfer-search"
                 type="text"
                 placeholder="Search Member, Role Or (You)..."
+                disabled={locked}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -840,6 +944,7 @@ export default function ChipTransferModal({
                 <div className="loading-text">Loading...</div>
               ) : (
                 <select
+                  disabled={locked}
                   value={selectedRecipient}
                   onChange={(e) => setSelectedRecipient(e.target.value)}
                   className="player-select"
@@ -885,35 +990,46 @@ export default function ChipTransferModal({
               <input
                 id="chip-transfer-amount"
                 type="number"
+                disabled={locked}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0"
                 min="0"
                 max={senderBalance ?? undefined}
-                step="1"
+                step="0.01"
               />
             </div>
             <div className="quick-amounts">
               {quickAmounts.map((val) => (
-                <button key={val} type="button" onClick={() => setAmount(String(val))}>
+                <button
+                  key={val}
+                  disabled={locked}
+                  type="button"
+                  onClick={() => setAmount(String(val))}
+                >
                   {val.toLocaleString()}
                 </button>
               ))}
               <button
                 type="button"
-                disabled={senderBalance === null}
+                disabled={locked || senderBalance === null}
                 onClick={() => setAmount(String(senderBalance ?? 0))}
               >
                 Max
               </button>
             </div>
+            {sendKind && (
+              <span className="form-label" data-testid="send-kind">
+                {sendKind}
+              </span>
+            )}
           </div>
 
           {/* Preview */}
           {selectedRecipientData && amount && parseFloat(amount) > 0 && (
             <div className="transfer-preview">
               <div className="preview-row">
-                <span>You:</span>
+                <span>{sourceLabel}:</span>
                 <span>
                   {/* An unread balance is Unknown, never a fabricated 0 -> 0. */}
                   {senderBalance === null
@@ -940,12 +1056,17 @@ export default function ChipTransferModal({
             <input
               id="chip-transfer-note"
               type="text"
+              disabled={locked}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="E.G., Weekly Allocation, Player Funding..."
             />
           </div>
+        </div>
 
+        {/* Held under the scrolling form: a refusal or a receipt is read beside the
+            button that caused it, on any screen height (2026-12-24). */}
+        <div className="chip-transfer-foot">
           {/* Messages */}
           {error && <div className="message error">{error}</div>}
           {success && <div className="message success">{success}</div>}
@@ -955,10 +1076,11 @@ export default function ChipTransferModal({
             className="transfer-btn"
             onClick={handleTransfer}
             disabled={
-              isLoading ||
+              locked ||
               !selectedRecipient ||
               !amount ||
               !senderKnown ||
+              invalidSelf ||
               senderBalance === null ||
               !selectedRecipientData
             }

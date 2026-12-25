@@ -120,7 +120,8 @@ it('executes the actual club-board query factory through all 502 scoped equal-ti
       const spec: Record<string, unknown> = { table };
       calls.push(spec);
       const query = {
-        select: (_fields: string, options: unknown) => {
+        select: (fields: string, options: unknown) => {
+          spec.artwork = fields.split(',').some((field) => field.trim() === 'mtt_artwork');
           spec.options = options;
           return query;
         },
@@ -173,6 +174,7 @@ it('executes the actual club-board query factory through all 502 scoped equal-ti
     'unionId',
     'unionClubIds',
     'tournamentHorizon',
+    'includeArtwork',
     `${js};return factory;`
   )(
     supabase,
@@ -185,11 +187,13 @@ it('executes the actual club-board query factory through all 502 scoped equal-ti
     'club',
     'union',
     ['sibling'],
-    '2026-11-08T00:00:00Z'
+    '2026-11-08T00:00:00Z',
+    true
   );
   const result = await readTournamentLobbyWindow(make);
   expect(result.data).toEqual(sourceRows);
   expect(calls).toHaveLength(2);
+  expect(calls.map((call) => call.artwork)).toEqual([true, true]);
   expect(calls.every((call) => call.table === 'tournaments' && call.limit === 500)).toBe(true);
   expect(calls.map((call) => call.order)).toEqual([
     ['id', { ascending: true }],

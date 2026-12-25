@@ -108,4 +108,31 @@ describe('promo notices observe original financial authority', () => {
     );
     expect(read('src/components/club/MemberIntegrityReview.tsx')).toContain('item.can_release');
   });
+  it('says every current notice in plain words without contract terms', () => {
+    // Owner request, December 22, 2026: players found the promo wording confusing.
+    const plain = read(
+      'supabase/migrations/20261222192437_promo_notices_say_it_in_plain_words.sql'
+    );
+    expect(plain).toContain("'You Got '");
+    expect(plain).toContain("' In Fees To Cash Out Your Winnings, '");
+    expect(plain).toContain("' To Cash Out The Chips.'");
+    expect(plain).toContain("title:='Your Free Chips Are Unlocked'");
+    expect(plain).toContain("'Your Promo Winnings Are Unlocked'");
+    const statements = plain.replace(/^\s*--.*$/gm, '');
+    expect(statements).not.toMatch(
+      /Promo Principal|Qualifying Fees|Original Grant|Play-Through Fees/
+    );
+  });
+  it('says the refund, chip review and support notices in plain words too', () => {
+    const plain = read(
+      'supabase/migrations/20261222235704_promo_refund_and_support_notices_say_it_in_plain_words.sql'
+    );
+    expect(plain).toContain('You Still Need To Pay The Same Fees To Cash Them Out.');
+    expect(plain).toContain("'Your Chip Review Is Finished'");
+    expect(plain).toContain("'Support Updated Your Promo Chips'");
+    const statements = plain.replace(/^\s*--.*$/gm, '');
+    expect(statements).not.toMatch(
+      /Play[- ]Through|Promo Grant|Sponsor|Source Review|Restrictions/
+    );
+  });
 });

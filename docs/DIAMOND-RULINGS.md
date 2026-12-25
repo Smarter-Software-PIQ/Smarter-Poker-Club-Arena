@@ -318,3 +318,25 @@ Dan, 2026-09-30, verbatim: "these are all for you to decide not me". The Diamond
 **Why.** A raked hand does not pay the house when it settles. Its rake accrues player-side inside the arena float and crosses "in a periodic sweep: one house write per sweep, not per hand" (design R4), so no hand waits on the house row. Nothing ran that sweep, and no owner answer set how often it should run. Hourly keeps platform-owned rake in the player-side float for under an hour (R1), keeps the house current for the hourly Diamond snapshot (:10) and trial balance (:20), and costs the house row one write an hour. :14 because no hourly job starts there and it is far from the :50-:03 break window. The job checks `fn_platform_frozen()` first; a frozen hour is skipped and loses nothing, because unswept rows stay counted in the float and the next run takes them oldest first.
 
 **Built.** Migration `20261007034146_the_diamond_cash_rake_is_swept_to_the_house_every_hour`, pinned by `tests/the-diamond-cash-rake-is-swept-to-the-house-every-hour.law.test.ts` and listed in `docs/attestation/cron-roster.tsv`. Changing the cadence is a forward migration that moves this ruling, the roster and that law together.
+
+## Ruling 18 replaced by one activity cap (Dan, 2026-12-22; migration 20261223065439; docs/changelog/2026-12-23-one-activity-cap-covers-every-repeatable-diamond-reward.md)
+
+Dan approved the VIP and diamond rewards plan on 2026-12-22. Its earning section replaces the per-engine daily caps of ruling 18 for repeatable activity.
+
+1. One person can earn 300 diamonds a Chicago date and 3,000 per 30 rolling Chicago dates from activity, VIP 600 and 6,000. Social is at most 50 a date inside it, and an easter egg pays at most 100, inside it.
+2. One-time grants, referrals, purchases, PvP and tournament winnings, Diamond Spins prizes and streak milestones are outside it.
+3. It applies to horses identically.
+4. The limits are rows of `smarter_private.diamond_activity_terms`. A change is a new version dated after today.
+5. The monthly 2,000-diamond lifetime grant stops for horses and continues for every other lifetime member. This is the owner's listed exception to `CLAUDE.md` 10.5.
+
+Ruling 21 stands: a budget shared between players refuses nobody.
+
+## The diamond pack bonus (Dan, 2026-12-22; migration 20261223112304; docs/changelog/2026-12-23-a-diamond-pack-pays-one-bonus.md)
+
+1. Everyone gets 5 percent extra on a pack from $25 and 10 percent from $50. A VIP gets 10 percent on every pack. The better of the two, never both.
+2. A person's first card purchase doubles its base diamonds, once, up to 2,500 extra (the cap was set 2026-12-23 while building it). When the percentage is more, the percentage is paid instead. Never both. The 100-diamond first purchase reward is separate.
+3. The rules are rows of `smarter_private.diamond_pack_bonus_terms`. A change is a new version.
+
+## Monthly reward plans from measured issuance (2026-12-23; docs/changelog/2026-12-23-a-reward-budget-line-shows-what-was-spent.md)
+
+`diamond_reward_budgets.spent_diamonds` is now `issued_before_ledger`: the figure from before the append-only ledger, never the spending. The spending is `fn_ca_diamond_engine_spent`. The December and January plans are set from what the engines issued in October, November and December. Ruling 21 is unchanged: a line over its plan reports and refuses nobody.

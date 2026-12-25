@@ -11,7 +11,7 @@ export default function ClubDataGuard({
   children,
   wholeClub = false,
 }: {
-  children: ReactNode;
+  children: ReactNode | ((scope: NonNullable<ClubDataScope>) => ReactNode);
   wholeClub?: boolean;
 }) {
   const { clubId } = useParams<{ clubId: string }>();
@@ -41,7 +41,18 @@ export default function ClubDataGuard({
     };
   }, [key, user?.id, clubId, isHydrating]);
 
-  if (isHydrating || !verdict || verdict.key !== key) {
+  if (isHydrating) {
+    return <LoadingState message="Checking Your Data Access" />;
+  }
+  if (!user?.id || !clubId) {
+    return (
+      <PermissionState
+        description="Only Owners, CO-Owners, Admins And Agents Can Open Data. Agents Can See Only Themselves And Their Downline."
+        onBack={() => navigate(-1)}
+      />
+    );
+  }
+  if (!verdict || verdict.key !== key) {
     return <LoadingState message="Checking Your Data Access" />;
   }
   if (!verdict.scope) {
@@ -56,5 +67,9 @@ export default function ClubDataGuard({
     return <Navigate to={`/clubs/${clubId}/data`} replace />;
   }
   // Account changes retire the entire report tree, including all private state.
-  return <Fragment key={key}>{children}</Fragment>;
+  return (
+    <Fragment key={key}>
+      {typeof children === 'function' ? children(verdict.scope) : children}
+    </Fragment>
+  );
 }

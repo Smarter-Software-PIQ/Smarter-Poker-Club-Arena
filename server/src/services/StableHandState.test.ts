@@ -4,7 +4,7 @@
  * compared 0 against 3-5 and always said yes. These are the rules that write
  * them.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { foldMutations, MINUTES_ACCRUAL_MS, type StateMutation } from './StableHandState.js';
@@ -66,6 +66,13 @@ describe('a sit is counted against the key the mutex judged', () => {
     const { rows } = fold([state({ cashSitsToday: {} })], [{ horseId: 'h1', sitOnKey: 'k' }]);
     expect(rows[0].cash_sits_today).toEqual({ k: 1 });
     expect(rows[0].counters_reset_on).toBe(TODAY);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('stamps updated_at on every row, because the column default never fires', () => {

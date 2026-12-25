@@ -1,0 +1,55 @@
+{
+  "schema": "horse-tournament-short-stack-pricers/v1",
+  "why": "Who prices a short stack's preflop all-in in every tournament format the engine deals (satshort24, 2026-12-21). Every short-stack prize option stood aside in satellites and named no owner, so nothing priced the all-ins that were 62% of the platform's short bubble shoves. Each format and decision names the options that price it, or the measured reason nothing does. An option that is OFF is still an owner: the switch is another question. Law: server/src/engine/everyTournamentFormatHasAShortStackPricer.law.test.ts; root cause: docs/horse-root-causes.d/satellites-had-no-owner-for-short-stack-all-ins.md.",
+  "decisions": ["open_jam", "reshove", "call_all_in", "three_bet_all_in"],
+  "formats": {
+    "mtt": {
+      "open_jam": { "options": ["holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost"] },
+      "reshove": { "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"] },
+      "call_all_in": { "options": ["holdemTournamentAllInCallIsPriced"] },
+      "three_bet_all_in": {
+        "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"]
+      }
+    },
+    "satellite": {
+      "open_jam": { "options": ["satelliteShortStackAllInIsPricedOnSeatProbability"] },
+      "reshove": { "options": ["satelliteShortStackAllInIsPricedOnSeatProbability"] },
+      "call_all_in": { "options": ["satelliteShortStackAllInIsPricedOnSeatProbability"] },
+      "three_bet_all_in": { "options": ["satelliteShortStackAllInIsPricedOnSeatProbability"] }
+    },
+    "bounty": {
+      "open_jam": { "options": ["holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost"] },
+      "reshove": { "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"] },
+      "call_all_in": { "options": ["holdemTournamentAllInCallIsPriced"] },
+      "three_bet_all_in": {
+        "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"]
+      }
+    },
+    "sng": {
+      "open_jam": { "options": ["holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost"] },
+      "reshove": { "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"] },
+      "call_all_in": { "options": ["holdemTournamentAllInCallIsPriced"] },
+      "three_bet_all_in": {
+        "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"]
+      }
+    },
+    "spin": {
+      "open_jam": { "options": ["holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost"] },
+      "reshove": { "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"] },
+      "call_all_in": { "options": ["holdemTournamentAllInCallIsPriced"] },
+      "three_bet_all_in": {
+        "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"]
+      }
+    },
+    "hu_sng": {
+      "open_jam": {
+        "reason": "two players and one prize: the prize is won by winning the chips, so the chip push/fold table is the prize price; both prize readers stand aside at two players left (HorseLogic shortOpenJamPrizeRead, two or fewer left)"
+      },
+      "reshove": { "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"] },
+      "call_all_in": { "options": ["holdemTournamentAllInCallIsPriced"] },
+      "three_bet_all_in": {
+        "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"]
+      }
+    }
+  }
+}

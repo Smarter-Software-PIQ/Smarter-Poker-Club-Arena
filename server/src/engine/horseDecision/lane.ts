@@ -1,8 +1,14 @@
-import { horseRequestAllowance } from './requestRetentionBudget.js';
+import { detachPlain } from '../../lib/detachPlain.js';
+import {
+  horseRequestAllowanceMetrics,
+  type HorseRequestAllowanceMetrics,
+} from './requestRetentionBudget.js';
 import {
   armOpponentHudFromSwitch,
+  armOpponentHudFromTrial,
   startOpponentHudStore,
 } from '../../services/OpponentHudStore.js';
+import { parseOptionTrialConfig } from '../HorseOptionTrial.js';
 import { markHorseDecisionRejection } from './fallbackReason.js';
 import type { V31ControlRequest, V31ControlAck } from './v31ReloadControl.js';
 import {
@@ -10,6 +16,11 @@ import {
   readStyleSwitchFromDatabase,
   type StyleSwitchStateMessage,
 } from './styleSwitchDelivery.js';
+import {
+  createOptionTrialDelivery,
+  readOptionTrialFromDatabase,
+  type OptionTrialStateMessage,
+} from './optionTrialDelivery.js';
 import { receiveHorseRunItTwiceSwitchMessage } from '../HorseRunItTwiceSwitch.js';
 import { publishOptionRegistryToDatabase } from './optionRegistryPublisher.js';
 import {
@@ -18,7 +29,18 @@ import {
 } from '../runtimeSettings/index.js';
 import { mainHorseHistoryRetentionBudget } from './ownPublicHistoryBudget.js';
 import { readHorseOwnPublicHistory } from '../../services/HorseOwnPublicHistory.js';
+import {
+  createPoolOwnPublicHistorySource,
+  type PoolOwnPublicHistorySource,
+} from './poolOwnPublicHistorySource.js';
+import { recordHorseError } from '../../services/HorseErrorLog.js';
 import { HorseObserverParticipantRegistry } from './observerParticipants.js';
+import {
+  horseObserverReadContextIsValid,
+  observerReadVariant,
+  type HorseObserverReadContext,
+  type ObserverVariant,
+} from '../HorseObserverReadContext.js';
 import { availableParallelism } from 'node:os';
 import {
   isHorseSolverStoreIdentity,
@@ -50,6 +72,10 @@ import {
   horseJournalShardCapacity,
   horseJournalShardCapacityMeasured,
 } from '../../services/horseDecisionJournal/config.js';
+import {
+  horseDecisionJournalConfigured,
+  orchestrateSequentialJournalAutoVacuum,
+} from '../../services/HorseDecisionJournal.js';
 import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 /**
@@ -255,6 +281,21 @@ export function horseDecisionWorkerCount(input: {
   return defaultCount;
 }
 
+/**
+ * THE JOURNAL SHARDS THAT ALREADY SETTLE THE WORKER COUNT (2026-12-23). The boot skips its walk over the journal
+ * archives (millions of segment files) when a cheap lower bound proves the walk cannot change the worker count. That
+ * proof asked the disk to admit MAX_HORSE_DECISION_WORKERS (8), which is the count only on a 16-thread host. On the
+ * 8-thread host serving since 2026-12-13 the count is 4 and the disk (33 GiB free) can never prove 8, so the walk came
+ * back in front of every boot: no decision worker existed for the first 12 to 19 s. Ask for the count this host will
+ * run: capacity at or above it cannot change the minimum, and an explicit HORSE_DECISION_WORKERS never reads it.
+ */
+export function sufficientJournalShards(
+  input: Omit<Parameters<typeof horseDecisionWorkerCount>[0], 'journalShards'>
+): number {
+  const unbounded = horseDecisionWorkerCount(input);
+  return horseDecisionWorkerCount({ ...input, journalShards: 1 }) === unbounded ? 1 : unbounded;
+}
+
 export { horseDecisionShard };
 
 export interface LiveHorseDecisionWorkerShardStatus {
@@ -349,6 +390,12 @@ export interface LiveHorseDecisionLaneOptions extends LiveHorseDecisionWorkerCli
    * own styleSwitchRead publishes nothing unless it passes one here). false: never publish.
    */
   optionRegistryPublish?: (() => Promise<unknown>) | false;
+  /**
+   * THE TRIAL'S OWN READ (2026-12-03, HorseOptionTrial.ts). Absent: the production read
+   * (fn_ca_horse_option_trial_effective) when the switch read is the production one, none otherwise (a test that
+   * injects its own switch read gets no trial unless it passes one). false: never read (no trial).
+   */
+  optionTrialRead?: (() => Promise<unknown>) | false;
   /**
    * 2026-11-19 ENGINE RUNTIME SETTINGS (runtimeSettings/index.ts): absent, the production database read starts
    * with the production switch read; false never starts it (every hand pins the compiled defaults).
@@ -446,6 +493,8 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
   private replacementCount = 0;
   /** HA-10878-1 lifecycle: the last switch delivery broadcast, handed to every shard spawned after it. */
   private lastStyleSwitch: StyleSwitchStateMessage | null = null;
+  /** Pool-scoped shared own-public-history coalescer & completed-hand invalidation sink across all shards. */
+  private readonly ownHistorySource: PoolOwnPublicHistorySource | null;
   /** The journal shards the disk can hold, read once at construction. */
   readonly journalShardCapacity: number | undefined;
   /** Why the capacity reading was refused, read once with it. */
@@ -462,10 +511,18 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
       canYield: decisionWorkersCanYield(),
       journalShards: this.journalShardCapacity,
     });
+    this.now = options.shardReplacementNow ?? Date.now;
+    const underlyingOwnHistory =
+      options.ownPublicHistory ?? (options.workerFactory ? undefined : readHorseOwnPublicHistory);
+    this.ownHistorySource = underlyingOwnHistory
+      ? createPoolOwnPublicHistorySource(underlyingOwnHistory, {
+          now: this.now,
+          isLiveServiceReader: underlyingOwnHistory === readHorseOwnPublicHistory,
+        })
+      : null;
     const clientOptions: LiveHorseDecisionWorkerClientOptions = {
       ...options,
-      ownPublicHistory:
-        options.ownPublicHistory ?? (options.workerFactory ? undefined : readHorseOwnPublicHistory),
+      ownPublicHistory: this.ownHistorySource?.load,
     };
     delete (clientOptions as LiveHorseDecisionLaneOptions).workers;
     delete (clientOptions as LiveHorseDecisionLaneOptions).journalCapacity;
@@ -473,10 +530,39 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     this.onFatal = clientOptions.onFatal;
     delete clientOptions.onFatal;
     this.clientOptions = clientOptions;
-    this.now = options.shardReplacementNow ?? Date.now;
     this.clients = Array.from({ length: count }, (_, index) => this.spawnShardClient(index, count));
     this.readyPromise = this.awaitAllReady().then((readiness) => {
       this.booted = readiness;
+      if (!this.stopping && horseDecisionJournalConfigured()) {
+        // After all shards are READY, sequentially migrate any legacy
+        // auto_vacuum=NONE shard catalogs strictly one shard at a time (Wave 5B).
+        void orchestrateSequentialJournalAutoVacuum(this.clients, {
+          shouldContinue: () => !this.stopping,
+          resolveTarget: (idx) => {
+            const immediate = this.clients[idx];
+            if (!immediate || immediate.status().phase === 'ready') return immediate;
+            return (async () => {
+              for (let attempt = 0; attempt < 2 && !this.stopping; attempt++) {
+                const client = this.clients[idx];
+                if (!client) return undefined;
+                if (client.status().phase === 'ready') return client;
+                if (client.status().phase === 'starting') {
+                  await Promise.race([
+                    client.ready().catch(() => undefined),
+                    new Promise<void>((resolve) => {
+                      const timer = setTimeout(resolve, 15_000);
+                      timer.unref?.();
+                    }),
+                  ]);
+                  continue;
+                }
+                return client;
+              }
+              return this.clients[idx];
+            })();
+          },
+        }).catch(() => {});
+      }
       return readiness;
     });
     void this.readyPromise.catch(() => undefined);
@@ -505,10 +591,20 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
   private shardFailed(index: number, failed: LiveHorseDecisionWorkerClient, error: Error): void {
     if (this.clients[index] !== failed) return;
     const first = this.booted;
-    if (first === null || this.stopping) return this.fatal(error);
+    // THE HORSE ERROR LOG (2026-11-24): a lost decision worker is a durable row whether it is replaced
+    // alone or ends the process (GameServer's shutdown waits for the write). Never throws.
+    const workerFailed = (outcome: string): void =>
+      recordHorseError({ type: 'worker_failed', reason: outcome, error, extra: { shard: index } });
+    if (first === null || this.stopping) {
+      workerFailed(first === null ? 'failed_before_boot' : 'failed_while_stopping');
+      return this.fatal(error);
+    }
     const at = this.now();
     const recent = this.replacements.filter(
       (r) => r.shard === index && at - r.at < SHARD_REPLACEMENT_WINDOW_MS
+    );
+    workerFailed(
+      recent.length >= SHARD_REPLACEMENT_LIMIT ? 'replacement_limit_fatal' : 'replaced_alone'
     );
     if (recent.length >= SHARD_REPLACEMENT_LIMIT) {
       return this.fatal(
@@ -579,7 +675,12 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
           }
     );
   }
-  /** 2026-11-13 STYLE READ LIVE SWITCH: one configuration to every shard; a shard that misses it goes stale to off. */
+  /**
+   * 2026-11-13 STYLE READ LIVE SWITCH: one configuration to every shard. A shard that misses it raises the stale
+   * alarm and holds its last good read for at most 30 minutes (2026-12-13, HorseStyleSwitch.ts
+   * SWITCH_HOLD_LAST_GOOD_MS). The message kept here is what a replacement shard is handed first: an `unreadable`
+   * one carries the last good read, so the replacement holds the same configuration to the same deadline.
+   */
   broadcastStyleSwitch(message: StyleSwitchStateMessage): void {
     this.lastStyleSwitch = message;
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD): the engine attaches opponent profiles exactly while the reading the
@@ -588,6 +689,16 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     // horseRunItTwiceIsPriced is decided on the main thread (HorseRunItTwiceSwitch.ts): it reads the same message.
     receiveHorseRunItTwiceSwitchMessage(message);
     for (const client of this.clients) client.postStyleSwitch(message);
+  }
+  /** THE TRIAL'S OWN DELIVERY (2026-12-03): one trial reading to every shard. A shard that misses it (a replacement
+   * included, until the next read within 30 s) has no trial, which is the safe side. */
+  broadcastOptionTrial(message: OptionTrialStateMessage): void {
+    const activeTrialOption =
+      message.status === 'ok'
+        ? (parseOptionTrialConfig(message.config, Date.now()).trial?.option ?? null)
+        : null;
+    armOpponentHudFromTrial(activeTrialOption);
+    for (const client of this.clients) client.postOptionTrial(message);
   }
   private shard(fence: string): LiveHorseDecisionWorkerClient {
     return this.clients[horseDecisionShard(fence, this.clients.length)]!;
@@ -615,6 +726,16 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
 
   ready(): Promise<HorseDecisionWorkerReadiness> {
     return this.readyPromise;
+  }
+
+  /** Zero-allocation max oldest queued age across all shards (incident 1e532243 Phase 6). */
+  oldestQueuedAgeMs(now = Date.now()): number | null {
+    let maxAge: number | null = null;
+    for (let i = 0; i < this.clients.length; i++) {
+      const age = this.clients[i]!.oldestQueuedAgeMs(now);
+      if (age !== null && (maxAge === null || age > maxAge)) maxAge = age;
+    }
+    return maxAge;
   }
 
   status(): LiveHorseDecisionLaneStatus {
@@ -749,14 +870,20 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     signal?: AbortSignal,
     options?: HorseDecisionJobOptions
   ): Promise<FastHorseDecisionResult> {
+    let snapshotMetrics: HorseRequestAllowanceMetrics;
     try {
-      horseRequestAllowance(snapshot);
+      snapshotMetrics = horseRequestAllowanceMetrics(snapshot);
     } catch (error) {
       return Promise.reject(error);
     }
-    const original = structuredClone(snapshot);
+    const original = detachPlain(snapshot);
     const shardIndex = horseDecisionShard(original.fence, this.clients.length);
-    return this.clients[shardIndex]!.decideFast(original, signal, options).then((result) => {
+    return this.clients[shardIndex]!.decideFastDetached(
+      original,
+      signal,
+      options,
+      snapshotMetrics
+    ).then((result) => {
       // Only the validated original FAST can register this observer. A rejected
       // or never-delivered decision cannot enroll another horse in a hand.
       try {
@@ -784,25 +911,153 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     return this.shard(snapshot.fence).decideDeep(snapshot, signal, options);
   }
 
+  private notifyCommittedOwnHistory(
+    observation: CompletedHandObservation,
+    dealtHorseIds: readonly string[] | undefined,
+    dealtHorseFormat: CompletedHandObservation['dealtHorseFormat'],
+    dealtHorseCount: number | undefined,
+    decidedContexts: readonly HorseObserverReadContext[]
+  ): void {
+    const source = this.ownHistorySource;
+    if (!source) return;
+    const notifiedIds = new Set<string>();
+    for (const context of decidedContexts) {
+      source.noteHandCommitted(context);
+      notifiedIds.add(context.observerId.trim().toLowerCase());
+    }
+    const candidateHorseIds = new Set<string>();
+    if (Array.isArray(dealtHorseIds)) {
+      for (const id of dealtHorseIds) {
+        if (typeof id === 'string') {
+          const normalizedId = id.trim().toLowerCase();
+          if (normalizedId.length > 0) candidateHorseIds.add(normalizedId);
+        }
+      }
+    }
+    const rosterActors = observation.acceptedActorRoster?.roster?.actors;
+    if (Array.isArray(rosterActors)) {
+      for (const actor of rosterActors) {
+        if (actor?.classification === 'horse' && typeof actor.userId === 'string') {
+          const normalizedId = actor.userId.trim().toLowerCase();
+          if (normalizedId.length > 0) {
+            candidateHorseIds.add(normalizedId);
+          }
+        }
+      }
+    }
+    if (candidateHorseIds.size === 0) return;
+
+    const exactVariant =
+      observerReadVariant(observation.riverCallContext?.variant) ??
+      decidedContexts[0]?.variant ??
+      (typeof observation.scope === 'string' && observation.scope.startsWith('sixplus:')
+        ? 'short_deck'
+        : null);
+    const variantsToNotify: readonly ObserverVariant[] = exactVariant
+      ? [exactVariant]
+      : typeof observation.scope === 'string' && observation.scope.startsWith('holdem:')
+        ? (['nlh', 'flh', 'pineapple'] as const)
+        : [];
+    const format =
+      dealtHorseFormat ??
+      decidedContexts[0]?.format ??
+      (observation.styleMemoryMode === 'cash' ? 'cash' : null);
+    const count =
+      (typeof dealtHorseCount === 'number' && Number.isInteger(dealtHorseCount)
+        ? dealtHorseCount
+        : null) ??
+      decidedContexts[0]?.dealtCount ??
+      (Array.isArray(rosterActors) && rosterActors.length >= 2 ? rosterActors.length : null) ??
+      (Array.isArray(observation.results) && observation.results.length >= 2
+        ? observation.results.length
+        : null);
+
+    for (const horseId of candidateHorseIds) {
+      if (notifiedIds.has(horseId)) continue;
+      if (
+        variantsToNotify.length > 0 &&
+        format &&
+        typeof count === 'number' &&
+        count >= 2 &&
+        count <= 10
+      ) {
+        let notifiedAny = false;
+        for (const variant of variantsToNotify) {
+          const synthesized: HorseObserverReadContext = {
+            version: 1,
+            observerId: horseId,
+            variant,
+            format,
+            dealtCount: count,
+          };
+          if (horseObserverReadContextIsValid(synthesized)) {
+            source.noteHandCommitted(synthesized);
+            notifiedAny = true;
+          }
+        }
+        if (notifiedAny) continue;
+      }
+      source.noteObserverHandCommitted(horseId);
+    }
+  }
+
   observeCompletedHand(
     observation: CompletedHandObservation,
     signal?: AbortSignal
   ): Promise<HorseDecisionWorkerAck> {
-    if (observation.terminalOnlySourceRelease !== undefined) {
-      const owner = horseDecisionShard(observation.fence, this.clients.length);
-      return this.clients[owner]!.observeCompletedHand(observation, signal);
+    const { dealtHorseIds, dealtHorseFormat, dealtHorseCount, ...workerObservation } = observation;
+    if (workerObservation.terminalOnlySourceRelease !== undefined) {
+      this.notifyCommittedOwnHistory(
+        workerObservation,
+        dealtHorseIds,
+        dealtHorseFormat,
+        dealtHorseCount,
+        []
+      );
+      const owner = horseDecisionShard(workerObservation.fence, this.clients.length);
+      return this.clients[owner]!.observeCompletedHand(workerObservation, signal);
     }
     // The owner journals the hand. Other shards receive public completion
     // only for the same original observer's already-existing private view;
     // the pool supplies admission from validated original FASTs.
     const original = {
-      ...observation,
-      observerParticipants: this.observerParticipants.take(observation),
+      ...workerObservation,
+      observerParticipants: this.observerParticipants.take(workerObservation),
     };
+    // determ21 + cross-shard coalescing: every Horse dealt into this committed hand
+    // (including zero-turn walks / blind all-ins) has played past any shared own-history
+    // window read before it (live service cache counts/drops; pool-scoped cache counts/evicts).
+    this.notifyCommittedOwnHistory(
+      original,
+      dealtHorseIds,
+      dealtHorseFormat,
+      dealtHorseCount,
+      original.observerParticipants.contexts
+    );
     const owner = horseDecisionShard(original.fence, this.clients.length);
     const ack = this.clients[owner]!.observeCompletedHand(original, signal);
-    for (let index = 0; index < this.clients.length; index++)
-      if (index !== owner) this.clients[index]!.mirrorCompletedHand(original);
+    if (this.clients.length > 1) {
+      const mirrorBase: CompletedHandObservation = { ...original };
+      delete mirrorBase.acceptedActorRoster;
+      delete mirrorBase.horseTurnClocks;
+      let detachedMirror: CompletedHandObservation | null = null;
+      let mirrorMetrics: HorseRequestAllowanceMetrics | null = null;
+      try {
+        mirrorMetrics = horseRequestAllowanceMetrics(mirrorBase);
+        detachedMirror = detachPlain(mirrorBase);
+      } catch {
+        // Validation/clone failure falls back to per-client mirrorCompletedHand
+        // so mirror unavailability telemetry fires identically without touching ack.
+      }
+      for (let index = 0; index < this.clients.length; index++) {
+        if (index === owner) continue;
+        if (detachedMirror && mirrorMetrics) {
+          this.clients[index]!.mirrorCompletedHandDetached(detachedMirror, mirrorMetrics);
+        } else {
+          this.clients[index]!.mirrorCompletedHand(original);
+        }
+      }
+    }
     return ack;
   }
 
@@ -838,6 +1093,7 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.ownHistorySource?.dispose();
     const outcomes = await Promise.allSettled(this.clients.map((client) => client.stop()));
     const failed = outcomes.find(
       (outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected'
@@ -847,7 +1103,10 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
 }
 
 let singleton: LiveHorseDecisionWorkerPool | null = null;
+let stoppingPool: LiveHorseDecisionWorkerPool | null = null;
 let styleSwitchDelivery: ReturnType<typeof createStyleSwitchDelivery> | null = null;
+let optionTrialDelivery: ReturnType<typeof createOptionTrialDelivery> | null = null;
+let lifecycleGeneration = 0;
 /**
  * HA-10878-1 LIFECYCLE, THE RULE: a decision worker resolves the persisted, authorised switch state before it serves
  * a decision that reads a switched option.
@@ -868,59 +1127,112 @@ let styleSwitchFirstDelivery: Promise<void> | null = null;
 export async function startLiveHorseDecisionWorker(
   options: LiveHorseDecisionLaneOptions = {}
 ): Promise<LiveHorseDecisionLane> {
-  if (!singleton) {
-    // The archive walk runs as a child process the event loop does not wait
-    // on (horseJournalShardCapacityMeasured, 2026-10-15).
-    const journalCapacity = options.journalCapacity ?? {
-      shards: await horseJournalShardCapacityMeasured(process.env, {
-        sufficientShards: MAX_HORSE_DECISION_WORKERS,
-      }),
-    };
-    if (!singleton) singleton = new LiveHorseDecisionWorkerPool({ ...options, journalCapacity });
-    console.log(
-      `[LiveHorseDecisionWorker] ${singleton.workerCount} decision worker(s) sharded by table ` +
-        `on ${availableParallelism()} logical CPU(s)` +
-        (singleton.journalShardCapacity === undefined
-          ? ''
-          : `, journal disk ceiling ${singleton.journalShardCapacity} shard(s)`) +
-        (process.env[HORSE_DECISION_WORKERS_ENV]
-          ? ` (${HORSE_DECISION_WORKERS_ENV}=${process.env[HORSE_DECISION_WORKERS_ENV]})`
-          : '')
-    );
-  }
-  await singleton.ready();
-  // ENGINE RUNTIME SETTINGS (2026-11-19): with the production switch read, the same boot attaches the database to the
-  // process's runtime settings and waits for its first read (bounded, RUNTIME_SETTINGS_READ_TIMEOUT_MS: one RPC), so
-  // the first hand already pins the published version. A failed read leaves the compiled defaults serving.
-  if (options.styleSwitchRead === undefined && options.runtimeSettings !== false)
-    await startEngineRuntimeSettingsFromDatabase();
-  if (!styleSwitchDelivery && singleton && options.styleSwitchRead !== false) {
-    const switchRead = options.styleSwitchRead ?? readStyleSwitchFromDatabase;
-    const publishRegistry =
-      options.optionRegistryPublish === false
+  const generation = lifecycleGeneration;
+  // ENGINE RUNTIME SETTINGS (2026-11-19 + Wave H): start the bounded database
+  // runtime-settings RPC immediately alongside journal capacity probing and
+  // decision worker hydration so it adds zero serial latency after READY while
+  // still completing before startLiveHorseDecisionWorker resolves.
+  const startedRuntimeSettings =
+    options.styleSwitchRead === undefined && options.runtimeSettings !== false;
+  const runtimeSettingsBoot = startedRuntimeSettings
+    ? startEngineRuntimeSettingsFromDatabase()
+    : null;
+
+  let createdPool: LiveHorseDecisionWorkerPool | null = null;
+  const assertCurrent = (): void => {
+    if (lifecycleGeneration !== generation) {
+      throw new Error('live horse decision worker was stopped during startup');
+    }
+  };
+
+  try {
+    if (!singleton) {
+      // The archive walk runs as a child process the event loop does not wait
+      // on (horseJournalShardCapacityMeasured, 2026-10-15).
+      const journalCapacity = options.journalCapacity ?? {
+        shards: await horseJournalShardCapacityMeasured(process.env, {
+          sufficientShards: sufficientJournalShards({
+            requested: options.workers ?? process.env[HORSE_DECISION_WORKERS_ENV],
+            cores: availableParallelism(),
+            canYield: decisionWorkersCanYield(),
+          }),
+        }),
+      };
+      assertCurrent();
+      if (!singleton) {
+        createdPool = new LiveHorseDecisionWorkerPool({ ...options, journalCapacity });
+        singleton = createdPool;
+        console.log(
+          `[LiveHorseDecisionWorker] ${singleton.workerCount} decision worker(s) sharded by table ` +
+            `on ${availableParallelism()} logical CPU(s)` +
+            (singleton.journalShardCapacity === undefined
+              ? ''
+              : `, journal disk ceiling ${singleton.journalShardCapacity} shard(s)`) +
+            (process.env[HORSE_DECISION_WORKERS_ENV]
+              ? ` (${HORSE_DECISION_WORKERS_ENV}=${process.env[HORSE_DECISION_WORKERS_ENV]})`
+              : '')
+        );
+      }
+    }
+    const activePool = singleton;
+    if (!activePool || lifecycleGeneration !== generation) {
+      throw new Error('live horse decision worker was stopped during startup');
+    }
+    await Promise.all([activePool.ready(), runtimeSettingsBoot ?? Promise.resolve()]);
+    assertCurrent();
+    if (singleton !== activePool) {
+      throw new Error('live horse decision worker was stopped during startup');
+    }
+    // THE TRIAL'S OWN DELIVERY (2026-12-03): started beside the switch, never awaited (no reading = no trial).
+    const trialRead =
+      options.optionTrialRead === false
         ? null
-        : (options.optionRegistryPublish ??
-          (options.styleSwitchRead === undefined ? publishOptionRegistryToDatabase : null));
-    styleSwitchDelivery = createStyleSwitchDelivery({
-      // The registry publish rides the same tick and is never awaited by the read: a failed publish cannot delay,
-      // fail or change a delivery (optionRegistryPublisher.ts).
-      read: publishRegistry
-        ? () => {
-            void Promise.resolve()
-              .then(publishRegistry)
-              .catch(() => undefined);
-            return switchRead();
-          }
-        : switchRead,
-      // whichever pool is live now, never one captured at start (review 72615f60 L2)
-      broadcast: (message) => singleton?.broadcastStyleSwitch(message),
-    });
-    // the production boot (no injected reader) starts the Horses' shared opponent memory
-    if (options.styleSwitchRead === undefined) startOpponentHudStore();
-    styleSwitchFirstDelivery = styleSwitchDelivery.start().catch(() => undefined);
+        : (options.optionTrialRead ??
+          (options.styleSwitchRead === undefined ? readOptionTrialFromDatabase : null));
+    if (!optionTrialDelivery && trialRead) {
+      optionTrialDelivery = createOptionTrialDelivery({
+        read: trialRead,
+        broadcast: (message) => singleton?.broadcastOptionTrial(message),
+      });
+      void optionTrialDelivery.start().catch(() => undefined);
+    }
+    if (!styleSwitchDelivery && options.styleSwitchRead !== false) {
+      const switchRead = options.styleSwitchRead ?? readStyleSwitchFromDatabase;
+      const publishRegistry =
+        options.optionRegistryPublish === false
+          ? null
+          : (options.optionRegistryPublish ??
+            (options.styleSwitchRead === undefined ? publishOptionRegistryToDatabase : null));
+      styleSwitchDelivery = createStyleSwitchDelivery({
+        // The registry publish rides the same tick and is never awaited by the read: a failed publish cannot delay,
+        // fail or change a delivery (optionRegistryPublisher.ts).
+        read: publishRegistry
+          ? () => {
+              void Promise.resolve()
+                .then(publishRegistry)
+                .catch(() => undefined);
+              return switchRead();
+            }
+          : switchRead,
+        // whichever pool is live now, never one captured at start (review 72615f60 L2)
+        broadcast: (message) => singleton?.broadcastStyleSwitch(message),
+      });
+      // the production boot (no injected reader) starts the Horses' shared opponent memory
+      if (options.styleSwitchRead === undefined) startOpponentHudStore();
+      styleSwitchFirstDelivery = styleSwitchDelivery.start().catch(() => undefined);
+    }
+    if (styleSwitchFirstDelivery) await styleSwitchFirstDelivery;
+    return singleton;
+  } catch (error) {
+    if (startedRuntimeSettings && lifecycleGeneration === generation) {
+      stopEngineRuntimeSettings();
+    }
+    if (createdPool && singleton === createdPool) {
+      singleton = null;
+      await createdPool.stop().catch(() => undefined);
+    }
+    throw error;
   }
-  if (styleSwitchFirstDelivery) await styleSwitchFirstDelivery;
-  return singleton;
 }
 
 export function getLiveHorseDecisionWorker(): LiveHorseDecisionLane {
@@ -963,19 +1275,28 @@ const stoppedLaneStatus = (): LiveHorseDecisionLaneStatus => ({
 });
 
 export function liveHorseDecisionWorkerStatus(): LiveHorseDecisionLaneStatus {
-  return singleton?.status() ?? stoppedLaneStatus();
+  return singleton?.status() ?? stoppingPool?.status() ?? stoppedLaneStatus();
+}
+
+export function liveHorseDecisionOldestQueuedAgeMs(): number | null {
+  return singleton?.oldestQueuedAgeMs() ?? null;
 }
 
 export async function stopLiveHorseDecisionWorker(): Promise<void> {
+  lifecycleGeneration += 1;
   const owned = singleton;
+  singleton = null;
   styleSwitchDelivery?.stop();
   styleSwitchDelivery = null;
+  optionTrialDelivery?.stop();
+  optionTrialDelivery = null;
   styleSwitchFirstDelivery = null;
   stopEngineRuntimeSettings();
   if (!owned) return;
+  stoppingPool = owned;
   try {
     await owned.stop();
   } finally {
-    if (singleton === owned) singleton = null;
+    if (stoppingPool === owned) stoppingPool = null;
   }
 }

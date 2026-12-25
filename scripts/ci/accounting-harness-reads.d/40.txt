@@ -1,0 +1,8 @@
+scripts/ci/test-adaptive-journal-metadata-cover.py
+scripts/ci/test-engine-certified-recovery.py
+scripts/ci/test-registration-through-addon.py
+supabase/migrations/20260925131500_a_must_be_zero_account_is_checked_by_its_balance.sql
+supabase/migrations/20261013181205_rake_report_bounds_paid_query_plan.sql
+tests/fixtures/accounting-alert-38644/installed-period-basis.sql
+tests/fixtures/full-weekly-accounting/schema.sql
+tests/fixtures/union-ops-financial-admin/transaction-owned-commission-proof.sql

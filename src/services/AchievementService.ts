@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { masterBus } from '../core/MasterBus';
 import { QUERY_LIMITS } from '../lib/constants';
 import { reportError } from '../utils/errorReporter';
 
@@ -318,13 +319,70 @@ export const ACHIEVEMENTS: Achievement[] = [
 ];
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// BOUNDED PER-USER SESSION CACHE (Wave 5A)
+// Eliminates repeated no-op reads/RPCs for already-unlocked or unchanged tiers.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const MAX_SESSION_CACHE_USERS = 256;
+const MILESTONE_SYNC_STRIDE = 25;
+const MILESTONE_IMMEDIATE_THRESHOLD = 100;
+const DB_WRITE_COOLDOWN_MS = 60_000;
+
+interface AchievementUserSessionCache {
+  unlocked: Set<string>;
+  lastProgress: Map<string, number>;
+}
+
+const sessionCacheByUser = new Map<string, AchievementUserSessionCache>();
+
+function getOrCreateUserSessionCache(userId: string): AchievementUserSessionCache {
+  let entry = sessionCacheByUser.get(userId);
+  if (entry) {
+    sessionCacheByUser.delete(userId);
+    sessionCacheByUser.set(userId, entry);
+    return entry;
+  }
+  if (sessionCacheByUser.size >= MAX_SESSION_CACHE_USERS) {
+    const oldest = sessionCacheByUser.keys().next().value;
+    if (oldest !== undefined) sessionCacheByUser.delete(oldest);
+  }
+  entry = {
+    unlocked: new Set<string>(),
+    lastProgress: new Map<string, number>(),
+  };
+  sessionCacheByUser.set(userId, entry);
+  return entry;
+}
+
+/** Test-only reset for the bounded per-user achievement session cache & cooldown. */
+export function __resetAchievementSessionCacheForTests(): void {
+  sessionCacheByUser.clear();
+  achievementService.resetDbWriteCooldown();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // ACHIEVEMENT SERVICE CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class AchievementServiceClass {
-  /** FIX-216: Circuit breaker — disable DB writes after persistent failures (missing table) */
-  private _dbWriteDisabled = false;
+  /** Circuit breaker — pause DB writes for 60s after 3 consecutive failures, then auto-recover. */
+  private _dbWriteDisabledUntilMs = 0;
   private _dbWriteFailures = 0;
+
+  resetDbWriteCooldown(): void {
+    this._dbWriteDisabledUntilMs = 0;
+    this._dbWriteFailures = 0;
+  }
+
+  private isDbWriteCoolingDown(): boolean {
+    if (this._dbWriteDisabledUntilMs === 0) return false;
+    if (Date.now() >= this._dbWriteDisabledUntilMs) {
+      this._dbWriteDisabledUntilMs = 0;
+      this._dbWriteFailures = 0;
+      return false;
+    }
+    return true;
+  }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Get Achievements
@@ -364,7 +422,7 @@ class AchievementServiceClass {
     if (error) throw error;
     if (!Array.isArray(data)) throw new Error('Achievement progress was not returned');
 
-    return data.map((ua) => {
+    const mapped: UserAchievement[] = data.map((ua) => {
       const progress = Number(ua.progress);
       if (
         ua.user_id !== userId ||
@@ -385,15 +443,30 @@ class AchievementServiceClass {
         achievement: this.getById(ua.achievement_id),
       };
     });
+
+    // Update sessionCacheByUser atomically ONLY after full .map() validation
+    // succeeds so a malformed row can never leave partial cache mutations behind.
+    const userCache = getOrCreateUserSessionCache(userId);
+    for (const item of mapped) {
+      const prevCached = userCache.lastProgress.get(item.achievementId) ?? -1;
+      if (item.progress > prevCached) userCache.lastProgress.set(item.achievementId, item.progress);
+      if (item.unlockedAt) userCache.unlocked.add(item.achievementId);
+    }
+    return mapped;
   }
 
   async getProgress(userId: string, achievementId: string): Promise<number> {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('training_user_achievements')
       .select('progress')
       .eq('user_id', userId)
       .eq('achievement_id', achievementId)
       .maybeSingle();
+
+    if (error) {
+      reportError(error, 'AchievementService.getProgress', { userId, achievementId });
+      throw error;
+    }
 
     return data?.progress || 0;
   }
@@ -425,12 +498,15 @@ class AchievementServiceClass {
     achievementId: string,
     amount: number = 1
   ): Promise<{ unlocked: boolean; achievement?: Achievement }> {
-    if (this._dbWriteDisabled) return { unlocked: false };
+    if (this.isDbWriteCoolingDown()) return { unlocked: false };
 
     const achievement = this.getById(achievementId);
     // A server-proved achievement takes nothing from a browser (the RPC
     // writes nothing for it), so it is not sent.
     if (!achievement || achievement.serverProved) return { unlocked: false };
+
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return { unlocked: false };
 
     // The read is only to know what to add to. It is NOT the write, so a
     // stale answer here cannot corrupt anything: the RPC clamps with
@@ -452,10 +528,26 @@ class AchievementServiceClass {
       return { unlocked: false };
     }
 
-    if (existing?.unlocked_at) return { unlocked: false };
+    const existingProgress = Number(existing?.progress || 0);
+    if (existing?.unlocked_at) {
+      const userCache = getOrCreateUserSessionCache(userId);
+      userCache.unlocked.add(achievementId);
+      userCache.lastProgress.set(
+        achievementId,
+        Math.max(Number.isFinite(existingProgress) ? existingProgress : 0, achievement.requirement)
+      );
+      return { unlocked: false };
+    }
+    if (Number.isFinite(existingProgress) && existingProgress >= 0) {
+      const userCache = getOrCreateUserSessionCache(userId);
+      const prevCached = userCache.lastProgress.get(achievementId) ?? -1;
+      if (existingProgress > prevCached) {
+        userCache.lastProgress.set(achievementId, existingProgress);
+      }
+    }
 
     const target = achievement.requirement;
-    const next = Math.min(Number(existing?.progress || 0) + amount, target);
+    const next = Math.min(existingProgress + amount, target);
 
     return this._record(userId, achievement, next);
   }
@@ -479,9 +571,9 @@ class AchievementServiceClass {
     if (error) {
       this._dbWriteFailures++;
       if (this._dbWriteFailures >= 3) {
-        this._dbWriteDisabled = true;
+        this._dbWriteDisabledUntilMs = Date.now() + DB_WRITE_COOLDOWN_MS;
         console.debug(
-          '[AchievementService] DB writes disabled - training_user_achievements unavailable'
+          '[AchievementService] DB writes cooling down for 60s - training_user_achievements unavailable'
         );
       }
       if (this._dbWriteFailures <= 3) {
@@ -492,6 +584,18 @@ class AchievementServiceClass {
         });
       }
       return { unlocked: false };
+    }
+
+    this._dbWriteFailures = 0;
+    this._dbWriteDisabledUntilMs = 0;
+
+    const userCache = getOrCreateUserSessionCache(userId);
+    const prevCached = userCache.lastProgress.get(achievement.id) ?? -1;
+    if (progress > prevCached) {
+      userCache.lastProgress.set(achievement.id, progress);
+    }
+    if (justUnlocked === true || progress >= achievement.requirement) {
+      userCache.unlocked.add(achievement.id);
     }
 
     // NO REWARD IS PAID FROM HERE (2026-10-19). This called
@@ -520,9 +624,11 @@ class AchievementServiceClass {
     achievementId: string,
     progress: number
   ): Promise<{ unlocked: boolean; achievement?: Achievement }> {
-    if (this._dbWriteDisabled) return { unlocked: false };
+    if (this.isDbWriteCoolingDown()) return { unlocked: false };
     const achievement = this.getById(achievementId);
     if (!achievement || achievement.serverProved) return { unlocked: false };
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return { unlocked: false };
     return this._record(userId, achievement, Math.min(progress, achievement.requirement));
   }
 
@@ -539,10 +645,14 @@ class AchievementServiceClass {
    * an unlock is never cleared.
    */
   async setProgress(userId: string, achievementId: string, progress: number): Promise<void> {
-    if (this._dbWriteDisabled) return;
+    if (this.isDbWriteCoolingDown()) return;
     const achievement = this.getById(achievementId);
     if (!achievement || achievement.serverProved) return;
-    await this._record(userId, achievement, Math.min(progress, achievement.requirement));
+    const clamped = Math.min(progress, achievement.requirement);
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return;
+    if (cached && clamped <= (cached.lastProgress.get(achievementId) ?? -1)) return;
+    await this._record(userId, achievement, clamped);
   }
 
   /**
@@ -593,8 +703,25 @@ class AchievementServiceClass {
     const handAchievements = ['hands_100', 'hands_1000', 'hands_10000', 'hands_100000'];
 
     for (const id of handAchievements) {
-      const result = await this.incrementProgress(userId, id, 0);
-      await this.setProgress(userId, id, handsPlayed);
+      const achievement = this.getById(id);
+      if (!achievement || achievement.serverProved) continue;
+      const target = achievement.requirement;
+      const clamped = Math.min(handsPlayed, target);
+      const cached = sessionCacheByUser.get(userId);
+      if (cached?.unlocked.has(id)) continue;
+      if (cached && clamped <= (cached.lastProgress.get(id) ?? -1)) continue;
+      // Throttle intermediate in-progress milestone syncs between 100 and target
+      // to every 25 hands while always flushing immediately on target reach.
+      if (
+        !(
+          clamped >= target ||
+          clamped <= MILESTONE_IMMEDIATE_THRESHOLD ||
+          clamped % MILESTONE_SYNC_STRIDE === 0
+        )
+      ) {
+        continue;
+      }
+      const result = await this.incrementProgressTo(userId, id, clamped);
       if (result.unlocked && result.achievement) {
         unlocked.push(result.achievement);
       }
@@ -608,10 +735,25 @@ class AchievementServiceClass {
 
     for (const id of winAchievements) {
       const achievement = this.getById(id);
-      if (achievement && totalWins >= achievement.requirement) {
-        unlocked.push(achievement);
+      if (!achievement || achievement.serverProved) continue;
+      const target = achievement.requirement;
+      const clamped = Math.min(totalWins, target);
+      const cached = sessionCacheByUser.get(userId);
+      if (cached?.unlocked.has(id)) continue;
+      if (cached && clamped <= (cached.lastProgress.get(id) ?? -1)) continue;
+      if (
+        !(
+          clamped >= target ||
+          clamped <= MILESTONE_IMMEDIATE_THRESHOLD ||
+          clamped % MILESTONE_SYNC_STRIDE === 0
+        )
+      ) {
+        continue;
       }
-      await this.setProgress(userId, id, totalWins);
+      const result = await this.incrementProgressTo(userId, id, clamped);
+      if (result.unlocked && result.achievement) {
+        unlocked.push(result.achievement);
+      }
     }
     return unlocked;
   }
@@ -632,3 +774,15 @@ class AchievementServiceClass {
 }
 
 export const achievementService = new AchievementServiceClass();
+
+let achievementServiceBusWired = false;
+export function ensureAchievementServiceBusInvalidators(): void {
+  if (achievementServiceBusWired) return;
+  if (typeof masterBus?.subscribe !== 'function') return;
+  achievementServiceBusWired = true;
+  masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+    sessionCacheByUser.clear();
+    achievementService.resetDbWriteCooldown();
+  });
+}
+queueMicrotask(ensureAchievementServiceBusInvalidators);

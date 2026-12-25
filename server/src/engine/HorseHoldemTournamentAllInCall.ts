@@ -41,6 +41,7 @@
  *   - a player still to act behind the Horse may overcall: with the top half
  *     of the range he would call the jam with, so the call is priced as a
  *     mixture: nobody behind wakes up, or the widest one behind overcalls.
+ *     PLAYERS BEHIND: one over-caller at most, at half his range (measured: too few; the priced successors read measured rates).
  * Ranges are ordered, where a width is used, by the Nash caller table's own
  * order (STRENGTH_ORDER: the depth up to which each class calls a jam).
  *
@@ -93,6 +94,7 @@ import {
 } from './HorseEval.js';
 import { NASH_PUSH_FOLD_V2 } from './HorseNashPushFoldV2.data.js';
 import {
+  nashV2CallProbabilities,
   nashV2CallProbability,
   nashV2CallUpTo,
   nashV2JamProbability,
@@ -272,6 +274,27 @@ export function holdemFirstCallerRange(
         anteBB,
       }) ?? 0;
   return holdemRangeWidth(out) > CALLER_WIDTH_CAP ? holdemTopRange(CALLER_WIDTH_CAP) : out;
+}
+
+/**
+ * holdemFirstCallerRange with the table cell's thresholds read once and kept (HorseNashPushFoldV2
+ * nashV2CallProbabilities): the same range, value for value. Read by
+ * holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF) and by nothing else.
+ */
+export function holdemFirstCallerRangeKept(
+  jammerBehind: number,
+  callerKind: NashCallerKind,
+  depthBB: number,
+  anteBB: number
+): HoldemClassRange {
+  const probs = nashV2CallProbabilities({
+    jammerBehind: Math.max(1, jammerBehind),
+    callerKind,
+    depthBB: clampDepth(depthBB),
+    anteBB,
+  });
+  if (probs === null) return holdemFirstCallerRange(jammerBehind, callerKind, depthBB, anteBB);
+  return holdemRangeWidth(probs) > CALLER_WIDTH_CAP ? holdemTopRange(CALLER_WIDTH_CAP) : probs;
 }
 
 /** The strongest `share` of a range's own combos, in STRENGTH_ORDER. */
@@ -483,11 +506,142 @@ export function holdemRangeEquity(
   return dealt > 0 ? share / dealt : null;
 }
 
+/** holdemRangeEquityUntilSettled's answer: the full estimate (complete), or the interval the full estimate is certain
+ *  to land in when the caller's question was already settled by it (not complete; equity null). */
+export interface HoldemRangeEquitySettled {
+  equity: number | null;
+  lo: number;
+  hi: number;
+  complete: boolean;
+  iterationsRun: number;
+}
+const NOT_PLACEABLE: HoldemRangeEquitySettled = Object.freeze({
+  equity: null,
+  lo: 0,
+  hi: 1,
+  complete: true,
+  iterationsRun: 0,
+}) as HoldemRangeEquitySettled;
+/** How often (draws, a power of two) the settled question is asked. */
+export const SETTLE_CHECK_EVERY = 64;
+
+/**
+ * holdemRangeEquity, the same seeded draws in the same order (satelliteSeatEquityDecidesOnce, PLO lead-17 worker
+ * nlh-sat2, 2026-12-10), for a caller that needs only which side of its thresholds the estimate falls: every 64 draws
+ * the interval the FULL estimate must land in, whatever the remaining draws are, is handed to `settled`; once it
+ * answers true the remaining draws are skipped. A complete run returns exactly holdemRangeEquity's number (the law
+ * aSatelliteSeatEquityDecidesOnce.law.test.ts pins the two loops together), so a decision that depends on the estimate
+ * only through monotone thresholds is the one the full estimate gives.
+ */
+export function holdemRangeEquityUntilSettled(
+  hero: readonly Card[],
+  board: readonly Card[],
+  ranges: readonly HoldemClassRange[],
+  seed: number,
+  iterations: number,
+  settled: (lo: number, hi: number) => boolean
+): HoldemRangeEquitySettled {
+  if (hero.length !== 2 || ranges.length === 0 || board.length > 5) return NOT_PLACEABLE;
+  const deadFlags = new Uint8Array(52);
+  const deadList = new Uint8Array(7);
+  let deadCount = 0;
+  const heroId0 = cardId(hero[0]);
+  const heroId1 = cardId(hero[1]);
+  if (heroId0 < 0 || heroId1 < 0 || heroId0 === heroId1) return NOT_PLACEABLE;
+  deadFlags[heroId0] = 1;
+  deadFlags[heroId1] = 1;
+  deadList[deadCount++] = heroId0;
+  deadList[deadCount++] = heroId1;
+  const boardLen = board.length;
+  const boardEvalIds = new Uint8Array(5);
+  for (let i = 0; i < boardLen; i++) {
+    const id = cardId(board[i]);
+    if (id < 0 || deadFlags[id]) return NOT_PLACEABLE;
+    deadFlags[id] = 1;
+    deadList[deadCount++] = id;
+    boardEvalIds[i] = DECK_ID_TO_EVAL_ID[id];
+  }
+  const numPools = ranges.length;
+  const pools: WeightedCombos[] = new Array(numPools);
+  for (let p = 0; p < numPools; p++) {
+    const pool = weightedCombos(ranges[p], deadFlags);
+    if (!(pool.total > 0)) return NOT_PLACEABLE;
+    pools[p] = pool;
+  }
+  const rng = new SeededRandom(seed);
+  const used = new Uint8Array(52);
+  const villainEval0 = new Uint8Array(numPools);
+  const villainEval1 = new Uint8Array(numPools);
+  const heroEval0 = DECK_ID_TO_EVAL_ID[heroId0];
+  const heroEval1 = DECK_ID_TO_EVAL_ID[heroId1];
+  let share = 0;
+  let dealt = 0;
+  for (let it = 0; it < iterations; it++) {
+    used.fill(0);
+    for (let d = 0; d < deadCount; d++) used[deadList[d]] = 1;
+    let ok = true;
+    for (let p = 0; p < numPools; p++) {
+      const pool = pools[p];
+      let placed = false;
+      for (let attempt = 0; attempt < 24 && !placed; attempt++) {
+        const k = drawCombo(pool, rng);
+        const a = pool.idA[k];
+        const b = pool.idB[k];
+        if (used[a] || used[b]) continue;
+        used[a] = 1;
+        used[b] = 1;
+        villainEval0[p] = pool.evalA[k];
+        villainEval1[p] = pool.evalB[k];
+        placed = true;
+      }
+      if (!placed) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    for (let i = boardLen; i < 5; i++) {
+      let id: number;
+      do id = rng.nextInt(52);
+      while (used[id]);
+      used[id] = 1;
+      boardEvalIds[i] = DECK_ID_TO_EVAL_ID[id];
+    }
+    packHoldemBoardBits(boardEvalIds, 5, rangeEqBoardBits);
+    const heroScore = scoreHoldemPlus2Ids(rangeEqBoardBits, heroEval0, heroEval1, false);
+    let best = true;
+    let ties = 1;
+    for (let p = 0; p < numPools; p++) {
+      const s = scoreHoldemPlus2Ids(rangeEqBoardBits, villainEval0[p], villainEval1[p], false);
+      if (s > heroScore) {
+        best = false;
+        break;
+      }
+      if (s === heroScore) ties++;
+    }
+    if (best) share += 1 / ties;
+    dealt++;
+    if (dealt > 0 && (it & (SETTLE_CHECK_EVERY - 1)) === SETTLE_CHECK_EVERY - 1) {
+      // Whatever the remaining draws give, the full estimate lands in [lo, hi] (every remaining draw a loss and
+      // dealt, every remaining draw a win and dealt; draws that fail to deal only move it toward share / dealt).
+      const r = iterations - 1 - it;
+      const lo = share / (dealt + r);
+      const hi = (share + r) / (dealt + r);
+      if (r > 0 && settled(lo, hi))
+        return { equity: null, lo, hi, complete: false, iterationsRun: it + 1 };
+    }
+  }
+  const equity = dealt > 0 ? share / dealt : null;
+  return { equity, lo: equity ?? 0, hi: equity ?? 1, complete: true, iterationsRun: iterations };
+}
+
 /** One way the hand can go after the call: its probability, the Horse's equity and the chips it can win. */
 export interface AllInCallScenario {
   probability: number;
   equity: number;
   winnable: number;
+  /** Optional PKO/bounty chip-equivalent overlay won on knockout (default 0; used only when holdemTournamentShortStackAndBountyIsPriced is ON). */
+  bountyChipValue?: number;
 }
 
 export interface AllInCallPrice {
@@ -521,12 +675,25 @@ export function priceAllInCall(args: {
   for (const s of scenarios) {
     if (!(s.probability > 0)) continue;
     const eq = Math.max(0, Math.min(1, s.equity));
-    ev += s.probability * (eq * s.winnable - bf * (1 - eq) * call);
+    const bounty =
+      typeof s.bountyChipValue === 'number' &&
+      Number.isFinite(s.bountyChipValue) &&
+      s.bountyChipValue > 0
+        ? s.bountyChipValue
+        : 0;
+    ev += s.probability * (eq * (s.winnable + bounty) - bf * (1 - eq) * call);
     mass += s.probability;
   }
   if (!(mass > 0)) return null;
   ev /= mass;
-  const scale = first.winnable + bf * call;
+  const firstBounty =
+    typeof first.bountyChipValue === 'number' &&
+    Number.isFinite(first.bountyChipValue) &&
+    first.bountyChipValue > 0
+      ? first.bountyChipValue
+      : 0;
+  const effectiveWinnable = first.winnable + firstBounty;
+  const scale = effectiveWinnable + bf * call;
   const margin = ev / scale;
   return {
     equity: first.equity,
@@ -535,7 +702,7 @@ export function priceAllInCall(args: {
     ev,
     margin,
     call,
-    winnable: first.winnable,
+    winnable: effectiveWinnable,
     verdict: margin > 0 ? 'call' : 'fold',
   };
 }

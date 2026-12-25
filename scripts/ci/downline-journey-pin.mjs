@@ -254,6 +254,20 @@ export function qualifyStatsJourneyPin({
       refuse('Stats source is not on protected main.');
   if (classifyTrustedLineage(live, originalSha, evidence) === 'ancestor')
     refuse('The Stats client moved backwards from the original job pin.');
+  // A release published after this job pinned its own can change a file the
+  // Stats journey is made of (runs 51624313742 and 51654896706, 2026-12-24).
+  // The journey then cannot be qualified for the newer client, and that says
+  // nothing about either release: UNKNOWN, never a defect and never a pass.
+  // Only an executed file that is byte for byte this job's own protected source
+  // qualifies for that; an altered one is still refused.
+  const blobAt = (sha, path) =>
+    git('ls-tree', sha, '--', path).match(/^100(?:644|755) blob ([0-9a-f]{40})\t/)?.[1] ?? null;
+  const mismatch = (message, path) => {
+    const executed = blobId(readFileSync(resolve(root, path)));
+    if (live !== originalSha && [here, originalSha].some((sha) => blobAt(sha, path) === executed))
+      throw new JourneyUnknown(`A later release changed the Stats harness. ${message}`);
+    refuse(message);
+  };
   const controlInputs = [
     'scripts/ci/downline-journey-pin.mjs',
     'scripts/ci/production-e2e-provenance.mjs',
@@ -320,7 +334,7 @@ export function qualifyStatsJourneyPin({
         return mode && mode !== '040000';
       });
     if (canonicalPath !== actualPath || !['100644', '100755'].includes(modes.get(canonicalPath)))
-      refuse('Stats canonical import resolution differs from the executed harness.');
+      mismatch('Stats canonical import resolution differs from the executed harness.', actualPath);
   });
   const inputBlobs = {};
   for (const path of inputs) {
@@ -333,7 +347,7 @@ export function qualifyStatsJourneyPin({
       git('rev-parse', `${canonicalSha}:${path}`).trim() !== executed ||
       git('rev-parse', `${here}:${path}`).trim() !== executed
     )
-      refuse(`Stats canonical harness differs from the executed input: ${path}`);
+      mismatch(`Stats canonical harness differs from the executed input: ${path}`, path);
     inputBlobs[path] = executed;
   }
   return {

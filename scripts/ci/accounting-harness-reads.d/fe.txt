@@ -1,0 +1,12 @@
+scripts/ci/fixtures/engine-recovery-entry-freeze.sql
+scripts/qualification/class4-hand-outcome-evidence.sql
+scripts/qualification/fixtures/direct-operational-source-intake/race.sql
+supabase/accounting/credit-reduction-v1/lock-order-successor.sql
+supabase/migrations/20260823140232_club_bank_cashier_access_and_send.sql
+supabase/migrations/20261011193040_a_partly_opened_welcome_board_is_still_an_unused_welcome_boa.sql
+supabase/migrations/20261024223153_woowoo_half_earned_rake_credited_to_kingfish.sql
+supabase/migrations/20261106105853_bounty_only_final_two_watch_alerts_only_real_misses.sql
+supabase/migrations/20261203204514_new_weekly_agent_invoices_retain_the_closing_wallet_basis.sql
+tests/fixtures/ledger-invariant/ticket-refund-regression-after.sql
+tests/fixtures/satellite-value-awards/guard-declaration-indexes.json
+tests/sql/run-diamond-run-it-twice.py

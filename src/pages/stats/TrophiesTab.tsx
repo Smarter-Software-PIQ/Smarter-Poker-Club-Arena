@@ -8,12 +8,12 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
-import { lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats } from './types';
 import type { StatsClubId, StatsScope } from '../../services/statsScope';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const TrophyRoom = lazy(() => import('../../components/stats/TrophyRoom'));
+const TrophyRoom = lazyWithRetry(() => import('../../components/stats/TrophyRoom'));
 
 export interface TrophiesTabProps {
   panelResetKey: string;
@@ -35,7 +35,7 @@ export default function TrophiesTab({
   clubId = null,
 }: TrophiesTabProps) {
   return (
-    <div>
+    <div className="stats-workbench player-study-console study-trophies">
       <PanelBoundary name="Trophy Room" resetKey={panelResetKey}>
         {/* Trophies are LIFETIME achievements. They read the all-time
                 payload, never the range-windowed one, so switching to

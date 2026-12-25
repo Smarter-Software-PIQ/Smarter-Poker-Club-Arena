@@ -1,8 +1,47 @@
-import { WebSocketServer, WebSocket } from 'ws';
+import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import type { Server, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { PrivateRecordSubscriptions, PRIVATE_RECORD_TOPIC } from './PrivateRecordSubscriptions.js';
-import { extractBearerToken, type TokenVerdict } from './wsHelpers.js';
+import {
+  PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION,
+  PrivateRecordSubscriptions,
+  PRIVATE_RECORD_TOPIC,
+} from './PrivateRecordSubscriptions.js';
+import {
+  admitChannelFrame,
+  channelInboundBurst,
+  newChannelFrameRateState,
+  type ChannelFrameRateState,
+} from './inboundFrameRate.js';
+import { WEBSOCKET_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
+import {
+  guardUpgradeSocket,
+  handOffUpgrade,
+  refuseUpgradeWithStatus,
+  upgradeSocketOpen,
+} from './upgradeSocketGuard.js';
+import { extractBearerToken, renewConnectionToken, type TokenVerdict } from './wsHelpers.js';
+
+export const PRIVATE_RECORD_MAX_PAYLOAD_BYTES = 8_192;
+/**
+ * THE LARGEST BURST A RECORD CLIENT MAY SEND (2026-12-21). This socket used to close on the 31st frame of
+ * one second. Its client is the channel client (src/services/PrivateRecordTransport.ts builds an
+ * EngineChannelClient on this endpoint), which sends one JOIN_PRIVATE_RECORD per topic it holds: all of
+ * them on every reconnect, and all of them at once when a page mounts one record per club (the rake view
+ * of PlayerStatsPage) or when the primary engine socket drops and every record fails over here together.
+ * This server allows 64 topics per socket, so a player in more than about thirty clubs was closed by their
+ * own subscriptions, on the socket that exists for the moment the engine is away.
+ *
+ * A dropped JOIN would be a record that stops updating in silence, so, as on the engine's channel socket,
+ * nothing is dropped: the shared steady rate refills an allowance sized for every topic this server lets a
+ * socket hold plus one ordinary window, and only a spent allowance (a flood) closes the socket 4429.
+ */
+export const PRIVATE_RECORD_PERMITTED_REPLAY_FRAMES = PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION;
+export const PRIVATE_RECORD_INBOUND_BURST = channelInboundBurst(
+  PRIVATE_RECORD_PERMITTED_REPLAY_FRAMES
+);
+export const PRIVATE_RECORD_MAX_PEERS = 256;
+export const PRIVATE_RECORD_MAX_PEERS_PER_USER = 6;
+const TERMINATE_GRACE_MS = 250;
 
 interface RecordSource {
   ready: boolean;
@@ -11,17 +50,22 @@ interface RecordSource {
   probe(): void;
   stop(): Promise<void>;
 }
-interface Peer {
+interface Peer extends ChannelFrameRateState {
   userId: string;
+  token: string;
+  lastRenewAt?: number;
+  renewing?: boolean;
   lastSeen: number;
-  windowStart: number;
-  frames: number;
   records: PrivateRecordSubscriptions;
 }
 /** Standalone read-only transport. Its host/process must be independent of the engine. */
 export class PrivateRecordGateway {
-  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+  private readonly wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: PRIVATE_RECORD_MAX_PAYLOAD_BYTES,
+  });
   private readonly peers = new Map<WebSocket, Peer>();
+  private readonly peersByUser = new Map<string, Set<WebSocket>>();
   private readonly source: RecordSource;
   private closed = false;
   private draining = false;
@@ -59,20 +103,40 @@ export class PrivateRecordGateway {
     // Link/source liveness only. No row polling, replay worker or financial writes.
     this.heartbeat = setInterval(() => {
       this.source.probe();
-      for (const [ws, peer] of this.peers) {
-        if (Date.now() - peer.lastSeen > 60_000) ws.terminate();
-        else if (ws.readyState === WebSocket.OPEN) {
+      const now = Date.now();
+      for (const [ws, peer] of [...this.peers]) {
+        if (ws.readyState !== WebSocket.OPEN) {
+          this.retirePeer(ws, 1001, 'connection closing');
+          continue;
+        }
+        if ((ws.bufferedAmount ?? 0) > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
+          this.retirePeer(ws, 1013, 'private record backpressure');
+          continue;
+        }
+        if (now - peer.lastSeen > 60_000) {
+          this.retirePeer(ws, 1001, 'heartbeat timeout');
+          continue;
+        }
+        try {
           ws.ping();
           ws.send(JSON.stringify({ type: 'CHANNEL_PING' }));
+        } catch {
+          this.retirePeer(ws, 1001, 'transport send failed');
         }
       }
     }, 25_000);
     this.heartbeat.unref();
   }
   private upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    // First thing, before any write or await: Node removed http.Server's own
+    // `'error'` listener before emitting `'upgrade'`, so a mid-upgrade TCP
+    // reset/EPIPE would otherwise crash the gateway process.
+    const release = guardUpgradeSocket(socket);
     const refuse = (status: number) => {
-      if (!socket.destroyed)
-        socket.end(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      refuseUpgradeWithStatus(
+        socket,
+        `HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`
+      );
     };
     let path: string;
     try {
@@ -98,7 +162,7 @@ export class PrivateRecordGateway {
       refuse(400);
       return;
     }
-    if (this.pendingAuth >= 32 || this.peers.size >= 256) {
+    if (this.pendingAuth >= 32 || this.peers.size >= PRIVATE_RECORD_MAX_PEERS) {
       refuse(503);
       return;
     }
@@ -109,7 +173,10 @@ export class PrivateRecordGateway {
     void Promise.resolve()
       .then(() => this.dependencies.authenticate(token))
       .then((verdict) => {
-        if (this.closed || socket.destroyed) return;
+        if (this.closed || !upgradeSocketOpen(socket)) {
+          socket.destroy();
+          return;
+        }
         if (this.draining) {
           refuse(503);
           return;
@@ -119,21 +186,32 @@ export class PrivateRecordGateway {
           return;
         }
         if (
-          this.peers.size >= 256 ||
+          this.peers.size >= PRIVATE_RECORD_MAX_PEERS ||
           (verdict.userId &&
-            [...this.peers.values()].filter((p) => p.userId === verdict.userId).length >= 6)
+            (this.peersByUser.get(verdict.userId)?.size ?? 0) >= PRIVATE_RECORD_MAX_PEERS_PER_USER)
         ) {
           refuse(503);
           return;
         }
-        this.wss.handleUpgrade(req, socket, head, (ws) => {
-          ws.on('error', () => ws.terminate());
-          if (!verdict.userId) {
-            ws.close(4401, 'auth:invalid');
-            return;
-          }
-          this.accept(ws, token, verdict.userId);
-        });
+        handOffUpgrade(
+          this.wss,
+          req,
+          socket,
+          head,
+          (ws) => {
+            ws.on('error', () => ws.terminate());
+            if (!verdict.userId) {
+              try {
+                ws.close(4401, 'auth:invalid');
+              } catch {
+                ws.terminate();
+              }
+              return;
+            }
+            this.accept(ws, token, verdict.userId);
+          },
+          release
+        );
       })
       .catch(() => refuse(503))
       .finally(() => {
@@ -141,12 +219,62 @@ export class PrivateRecordGateway {
         this.pendingAuth--;
       });
   };
+  private removePeer(ws: WebSocket): void {
+    const peer = this.peers.get(ws);
+    if (!peer) return;
+    peer.records.clear();
+    this.peers.delete(ws);
+    const userPeers = this.peersByUser.get(peer.userId);
+    if (userPeers) {
+      userPeers.delete(ws);
+      if (userPeers.size === 0) this.peersByUser.delete(peer.userId);
+    }
+    this.finishDrain();
+  }
+  private retirePeer(ws: WebSocket, code: number, reason: string): void {
+    this.removePeer(ws);
+    try {
+      ws.close(code, reason);
+    } catch {
+      try {
+        ws.terminate();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if (ws.readyState === WebSocket.CLOSED) return;
+    const reaper = setTimeout(() => {
+      if (ws.readyState === WebSocket.CLOSED) return;
+      try {
+        ws.terminate();
+      } catch {
+        /* ignore */
+      }
+    }, TERMINATE_GRACE_MS);
+    reaper.unref?.();
+  }
   private accept(ws: WebSocket, token: string, userId: string): void {
+    // Re-check caps synchronously on handoff to prevent concurrent upgrades from
+    // slipping past the pre-handoff check in the same tick.
+    if (
+      this.closed ||
+      this.draining ||
+      this.peers.size >= PRIVATE_RECORD_MAX_PEERS ||
+      (this.peersByUser.get(userId)?.size ?? 0) >= PRIVATE_RECORD_MAX_PEERS_PER_USER
+    ) {
+      try {
+        ws.close(1013, 'private record capacity');
+      } catch {
+        ws.terminate();
+      }
+      return;
+    }
     const peer: Peer = {
       userId,
+      token,
       lastSeen: Date.now(),
-      windowStart: Date.now(),
-      frames: 0,
+      ...newChannelFrameRateState(PRIVATE_RECORD_INBOUND_BURST, Date.now()),
       records: new PrivateRecordSubscriptions({
         current: () =>
           !this.closed && this.peers.get(ws) === peer && ws.readyState === WebSocket.OPEN,
@@ -154,8 +282,8 @@ export class PrivateRecordGateway {
           if (this.pendingAcl >= 64) throw new Error('record authorization capacity');
           this.pendingAcl++;
           try {
-            const allowed = await this.dependencies.authorize(token, userId, topic);
-            if (!allowed) ws.close(4403, 'private record access refused');
+            const allowed = await this.dependencies.authorize(peer.token, userId, topic);
+            if (!allowed) this.retirePeer(ws, 4403, 'private record access refused');
             return allowed;
           } finally {
             this.pendingAcl--;
@@ -163,50 +291,72 @@ export class PrivateRecordGateway {
         },
         send: (data, complete) => ws.send(data, complete),
         buffered: () => ws.bufferedAmount,
-        retire: () => ws.close(1013, 'private record backpressure'),
-        error: () => ws.close(1013, 'private record authorization unavailable'),
+        retire: () => this.retirePeer(ws, 1013, 'private record backpressure'),
+        error: () => this.retirePeer(ws, 1013, 'private record authorization unavailable'),
       }),
     };
     this.peers.set(ws, peer);
+    let userPeers = this.peersByUser.get(userId);
+    if (!userPeers) {
+      userPeers = new Set();
+      this.peersByUser.set(userId, userPeers);
+    }
+    userPeers.add(ws);
     ws.on('pong', () => {
       peer.lastSeen = Date.now();
     });
     ws.on('close', () => {
-      peer.records.clear();
-      this.peers.delete(ws);
-      this.finishDrain();
+      this.removePeer(ws);
     });
-    ws.on('message', (raw, binary) => {
-      if (this.closed || this.peers.get(ws) !== peer) return;
+    ws.on('message', (raw: RawData, binary: boolean) => {
+      if (this.closed || this.peers.get(ws) !== peer || ws.readyState !== WebSocket.OPEN) return;
       if (binary) {
-        ws.close(4400, 'text frames required');
+        this.retirePeer(ws, 4400, 'text frames required');
+        return;
+      }
+      const size = Array.isArray(raw)
+        ? raw.reduce((n, b) => n + b.length, 0)
+        : raw instanceof ArrayBuffer
+          ? raw.byteLength
+          : (raw as Buffer).length;
+      if (size > PRIVATE_RECORD_MAX_PAYLOAD_BYTES) {
+        this.retirePeer(ws, 4400, 'payload too large');
         return;
       }
       const now = Date.now();
-      if (now - peer.windowStart >= 1000) {
-        peer.windowStart = now;
-        peer.frames = 0;
-      }
-      if (++peer.frames > 30) {
-        ws.close(4429, 'record frame limit');
+      // A burst up to every topic this socket may hold is served; only a spent allowance closes it.
+      if (!admitChannelFrame(peer, PRIVATE_RECORD_INBOUND_BURST, now)) {
+        this.retirePeer(ws, 4429, 'record frame limit');
         return;
       }
-      let message: { type?: string; topic?: string };
+      let message: { type?: string; topic?: string; token?: unknown };
       try {
         message = JSON.parse(String(raw));
         if (!message || typeof message !== 'object') throw new Error();
       } catch {
-        ws.close(4400, 'invalid record frame');
+        this.retirePeer(ws, 4400, 'invalid record frame');
         return;
       }
       peer.lastSeen = now;
       if (message.type === 'CHANNEL_PONG' || message.type === 'PONG') return;
+      if (message.type === 'AUTH_RENEW') {
+        void renewConnectionToken(peer, message.token, (t) => this.dependencies.authenticate(t));
+        return;
+      }
       if (message.type === 'CHANNEL_PING') {
-        ws.send(JSON.stringify({ type: 'CHANNEL_PONG' }));
+        if ((ws.bufferedAmount ?? 0) > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
+          this.retirePeer(ws, 1013, 'private record backpressure');
+          return;
+        }
+        try {
+          ws.send(JSON.stringify({ type: 'CHANNEL_PONG' }));
+        } catch {
+          this.retirePeer(ws, 1001, 'transport send failed');
+        }
         return;
       }
       if (typeof message.topic !== 'string' || !PRIVATE_RECORD_TOPIC.test(message.topic)) {
-        ws.close(4400, 'invalid record topic');
+        this.retirePeer(ws, 4400, 'invalid record topic');
         return;
       }
       if (message.type === 'LEAVE_PRIVATE_RECORD') {
@@ -214,7 +364,7 @@ export class PrivateRecordGateway {
         return;
       }
       if (message.type !== 'JOIN_PRIVATE_RECORD') {
-        ws.close(4400, 'record commands only');
+        this.retirePeer(ws, 4400, 'record commands only');
         return;
       }
       this.source.start();
@@ -224,7 +374,7 @@ export class PrivateRecordGateway {
           () => this.source.ready,
           () => this.source.phase
         )
-        .catch(() => ws.close(1013, 'private record authorization unavailable'));
+        .catch(() => this.retirePeer(ws, 1013, 'private record authorization unavailable'));
     });
   }
   /** Existing peers finish naturally; their final close owns process retirement. */
@@ -252,6 +402,7 @@ export class PrivateRecordGateway {
       ws.terminate();
     }
     this.peers.clear();
+    this.peersByUser.clear();
     await this.source.stop();
     await new Promise<void>((resolve) => this.wss.close(() => resolve()));
   }

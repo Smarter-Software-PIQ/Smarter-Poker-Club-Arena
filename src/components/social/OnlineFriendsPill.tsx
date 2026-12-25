@@ -10,8 +10,9 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { supabase } from '../../lib/supabase';
 import { readPresence } from '../../lib/ownProfile';
 import './OnlineFriendsPill.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 
 interface OnlineFriend {
@@ -31,10 +32,24 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
 
   useEffect(() => {
     if (!userId) return;
-    loadOnlineFriends();
-    // Refresh every 60 seconds to keep online status current
-    const interval = setInterval(loadOnlineFriends, 60_000);
-    return () => clearInterval(interval);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) loadOnlineFriends();
+    // Refresh every 60 seconds while visible to keep online status current
+    const interval = setInterval(() => {
+      if (!isHidden()) loadOnlineFriends();
+    }, 60_000);
+    const onVisible = () => {
+      if (!isHidden()) loadOnlineFriends();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [userId]);
 
   // Q3: Bus listeners — instant refresh when friends come online or status changes
@@ -48,13 +63,16 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
   const loadOnlineFriends = async () => {
     try {
       // First get friend IDs
-      const { data: friendships } = await supabase
+      const { data: friendships, error: friendshipsError } = await supabase
         .from('friendships')
         .select('friend_id, user_id')
-        .or(`user_id.eq.${userId},friend_id.eq.${userId}`)
+        .or(
+          `user_id.eq.${sanitizePostgrestFilterValue(userId)},friend_id.eq.${sanitizePostgrestFilterValue(userId)}`
+        )
         .eq('status', 'accepted')
         .limit(20);
 
+      if (friendshipsError) throw friendshipsError;
       if (!friendships || friendships.length === 0) return;
 
       const friendIds = friendships.map((f) => (f.user_id === userId ? f.friend_id : f.user_id));
@@ -100,20 +118,14 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
             onClick={() => onFriendClick?.(friend.id)}
             title={friend.displayName}
           >
-            {friend.avatarUrl ? (
-              <img
-                loading="lazy"
-                decoding="async"
-                src={friend.avatarUrl}
-                alt={friend.displayName}
-                className="ofp-avatar-img"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
-              />
-            ) : (
-              <span className="ofp-avatar-text">{friend.displayName.charAt(0).toUpperCase()}</span>
-            )}
+            <img
+              loading="lazy"
+              decoding="async"
+              src={getAvatarWithFallback(friend.avatarUrl, friend.id, friend.displayName, 36)}
+              alt={friend.displayName}
+              className="ofp-avatar-img"
+              onError={handleAvatarImageError}
+            />
             <span className="ofp-online-dot" />
           </button>
         ))}

@@ -31,7 +31,9 @@ const generation = '70000000-0000-4000-8000-000000000009';
 const manifest = '60000000-0000-4000-8000-000000000009';
 const SRC = readFileSync(new URL('./ServerTableEngineDealing.ts', import.meta.url), 'utf8');
 
-beforeEach(() => rpc.mockReset());
+beforeEach(() => {
+  rpc.mockReset();
+});
 afterEach(() => {
   for (const engine of engines.splice(0)) {
     engine.running = false;
@@ -91,7 +93,9 @@ describe('the cash participant manifest is captured under the rest', () => {
     const rest = SRC.indexOf('await this.awaitNextHandRest();');
     expect(prepare).toBeGreaterThan(-1);
     expect(prepare).toBeLessThan(notice);
-    expect(notice).toBeLessThan(rest);
+    const refresh = SRC.indexOf('await this.refreshChangedCashManifest(activePlayers);');
+    expect(notice).toBeLessThan(refresh);
+    expect(refresh).toBeLessThan(rest);
     // The deal consumes it; there is no second unconditional capture.
     expect(SRC.match(/await this\.takePreparedCashHandManifest\(/g)).toHaveLength(1);
   });
@@ -147,6 +151,52 @@ describe('the cash participant manifest is captured under the rest', () => {
     });
   });
 
+  it('keeps an unchanged request and skips speculation on a short roster or expired rest', async () => {
+    const { engine, seats } = fixture();
+    rpc.mockResolvedValue({ data: { version: 1, manifest_id: manifest }, error: null });
+    engine.armNextHandRest(1500);
+    engine.prepareCashHandManifest(seats);
+    await engine.refreshChangedCashManifest(seats);
+    engine.seatedPlayers = seats.slice(2);
+    await engine.refreshChangedCashManifest(seats);
+    engine.seatedPlayers = seats.slice(1);
+    engine.nextHandNotBeforeMs = 0;
+    await engine.refreshChangedCashManifest(seats);
+    expect(engine.allocateGlobalHandNumber).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends a replacement after losing authority during allocation', async () => {
+    const { engine, seats } = fixture();
+    rpc.mockResolvedValue({ data: { version: 1, manifest_id: manifest }, error: null });
+    engine.armNextHandRest(1500);
+    engine.prepareCashHandManifest(seats);
+    engine.seatedPlayers = seats.slice(1);
+    engine.allocateGlobalHandNumber.mockImplementation(async () => {
+      engine.running = false;
+      return 1000021;
+    });
+    await engine.refreshChangedCashManifest(seats);
+    expect(engine.allocateGlobalHandNumber).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('revalidates after a second change and never attaches the replacement to a different roster', async () => {
+    const { engine, seats, prepared } = fixture();
+    rpc.mockResolvedValue({ data: { version: 1, manifest_id: manifest }, error: null });
+    engine.allocateGlobalHandNumber.mockResolvedValueOnce(1000021).mockResolvedValueOnce(1000022);
+    engine.armNextHandRest(1500);
+    engine.prepareCashHandManifest(seats);
+    engine.seatedPlayers = seats.slice(1);
+    await engine.refreshChangedCashManifest(seats);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    engine.seatedPlayers = seats.slice(0, 2);
+    await expect(engine.dealHand(seats)).rejects.toBe(prepared);
+    expect(rpc.mock.calls.map(([, r]) => r.p_hand_number)).toEqual([1000020, 1000021, 1000022]);
+    expect(engine.currentHandSeatGenerations.has(seats[2].user_id)).toBe(false);
+    expect(engine.currentHandSeatGenerations.has(seats[0].user_id)).toBe(true);
+  });
+
   it('a tournament table prepares nothing', () => {
     const { engine, seats } = fixture();
     engine.tableInfo.tournament_id = '80000000-0000-4000-8000-000000000009';
@@ -162,7 +212,10 @@ describe('the 1500 ms Rabbit Hunt rest (owner order 2026-11-09)', () => {
     expect(HAND_COMPLETION.NEXT_HAND_REST_MS).toBe(1500);
     expect(HAND_COMPLETION.RABBIT_HUNT_WINDOW_MS).toBe(HAND_COMPLETION.NEXT_HAND_REST_MS);
     const { engine, seats, prepared } = fixture();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const armedAt = Date.now();
     let answeredAt = -1;
     rpc.mockImplementationOnce(
@@ -198,4 +251,111 @@ describe('the 1500 ms Rabbit Hunt rest (owner order 2026-11-09)', () => {
       funding_manifest_id: manifest,
     });
   });
+  it('replaces the departed must-move seat under the original deadline, even with a late first reply', async () => {
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 21, 16, 9, 44),
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    });
+    const { engine, seats, prepared } = fixture();
+    const start = Date.now();
+    const replacement = '60000000-0000-4000-8000-000000000010';
+    const requests: number[] = [];
+    rpc.mockImplementation((_name, params) => {
+      requests.push(Date.now() - start);
+      const first = params.p_hand_number === 1000020;
+      return new Promise((resolve) =>
+        setTimeout(
+          () =>
+            resolve({
+              data: { version: 1, manifest_id: first ? manifest : replacement },
+              error: null,
+            }),
+          first ? 1100 : 138
+        )
+      );
+    });
+    engine.allocateGlobalHandNumber.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(1000021), 117))
+    );
+    engine.armNextHandRest(1500);
+    engine.prepareCashHandManifest(seats);
+    await vi.advanceTimersByTimeAsync(560);
+    // The notice just executed a must-move. dealHand still receives the original roster.
+    engine.seatedPlayers = seats.slice(1);
+    const run = async () => {
+      await engine.refreshChangedCashManifest(seats);
+      await engine.awaitNextHandRest();
+      await expect(engine.dealHand(seats)).rejects.toBe(prepared);
+      return Date.now() - start;
+    };
+    const completion = run();
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(await completion).toBe(1500);
+    expect(requests).toEqual([0, 677]);
+    expect(engine.allocateGlobalHandNumber).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[1][1].p_participants.map((p: any) => p.occupancy_id)).toEqual(
+      seats.slice(1).map((p) => p.occupancy_id)
+    );
+    expect(engine.currentHandSeatGenerations.has(seats[0].user_id)).toBe(false);
+    for (const seat of seats.slice(1))
+      expect(engine.currentHandSeatGenerations.get(seat.user_id).funding_manifest_id).toBe(
+        replacement
+      );
+  });
+  it.each([false, true])(
+    'a direct stack credit during sleep wakes preparation without dealing early (receipt replay %s)',
+    async (replay) => {
+      vi.useFakeTimers({
+        now: Date.UTC(2026, 11, 21, 16, 33, 22),
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      });
+      const { engine, seats, prepared } = fixture();
+      const start = Date.now();
+      seats[0].stack = 19.95;
+      engine.readCashAddonReceipt = vi.fn(async () =>
+        replay ? { appliedToSeat: true, stack: 20, pending: 0, amount: 0.05, queued: false } : null
+      );
+      engine.getMaxBuyIn = () => 20;
+      engine.broadcastCurrentState = vi.fn().mockResolvedValue(undefined);
+      engine.chipContinuity = { evaluate: vi.fn().mockResolvedValue(undefined) };
+      const captures: number[][] = [];
+      rpc.mockImplementation((name, params) => {
+        if (name === 'atomic_table_addon') return Promise.resolve({ data: 1, error: null });
+        captures.push([
+          Date.now() - start,
+          params.p_hand_number,
+          params.p_participants[0].stack_before,
+        ]);
+        return new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ data: { version: 1, manifest_id: manifest }, error: null }),
+            170
+          )
+        );
+      });
+      engine.allocateGlobalHandNumber.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(1000021), 101))
+      );
+      engine.armNextHandRest(1500);
+      engine.prepareCashHandManifest(seats);
+      const completion = engine.awaitNextHandRest().then(async () => {
+        await expect(engine.dealHand(seats)).rejects.toBe(prepared);
+        return Date.now() - start;
+      });
+      await vi.advanceTimersByTimeAsync(600);
+      await expect(
+        engine.addChips(seats[0].user_id, 0.05, 'credit-under-rest')
+      ).resolves.toMatchObject({ success: true, applied: 0.05 });
+      await vi.advanceTimersByTimeAsync(1250);
+      expect(await completion).toBe(1500);
+      expect(captures).toEqual([
+        [0, 1000020, 19.95],
+        [701, 1000021, 20],
+      ]);
+      expect(rpc.mock.calls.filter(([name]) => name === 'atomic_table_addon')).toHaveLength(
+        replay ? 0 : 1
+      );
+      expect(engine.currentHandSeatGenerations.get(seats[0].user_id).funding_stack_before).toBe(20);
+    }
+  );
 });

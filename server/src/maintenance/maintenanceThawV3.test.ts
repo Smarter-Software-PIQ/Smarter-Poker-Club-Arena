@@ -132,7 +132,7 @@ describe('current maintenance thaw v3 request and release certificate', () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
   it('aborts a not-due wait immediately and never issues the next request', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const controller = new AbortController();
     const call = vi.fn(async () =>
       response({

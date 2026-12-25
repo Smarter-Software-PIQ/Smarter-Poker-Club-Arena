@@ -20,21 +20,28 @@
  * tested with jsdom. The React binding lives in hooks/useEngineTableState.
  */
 
-import { noteServerTime, serverNow } from '../utils/serverClock';
+import { noteServerTime, noteEngineMeasuredOneWayLag, serverNow } from '../utils/serverClock';
 import jsonPatch from 'fast-json-patch';
 import {
   engineSocketMux,
   MuxTableSocket,
   isMuxEnabled,
   CLOSE_MUX_SUPERSEDED,
+  DELTA_RESUME_MAX_AGE_MS,
   engineSocketUrl,
   accessRefusalFromClose,
   isTournamentTablePausedClose,
   type MuxAccessRefusalCode,
 } from './EngineSocketMux';
 import type { Operation } from 'fast-json-patch';
-import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import {
+  NATIVE_PAUSE_EVENT,
+  NATIVE_RESUME_EVENT,
+  isNativeAppActive,
+  nextRoomVisibilitySeq,
+} from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
+import { createFramePacer } from './channelReplayPacing';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
 
@@ -65,10 +72,151 @@ async function tokenForConnection(
 
 // ─── Protocol types — mirror server/src/transport/TableStateHub.ts ────────────
 
+/**
+ * Optional tournament-shared HUD snapshot pushed over the existing Engine
+ * WebSocket when supported by the serving engine. Never contains per-player
+ * private fields (such as hero rank/rebuys on anonymous tables).
+ */
+export interface TournamentEngineHudSnapshot {
+  tournamentId?: string;
+  /** Unambiguous 0-based level index (matching `tournaments.current_level`). */
+  levelIndex?: number;
+  /** 1-based display level number (`levelIndex + 1`). */
+  levelNumber?: number;
+  smallBlind?: number;
+  bigBlind?: number;
+  ante?: number;
+  levelEndsAtMs?: number | null;
+  isBreak?: boolean;
+  breakPhase?: 'last_hand' | 'counting_down' | null;
+  breakEndsAtMs?: number | null;
+  tablesFinishing?: number | null;
+  isClockPaused?: boolean;
+  playersRemaining?: number;
+  /** The engine says playersRemaining is the recorded field, not a count of chairs. */
+  playersRecorded?: boolean;
+  averageStack?: number;
+  prizePool?: number;
+  prizePoolFinalized?: boolean;
+  handForHand?: boolean;
+  paidPlaces?: number;
+  isAddOnPeriod?: boolean;
+  mysteryTopBountyCents?: number | null;
+  mysteryRemainingEnvelopes?: number | null;
+  /** Stable server timestamp of the last semantic HUD change (ms). */
+  updatedAtMs?: number;
+  /** Server clock (`server_time_ms`) of the enclosing snapshot frame for freshness gating. */
+  snapshotServerTimeMs?: number;
+}
+
 export type EngineSnapshot = Record<string, unknown> & {
   /** Public virtual hand projected onto a physical Lightning anchor. */
   lightning_observer?: boolean;
+  /** Table halt reason when projected by the engine (e.g. 'lightning'). */
+  dealing_halted_reason?: string | null;
+  /** Optional shared tournament HUD snapshot pushed by the engine. */
+  tournament_hud_snapshot?: TournamentEngineHudSnapshot | null;
+  tournamentHudSnapshot?: TournamentEngineHudSnapshot | null;
 };
+
+/**
+ * Safely extract an optional shared `TournamentEngineHudSnapshot` from a raw
+ * engine snapshot. Returns `null` when absent or malformed so callers fall back
+ * cleanly to coalesced REST standings reads.
+ */
+export function extractTournamentEngineHudSnapshot(
+  snapshot: EngineSnapshot | null | undefined
+): TournamentEngineHudSnapshot | null {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const raw = (snapshot.tournament_hud_snapshot ??
+    snapshot.tournamentHudSnapshot ??
+    null) as Record<string, unknown> | null;
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+  const out: TournamentEngineHudSnapshot = {};
+  if (typeof raw.tournamentId === 'string' && raw.tournamentId) out.tournamentId = raw.tournamentId;
+  else if (typeof raw.tournament_id === 'string' && raw.tournament_id)
+    out.tournamentId = raw.tournament_id;
+  const levelIndex = num(raw.levelIndex ?? raw.level_index);
+  const levelNumber = num(raw.levelNumber ?? raw.level_number);
+  if (levelIndex !== undefined && levelIndex >= 0) {
+    out.levelIndex = Math.trunc(levelIndex);
+    out.levelNumber =
+      levelNumber !== undefined && levelNumber >= 1 ? Math.trunc(levelNumber) : out.levelIndex + 1;
+  } else if (levelNumber !== undefined && levelNumber >= 1) {
+    out.levelNumber = Math.trunc(levelNumber);
+    out.levelIndex = out.levelNumber - 1;
+  }
+  const smallBlind = num(raw.smallBlind ?? raw.small_blind);
+  if (smallBlind !== undefined && smallBlind > 0) out.smallBlind = smallBlind;
+  const bigBlind = num(raw.bigBlind ?? raw.big_blind);
+  if (bigBlind !== undefined && bigBlind > 0) out.bigBlind = bigBlind;
+  const ante = num(raw.ante);
+  if (ante !== undefined && ante >= 0) out.ante = ante;
+  const levelEndsAtMs = num(raw.levelEndsAtMs ?? raw.level_ends_at_ms);
+  if (levelEndsAtMs !== undefined && levelEndsAtMs > 0)
+    out.levelEndsAtMs = Math.trunc(levelEndsAtMs);
+  else if (raw.levelEndsAtMs === null || raw.level_ends_at_ms === null) out.levelEndsAtMs = null;
+  const isBreak = bool(raw.isBreak ?? raw.is_break);
+  if (isBreak !== undefined) out.isBreak = isBreak;
+  const rawBreakPhase = raw.breakPhase ?? raw.break_phase;
+  if (rawBreakPhase === 'last_hand' || rawBreakPhase === 'counting_down') {
+    out.breakPhase = rawBreakPhase;
+  } else if (rawBreakPhase === null) {
+    out.breakPhase = null;
+  }
+  if (out.breakPhase === 'last_hand') {
+    out.breakEndsAtMs = null;
+  } else {
+    const breakEndsAtMs = num(raw.breakEndsAtMs ?? raw.break_ends_at_ms);
+    if (breakEndsAtMs !== undefined && breakEndsAtMs > 0)
+      out.breakEndsAtMs = Math.trunc(breakEndsAtMs);
+    else if (raw.breakEndsAtMs === null || raw.break_ends_at_ms === null) out.breakEndsAtMs = null;
+  }
+  const tablesFinishing = num(raw.tablesFinishing ?? raw.tables_finishing);
+  if (tablesFinishing !== undefined && tablesFinishing >= 0) {
+    out.tablesFinishing = Math.trunc(tablesFinishing);
+  } else if (raw.tablesFinishing === null || raw.tables_finishing === null) {
+    out.tablesFinishing = null;
+  }
+  const isClockPaused = bool(raw.isClockPaused ?? raw.is_clock_paused);
+  if (isClockPaused !== undefined) out.isClockPaused = isClockPaused;
+  const playersRemaining = num(raw.playersRemaining ?? raw.players_remaining);
+  if (playersRemaining !== undefined)
+    out.playersRemaining = Math.max(0, Math.trunc(playersRemaining));
+  if (bool(raw.playersRecorded ?? raw.players_recorded) === true) out.playersRecorded = true;
+  const averageStack = num(raw.averageStack ?? raw.average_stack);
+  if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
+  const prizePool = num(raw.prizePool ?? raw.prize_pool);
+  if (prizePool !== undefined && prizePool >= 0) out.prizePool = prizePool;
+  const prizePoolFinalized = bool(raw.prizePoolFinalized ?? raw.prize_pool_finalized);
+  if (prizePoolFinalized !== undefined) out.prizePoolFinalized = prizePoolFinalized;
+  const handForHand = bool(raw.handForHand ?? raw.hand_for_hand);
+  if (handForHand !== undefined) out.handForHand = handForHand;
+  const paidPlaces = num(raw.paidPlaces ?? raw.paid_places);
+  if (paidPlaces !== undefined && paidPlaces >= 1) out.paidPlaces = Math.trunc(paidPlaces);
+  const isAddOnPeriod = bool(raw.isAddOnPeriod ?? raw.is_addon_period);
+  if (isAddOnPeriod !== undefined) out.isAddOnPeriod = isAddOnPeriod;
+  const mysteryTop = num(raw.mysteryTopBountyCents ?? raw.mystery_top_bounty_cents);
+  if (mysteryTop !== undefined && mysteryTop >= 0)
+    out.mysteryTopBountyCents = Math.trunc(mysteryTop);
+  else if (raw.mysteryTopBountyCents === null || raw.mystery_top_bounty_cents === null)
+    out.mysteryTopBountyCents = null;
+  const mysteryRem = num(raw.mysteryRemainingEnvelopes ?? raw.mystery_remaining_envelopes);
+  if (mysteryRem !== undefined && mysteryRem >= 0)
+    out.mysteryRemainingEnvelopes = Math.trunc(mysteryRem);
+  else if (raw.mysteryRemainingEnvelopes === null || raw.mystery_remaining_envelopes === null)
+    out.mysteryRemainingEnvelopes = null;
+  const updatedAtMs = num(raw.updatedAtMs ?? raw.updated_at_ms);
+  if (updatedAtMs !== undefined && updatedAtMs > 0) out.updatedAtMs = Math.trunc(updatedAtMs);
+  const frameServerTimeMs = num(snapshot.server_time_ms ?? snapshot.serverTimeMs);
+  if (frameServerTimeMs !== undefined && frameServerTimeMs > 0) {
+    out.snapshotServerTimeMs = Math.trunc(frameServerTimeMs);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 export interface ServerSnapshotMessage {
   type: 'SNAPSHOT';
@@ -359,7 +507,14 @@ export const RESTART_WINDOW_GRACE_MS = 90_000;
    time rather than at a call site anyone would suspect. A third module would
    be cleaner still and costs an entry-chunk slot that every player downloads
    before first paint for two constants. */
-export { PROTOCOL_VERSION, engineSocketUrl } from './EngineSocketMux';
+export {
+  PROTOCOL_VERSION,
+  DELTA_RESUME_MAX_AGE_MS,
+  engineSocketUrl,
+  prewarmEngineSocketMux,
+  getSharedEngineSocketMux,
+  type PrewarmEngineSocketMuxOptions,
+} from './EngineSocketMux';
 
 export type EngineConnectionStatus =
   | 'idle'
@@ -490,11 +645,22 @@ export class EngineStateClient {
    * before against any engine that has not shipped this yet.
    */
   private restartWindowUntil = 0;
+  /**
+   * True after an explicit 4429 CLOSE_RATE_LIMITED verdict until a connection
+   * opens cleanly; prevents an announced restart window from clamping reconnect
+   * delay down to flat RESTART_POLL_MS and hammering the server past hard-drop.
+   */
+  private rateLimitedBackoff = false;
   private reconnectTimer: number | null = null;
   private intentionalClose = false;
 
   private snapshot: EngineSnapshot | null = null;
   private seq: number = 0;
+  /** Phase 2 Item #17: latest applied contiguous `seq` and local receipt timestamp for `<15s` delta resume. */
+  private lastSeenSeq = 0;
+  private lastSeenSeqAt = 0;
+  private resumeCandidateSnapshot: EngineSnapshot | null = null;
+  private resumeCandidateSeq = 0;
 
   // ─── Dan 2026-08-15 — INBOUND STALENESS WATCHDOG (item 6) ────────────────
   //
@@ -521,6 +687,33 @@ export class EngineStateClient {
   private static readonly FOREGROUND_STATE_BUDGET_MS = 5_000;
   /** Wake grace must not forgive resyncs that still have no snapshot reply. */
   private unansweredSnapshotResyncs = 0;
+  /**
+   * ONE RESYNC OUTSTANDING PER TABLE (2026-12-21). When a state frame is missed, EVERY update that follows
+   * is out of order until the snapshot arrives, and each one used to send its own RESYNC. A page returning
+   * from the background drains its whole queue in one task, so one missed frame became dozens of RESYNCs in
+   * the same instant, per table; the engine closes a socket past 30 inbound messages a second, and on the
+   * multiplexed socket that close took every open table dark together. The engine answers ONE RESYNC with
+   * one full snapshot, so the rest asked for nothing new.
+   *
+   * This is the instant the last RESYNC went out with no snapshot back yet (null: none outstanding). While
+   * it is set and younger than RESYNC_OUTSTANDING_MS, an out-of-order update sends nothing at once. Its
+   * request is not lost: the snapshot on its way may have been built before the update that asked, so ONE
+   * follow-up RESYNC goes out when that snapshot arrives, or when the wait runs out with no snapshot. A
+   * burst of any size is therefore two RESYNCs, and the table still ends on state newer than its last
+   * request, as before. Cleared by a socket boundary and by the engine's restart notice. A deliberate
+   * question (the watchdog, a foreground probe, a purchase refresh) is always sent: those are paced by
+   * their own callers and their meaning is "answer me now".
+   */
+  private resyncOutstandingSince: number | null = null;
+  /** An automatic RESYNC was held back behind the outstanding one and is still owed. */
+  private resyncOwed = false;
+  private resyncOwedTimer: number | null = null;
+  /**
+   * How long one unanswered RESYNC holds back the next automatic one. The engine answers in the task that
+   * reads the frame, so the wait is one round trip; this covers a slow mobile link and is shorter than every
+   * recovery clock above it (the 5 s foreground probe, the 5 s watchdog tick), so none of them waits on it.
+   */
+  static readonly RESYNC_OUTSTANDING_MS = 2_000;
   private watchdogTimer: number | null = null;
   /**
    * 2026-08-22: consecutive watchdog RESYNCs sent with NO inbound frame in
@@ -548,6 +741,7 @@ export class EngineStateClient {
   private onOnline: (() => void) | null = null;
   private onOffline: (() => void) | null = null;
   private onResume: ((event: Event) => void) | null = null;
+  private onNativePause: (() => void) | null = null;
 
   /** How often the watchdog samples. */
   private static readonly WATCHDOG_TICK_MS = 5_000;
@@ -561,6 +755,9 @@ export class EngineStateClient {
   private static readonly HANDSHAKE_TIMEOUT_MS = 15_000;
 
   constructor(opts: EngineStateClientOptions) {
+    // So a display that falls behind can say what held the page (longFrameWatch.ts).
+    // Loaded with the table, never in the entry chunk every visitor downloads.
+    void import('../lib/longFrameWatch').then((m) => m.watchLongFrames()).catch(() => undefined);
     this.opts = {
       onStatus: () => undefined,
       onEvent: () => undefined,
@@ -583,6 +780,7 @@ export class EngineStateClient {
     if (this.ws !== null && this.ws.readyState <= 1 /* OPEN or CONNECTING */) return;
     this.intentionalClose = false;
     this.retryCount = 0;
+    this.rateLimitedBackoff = false;
     // Dan 2026-08-21 (never-die failsafe): the instant the browser reports
     // the network is back, skip whatever backoff is pending and reconnect NOW.
     if (this.onOnline === null && typeof window !== 'undefined') {
@@ -643,9 +841,18 @@ export class EngineStateClient {
       };
       window.addEventListener('offline', this.onOffline);
     }
+    if (this.onNativePause === null && typeof window !== 'undefined') {
+      this.onNativePause = () => {
+        this.lastPageAwayAt = Date.now();
+        this.clearForegroundStateProbe();
+      };
+      window.addEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+    }
     if (this.onResume === null && typeof window !== 'undefined') {
       this.onResume = (event) => {
-        if (this.intentionalClose || document.visibilityState !== 'visible') return;
+        const nativeResume = event.type === NATIVE_RESUME_EVENT && isNativeAppActive();
+        if (this.intentionalClose || (!nativeResume && document.visibilityState !== 'visible'))
+          return;
         // online already owns this bounded attempt. A delayed pageshow/visibility
         // event must not replace its CONNECTING facade while SUBSCRIBED is in flight.
         // The existing handshake deadline still tears down a genuinely stalled attempt.
@@ -653,8 +860,7 @@ export class EngineStateClient {
         if (this.status === 'connected') {
           // pageshow can be the only wake event after Home Screen/BFCache
           // restoration. A healthy link keeps its existing bounded resync.
-          if (event.type === 'pageshow' || event.type === NATIVE_RESUME_EVENT)
-            this.onVisibility?.();
+          if (event.type === 'pageshow' || nativeResume) this.handleForegroundWake(nativeResume);
           return;
         }
         // Browser wake does not necessarily produce an online event. Do not
@@ -669,15 +875,55 @@ export class EngineStateClient {
     await this.openOnce();
   }
 
+  /**
+   * A REFRESHED TOKEN RENEWS THIS SOCKET (2026-12-10, lib/socketTokenRenewal):
+   * the engine re-checks the bearer a socket holds, and an expired one is
+   * refused like a revoked one, so each refresh is sent as AUTH_RENEW.
+   */
+  private stopTokenRenewal: (() => void) | null = null;
+  private armTokenRenewal(ws: WebSocket | null): void {
+    this.stopTokenRenewal?.();
+    this.stopTokenRenewal = null;
+    if (!ws) return;
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
+        /* the next re-check or reconnect carries the new token */
+      });
+  }
+
   /** Close the connection permanently. */
   disconnect(): void {
     this.connectionGeneration++;
+    this.armTokenRenewal(null);
     this.intentionalClose = true;
+    this.rateLimitedBackoff = false;
     this.tokenWait?.abort();
     this.tokenWait = null;
     // Review fix 2026-08-25: no queued frame may fire onSnapshot/onEvent
     // against a page that has moved on (the CA-22 class).
     this.resetInbox();
+    this.lastSeenSeq = 0;
+    this.lastSeenSeqAt = 0;
+    this.resumeCandidateSnapshot = null;
+    this.resumeCandidateSeq = 0;
     if (this.onOnline !== null && typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
       this.onOnline = null;
@@ -685,6 +931,10 @@ export class EngineStateClient {
     if (this.onOffline !== null && typeof window !== 'undefined') {
       window.removeEventListener('offline', this.onOffline);
       this.onOffline = null;
+    }
+    if (this.onNativePause !== null && typeof window !== 'undefined') {
+      window.removeEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+      this.onNativePause = null;
     }
     if (this.onResume !== null && typeof window !== 'undefined') {
       window.removeEventListener('pageshow', this.onResume);
@@ -697,6 +947,8 @@ export class EngineStateClient {
     // up to four of these exist and tabs open/close freely, that leaks a timer
     // per closed table and keeps firing against a dead socket.
     this.stopWatchdog();
+    // A closed table owes no follow-up RESYNC and keeps no timer for one.
+    this.clearOutstandingResync();
     this.clearHandshakeTimer();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -727,6 +979,30 @@ export class EngineStateClient {
 
   getSeq(): number {
     return this.seq;
+  }
+
+  /** Latest contiguous `seq` applied by this client across reconnect blips. */
+  getLastSeenSeq(): number {
+    return this.lastSeenSeq;
+  }
+
+  /** Epoch ms when `getLastSeenSeq()` was applied, or 0 before any state frame. */
+  getLastSeenSeqAt(): number {
+    return this.lastSeenSeqAt;
+  }
+
+  /**
+   * Returns `lastSeenSeq` when this client holds a recent (`<15s`) applied
+   * snapshot for `this.opts.tableId` eligible for delta-resume reconnect, or
+   * `undefined` when full snapshot hydration is required.
+   */
+  getResumeLastSeenSeq(now = Date.now()): number | undefined {
+    if (this.lastSeenSeq <= 0 || this.lastSeenSeqAt <= 0) return undefined;
+    if (this.snapshot === null && this.resumeCandidateSnapshot === null) return undefined;
+    if (now < this.lastSeenSeqAt || now - this.lastSeenSeqAt >= DELTA_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return this.lastSeenSeq;
   }
 
   // ─── Internal ─────────────────────────────────────────────────────────────
@@ -790,10 +1066,28 @@ export class EngineStateClient {
     }
 
     // LIGHTNING PHASE 8: a Lightning room says which device this is (?p=).
-    const wsUrl = withLightningDevice(
+    const baseWsUrl = withLightningDevice(
       engineSocketUrl(this.opts.baseUrl, '/ws/table/' + this.opts.tableId),
       this.opts.tableId
     );
+    const resumeFromSeq = this.getResumeLastSeenSeq();
+    if (resumeFromSeq !== undefined) {
+      const candidateSnap = this.snapshot ?? this.resumeCandidateSnapshot;
+      if (candidateSnap) {
+        this.resumeCandidateSnapshot = candidateSnap;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
+    } else {
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+    }
+    const wsUrl =
+      resumeFromSeq !== undefined
+        ? `${baseWsUrl}${baseWsUrl.includes('?') ? '&' : '?'}lastSeenSeq=${resumeFromSeq}`
+        : baseWsUrl;
     // Subprotocol carries auth. Two entries: the literal "bearer", then the JWT.
     //
     // Roadmap batch 6 (2026-08-21), DEFAULT ON since 2026-08-24: all tables
@@ -802,21 +1096,27 @@ export class EngineStateClient {
     // Everything below — seq/RESYNC, watchdog, reconnect backoff — runs
     // unchanged on top of it.
     let ws: WebSocket;
+    let rawSocket = false;
     if (isMuxEnabled()) {
       ws = engineSocketMux.acquire(
         this.opts.baseUrl,
         this.opts.tableId,
-        token
+        token,
+        false,
+        resumeFromSeq
       ) as unknown as WebSocket;
     } else {
       try {
         ws = new WebSocket(wsUrl, ['bearer', token]);
+        rawSocket = true;
       } catch {
         this.scheduleReconnect();
         return;
       }
     }
     this.ws = ws;
+    // The shared socket renews itself (EngineSocketMux); a dedicated one does here.
+    this.armTokenRenewal(rawSocket ? ws : null);
 
     // 2026-08-22: bound the CONNECTING state. A socket that never completes
     // the handshake (captive portal, TCP blackhole, mid-transition mobile
@@ -854,11 +1154,26 @@ export class EngineStateClient {
       // because the hub sends a SNAPSHOT on subscribe, and a hub that ever
       // stopped would have frozen every reconnected table silently.
       const hadState = this.seq > 0;
+      const canResumeDelta =
+        resumeFromSeq !== undefined &&
+        ((this.snapshot !== null && this.seq === resumeFromSeq) ||
+          (this.resumeCandidateSnapshot !== null && this.resumeCandidateSeq === resumeFromSeq));
+      const preservedSnapshot = canResumeDelta
+        ? (this.snapshot ?? this.resumeCandidateSnapshot)
+        : null;
       // Review fix 2026-08-25: a fresh connection starts with an empty
       // inbound queue and a fresh event-seq epoch — the dead socket's
       // frames must not precede (or dedupe against) this connection's.
       this.resetInbox();
+      if (preservedSnapshot !== null && resumeFromSeq !== undefined) {
+        this.resumeCandidateSnapshot = preservedSnapshot;
+        this.resumeCandidateSeq = resumeFromSeq;
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+      }
       this.retryCount = 0;
+      this.rateLimitedBackoff = false;
       this.handshakeFailures = 0;
       this.unansweredResyncs = 0;
       this.setStatus('connected');
@@ -874,6 +1189,7 @@ export class EngineStateClient {
         // hydration.
         this.reportEventGap('reconnect');
         try {
+          this.resyncOutstandingSince = Date.now();
           ws.send(JSON.stringify({ type: 'RESYNC' }));
         } catch {
           /* will be covered by next onclose → reconnect */
@@ -1009,6 +1325,7 @@ export class EngineStateClient {
       // rejoining the thundering herd at the fast end of the ladder.
       if (e.code === CLOSE_RATE_LIMITED) {
         this.retryCount = Math.max(this.retryCount, 4);
+        this.rateLimitedBackoff = true;
         // Capacity has an explicit verdict. It is not a failed auth handshake.
         this.scheduleReconnect();
         return;
@@ -1105,6 +1422,43 @@ export class EngineStateClient {
    */
   static readonly INBOX_CATCH_UP_MS = 400;
   static readonly INBOX_STALE_MS = 3_000;
+  /**
+   * THE PLAYER'S OWN TURN DOES NOT WAIT BEHIND THE PAST (2026-12-06).
+   *
+   * Coachtim68, older Android phone, 2026-12-06: fifteen times in one
+   * satellite his table "fell behind the engine" by 3 to 7 seconds, and each
+   * time his own turn sat in this queue behind chip slides and other seats'
+   * actions while the engine's clock on that turn was already running. His
+   * kings were checked twice and folded; one tap reached the engine 7.5
+   * seconds after his clock had expired. INBOX_STALE_MS bounds the backlog
+   * for the TABLE; a backlog that is holding back a decision the viewer owns
+   * is spending the viewer's own clock, so it is cut at a third of that.
+   * Everything the bound normally guarantees still holds: state frames are
+   * applied, owed events are delivered, and only moments that have passed
+   * are dropped (and reported as the gap a reconnect raises).
+   */
+  static readonly INBOX_OWN_TURN_STALE_MS = 1_000;
+  /** The signed-in viewer, so the drain can recognise a turn that is theirs. */
+  private ownUserId: string | null = null;
+
+  setOwnUserId(userId: string | null | undefined): void {
+    this.ownUserId = typeof userId === 'string' && userId.length > 0 ? userId : null;
+  }
+
+  /** True when a turn_change for the viewer's own seat is waiting in the queue. */
+  private ownTurnQueued(): boolean {
+    const own = this.ownUserId;
+    if (!own) return false;
+    for (const msg of this.inbox) {
+      if (
+        msg.type === 'EVENT' &&
+        msg.payload?.type === 'turn_change' &&
+        msg.payload?.user_id === own
+      )
+        return true;
+    }
+    return false;
+  }
   /** Events one drain may dispatch back to back before it lets input in. */
   static readonly INBOX_CATCH_UP_BURST = 8;
 
@@ -1144,6 +1498,8 @@ export class EngineStateClient {
   private skipToPresent(): void {
     const frames = this.inbox;
     const waitedMs = this.headWaitMs();
+    const headArrivedAt = this.inboxArrivedAt[0] ?? Date.now();
+    const whileAway = this.backlogBuiltWhileAway(headArrivedAt);
     this.clearInboxFrames();
     let newestTurnChange = -1;
     for (let i = 0; i < frames.length; i++) {
@@ -1201,24 +1557,103 @@ export class EngineStateClient {
         console.error('[EngineStateClient] onEvent listener threw', err);
       }
     }
-    if (skipped > 0) this.noteSkippedToPresent(skipped, waitedMs);
+    if (skipped > 0 && !whileAway) this.noteSkippedToPresent(skipped, waitedMs);
   }
 
   private lastSkipReportedAt = 0;
+  /**
+   * THE LAST MOMENT THE PAGE WAS NOT IN FRONT OF THE PLAYER (2026-12-10).
+   *
+   * Stamped when the page is hidden and again when it is shown. A backlog
+   * whose head arrived before this stamp built up while the browser was
+   * throttling or freezing the page (app switch, lock screen, another tab).
+   * Bringing that table to the present is the designed return, not the
+   * table falling behind, and it is never reported as an error. Production
+   * 2026-12-01 to 12-10: 776 reports for 147 players, median wait 3.4 s and
+   * a median of 2 skipped events.
+   */
+  private lastPageAwayAt = 0;
+
+  /** True when the backlog headed by a frame that arrived at `headArrivedAt` built up while the page was away. */
+  private backlogBuiltWhileAway(headArrivedAt: number): boolean {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return true;
+    return this.lastPageAwayAt > 0 && this.lastPageAwayAt >= headArrivedAt;
+  }
+
+  /**
+   * THE REPORT SAYS WHY THE DISPLAY FELL BEHIND (2026-12-22).
+   *
+   * Production, 2026-12-20 and 12-21: 449 of these reports, 441 of them from
+   * 33 players on Android phones (median wait 3.8 s, one in ten over 10.8 s)
+   * and 8 from 4 players on iPhones. Seventeen people new that day on Android
+   * filed 84 table errors per 100 hands while everybody else stayed at 4 to
+   * 12, and the same players' reads timed out and their sockets dropped in
+   * the same minutes. The frames had ARRIVED; the phone had not got to them.
+   * The report carried two numbers (how long, how many) and nothing that
+   * says which of three different things kept the page from them:
+   *
+   *  - `stuckMs`: the longest this queue's own zero-delay timer was kept
+   *    waiting. The page could not run anything for that long (a long task,
+   *    or the browser holding timers back).
+   *  - `slowestEventMs`: the longest one event took inside its listener.
+   *  - neither: the engine simply sent more than one event a turn of the loop.
+   *
+   * With the phone's own description (`cores`, `memoryGb`) and whether the
+   * enhanced view was on, one report now names the cause. Where the browser
+   * can say which script or how much layout made the worst frame of the last
+   * 30 seconds (lib/longFrameWatch.ts), the report carries that too. Both maxima are
+   * measured since the last report and cleared when one is filed. Nothing
+   * here changes what is skipped, delivered or shown.
+   */
+  private drainLateMaxMs = 0;
+  private eventDispatchMaxMs = 0;
+
+  /** What this device is, as the browser tells it. Absent fields stay absent. */
+  private static deviceFacts(): Record<string, number | boolean> {
+    const facts: Record<string, number | boolean> = {};
+    try {
+      if (typeof navigator !== 'undefined') {
+        const nav = navigator as Navigator & { deviceMemory?: number };
+        if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0)
+          facts.cores = nav.hardwareConcurrency;
+        if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0)
+          facts.memoryGb = nav.deviceMemory;
+      }
+      if (typeof document !== 'undefined')
+        facts.enhancedView = document.documentElement.hasAttribute('data-enhanced-view');
+    } catch {
+      /* a browser that will not say is not a reason to lose the report */
+    }
+    return facts;
+  }
 
   /** Somebody has to be told (CLAUDE.md 10.83). One report a minute, never awaited. */
   private noteSkippedToPresent(skippedEvents: number, waitedMs: number): void {
     const now = Date.now();
     if (now - this.lastSkipReportedAt < 60_000) return;
     this.lastSkipReportedAt = now;
+    const stuckMs = Math.round(this.drainLateMaxMs);
+    const slowestEventMs = Math.round(this.eventDispatchMaxMs);
+    this.drainLateMaxMs = 0;
+    this.eventDispatchMaxMs = 0;
+    const why = {
+      stuckMs,
+      slowestEventMs,
+      ...EngineStateClient.deviceFacts(),
+    };
     void import('../utils/errorReporter')
-      .then((m) =>
+      .then(async (m) => {
+        // The report goes out with or without the note.
+        const longFrame = await import('../lib/longFrameWatch').then(
+          (watch) => watch.takeRecentLongFrame(now),
+          () => null
+        );
         m.reportError(
           new Error('Table Display Fell Behind The Engine And Was Brought To The Present'),
           'EngineStateClient.inbox_skipped_to_present',
-          { skippedEvents, waitedMs: Math.round(waitedMs) }
-        )
-      )
+          { skippedEvents, waitedMs: Math.round(waitedMs), ...why, ...(longFrame ?? {}) }
+        );
+      })
       .catch(() => {
         /* telemetry never disturbs the table */
       });
@@ -1307,7 +1742,13 @@ export class EngineStateClient {
       this.pendingTurnChange = null;
       this.seq = 0;
       this.snapshot = null;
+      this.lastSeenSeq = 0;
+      this.lastSeenSeqAt = 0;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.pendingSnapshotSince ??= Date.now();
+      // The rebuilt engine starts a new sequence: an earlier question is void.
+      this.clearOutstandingResync();
       // Still surface it: TablePage can show its reconnect chrome rather than
       // a silently frozen table while the rebuilt engine publishes.
       try {
@@ -1347,6 +1788,14 @@ export class EngineStateClient {
       // LIGHTNING PHASE 8: a decision-queue frame feeds the shared queue and
       // stops here; it is not this table's private state.
       if (noteLightningUserEvent(msg.payload)) return;
+      /* The engine's own measurement of this player's link (2026-12-06):
+         the one-way delay it took from its PING round trips. It feeds the
+         same clock correction the heartbeat does; serverNow() takes the
+         larger. Private to this player, never a game event. */
+      if (msg.payload?.type === 'seat_lag') {
+        noteEngineMeasuredOneWayLag(Number(msg.payload.one_way_lag_ms));
+        return;
+      }
       // Private, unsequenced, idempotent: straight through, never queued.
       try {
         this.opts.onUserEvent(msg.payload);
@@ -1380,8 +1829,13 @@ export class EngineStateClient {
   private scheduleDrain(): void {
     if (this.drainScheduled) return;
     this.drainScheduled = true;
+    const askedAt = Date.now();
     setTimeout(() => {
       this.drainScheduled = false;
+      // How long a zero-delay timer was kept waiting is how long this page
+      // could not run anything at all (see `drainLateMaxMs`).
+      const lateMs = Date.now() - askedAt;
+      if (lateMs > this.drainLateMaxMs) this.drainLateMaxMs = lateMs;
       this.drainInbox();
     }, 0);
   }
@@ -1392,8 +1846,10 @@ export class EngineStateClient {
       // Only in front of somebody. A hidden tab's timers are throttled by the
       // browser, so its queue is late by design; it is brought to the present
       // on the first drain after it is shown again.
+      const headWait = this.headWaitMs();
       if (
-        this.headWaitMs() >= EngineStateClient.INBOX_STALE_MS &&
+        (headWait >= EngineStateClient.INBOX_STALE_MS ||
+          (headWait >= EngineStateClient.INBOX_OWN_TURN_STALE_MS && this.ownTurnQueued())) &&
         !(typeof document !== 'undefined' && document.visibilityState === 'hidden')
       ) {
         this.skipToPresent();
@@ -1447,6 +1903,7 @@ export class EngineStateClient {
           return;
         }
         if (msg.payload?.type === 'turn_change') this.pendingTurnChange = null;
+        const dispatchedAt = Date.now();
         try {
           this.opts.onEvent(msg.payload);
         } catch (err) {
@@ -1454,6 +1911,8 @@ export class EngineStateClient {
           // message pump — it would kill the connection.
           console.error('[EngineStateClient] onEvent listener threw', err);
         }
+        const dispatchMs = Date.now() - dispatchedAt;
+        if (dispatchMs > this.eventDispatchMaxMs) this.eventDispatchMaxMs = dispatchMs;
         // One render per event: yield before anything else is observed,
         // unless the queue has fallen behind. Then the next event follows at
         // once, still on its own dispatch, for a bounded burst.
@@ -1475,6 +1934,10 @@ export class EngineStateClient {
 
   private applyStateFrame(msg: ServerMessage): void {
     if (msg.type === 'SNAPSHOT') {
+      // A snapshot is the answer to the outstanding RESYNC, kept or not. A request that was held back
+      // behind it may be newer than this snapshot, so its one follow-up goes out now.
+      this.resyncOutstandingSince = null;
+      this.sendOwedResync();
       // Monotonicity belt: never roll state backwards. The hub's seq is
       // monotonic per table and an engine restart forces a reconnect (which
       // clears local seq via the fresh subscribe), so an older seq here can
@@ -1482,6 +1945,12 @@ export class EngineStateClient {
       if (this.snapshot && typeof msg.seq === 'number' && msg.seq < this.seq) return;
       this.snapshot = msg.state;
       this.seq = msg.seq;
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.pendingSnapshotSince = null;
       this.clearForegroundStateProbe();
       this.unansweredSnapshotResyncs = 0;
@@ -1490,9 +1959,65 @@ export class EngineStateClient {
       return;
     }
     if (msg.type !== 'DELTA') return;
-    // If we don't have a snapshot yet, we can't apply a patch — request one.
+    // Short `<15s` delta-resume promotion: when `resetInbox()` cleared `this.snapshot`
+    // on reconnect, a contiguous DELTA starting at `resumeCandidateSeq` proves the
+    // server is continuing the exact pre-blip sequence without a full snapshot snap.
     if (!this.snapshot) {
-      this.requestResync();
+      const now = Date.now();
+      if (
+        this.resumeCandidateSnapshot !== null &&
+        this.resumeCandidateSeq > 0 &&
+        this.lastSeenSeqAt > 0 &&
+        now >= this.lastSeenSeqAt &&
+        now - this.lastSeenSeqAt < DELTA_RESUME_MAX_AGE_MS &&
+        msg.prev === this.resumeCandidateSeq
+      ) {
+        if (
+          msg.seq === this.resumeCandidateSeq &&
+          Array.isArray(msg.patch) &&
+          msg.patch.length === 0
+        ) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.lastSeenSeq = this.seq;
+          this.lastSeenSeqAt = now;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+          this.opts.onSnapshot(this.snapshot, this.seq);
+          this.releaseRecoveredTurn();
+          return;
+        }
+        if (typeof msg.seq === 'number' && msg.seq > msg.prev) {
+          this.snapshot = this.resumeCandidateSnapshot;
+          this.seq = this.resumeCandidateSeq;
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.pendingSnapshotSince = null;
+          this.clearForegroundStateProbe();
+          this.unansweredSnapshotResyncs = 0;
+        } else {
+          this.resumeCandidateSnapshot = null;
+          this.resumeCandidateSeq = 0;
+          this.requestResync();
+          return;
+        }
+      } else {
+        this.resumeCandidateSnapshot = null;
+        this.resumeCandidateSeq = 0;
+        this.requestResync();
+        return;
+      }
+    }
+    // Idempotently accept a 0-op quiet-blip confirmation DELTA at current seq.
+    if (
+      msg.prev === this.seq &&
+      msg.seq === this.seq &&
+      Array.isArray(msg.patch) &&
+      msg.patch.length === 0
+    ) {
       return;
     }
     // Gap detection: if msg.prev !== local seq, we're missing something.
@@ -1507,10 +2032,16 @@ export class EngineStateClient {
       applyPatch(next, msg.patch, /* validate */ false);
       this.snapshot = next;
       this.seq = msg.seq;
+      if (typeof msg.seq === 'number' && Number.isFinite(msg.seq) && msg.seq > 0) {
+        this.lastSeenSeq = msg.seq;
+        this.lastSeenSeqAt = Date.now();
+      }
       this.opts.onSnapshot(this.snapshot, this.seq);
       this.releaseRecoveredTurn();
     } catch {
       // Patch failed — force a resync
+      this.resumeCandidateSnapshot = null;
+      this.resumeCandidateSeq = 0;
       this.requestResync();
     }
   }
@@ -1559,6 +2090,8 @@ export class EngineStateClient {
     this.snapshot = null;
     this.pendingSnapshotSince = null;
     this.unansweredSnapshotResyncs = 0;
+    // A question asked on the old socket is not outstanding on the new one.
+    this.clearOutstandingResync();
   }
 
   private clearForegroundStateProbe(): void {
@@ -1569,11 +2102,14 @@ export class EngineStateClient {
   }
 
   /** Wake recovery must fit inside the player's existing reconnect allowance. */
-  private beginForegroundStateProbe(): void {
+  private beginForegroundStateProbe(opts?: { allowHiddenNativeResume?: boolean }): void {
+    const allowHiddenNativeResume = opts?.allowHiddenNativeResume === true;
+    const isForeground = () =>
+      allowHiddenNativeResume ? isNativeAppActive() : document.visibilityState === 'visible';
     if (
       this.intentionalClose ||
       this.status !== 'connected' ||
-      document.visibilityState !== 'visible' ||
+      !isForeground() ||
       this.inAnnouncedRestart() ||
       this.foregroundProbeTimer !== null
     )
@@ -1589,7 +2125,7 @@ export class EngineStateClient {
         this.ws !== socket ||
         this.intentionalClose ||
         this.status !== 'connected' ||
-        document.visibilityState !== 'visible' ||
+        !isForeground() ||
         this.inAnnouncedRestart()
       )
         return;
@@ -1606,7 +2142,7 @@ export class EngineStateClient {
       this.retryCount = 0;
       this.scheduleReconnect();
     }, EngineStateClient.FOREGROUND_STATE_BUDGET_MS);
-    this.requestResync();
+    this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
   }
 
   /**
@@ -1630,7 +2166,8 @@ export class EngineStateClient {
 
   /** Refresh authoritative state after a confirmed server purchase. */
   requestSnapshot(): void {
-    this.requestResync();
+    // Deliberate: a snapshot asked for before the purchase may not show it.
+    this.requestResync({ deliberate: true });
   }
 
   /**
@@ -1691,11 +2228,63 @@ export class EngineStateClient {
     return this.accessRefusal;
   }
 
-  private requestResync(): void {
+  /** Forget the outstanding RESYNC and anything held back behind it. */
+  private clearOutstandingResync(): void {
+    this.resyncOutstandingSince = null;
+    this.resyncOwed = false;
+    if (this.resyncOwedTimer !== null) {
+      window.clearTimeout(this.resyncOwedTimer);
+      this.resyncOwedTimer = null;
+    }
+  }
+
+  /** The one follow-up for every automatic RESYNC that was held back. */
+  private sendOwedResync(): void {
+    if (!this.resyncOwed) return;
+    this.clearOutstandingResync();
+    if (this.intentionalClose || this.ws?.readyState !== 1) return;
+    this.requestResync({ deliberate: true });
+  }
+
+  private requestResync(opts?: { visibilitySeq?: number; deliberate?: boolean }): void {
     // Repeated gaps and PINGs must not extend the first request's deadline.
     if (this.ws?.readyState === 1) this.pendingSnapshotSince ??= Date.now();
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq > 0
+        ? opts.visibilitySeq
+        : undefined;
+    // One outstanding at a time (see resyncOutstandingSince). Only the automatic request of an out-of-order
+    // update is held; a foreground return (visibilitySeq) and a deliberate question always go out.
+    const now = Date.now();
+    if (
+      visibilitySeq === undefined &&
+      opts?.deliberate !== true &&
+      this.resyncOutstandingSince !== null &&
+      now >= this.resyncOutstandingSince &&
+      now - this.resyncOutstandingSince < EngineStateClient.RESYNC_OUTSTANDING_MS
+    ) {
+      this.resyncOwed = true;
+      if (this.resyncOwedTimer === null) {
+        this.resyncOwedTimer = window.setTimeout(
+          () => {
+            this.resyncOwedTimer = null;
+            this.sendOwedResync();
+          },
+          Math.max(0, this.resyncOutstandingSince + EngineStateClient.RESYNC_OUTSTANDING_MS - now)
+        );
+      }
+      return;
+    }
+    this.clearOutstandingResync();
+    if (this.ws?.readyState === 1) this.resyncOutstandingSince = now;
     try {
-      this.ws?.send(JSON.stringify({ type: 'RESYNC' }));
+      this.ws?.send(
+        JSON.stringify(
+          visibilitySeq !== undefined ? { type: 'RESYNC', visibilitySeq } : { type: 'RESYNC' }
+        )
+      );
     } catch {
       /* onclose will reconnect */
     }
@@ -1775,7 +2364,7 @@ export class EngineStateClient {
         // snapshot. A reply refreshes lastInboundAt and clears the condition.
         this.unansweredResyncs++;
         if (snapshotWait >= EngineStateClient.STALE_SOFT_MS) this.unansweredSnapshotResyncs++;
-        this.requestResync();
+        this.requestResync({ deliberate: true });
       }
     }, EngineStateClient.WATCHDOG_TICK_MS);
 
@@ -1784,29 +2373,53 @@ export class EngineStateClient {
     // pull a fresh snapshot immediately — the table may have moved on a lot.
     if (typeof document !== 'undefined' && this.onVisibility === null) {
       this.onVisibility = () => {
+        // Stamped both ways: hidden starts the away time, visible ends it.
+        this.lastPageAwayAt = Date.now();
         if (document.visibilityState !== 'visible') return;
-        // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
-        // reset. The unconditional `lastInboundAt = Date.now()` here was the
-        // hole that let a half-open socket survive forever under frequent tab
-        // switching. The link now has one soft interval to prove itself (the
-        // RESYNC below refreshes the clock for real when it is answered);
-        // unanswered resyncs escalate regardless.
-        this.lastInboundAt = Math.max(
-          this.lastInboundAt,
-          Date.now() - EngineStateClient.STALE_SOFT_MS
-        );
-        if (this.pendingSnapshotSince !== null) {
-          this.pendingSnapshotSince = Math.max(
-            this.pendingSnapshotSince,
-            Date.now() - EngineStateClient.STALE_SOFT_MS
-          );
-        }
-        if (this.status === 'connected') {
-          if (this.inAnnouncedRestart()) this.requestResync();
-          else this.beginForegroundStateProbe();
-        }
+        // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
+        // queued while the page was away are brought current now, in the
+        // same task as the return, instead of at the next throttled timer.
+        if (this.inbox.length > 0) this.drainInbox();
+        // Clear any pre-hide in-flight probe so a rapid hide -> visible cycle
+        // always dispatches a fresh RESYNC with a newer visibilitySeq.
+        this.clearForegroundStateProbe();
+        this.completeForegroundWake(false);
       };
       document.addEventListener('visibilitychange', this.onVisibility);
+    }
+  }
+
+  private handleForegroundWake(allowHiddenNativeResume: boolean): void {
+    // Stamped both ways: hidden starts the away time, visible ends it.
+    this.lastPageAwayAt = Date.now();
+    if (!allowHiddenNativeResume && document.visibilityState !== 'visible') {
+      this.clearForegroundStateProbe();
+      return;
+    }
+    if (this.inbox.length > 0) this.drainInbox();
+    this.completeForegroundWake(allowHiddenNativeResume);
+  }
+
+  private completeForegroundWake(allowHiddenNativeResume: boolean): void {
+    // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
+    // reset. The unconditional `lastInboundAt = Date.now()` here was the
+    // hole that let a half-open socket survive forever under frequent tab
+    // switching. The link now has one soft interval to prove itself (the
+    // RESYNC below refreshes the clock for real when it is answered);
+    // unanswered resyncs escalate regardless.
+    this.lastInboundAt = Math.max(this.lastInboundAt, Date.now() - EngineStateClient.STALE_SOFT_MS);
+    if (this.pendingSnapshotSince !== null) {
+      this.pendingSnapshotSince = Math.max(
+        this.pendingSnapshotSince,
+        Date.now() - EngineStateClient.STALE_SOFT_MS
+      );
+    }
+    if (this.status === 'connected') {
+      if (this.inAnnouncedRestart()) {
+        this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
+      } else {
+        this.beginForegroundStateProbe({ allowHiddenNativeResume });
+      }
     }
   }
 
@@ -1940,12 +2553,22 @@ export class EngineStateClient {
     } else {
       this.setStatus('reconnecting');
     }
-    const base = waitingOutARestart
+    let base = waitingOutARestart
       ? RESTART_POLL_MS
       : Math.min(
           this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
           this.opts.maxDelay
         );
+    // An explicit 4429 CLOSE_RATE_LIMITED must ALWAYS back off exponentially
+    // past RESTART_POLL_MS even during an announced restart window until a
+    // connection opens cleanly, so venue/CGNAT clients do not exceed hard-drop.
+    if (this.rateLimitedBackoff) {
+      const rateLimitedBase = Math.min(
+        this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
+        this.opts.maxDelay
+      );
+      base = Math.max(base, rateLimitedBase);
+    }
     const jitter = Math.random() * base * 0.3;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -2219,8 +2842,47 @@ export class EngineChannelClient {
     }
   }
 
-  /** @internal Re-send the desired subscription state on a fresh socket. */
-  private replayDesiredState(ws: WebSocket): void {
+  /**
+   * PACED (2026-12-21, channelReplayPacing.ts). The replay and the queued requests of a fresh socket used
+   * to leave in one task; the engine closes a channel socket past 30 frames a second while allowing 64 clubs
+   * and 64 tournaments, so a player in enough of them was closed by their own replay, again after every
+   * reconnect. Everything this client sends by itself now goes through one pacer at two thirds of the
+   * engine's rate. A message the player sends (send()) is never held.
+   */
+  private pacedSocket: WebSocket | null = null;
+  private outboundPacer = createFramePacer<{ msg: ChannelClientMessage; replay: boolean }>({
+    open: () =>
+      this.pacedSocket !== null && this.ws === this.pacedSocket && this.ws.readyState === 1,
+    send: ({ msg, replay }) => {
+      // A subscription left while its replay frame was waiting is not joined again.
+      if (replay && !this.stillDesired(msg)) return false;
+      this.pacedSocket?.send(JSON.stringify(msg));
+      return true;
+    },
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (id) => window.clearTimeout(id as number),
+  });
+
+  /** @internal Is this replay frame still what the page wants? */
+  private stillDesired(msg: ChannelClientMessage): boolean {
+    switch (msg.type) {
+      case 'JOIN_PRIVATE_RECORD':
+        return this.privateRecordListeners.has(msg.topic);
+      case 'JOIN_CLUB':
+        return this.desiredClubs.has(msg.clubId);
+      case 'UPDATE_PRESENCE':
+        return this.lastPresence.get(msg.clubId) === msg;
+      case 'JOIN_TOURNAMENT':
+        return this.desiredTournaments.has(msg.tournamentId);
+      case 'JOIN_LOBBY':
+        return this.desiredLobby;
+      default:
+        return true;
+    }
+  }
+
+  /** @internal Re-send the desired subscription state on a fresh socket, and any queued requests after it. */
+  private replayDesiredState(ws: WebSocket, queued: readonly ChannelClientMessage[] = []): void {
     const replay: ChannelClientMessage[] = [];
     for (const topic of this.privateRecordListeners.keys())
       replay.push({ type: 'JOIN_PRIVATE_RECORD', topic });
@@ -2229,13 +2891,15 @@ export class EngineChannelClient {
     for (const tournamentId of this.desiredTournaments)
       replay.push({ type: 'JOIN_TOURNAMENT', tournamentId });
     if (this.desiredLobby) replay.push({ type: 'JOIN_LOBBY' });
-    for (const msg of replay) {
-      try {
-        ws.send(JSON.stringify(msg));
-      } catch {
-        /* onclose will drive the next reconnect */
-      }
-    }
+    // Another socket's queue is void; on the same socket a new replay supersedes the unsent rest of the
+    // previous one (queued requests keep their place).
+    if (this.pacedSocket !== ws) this.outboundPacer.clear();
+    else this.outboundPacer.drop((frame) => frame.replay);
+    this.pacedSocket = ws;
+    this.outboundPacer.push([
+      ...replay.map((msg) => ({ msg, replay: true })),
+      ...queued.map((msg) => ({ msg, replay: false })),
+    ]);
   }
 
   // 2026-08-22: staleness watchdog + online-event recovery, mirroring
@@ -2381,14 +3045,52 @@ export class EngineChannelClient {
     await this.openOnce();
   }
 
+  /**
+   * A REFRESHED TOKEN RENEWS THIS SOCKET (2026-12-10, lib/socketTokenRenewal):
+   * the engine re-checks the bearer a socket holds, and an expired one is
+   * refused like a revoked one, so each refresh is sent as AUTH_RENEW.
+   */
+  private stopTokenRenewal: (() => void) | null = null;
+  private armTokenRenewal(ws: WebSocket | null): void {
+    this.stopTokenRenewal?.();
+    this.stopTokenRenewal = null;
+    if (!ws) return;
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
+        /* the next re-check or reconnect carries the new token */
+      });
+  }
+
   /** Close the channel connection permanently. */
   disconnect(): void {
     this.connectionGeneration++;
+    this.armTokenRenewal(null);
     this.intentionalClose = true;
     this.tokenWait?.abort();
     this.tokenWait = null;
     this.clearHandshakeTimer();
     this.stopWatchdog();
+    // The unsent rest of a replay belongs to the socket being closed.
+    this.outboundPacer.clear();
+    this.pacedSocket = null;
     if (this.onOnline !== null && typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
       this.onOnline = null;
@@ -2623,6 +3325,7 @@ export class EngineChannelClient {
       return;
     }
     this.ws = ws;
+    this.armTokenRenewal(ws);
     // The heartbeat watchdog starts only after OPEN. A stalled handshake
     // therefore needs its own deadline, even when close emits no event.
     this.clearHandshakeTimer();
@@ -2645,20 +3348,12 @@ export class EngineChannelClient {
       this.handshakeFailures = 0;
       // A fresh socket has no subscriptions, including on the first connect.
       // Send current desired state once; the queue contains only transient work.
-      this.replayDesiredState(ws);
+      // The queued requests follow the replay through the same pacer, in order.
+      this.replayDesiredState(ws, this.sendQueue.splice(0));
       // Fresh socket just (re)played its state — start the re-assert clock now.
       this.lastReassertAt = Date.now();
       this.setStatus('connected');
       this.startWatchdog();
-      // Flush any queued messages
-      const queued = this.sendQueue.splice(0);
-      for (const msg of queued) {
-        try {
-          ws.send(JSON.stringify(msg));
-        } catch {
-          /* ignore */
-        }
-      }
     };
 
     ws.onmessage = (e) => {

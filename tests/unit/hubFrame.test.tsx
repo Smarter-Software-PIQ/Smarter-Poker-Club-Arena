@@ -28,6 +28,7 @@ const swipe = createRef<HubFrameSwipeHandlers>() as React.RefObject<HubFrameSwip
   start: vi.fn(),
   move: vi.fn(),
   end: vi.fn(),
+  cancel: vi.fn(),
 };
 
 function mount(overrides: Partial<React.ComponentProps<typeof HubFrame>> = {}) {
@@ -183,16 +184,19 @@ describe('links inside the frame', () => {
 });
 
 describe('input inside the frame reaches the strip', () => {
-  it('forwards Alt+Arrow to the keys ref, and leaves Tab and digits to the page', () => {
+  it('forwards Alt+Shift+Arrow to the keys ref, and leaves Tab and digits to the page', () => {
     const { iframe, keys } = mount();
     const doc = docOf(iframe);
     const KE = doc.defaultView?.KeyboardEvent ?? KeyboardEvent;
     doc.dispatchEvent(new KE('keydown', { key: '2', bubbles: true }));
     doc.dispatchEvent(new KE('keydown', { key: 'Tab', bubbles: true }));
     expect(keys.current).not.toHaveBeenCalled();
-    doc.dispatchEvent(new KE('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    doc.dispatchEvent(
+      new KE('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true, bubbles: true })
+    );
     expect(keys.current).toHaveBeenCalledTimes(1);
     expect((keys.current as ReturnType<typeof vi.fn>).mock.calls[0][0].key).toBe('ArrowRight');
+    expect((keys.current as ReturnType<typeof vi.fn>).mock.calls[0][0].shiftKey).toBe(true);
   });
 
   it('forwards touches to the swipe ref', () => {
@@ -200,9 +204,12 @@ describe('input inside the frame reaches the strip', () => {
     const doc = docOf(iframe);
     const TE = (doc.defaultView as unknown as { TouchEvent?: typeof Event })?.TouchEvent ?? Event;
     doc.dispatchEvent(new TE('touchstart', { bubbles: true }));
-    doc.dispatchEvent(new TE('touchend', { bubbles: true }));
+    const release = new TE('touchend', { bubbles: true });
+    doc.dispatchEvent(release);
+    doc.dispatchEvent(new TE('touchcancel', { bubbles: true }));
     expect(swipe.current.start).toHaveBeenCalled();
-    expect(swipe.current.end).toHaveBeenCalled();
+    expect(swipe.current.end).toHaveBeenCalledExactlyOnceWith(release);
+    expect(swipe.current.cancel).toHaveBeenCalledOnce();
   });
 });
 

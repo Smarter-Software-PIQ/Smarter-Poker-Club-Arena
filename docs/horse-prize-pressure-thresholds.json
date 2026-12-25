@@ -1,0 +1,583 @@
+{
+  "schema": "horse-prize-pressure-thresholds/v1",
+  "why": "Every decision threshold and limit of the tournament prize-pressure (ICM) path, enumerated from the source on 2026-12-21 (icm24). A value moves only behind a registered Horse option whose authority file names it (changedBy); a change shipped as speed only never moves one. Law: server/src/engine/aPrizePressureThresholdOnlyMovesBehindAnOption.law.test.ts; root cause: docs/horse-root-causes.d/tournament-prize-pressure-cost-grew-with-the-field.md.",
+  "enumerated": [
+    "IcmModel.ts",
+    "HorseTournamentUtility.ts",
+    "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+    "HorseHoldemTournamentAllInCallPrize.ts",
+    "HorseHoldemFirstInShortStackPrice.ts",
+    "HorseSatelliteSeatPrice.ts",
+    "HorseAllInOrFoldPrice.ts"
+  ],
+  "entries": [
+    {
+      "file": "IcmModel.ts",
+      "name": "EXACT_MAX_PLAYERS",
+      "kind": "const",
+      "baseline": "10",
+      "value": "10"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_MAX_TRIALS",
+      "kind": "const",
+      "baseline": "1_200",
+      "value": "1_200"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_MIN_TRIALS",
+      "kind": "const",
+      "baseline": "96",
+      "value": "96"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_TARGET_CLOCK_DRAWS",
+      "kind": "const",
+      "baseline": "240_000",
+      "value": "240_000"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ERROR_ALPHA",
+      "kind": "const",
+      "baseline": "0.001",
+      "value": "0.001"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "EXACT_STATE_COUNT",
+      "kind": "const",
+      "baseline": "1 << EXACT_MAX_PLAYERS",
+      "value": "1 << EXACT_MAX_PLAYERS"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_EXACT_EQUITY_CACHE_MAX",
+      "kind": "const",
+      "baseline": "4_096",
+      "value": "4_096"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES",
+      "kind": "const",
+      "baseline": "32",
+      "value": "32"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_ENTRIES_PER_SEAT",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES",
+      "kind": "const",
+      "baseline": "1_024",
+      "value": "1_024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_ESTIMATOR_CACHE_MAX_BYTES",
+      "kind": "const",
+      "baseline": "64 * 1024 * 1024",
+      "value": "64 * 1024 * 1024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_MC_SEAT_WINDOW",
+      "kind": "const",
+      "baseline": "4_096",
+      "value": "4_096"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_ENTRIES",
+      "kind": "const",
+      "baseline": "16",
+      "value": "16"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_BYTES",
+      "kind": "const",
+      "baseline": "8 * 1024 * 1024",
+      "value": "8 * 1024 * 1024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ESTIMATE_MEMO_MAX",
+      "kind": "const",
+      "baseline": "1_024",
+      "value": "1_024"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "MC_ESTIMATE_MEMO_ENTRY_BYTES",
+      "kind": "const",
+      "baseline": "256",
+      "value": "256"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "PREFILTER_SLACK",
+      "kind": "const",
+      "baseline": "1.4",
+      "value": "1.4"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "PREFILTER_MARGIN",
+      "kind": "const",
+      "baseline": "1e-9",
+      "value": "1e-9"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "EPS",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "CONFIDENCE_Z_999",
+      "kind": "const",
+      "baseline": "3.291",
+      "value": "3.291"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_ACTION_ICM_VECTORS",
+      "kind": "const",
+      "baseline": "2_048",
+      "value": "2_048"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_UTILITY_OUTCOMES",
+      "kind": "const",
+      "baseline": "160",
+      "value": "160"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MAX_EQUITY_CALIBRATION_ERROR",
+      "kind": "const",
+      "baseline": "0.025",
+      "value": "0.025"
+    },
+    {
+      "file": "HorseTournamentUtility.ts",
+      "name": "MIN_EFFECTIVE_OUTCOMES",
+      "kind": "const",
+      "baseline": "8",
+      "value": "8"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX",
+      "kind": "const",
+      "baseline": "60",
+      "value": "60"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX_TABLE_SHARED",
+      "kind": "const",
+      "baseline": "200",
+      "value": "200",
+      "selectedBy": "holdemTournamentIcmCacheIsTableShared"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "OPPONENT_PRIZE_EQUITY_ZONE",
+      "kind": "const",
+      "baseline": "1.4",
+      "value": "1.4"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "OPPONENT_PRIZE_EQUITY_MIN_FACTOR",
+      "kind": "const",
+      "baseline": "1.05",
+      "value": "1.05"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "SATELLITE_SEAT_BUBBLE_CAP",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "PRIZE_PRICE_EQUITY_ITERATIONS",
+      "kind": "const",
+      "baseline": "600",
+      "value": "600"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "PRIZE_PRICE_MAX_DEPTH_BB",
+      "kind": "const",
+      "baseline": "25",
+      "value": "25"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_PRIZE_EQUITY_ITERATIONS",
+      "kind": "const",
+      "baseline": "600",
+      "value": "600"
+    },
+    {
+      "file": "HorseTournamentFutureHand.ts",
+      "name": "FUTURE_HAND_POLICY.maxIcmTrials",
+      "kind": "member",
+      "baseline": "128",
+      "value": "128"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "mcTrials",
+      "kind": "body",
+      "baseline": "f9f1282a28114f6f4698c666982c83a94e63cc6746dcdbc0c7ef21d26db32408",
+      "value": "f9f1282a28114f6f4698c666982c83a94e63cc6746dcdbc0c7ef21d26db32408"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "bubbleFactorOf",
+      "kind": "body",
+      "baseline": "65d0229af28b9038ca716bc08a8a1036472fb35bc14eb80f5feb13ae3fce7fb7",
+      "value": "65d0229af28b9038ca716bc08a8a1036472fb35bc14eb80f5feb13ae3fce7fb7"
+    },
+    {
+      "file": "IcmModel.ts",
+      "name": "premiumFromBubbleFactor",
+      "kind": "body",
+      "baseline": "9b72f5f6bbeb5bc7e23179b875d5d86e56542bc17cb5c7a2f6887b64ddbbcd36",
+      "value": "9b72f5f6bbeb5bc7e23179b875d5d86e56542bc17cb5c7a2f6887b64ddbbcd36"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_MAX_BB",
+      "kind": "const",
+      "baseline": "20",
+      "value": "20",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the deepest stack (big blinds) whose first-in shove is priced; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_UNDER_8BB",
+      "kind": "const",
+      "baseline": "0.6",
+      "value": "0.6",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the share of one orbit of forced bets charged to a fold under 8 bb = the highest realised share of any stage group after 99,973 real first-in Horse folds, hands Dec 4-21 2026 (lane shortfix24/m/waitfit.py); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_8_TO_15BB",
+      "kind": "const",
+      "baseline": "0.45",
+      "value": "0.45",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the same at 8 to 15 bb; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_ORBIT_SHARE_FROM_15BB",
+      "kind": "const",
+      "baseline": "0.25",
+      "value": "0.25",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the same from 15 bb; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_NEXT_HAND_SHARE",
+      "kind": "const",
+      "baseline": "0.2",
+      "value": "0.2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "MEASURED: the share of the next hand's own forced bets charged on top, same fit; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_OVERCALL_BUBBLE",
+      "kind": "const",
+      "baseline": "2",
+      "value": "2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the bubble factor at which a second caller reads the solved call table against a nine-behind shove; predicted two or more callers 16.2% against 17.5% on 26,077 real shoves Dec 4-21 2026; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_NEXT_LEVEL_MINUTES",
+      "kind": "const",
+      "baseline": "0.5",
+      "value": "0.5",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the next level is charged where it is due within this many minutes (hands start 45 s apart in the median, Dec 20 2026, n 29,282); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_MIN_EDGE",
+      "kind": "const",
+      "baseline": "1e-6",
+      "value": "1e-6",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "a fold must beat the shove by more than this share of the prizes (the quadrature agrees with the exact recursion to 1e-6 of the value); default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentShortStackOpenJamPrize.ts",
+      "name": "SHORT_OPEN_JAM_CLOCK_STEP",
+      "kind": "const",
+      "baseline": "0.2",
+      "value": "0.2",
+      "introducedBy": "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+      "note": "the quadrature step in the logarithm of the finishing clock; default-off option, read only by its module"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_MAX_OPPONENTS",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the computed multiway all-in table holds the Horse against at most three"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_MIN_BRANCH",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "a combination of answers behind less likely than this is not followed"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_SHARE",
+      "kind": "const",
+      "baseline": "0.14",
+      "value": "0.14",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "measured on Horses' real folds of 2026-12-04 to 2026-12-21: the share of an orbit's forced bets a stack of 18 bb or less loses in prize value over the next orbit, 0.14 +/- 0.05; read again weekly by scripts/ops/horse-tournament-prize-by-decision.mjs"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_FULL_BB",
+      "kind": "const",
+      "baseline": "15",
+      "value": "15",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the waiting share is whole at this depth and below"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_WAITING_NONE_BB",
+      "kind": "const",
+      "baseline": "21",
+      "value": "21",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "and gone from this depth (measured 0.02 +/- 0.06 at 18 to 30 bb)"
+    },
+    {
+      "file": "HorseHoldemTournamentAllInCallPrize.ts",
+      "name": "ALL_IN_CALL_CLEAR_SE",
+      "kind": "const",
+      "baseline": "1",
+      "value": "1",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "standard errors of the measured range the price must clear before it overturns the live answer"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_CALL_PRIZE_BIG_STACK_BB",
+      "kind": "const",
+      "baseline": "20",
+      "value": "20",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "the owner's big-stack line (HorseShortAllInCallFloor SHORT_ALL_IN_CALLER_MIN_BB)"
+    },
+    {
+      "file": "HorseLogic.ts",
+      "name": "ALL_IN_CALL_PRIZE_SHORT_ALL_IN_BB",
+      "kind": "const",
+      "baseline": "8",
+      "value": "8",
+      "introducedBy": "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+      "note": "a 20+ bb stack is never made to fold to an all in of this size or less: measured losses there -3.3 +/- 1.5 bp"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_MIN_BB",
+      "kind": "const",
+      "baseline": "10",
+      "value": "10",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "the small open is compared above this effective depth (below it only a posted small blind opens small); default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_MAX_BB",
+      "kind": "const",
+      "baseline": "25",
+      "value": "25",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "and at most here; default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_OPEN_BB",
+      "kind": "const",
+      "baseline": "2.2",
+      "value": "2.2",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "the open, big blinds: 63,217 of 92,387 really played opens Dec 14-21 2026; default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_ERRORS",
+      "kind": "const",
+      "baseline": "2",
+      "value": "2",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "a difference must beat this many standard errors of the prices it rests on; default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_NEAR_MONEY_SHARE",
+      "kind": "const",
+      "baseline": "0.02",
+      "value": "0.02",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "before the money, no change with at most this share of the entrants left to bust: the covering shove was right there (-1.35 +/- 0.50 bb, n 18) and the open unproven (n 93); default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseHoldemFirstInShortStackPrice.ts",
+      "name": "FIRST_IN_SHOVE_SHARE",
+      "kind": "const",
+      "baseline": "0.8",
+      "value": "0.8",
+      "introducedBy": "holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen",
+      "note": "a raise of at least this share of the effective stack is a shove; default-off options, read only by their module and its site"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "SATELLITE_SEAT_PRICE_HAND_SECONDS",
+      "kind": "const",
+      "baseline": "43",
+      "value": "43",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "seconds one dealt hand takes in a satellite: turns the level clock into hands (default-off option; read only by its module and frame)"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "SATELLITE_SEAT_PRICE_CLOSE",
+      "kind": "const",
+      "baseline": "0.005",
+      "value": "0.005",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "seats: a smaller difference between the all-in and the fold keeps the answer the decision had (default-off option; read only by its module and frame)"
+    },
+    {
+      "file": "HorseSatelliteSeatPrice.ts",
+      "name": "LEAST_STACK_SHARE",
+      "kind": "const",
+      "baseline": "0.002",
+      "value": "0.002",
+      "introducedBy": "satelliteShortStackAllInIsPricedOnSeatProbability",
+      "note": "the least share of the mean stack a live stack is read at (default-off option; read only by its module and frame)"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_ENTRY_LOSS_WEIGHT",
+      "kind": "const",
+      "baseline": "1.12",
+      "value": "1.12",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "what a lost chip weighs against a won one while rebuys or entry are open: 87% of busts rebuy, 1.00 buys chips worth 0.65 to 0.73, later busts by stack and level counted on 565,365 snapshots: 1.08 to 1.21 by stack and level, 1.12 in the middle; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_CLOSE_BB",
+      "kind": "const",
+      "baseline": "0.1",
+      "value": "0.1",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "big blinds: an all-in nearer than this to the fold, in either reading, keeps the answer the decision had; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MAX_BB",
+      "kind": "const",
+      "baseline": "250",
+      "value": "250",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "deeper stacks are not priced (the ranges were measured to about 120, a double-up past it); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MIN_PLAYERS",
+      "kind": "const",
+      "baseline": "30",
+      "value": "30",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "a cell read from fewer players is too thin to price on; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_MAX_OPPONENTS",
+      "kind": "const",
+      "baseline": "3",
+      "value": "3",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the opponents one pot is priced against (the multiway table); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "ALL_IN_OR_FOLD_LOSS_WEIGHT_MAX",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the most a lost chip can weigh (the engine clamps its bubble factor the same way); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "BRANCH_MIN_CHANCE",
+      "kind": "const",
+      "baseline": "1e-5",
+      "value": "1e-5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "a branch of answers rarer than this is not followed further; default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "SHOVER_GROUPS",
+      "kind": "const",
+      "baseline": "5",
+      "value": "5",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the seat groups of the measured table's shover (a table shape, not a strategy limit); default-off option, read only by its module and its site"
+    },
+    {
+      "file": "HorseAllInOrFoldPrice.ts",
+      "name": "VILLAIN_COMBOS",
+      "kind": "const",
+      "baseline": "1225",
+      "value": "1225",
+      "introducedBy": "holdemAllInOrFoldIsPricedOnMeasuredRanges",
+      "note": "the two-card hands one opponent can hold (50 choose 2, exact); default-off option, read only by its module and its site"
+    }
+  ]
+}

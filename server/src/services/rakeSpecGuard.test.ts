@@ -9,6 +9,8 @@
  *     tick that finds a DIFFERENT database checksum still files nothing
  *     (once per boot, not once per checksum); the drift state is published;
  *   - resolved: an info `RakeSpec.drift_resolved` when the two agree again;
+ *   - a match closes every open `RakeSpec.drift` row, including one filed by the
+ *     engine this process replaced at a cutover; a mismatch never closes one;
  *   - unavailable: a warning, and the previous verdict is kept;
  *   - nothing here exposes a "blocked" flag and nothing in the engine reads
  *     one - the only import of the drift state is /health in GameServer.
@@ -132,9 +134,8 @@ describe('rakeSpecGuard: an unreadable tick closes on the next readable one', ()
       update: (v: unknown) => (calls.push(['update', v]), chain),
       eq: (c: string, v: unknown) => {
         calls.push([c, v]);
-        return calls.filter((x) => x[0] === 'resolved').length
-          ? Promise.resolve({ error: null })
-          : chain;
+        // `resolved` is the last filter of each close; the guard issues two.
+        return c === 'resolved' ? Promise.resolve({ error: null }) : chain;
       },
     };
     supabase.from = vi.fn(() => chain);
@@ -147,6 +148,82 @@ describe('rakeSpecGuard: an unreadable tick closes on the next readable one', ()
     await guard.verifyRakeSpecAgainstDatabase(clientReturning(spec.rakeSpecChecksum()));
     expect(supabase.from).not.toHaveBeenCalled();
     delete supabase.from;
+  });
+});
+
+describe('rakeSpecGuard: a drift closes when a serving engine agrees (2026-12-22)', () => {
+  const withAlertTable = async (errors: unknown[] = []) => {
+    const { supabase } = (await import('./supabase.js')) as unknown as {
+      supabase: Record<string, unknown>;
+    };
+    const closes: Array<{ source: unknown; values: Record<string, unknown> }> = [];
+    supabase.from = vi.fn((table: string) => {
+      expect(table).toBe('financial_alerts');
+      let values: Record<string, unknown> = {};
+      let source: unknown;
+      const chain = {
+        update: (v: Record<string, unknown>) => ((values = v), chain),
+        eq: (column: string, v: unknown) => {
+          if (column === 'source') {
+            source = v;
+            return chain;
+          }
+          expect([column, v]).toEqual(['resolved', false]);
+          closes.push({ source, values });
+          return Promise.resolve({
+            error: source === 'RakeSpec.drift' ? (errors.shift() ?? null) : null,
+          });
+        },
+      };
+      return chain;
+    });
+    const driftCloses = () => closes.filter((c) => c.source === 'RakeSpec.drift');
+    return { driftCloses, restore: () => delete supabase.from };
+  };
+  const agree = () => guard.verifyRakeSpecAgainstDatabase(clientReturning(spec.rakeSpecChecksum()));
+
+  it('the engine that replaces a drifted one closes its alert on the first match, once', async () => {
+    const t = await withAlertTable();
+    try {
+      // A fresh process: it never saw the drift its predecessor filed.
+      expect(await agree()).toBe('match');
+      expect(t.driftCloses()).toHaveLength(1);
+      expect(t.driftCloses()[0].values.resolved).toBe(true);
+      expect(String(t.driftCloses()[0].values.resolution)).toContain(spec.rakeSpecChecksum());
+      await agree();
+      expect(t.driftCloses()).toHaveLength(1);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('a mismatch or an unreadable tick never closes a drift', async () => {
+    const t = await withAlertTable();
+    try {
+      await guard.verifyRakeSpecAgainstDatabase(clientReturning(OTHER));
+      await guard.verifyRakeSpecAgainstDatabase(failingClient);
+      expect(t.driftCloses()).toHaveLength(0);
+      await agree();
+      expect(t.driftCloses()).toHaveLength(1);
+      // A drift that returns after a match is closable again.
+      await guard.verifyRakeSpecAgainstDatabase(clientReturning(OTHER));
+      await agree();
+      expect(t.driftCloses()).toHaveLength(2);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('a failed close is asked again on the next matching tick', async () => {
+    const t = await withAlertTable([new Error('PGRST002')]);
+    try {
+      await agree();
+      await agree();
+      await agree();
+      expect(t.driftCloses()).toHaveLength(2);
+    } finally {
+      t.restore();
+    }
   });
 });
 
@@ -182,7 +259,7 @@ describe('rakeSpecGuard: it never holds a table (Dan 2026-09-02 risk ruling)', (
   });
 
   it('stop joins an interval check before shutdown may release ownership', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let calls = 0;
     let finishCheck!: () => void;
     const delayedClient: { rpc: Rpc } = {

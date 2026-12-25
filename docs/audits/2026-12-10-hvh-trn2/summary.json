@@ -1,0 +1,415 @@
+{
+  "by_stratum": {
+    "FI15": {
+      "bad": 438,
+      "ok": 362,
+      "unjudged": 379,
+      "UNJUDGED:icm_field_missing": 79,
+      "UNJUDGED:cards_unknown": 299,
+      "UNJUDGED:mystery_active": 1
+    },
+    "FI25": {
+      "bad": 320,
+      "ok": 180,
+      "unjudged": 349,
+      "UNJUDGED:icm_field_missing": 49,
+      "UNJUDGED:cards_unknown": 299,
+      "UNJUDGED:mystery_active": 1
+    },
+    "FJ": {
+      "ok": 881,
+      "unjudged": 392,
+      "UNJUDGED:icm_field_missing": 92,
+      "bad": 19,
+      "UNJUDGED:cards_unknown": 161,
+      "UNJUDGED:multiway": 135,
+      "UNJUDGED:mystery_active": 4
+    },
+    "FR25": {
+      "ok": 304,
+      "bad": 296,
+      "unjudged": 412,
+      "UNJUDGED:icm_field_missing": 112,
+      "UNJUDGED:cards_unknown": 298,
+      "UNJUDGED:multiway": 1,
+      "UNJUDGED:mystery_active": 1
+    },
+    "FR40": {
+      "unjudged": 355,
+      "UNJUDGED:icm_field_missing": 55,
+      "ok": 80,
+      "bad": 520,
+      "UNJUDGED:cards_unknown": 242,
+      "UNJUDGED:multiway": 56,
+      "UNJUDGED:mystery_active": 2
+    },
+    "FRB": {
+      "bad": 846,
+      "ok": 154,
+      "unjudged": 413,
+      "UNJUDGED:icm_field_missing": 113,
+      "UNJUDGED:multiway": 242,
+      "UNJUDGED:mystery_active": 28,
+      "UNJUDGED:cards_unknown": 30
+    },
+    "FRD": {
+      "bad": 510,
+      "unjudged": 357,
+      "UNJUDGED:icm_field_missing": 53,
+      "ok": 90,
+      "UNJUDGED:range_cell_refused": 4,
+      "UNJUDGED:cards_unknown": 237,
+      "UNJUDGED:multiway": 63
+    }
+  },
+  "by_tag": {
+    "3H": {
+      "ok": 289,
+      "bad": 384,
+      "unjudged": 20,
+      "UNJUDGED:multiway": 5,
+      "UNJUDGED:icm_field_missing": 10,
+      "UNJUDGED:range_cell_refused": 1,
+      "UNJUDGED:cards_unknown": 4
+    },
+    "HU": {
+      "ok": 254,
+      "bad": 289,
+      "unjudged": 5,
+      "UNJUDGED:icm_field_missing": 1,
+      "UNJUDGED:mystery_active": 4
+    },
+    "PAY": {
+      "ok": 579,
+      "unjudged": 816,
+      "UNJUDGED:icm_field_missing": 553,
+      "bad": 807,
+      "UNJUDGED:multiway": 58,
+      "UNJUDGED:mystery_active": 37,
+      "UNJUDGED:cards_unknown": 168
+    },
+    "PEOPLE": {
+      "ok": 330,
+      "unjudged": 366,
+      "UNJUDGED:icm_field_missing": 76,
+      "UNJUDGED:cards_unknown": 216,
+      "UNJUDGED:multiway": 70,
+      "bad": 305,
+      "UNJUDGED:range_cell_refused": 4
+    },
+    "SAT": {
+      "ok": 199,
+      "bad": 370,
+      "unjudged": 43,
+      "UNJUDGED:icm_field_missing": 23,
+      "UNJUDGED:cards_unknown": 17,
+      "UNJUDGED:multiway": 3
+    },
+    "no PEOPLE": {
+      "ok": 1721,
+      "unjudged": 2291,
+      "UNJUDGED:icm_field_missing": 477,
+      "bad": 2644,
+      "UNJUDGED:cards_unknown": 1350,
+      "UNJUDGED:multiway": 427,
+      "UNJUDGED:mystery_active": 37
+    }
+  },
+  "by_format": {
+    "bounty": {
+      "unjudged": 178,
+      "UNJUDGED:icm_field_missing": 29,
+      "ok": 138,
+      "bad": 173,
+      "UNJUDGED:cards_unknown": 112,
+      "UNJUDGED:multiway": 36,
+      "UNJUDGED:range_cell_refused": 1
+    },
+    "mtt": {
+      "ok": 671,
+      "unjudged": 1245,
+      "UNJUDGED:icm_field_missing": 308,
+      "bad": 782,
+      "UNJUDGED:cards_unknown": 746,
+      "UNJUDGED:multiway": 189,
+      "UNJUDGED:range_cell_refused": 2
+    },
+    "mystery": {
+      "unjudged": 337,
+      "UNJUDGED:icm_field_missing": 45,
+      "ok": 198,
+      "UNJUDGED:cards_unknown": 179,
+      "UNJUDGED:multiway": 76,
+      "UNJUDGED:mystery_active": 37,
+      "bad": 250
+    },
+    "pko": {
+      "unjudged": 598,
+      "UNJUDGED:icm_field_missing": 148,
+      "ok": 328,
+      "bad": 391,
+      "UNJUDGED:cards_unknown": 337,
+      "UNJUDGED:multiway": 113
+    },
+    "sat_mtt": {
+      "ok": 186,
+      "bad": 298,
+      "unjudged": 222,
+      "UNJUDGED:icm_field_missing": 23,
+      "UNJUDGED:multiway": 49,
+      "UNJUDGED:cards_unknown": 150
+    },
+    "sat_sng": {
+      "ok": 147,
+      "unjudged": 67,
+      "UNJUDGED:multiway": 29,
+      "bad": 506,
+      "UNJUDGED:cards_unknown": 38
+    },
+    "sng": {
+      "ok": 35,
+      "bad": 43
+    },
+    "spin": {
+      "ok": 348,
+      "bad": 506,
+      "unjudged": 10,
+      "UNJUDGED:multiway": 5,
+      "UNJUDGED:range_cell_refused": 1,
+      "UNJUDGED:cards_unknown": 4
+    }
+  },
+  "by_mode": {
+    "chip": {
+      "ok": 1472,
+      "bad": 2142
+    },
+    "icm": {
+      "ok": 579,
+      "bad": 807
+    },
+    "n/a": {
+      "unjudged": 2657,
+      "UNJUDGED:icm_field_missing": 553,
+      "UNJUDGED:cards_unknown": 1566,
+      "UNJUDGED:multiway": 497,
+      "UNJUDGED:mystery_active": 37,
+      "UNJUDGED:range_cell_refused": 4
+    }
+  },
+  "by_recorded": [
+    ["all_in", "bad", 362],
+    ["all_in", "ok", 633],
+    ["call", "bad", 409],
+    ["call", "ok", 472],
+    ["fold", "bad", 1658],
+    ["fold", "ok", 556],
+    ["raise", "bad", 520],
+    ["raise", "ok", 390]
+  ],
+  "better_kinds": {
+    "fold": 62,
+    "all_in": 868,
+    "call": 939,
+    "raise": 2472
+  },
+  "mistake_loss_bb": {
+    "n": 2949,
+    "median": 1.4286,
+    "p25": 0.9427,
+    "p75": 2.2024
+  },
+  "sensitivity_no_raise_sizes": {
+    "ok": 3161,
+    "bad": 929,
+    "recorded_raise": 910
+  },
+  "population_in_strata": {
+    "FI15|cards_unknown": 20850,
+    "FI15|eligible": 12219,
+    "FI15|mystery_active": 90,
+    "FI25|cards_unknown": 20270,
+    "FI25|eligible": 8866,
+    "FI25|mystery_active": 63,
+    "FJ|cards_unknown": 17706,
+    "FJ|eligible": 15855,
+    "FJ|multiway": 14853,
+    "FJ|mystery_active": 111,
+    "FR25|cards_unknown": 18264,
+    "FR25|eligible": 2044,
+    "FR25|multiway": 91,
+    "FR25|mystery_active": 17,
+    "FR40|cards_unknown": 9130,
+    "FR40|eligible": 8301,
+    "FR40|multiway": 2146,
+    "FR40|mystery_active": 48,
+    "FRB|cards_unknown": 157,
+    "FRB|eligible": 14017,
+    "FRB|multiway": 1267,
+    "FRB|mystery_active": 121,
+    "FRD|cards_unknown": 9550,
+    "FRD|eligible": 8124,
+    "FRD|multiway": 2802,
+    "FRD|mystery_active": 5
+  },
+  "views": {
+    "about": "Two views of the same frozen pack. FULL = the pre-registered verdicts (fold, call, every raise size on the grid, all-in). RESTRICTED = derived from FULL by tools/restricted_view.py with the pack's own numbers, nothing recomputed: verdicts over fold / call / all-in only; a recorded non-all-in raise is UNJUDGED:restricted_raise_size. Reason: 2,472 of the 2,949 FULL MISTAKE verdicts name a non-all-in raise priced on measured pool fold rates (an exploit price, not an equilibrium one). Lead ruling 2026-12-10: RESTRICTED is the gate for switch-on rows; FULL is reported beside it. No verdict of the frozen pack was changed.",
+    "gate": "restricted",
+    "pack_location": "/Volumes/SmarterArchives/agent-evidence/extreme-archive/hvh-trn2-audit-20261210",
+    "pack_files": {
+      "HVH-TRN2.nodes.jsonl": "84b64ccfb2ddaabc618c85952b7ce0ec57ced0d67276b70a6b492dcbd318ca4f",
+      "HVH-TRN2.job.json": "a69e67817eb5b2e35890c71cea40d6690e962540dbe6a8e4c44d335bdd549ab4",
+      "HVH-TRN2.restricted.nodes.jsonl": "b47ee8ffef285e994506a3922fd918fbb764ca59d454c9dfa41f15d07335e7b9",
+      "METHOD.md": "9f59b78a6422d1b1f7cf90f10e1410da217bc7995bdbba74c4d35604b2903f23"
+    },
+    "full": {
+      "file": "HVH-TRN2.nodes.jsonl",
+      "judged": 5000,
+      "correct": 2051,
+      "mistake": 2949,
+      "unjudged": 2657,
+      "unjudged_reasons": {
+        "UNJUDGED:cards_unknown": 1566,
+        "UNJUDGED:icm_field_missing": 553,
+        "UNJUDGED:multiway": 497,
+        "UNJUDGED:mystery_active": 37,
+        "UNJUDGED:range_cell_refused": 4
+      },
+      "by_stratum": {
+        "FI15": {
+          "ok": 362,
+          "bad": 438
+        },
+        "FI25": {
+          "ok": 180,
+          "bad": 320
+        },
+        "FJ": {
+          "ok": 881,
+          "bad": 19
+        },
+        "FR25": {
+          "ok": 304,
+          "bad": 296
+        },
+        "FR40": {
+          "ok": 80,
+          "bad": 520
+        },
+        "FRB": {
+          "ok": 154,
+          "bad": 846
+        },
+        "FRD": {
+          "ok": 90,
+          "bad": 510
+        }
+      },
+      "by_people": {
+        "with people": {
+          "ok": 330,
+          "bad": 305
+        },
+        "without people": {
+          "ok": 1721,
+          "bad": 2644
+        }
+      },
+      "by_mode": {
+        "chip": {
+          "ok": 1472,
+          "bad": 2142
+        },
+        "icm": {
+          "ok": 579,
+          "bad": 807
+        }
+      },
+      "better_kinds": {
+        "all_in": 868,
+        "call": 939,
+        "fold": 62,
+        "raise": 2472
+      }
+    },
+    "restricted": {
+      "file": "HVH-TRN2.restricted.nodes.jsonl",
+      "transitions_from_full": {
+        "MISTAKE->MISTAKE": 929,
+        "MISTAKE->CORRECT": 1500,
+        "CORRECT->CORRECT": 1661,
+        "recorded raise MISTAKE->UNJUDGED": 520,
+        "recorded raise CORRECT->UNJUDGED": 390,
+        "UNJUDGED->UNJUDGED": 2657
+      },
+      "equals_sensitivity_no_raise_sizes": true,
+      "judged": 4090,
+      "correct": 3161,
+      "mistake": 929,
+      "unjudged": 3567,
+      "unjudged_reasons": {
+        "UNJUDGED:cards_unknown": 1566,
+        "UNJUDGED:icm_field_missing": 553,
+        "UNJUDGED:multiway": 497,
+        "UNJUDGED:mystery_active": 37,
+        "UNJUDGED:range_cell_refused": 4,
+        "UNJUDGED:restricted_raise_size": 910
+      },
+      "by_stratum": {
+        "FI15": {
+          "ok": 474,
+          "bad": 158
+        },
+        "FI25": {
+          "ok": 109,
+          "bad": 49
+        },
+        "FJ": {
+          "ok": 869,
+          "bad": 19
+        },
+        "FR25": {
+          "ok": 342,
+          "bad": 103
+        },
+        "FR40": {
+          "ok": 380,
+          "bad": 123
+        },
+        "FRB": {
+          "ok": 545,
+          "bad": 418
+        },
+        "FRD": {
+          "ok": 442,
+          "bad": 59
+        }
+      },
+      "by_people": {
+        "with people": {
+          "ok": 399,
+          "bad": 83
+        },
+        "without people": {
+          "ok": 2762,
+          "bad": 846
+        }
+      },
+      "by_mode": {
+        "chip": {
+          "ok": 2226,
+          "bad": 660
+        },
+        "icm": {
+          "ok": 935,
+          "bad": 269
+        }
+      },
+      "better_kinds": {
+        "all_in": 520,
+        "call": 661,
+        "fold": 54
+      }
+    }
+  }
+}

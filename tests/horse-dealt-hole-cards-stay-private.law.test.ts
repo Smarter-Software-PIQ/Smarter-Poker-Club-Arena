@@ -108,15 +108,39 @@ describe("LAW: a Horse's dealt hole cards are kept and never reach a player", ()
         MIGRATION,
         'docs/laws.d/tests-horse-dealt-hole-cards-stay-private.md',
         // the generated list of files the accounting harnesses read (it lists the migration's path)
-        'scripts/ci/accounting-harness-reads.json',
+        'scripts/ci/accounting-harness-reads.d/1c.txt',
         'scripts/ci/schema-manifest.d/horse-dealt-hole-cards.json',
         'scripts/ci/test-horse-dealt-hole-cards.py',
+        // Immutable schema-only declarations and independent catalog proof.
+        'supabase/bootstrap/pokeriq-20261203.sql',
+        'supabase/bootstrap/pokeriq-catalog-reference.json',
+        'supabase/bootstrap/source-history.json',
         // the offline audit CLI (Horse Decisions daily grade): read-only management route, aggregates only
         'server/scripts/horse-daily-decision-grade.ts',
+        // the hand audits' one opt-in reader (PLO + Hold'em --horse-own-cards): the deciding Horse's own cards for
+        // its own decision only, is_horse re-joined, read-only route (PREFLOP, lead-12, 2026-12-01)
+        'scripts/ops/horse-audit-own-cards.mjs',
+        'tests/horse-audit-own-cards-are-horses-only.law.test.ts',
         'server/src/services/supabase/handFacts.ts',
+        // Retention pruner optimization + cron stagger only (2026-12-15): materializes page CTE and bounds batch size; reads/exposes no hole cards.
+        'supabase/migrations/20261215181000_stagger_pruning_crons_and_materialize_hole_card_prune.sql',
+        // Wave 7C cron batch-size bound only (2026-12-16): lowers prune_horse_dealt_hole_cards(5000 -> 2500) via cron.alter_job; reads/exposes no hole cards.
+        'supabase/migrations/20261216163000_wave7c_hotpath_indexes_crons_and_autovacuum.sql',
+        // Wave 2 autovacuum reloptions only (2026-12-16): tunes autovacuum_vacuum_scale_factor/threshold via ALTER TABLE SET; reads/exposes no hole cards.
+        'supabase/migrations/20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay.sql',
         'tests/horse-dealt-hole-cards-stay-private.law.test.ts',
+        'tests/no-unbatched-deletes-in-pg-cron.law.test.ts',
+        'tests/wave2-anticheat-rpcs-temp-spills-cron-stagger-and-overlay-alerts.law.test.ts',
+        'tests/wave7c-db-hotpaths-bloat-and-crons.law.test.ts',
+        'tests/wave7cDbHotpathsAndCrons.pg.test.ts',
       ].sort()
     );
+    const bootstrap = readFileSync(
+      resolve(ROOT, 'supabase/bootstrap/pokeriq-20261203.sql'),
+      'utf8'
+    );
+    expect(bootstrap).not.toMatch(/^COPY .*horse_dealt_hole_cards\b.*FROM stdin;/im);
+    expect(bootstrap).not.toMatch(/^INSERT INTO .*horse_dealt_hole_cards\b/im);
     // handFacts.ts names it only in the comment explaining where the cards go.
     const facts = readFileSync(resolve(ROOT, 'server/src/services/supabase/handFacts.ts'), 'utf8');
     expect(facts).not.toMatch(/from\(['"`][^'"`]*horse_dealt_hole_cards/);
@@ -129,6 +153,20 @@ describe("LAW: a Horse's dealt hole cards are kept and never reach a player", ()
     expect(audit).toContain('read_only: true');
     expect(audit).not.toMatch(/\.from\(['"`][^'"`]*horse_dealt_hole_cards/);
     expect(audit).not.toMatch(/createClient|@supabase\/supabase-js/);
+    // The hand audits' reader: Horses only (is_horse re-joined), no client, and both audit CLIs that can send it run
+    // every SELECT behind SET TRANSACTION READ ONLY (tests/horse-audit-own-cards-are-horses-only.law.test.ts).
+    const own = readFileSync(resolve(ROOT, 'scripts/ops/horse-audit-own-cards.mjs'), 'utf8');
+    expect(own).toContain('join public.profiles hp on hp.id = c.user_id and hp.is_horse is true');
+    expect(own).not.toMatch(/createClient|@supabase\/supabase-js|\.from\(|fetch\(/);
+    for (const cli of [
+      'scripts/ops/horse-hand-audit-omaha.mjs',
+      'scripts/ops/horse-hand-audit-holdem.mjs',
+    ]) {
+      const text = readFileSync(resolve(ROOT, cli), 'utf8');
+      expect(text).toContain('SET TRANSACTION READ ONLY');
+      expect(text).toContain('assertReadOnlySql(');
+      expect(text).not.toMatch(/createClient|@supabase\/supabase-js/);
+    }
   });
 
   it('keeps the table service-role only: RLS, no policy, no client grant, no view or publication', () => {

@@ -2,7 +2,14 @@ import ts from 'typescript';
 import postcss from 'postcss';
 import { gitEnvironmentForCwd, nonRuntimeCandidatePaths } from './classify-ci-changes.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, appendFileSync, lstatSync } from 'node:fs';
+import {
+  readFileSync,
+  readdirSync,
+  existsSync,
+  appendFileSync,
+  lstatSync,
+  statSync,
+} from 'node:fs';
 import { resolve, dirname, relative, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
@@ -215,9 +222,12 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
         path.startsWith('/')
       )
         throw Error('Non-modification');
-      const bytesAt = (revision) => execFileSync('git', ['show', `${revision}:${path}`], {
-        cwd: root, env: gitEnvironmentForCwd(), maxBuffer: 64 * 1024 * 1024,
-      });
+      const bytesAt = (revision) =>
+        execFileSync('git', ['show', `${revision}:${path}`], {
+          cwd: root,
+          env: gitEnvironmentForCwd(),
+          maxBuffer: 64 * 1024 * 1024,
+        });
       if (isolatedStyles || toolingOnly) {
         if (!lstatSync(resolve(root, path)).isFile()) throw Error('Non-regular input');
         for (const revision of status === 'A' ? [head] : [ancestor, head])
@@ -233,8 +243,7 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
         if (toolingOnly) {
           // Only these isolated agent tools may omit unchanged simulations.
           // Schema, financial, runtime, fixtures and CI controls are excluded.
-          if (!nonRuntimeCandidatePaths([path]))
-            throw Error('Not an isolated delivery-tool input');
+          if (!nonRuntimeCandidatePaths([path])) throw Error('Not an isolated delivery-tool input');
         } else if (isolatedStyles) {
           if (/^src\/.+\.css$/.test(path)) {
             if (!Buffer.from(before).equals(beforeBytes) || !Buffer.from(after).equals(afterBytes))
@@ -257,7 +266,9 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
     return {
       focused: true,
       changed,
-      reason: toolingOnly ? 'Isolated delivery tools; source contracts, dynamic readers and import consumers retained' : 'Scoped presentation or proved configuration edit; affected consumers retained',
+      reason: toolingOnly
+        ? 'Isolated delivery tools; source contracts, dynamic readers and import consumers retained'
+        : 'Scoped presentation or proved configuration edit; affected consumers retained',
     };
   } catch (error) {
     return { focused: false, changed: [], reason: error.message };
@@ -270,10 +281,12 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
 // retain their original proof; unknown and mixed executable inputs stay broad.
 // A complete diff confined to paths neither simulation reads is the same proof.
 export function isolatedSimulationsUnchanged(root, base, head) {
-  return selectionInputs(root, base, head).focused ||
+  return (
+    selectionInputs(root, base, head).focused ||
     selectionInputs(root, base, head, true).focused ||
     selectionInputs(root, base, head, false, true).focused ||
-    simulationInputsUntouched(root, base, head);
+    simulationInputsUntouched(root, base, head)
+  );
 }
 
 // Owner order 2026-11-19: an ordinary client pull request paid about eleven
@@ -321,8 +334,7 @@ export function simulationInputsUntouched(root, base, head) {
       if (!/^[AMD]$/.test(status) || !outsideSimulationInputs(path)) return false;
       const revisions = status === 'A' ? [head] : status === 'D' ? [ancestor] : [ancestor, head];
       for (const revision of revisions)
-        if (!/^100(?:644|755) blob /.test(git('ls-tree', revision, '--', path)))
-          return false;
+        if (!/^100(?:644|755) blob /.test(git('ls-tree', revision, '--', path))) return false;
     }
     return true;
   } catch {
@@ -335,6 +347,103 @@ function files(root, dir) {
     const p = dir + '/' + e.name;
     return e.isDirectory() ? files(root, p) : [p];
   });
+}
+
+const EXCLUDED_UNIT_DIRS = new Set(['node_modules', '_archive', 'dist', 'e2e']);
+
+/** Discover all Vitest unit test files matching vitest.config.ts include/exclude. */
+export function vitestUnitFiles(root) {
+  const testsRoot = resolve(root, 'tests');
+  if (!existsSync(testsRoot)) return [];
+  const walk = (dir) =>
+    readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap((entry) => {
+      if (entry.isDirectory()) {
+        if (EXCLUDED_UNIT_DIRS.has(entry.name)) return [];
+        return walk(`${dir}/${entry.name}`);
+      }
+      return /\.test\.tsx?$/.test(entry.name) ? [`${dir}/${entry.name}`] : [];
+    });
+  return walk('tests').sort();
+}
+
+/** Parse `--shard=K/N` or `--shard K/N` out of a Vitest argv list. */
+export function parseShardArg(argv) {
+  const rest = [];
+  let shard = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    let spec = null;
+    if (arg.startsWith('--shard=')) {
+      spec = arg.slice('--shard='.length);
+    } else if (arg === '--shard' && i + 1 < argv.length) {
+      spec = argv[++i];
+    } else {
+      rest.push(arg);
+      continue;
+    }
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(spec || '');
+    if (!match) {
+      return { shard: null, rest: [...argv] };
+    }
+    const index = Number(match[1]);
+    const total = Number(match[2]);
+    if (index > total) return { shard: null, rest: [...argv] };
+    shard = { index, total };
+  }
+  return { shard, rest };
+}
+
+/**
+ * Deterministic relative execution weight for a client Vitest file.
+ *
+ * Vitest's native `--shard=K/N` slices alphabetically, which clusters React
+ * `.tsx` component/page suites onto shards 2-3 and heavy `tests/unit/` suites
+ * onto shards 6-7 while shards 1 and 4 get mostly fast `.law.test.ts` scans.
+ * Weighting by file type and byte size lets LPT scheduling balance wall time
+ * deterministically across all N runners without timing-cache state.
+ */
+export function estimateTestWeight(root, relPath) {
+  let bytes = 0;
+  try {
+    bytes = statSync(resolve(root, relPath)).size;
+  } catch {
+    bytes = 0;
+  }
+  if (relPath.endsWith('.tsx')) return 12_000 + Math.round(bytes * 1.8);
+  if (/\.law\.test\.tsx?$/.test(relPath)) return 3_500 + Math.round(bytes * 0.7);
+  if (relPath.startsWith('tests/unit/')) return 5_500 + bytes;
+  return 4_500 + bytes;
+}
+
+/**
+ * Deterministic Longest-Processing-Time-first (LPT) shard partitioner.
+ * Guarantees an exact partition: every unique input file is assigned to
+ * exactly one shard in `1..shardTotal` with identical results on every runner.
+ */
+export function balanceTestShard(root, testFiles, shardIndex, shardTotal) {
+  if (
+    !Number.isInteger(shardIndex) ||
+    !Number.isInteger(shardTotal) ||
+    shardTotal < 1 ||
+    shardIndex < 1 ||
+    shardIndex > shardTotal
+  ) {
+    throw RangeError(`Invalid shard ${shardIndex}/${shardTotal}`);
+  }
+  const unique = [...new Set(testFiles)].sort();
+  if (shardTotal === 1) return unique;
+  const weighted = unique.map((path) => ({ path, weight: estimateTestWeight(root, path) }));
+  weighted.sort((a, b) => b.weight - a.weight || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const buckets = Array.from({ length: shardTotal }, () => ({ files: [], weight: 0 }));
+  for (const item of weighted) {
+    let target = 0;
+    for (let i = 1; i < shardTotal; i++) {
+      if (buckets[i].weight < buckets[target].weight) target = i;
+    }
+    buckets[target].files.push(item.path);
+    buckets[target].weight += item.weight;
+  }
+  return buckets[shardIndex - 1].files.sort();
 }
 
 // Resolve source reads without executing tests. A computed path, directory
@@ -434,6 +543,30 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
             read: fn.body,
           });
       }
+    } else if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.name &&
+      !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) &&
+      statement.parameters.length === 1 &&
+      ts.isIdentifier(statement.parameters[0].name) &&
+      !statement.parameters[0].initializer &&
+      !statement.parameters[0].dotDotDotToken &&
+      statement.body &&
+      statement.body.statements.length === 1 &&
+      ts.isReturnStatement(statement.body.statements[0]) &&
+      statement.body.statements[0].expression &&
+      ts.isCallExpression(statement.body.statements[0].expression) &&
+      (statement.body.statements[0].expression.arguments.length === 1 ||
+        (statement.body.statements[0].expression.arguments.length === 2 &&
+          ts.isStringLiteralLike(statement.body.statements[0].expression.arguments[1]))) &&
+      /(?:^|\.)readFileSync$/.test(statement.body.statements[0].expression.expression.getText(ast))
+    ) {
+      readers.set(statement.name.text, {
+        declaration: statement,
+        fn: statement,
+        parameter: statement.parameters[0].name.text,
+        read: statement.body.statements[0].expression,
+      });
     }
   }
   const bindingNames = (name) => {
@@ -465,9 +598,36 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
     /(?:goto\s*\(|fetch\s*\(|request\.|location|addScriptTag|<script|require\s*\(|readFileSync\s+as|readFile\s+as)/.test(
       source
     );
+  const resolveModuleSpec = (spec) => {
+    if (spec.startsWith('.') || spec.startsWith('@/')) {
+      const candidate = spec.startsWith('@/')
+        ? resolve(root, 'src', spec.slice(2))
+        : resolve(dirname(path), spec);
+      const file = ['', '.ts', '.tsx', '.mjs', '.js', '/index.ts', '/index.tsx']
+        .map((e) => candidate + e)
+        .find((p) => existsSync(p) && /\.(?:tsx?|mjs|js)$/.test(p));
+      if (file) {
+        imports.push(relative(root, file));
+      } else if (!/\.(?:css|json)$/.test(spec)) unknown = true;
+      else paths.push(relative(root, candidate));
+      return true;
+    }
+    return false;
+  };
   const value = (n, parameters = new Map()) => {
     if (!n) return undefined;
     if (ts.isStringLiteralLike(n)) return n.text;
+    if (ts.isTemplateExpression(n)) {
+      let out = n.head.text;
+      for (const span of n.templateSpans) {
+        const part = value(span.expression, parameters);
+        if (typeof part !== 'string') return undefined;
+        out += part + span.literal.text;
+      }
+      return out;
+    }
+    if (ts.isPropertyAccessExpression(n) && n.getText(ast) === 'import.meta.dirname')
+      return dirname(path);
     if (ts.isIdentifier(n))
       return parameters.has(n.text)
         ? parameters.get(n.text)
@@ -502,7 +662,11 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
     return undefined;
   };
   const visit = (n) => {
-    if (ts.isArrowFunction(n) && [...readers.values()].some((reader) => reader.fn === n)) return;
+    if (
+      (ts.isArrowFunction(n) || ts.isFunctionDeclaration(n)) &&
+      [...readers.values()].some((reader) => reader.fn === n)
+    )
+      return;
     if (ts.isIdentifier(n) && readers.has(n.text)) {
       const reader = readers.get(n.text);
       if (
@@ -536,22 +700,21 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
         if (typeof input !== 'string') unknown = true;
         else paths.push(relative(root, resolve(root, input)));
       }
-      if (n.expression.kind === ts.SyntaxKind.ImportKeyword) unknown = true;
+      if (n.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        if (n.arguments.length === 1 && ts.isStringLiteralLike(n.arguments[0])) {
+          if (!resolveModuleSpec(n.arguments[0].text)) unknown = true;
+        } else {
+          unknown = true;
+        }
+      }
     }
     // A re-export can hide a filesystem reader behind another module. Until
     // its complete closure is proved, retain that test.
     if (ts.isExportDeclaration(n) && n.moduleSpecifier) unknown = true;
     if (ts.isImportDeclaration(n) && ts.isStringLiteralLike(n.moduleSpecifier)) {
       const spec = n.moduleSpecifier.text;
-      if (spec.startsWith('.')) {
-        const candidate = resolve(dirname(path), spec);
-        const file = ['', '.ts', '.tsx', '.mjs', '.js', '/index.ts', '/index.tsx']
-          .map((e) => candidate + e)
-          .find((p) => existsSync(p) && /\.(?:tsx?|mjs|js)$/.test(p));
-        if (file) {
-          imports.push(relative(root, file));
-        } else if (!/\.(?:css|json)$/.test(spec)) unknown = true;
-        else paths.push(relative(root, candidate));
+      if (resolveModuleSpec(spec)) {
+        // resolved relative or @/ alias import
       } else if (
         !/^(?:(?:node:)?(?:fs(?:\/promises)?|path|os|url|assert(?:\/strict)?|util)|vitest|@playwright\/test|react(?:-dom)?(?:\/.*)?|@testing-library\/[^/]+)$/.test(
           spec
@@ -606,8 +769,9 @@ const overlaps = (inputs, changed) =>
 export function contractTests(root, changed) {
   const cache = new Map();
   const registry = resolve(root, 'scripts/ci/source-contract-inputs.json');
-  const declared = existsSync(registry) ? declaredContractSelection(root, changed,
-    JSON.parse(readFileSync(registry, 'utf8'))) : new Map();
+  const declared = existsSync(registry)
+    ? declaredContractSelection(root, changed, JSON.parse(readFileSync(registry, 'utf8')))
+    : new Map();
   return files(root, 'tests')
     .filter((p) => /\.test\.tsx?$/.test(p) && !p.startsWith('tests/_archive/'))
     .filter((p) => {
@@ -636,6 +800,38 @@ export function browserSpecs(root, changed, specs) {
   });
 }
 
+/**
+ * Expand `vitest run <targets> --shard=K/N` into an explicit weight-balanced
+ * file list so all shards finish with near-identical wall time.
+ * Returns `null` when a non-empty target set assigns zero files to this shard.
+ */
+export function expandBalancedUnitShard(root, argv) {
+  if (!Array.isArray(argv) || argv[0] !== 'run') return argv;
+  const { shard, rest } = parseShardArg(argv.slice(1));
+  if (!shard) return argv;
+  const flags = [];
+  const targets = [];
+  for (const arg of rest) {
+    if (arg.startsWith('-')) flags.push(arg);
+    else targets.push(arg);
+  }
+  let pool;
+  if (targets.length === 1 && targets[0] === 'tests/') {
+    pool = vitestUnitFiles(root);
+    if (!pool.length) return argv;
+  } else if (targets.length > 0 && targets.every((t) => /\.test\.tsx?$/.test(t))) {
+    pool = targets;
+  } else {
+    return argv;
+  }
+  const assigned = balanceTestShard(root, pool, shard.index, shard.total);
+  console.log(
+    `UI unit shard ${shard.index}/${shard.total}: ${assigned.length}/${pool.length} test files (weight-balanced)`
+  );
+  if (!assigned.length) return null;
+  return ['run', ...assigned, ...flags];
+}
+
 export function runSelection(root, args, env = process.env) {
   const mode = args.shift();
   const proof = selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA);
@@ -643,7 +839,9 @@ export function runSelection(root, args, env = process.env) {
   if (env.GITHUB_STEP_SUMMARY)
     appendFileSync(env.GITHUB_STEP_SUMMARY, `\nUI selection: ${JSON.stringify(proof)}\n`);
   const invoke = (bin, argv) => {
-    const result = spawnSync(resolve(root, 'node_modules/.bin', bin), argv, {
+    const finalArgv = bin === 'vitest' ? expandBalancedUnitShard(root, argv) : argv;
+    if (finalArgv === null) return;
+    const result = spawnSync(resolve(root, 'node_modules/.bin', bin), finalArgv, {
       cwd: root,
       env,
       stdio: 'inherit',
@@ -657,14 +855,23 @@ export function runSelection(root, args, env = process.env) {
     // SQL replay. Isolated agent tools may prove those inputs unchanged;
     // financial, runtime, fixture, mixed and unknown inputs keep it.
     appendFileSync(env.GITHUB_OUTPUT, `presentation_only=${proof.focused}\n`);
-    appendFileSync(env.GITHUB_OUTPUT,
-      `isolated_simulations_unchanged=${isolatedSimulationsUnchanged(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)}\n`);
+    appendFileSync(
+      env.GITHUB_OUTPUT,
+      `isolated_simulations_unchanged=${isolatedSimulationsUnchanged(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)}\n`
+    );
   } else if (mode === 'unit') {
-    const unitProof = proof.focused ? proof : selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA, false, true);
+    const unitProof = proof.focused
+      ? proof
+      : selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA, false, true);
+    // Name the proof this route actually used: the line above prints only the
+    // presentation proof, which reads "No proved source edit" for a
+    // changelog-only diff even when the tooling proof below admits it.
+    if (unitProof !== proof) console.log(`UI unit selection: ${JSON.stringify(unitProof)}`);
     if (!unitProof.focused) return invoke('vitest', ['run', 'tests/', ...args]);
     // Run the conservative source-contract set, then the actual import graph.
     // Exact exclusions prevent a contract from executing twice on this shard.
     const contracts = contractTests(root, unitProof.changed);
+    console.log(`UI unit selection: ${contracts.length} source-contract test files retained`);
     if (!contracts.length) return invoke('vitest', ['run', 'tests/', ...args]);
     invoke('vitest', ['run', ...contracts, ...args]);
     invoke('vitest', [

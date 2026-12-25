@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { vipService, FEATURE_PRICING } from '../../services/VIPService';
+import { vipService, featureCost } from '../../services/VIPService';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useToast } from '../common/Toast';
 import { masterBus } from '../../core/MasterBus';
@@ -218,7 +218,7 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
         // Only announce a charge when one actually happened — an owned pack
         // costs nothing and must not claim it did.
         if (result.charged > 0) {
-          toast.info(`${result.charged} Diamonds Charged For The Emoji Pack.`);
+          toast.info(`${result.charged} Diamonds Charged For The Emoji Pack.`, { vital: true });
         }
         setAccessUserId(requestedUserId);
         setIsVIP(true);
@@ -276,7 +276,7 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
 
         <div className="emoji-picker__section">
           <span className="emoji-picker__label">
-            {hasVIPAccess ? ' VIP' : `Premium (${FEATURE_PRICING.emoji_pack.cost})`}
+            {hasVIPAccess ? ' VIP' : `Premium (${featureCost('emoji_pack', false)})`}
           </span>
           <div className="emoji-picker__grid vip">
             {VIP_EMOJIS.map((emoji, index) => (

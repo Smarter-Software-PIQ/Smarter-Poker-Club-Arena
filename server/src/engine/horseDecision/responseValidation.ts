@@ -78,6 +78,10 @@ import {
   omahaRundownMeasuredAdmitsCall,
 } from '../HorseOmahaRundownReraiseMeasured.js';
 import { omahaPreflopReraiseDefenceAdmitsCall } from '../HorseOmahaPreflopReraiseDefenceRule.js';
+import {
+  omahaReraisedPotPricedAdmitsCall,
+  omahaReraisedPotPricedAdmitsRaise,
+} from '../HorseOmahaReraisedPotPricedRule.js';
 import { omahaDrawRaiseBarOf } from '../HorseOmahaBigDrawAggression.js';
 import { shortAllInSpot } from '../HorseShortAllInCallFloor.js';
 import {
@@ -99,6 +103,7 @@ import {
 } from '../HorseOmahaFacingBetEquity.js';
 import { omahaRiverCurrentNutsCallFloorAdmitsCall } from '../HorseOmahaRiverCurrentNutsCallFloor.js';
 import { omahaFourBetFoldPricedCallAdmitsCall } from '../HorseOmahaFourBetFoldPricedCall.js';
+import { oopReraiseAdmitsCall } from '../HorseOopReraiseRangeHolds.js';
 import {
   OMAHA_MULTIWAY_DISCIPLINE_VARIANTS,
   omahaMultiwayWeakHandSpot,
@@ -116,6 +121,10 @@ import {
 import { holdemFourBetSpot } from '../HorseHoldemPremiumAggression.js';
 import { tournamentShoveDiscipline } from '../HorseTournamentShoveDiscipline.js';
 import { plo6FacingBetPricedAdmitsCall } from '../HorsePlo6FacingBetIsPriced.js';
+import { plo6FacingBetPricedV2AdmitsCall } from '../HorsePlo6FacingBetPricedV2.js';
+import { plo6FacingBetLinePricedAdmits } from '../HorsePlo6FacingBetLinePriced.js';
+import { plo6RiverFacingCompositionAdmits } from '../HorsePlo6RiverFacingComposition.js';
+import { plo6ShownAdmits } from '../HorsePlo6RiverShownRange.js';
 import {
   OMAHA_MW_TOURNEY_VARIANTS,
   omahaMwTourneyAdmits,
@@ -138,7 +147,10 @@ import {
 } from '../HorsePlo6StrategyCalibration.js';
 import { plo6RiverLiveFoldTest } from '../HorsePlo6PricingPort.js';
 import { STYLE_SWITCH_POLL_MS } from '../HorseStyleSwitch.js';
-import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../HorseOptionSwitch.js';
+import {
+  optionSwitchDecisionOpts,
+  parseOptionSwitchConfig as parseSwitchConfig,
+} from '../HorseOptionSwitch.js';
 
 const ACTIONS = ['fold', 'check', 'call', 'bet', 'raise', 'all_in'] as const;
 type RecordValue = Record<string, unknown>;
@@ -1054,6 +1066,20 @@ export interface HorseDecisionReceiptContext {
    */
   omahaMathCore?: boolean;
   /**
+   * PLO-LEAD-6 2026-11-24: true when the worker may have run this decision with omahaOopReraiseRangeHoldsVsReraise or
+   * holdemOopReraiseRangeHoldsVsReraise on (oopReraiseRangeHoldsGate). Only then is an out-of-position 3-bet that
+   * became the call admitted (the price reads the opponent memory, which the request does not carry). Absent or
+   * false, the validator is exactly as before.
+   */
+  oopReraiseRangeHolds?: boolean;
+  /**
+   * PLO-OWNER lead-5 2026-11-22: true when the worker may have run this decision with
+   * omahaPricedRaiseNeverMakesNonNutRaise on (omahaNonNutRaiseInLightningGate). Only then is the nut rule's
+   * raise -> call admitted in a Lightning pool (the rule reads its spot there only under that option). Absent
+   * or false, the validator is exactly as before.
+   */
+  omahaNonNutRaiseInLightning?: boolean;
+  /**
    * PLO Strategy lane 2026-11-18: the decision's own omahaPricedInLightning, read `=== true`. Only then is the
    * priced raise -> call above admitted in a Lightning pool (the priced scope includes Lightning only under that
    * option). Absent or false, the validator is exactly as before.
@@ -1080,6 +1106,30 @@ export interface HorseDecisionReceiptContext {
    * Absent or false, the validator is exactly as before that option existed.
    */
   plo6FacingBetIsPriced?: boolean;
+  /**
+   * Six-card native facing-bet pricing model (HorsePlo6FacingBetPricedV2): the decision's own
+   * plo6FacingBetIsPricedV2, read `=== true`. Only then is its PLO6 fold/raise -> call admitted
+   * (re-run on the request, for the exact chips of the call). Absent or false, admits nothing extra.
+   */
+  plo6FacingBetIsPricedV2?: boolean;
+  /**
+   * plo6FacingBetIsLinePriced (PLO lead-16 2026-12-08, HorsePlo6FacingBetLinePriced): the decision's own option, read
+   * `=== true`. Only then is its PLO6 turn/river fold, call or raise -> fold or call admitted (re-run on the request,
+   * either position, for the exact chips of a call). Absent or false, admits nothing extra.
+   */
+  plo6FacingBetIsLinePriced?: boolean;
+  /**
+   * plo6RiverFacingBetIsCompositionPriced (PLO lead-16 plo6-river-v2 2026-12-08, HorsePlo6RiverFacingComposition): the
+   * decision's own option, read `=== true`. Only then is its PLO6 heads-up river fold -> call or call -> fold admitted
+   * (re-run on the request, for the exact chips of a call). Absent or false, admits nothing extra.
+   */
+  plo6RiverFacingBetIsCompositionPriced?: boolean;
+  /**
+   * plo6RiverFacingBetIsPricedOnShownHands (PLO lead-24 plo6river24 2026-12-20, HorsePlo6RiverShownRange): the
+   * decision's own option, read `=== true`. Only then is its PLO6 river fold -> call or call -> fold admitted (re-run
+   * on the request, for the exact chips of a call). Absent or false, admits nothing extra.
+   */
+  plo6RiverFacingBetIsPricedOnShownHands?: boolean;
   /**
    * HORSE DECISIONS lane 2026-11-19 (review N1): the decision's own omahaMultiwayIsPricedInTournaments, read
    * `=== true`. Only then are its two conversions admitted in Omaha pot-limit tournaments (PLO4/5/6/8): a
@@ -1736,6 +1786,78 @@ function policyGraphIsValidInScope(
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       plo6FacingBetPricedAdmitsCall(context.player, context.gameState, transition.after.amount);
+    // Six-card native facing-bet pricing model (HorsePlo6FacingBetPricedV2, option
+    // plo6FacingBetIsPricedV2, default off): admitted only under the decision's own option
+    // (context.plo6FacingBetIsPricedV2, its gate candidates) and only where the request-pure
+    // V2 verdict re-run on the request (no rake, either position) prices the exact call.
+    const plo6FacingBetPricedV2Called =
+      context?.plo6FacingBetIsPricedV2 === true &&
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      ['fold', 'raise', 'all_in'].includes(previous.action) &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6FacingBetPricedV2AdmitsCall(context.player, context.gameState, transition.after.amount);
+    // plo6FacingBetIsLinePriced (PLO lead-16 2026-12-08, default off): PLO6 cash turn/river facing a wager, the
+    // priced fold or call (V58/V59 and the paired-board fold stand aside), admitted only under the decision's own
+    // option and only where the request-pure verdict re-run on the request answers that transition.
+    const plo6FacingBetLinePricedChanged =
+      context?.plo6FacingBetIsLinePriced === true &&
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      (transition.after.action === 'call' || transition.after.action === 'fold') &&
+      previous !== null &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6FacingBetLinePricedAdmits(
+        context.player,
+        context.gameState,
+        previous.action,
+        transition.after.action,
+        transition.after.amount
+      );
+    // plo6RiverFacingBetIsCompositionPriced (plo6-river-v2 2026-12-08, default off): PLO6 cash heads-up river facing a
+    // wager, the fold or call priced on the measured composition, admitted only under the decision's own option and
+    // only where the request-pure verdict re-run on the request answers that transition.
+    const plo6RiverFacingCompositionChanged =
+      context?.plo6RiverFacingBetIsCompositionPriced === true &&
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      (transition.after.action === 'call' ||
+        transition.after.action === 'fold' ||
+        transition.after.action === 'all_in') &&
+      previous !== null &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6RiverFacingCompositionAdmits(
+        context.player,
+        context.gameState,
+        previous.action,
+        transition.after.action,
+        transition.after.amount
+      );
+    // plo6RiverFacingBetIsPricedOnShownHands (plo6river24 2026-12-20, default off): PLO6 cash river facing a wager,
+    // the fold or call priced on what PLO6 bettors of the cell show, admitted only under the decision's own option and
+    // only where the request-pure verdict re-run on the request answers that transition.
+    const plo6RiverShownPricedChanged =
+      context?.plo6RiverFacingBetIsPricedOnShownHands === true &&
+      transition.node === 'wager_rules' &&
+      variant === 'plo6' &&
+      (transition.after.action === 'call' ||
+        transition.after.action === 'fold' ||
+        transition.after.action === 'all_in') &&
+      previous !== null &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      plo6ShownAdmits(
+        context.player,
+        context.gameState,
+        previous.action,
+        transition.after.action,
+        transition.after.amount
+      );
     // Owner 2026-11-15 12:52 / 12:53 (HorseOmahaTurnRiverRaiseNeedsNuts,
     // option omahaTurnRiverRaiseNeedsNuts): on the PLO4/PLO5 cash turn and
     // river a raise facing a wager with a hand that is not nut class becomes
@@ -1753,7 +1875,12 @@ function policyGraphIsValidInScope(
       ['raise', 'bet', 'all_in', 'fold'].includes(previous.action) &&
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
-      omahaRaiseNeedsNutsAdmitsCall(context.player, context.gameState, transition.after.amount);
+      omahaRaiseNeedsNutsAdmitsCall(
+        context.player,
+        context.gameState,
+        transition.after.amount,
+        context.omahaNonNutRaiseInLightning === true
+      );
     // Owner 2026-11-17 11:49 (HorseOmahaPricedWiring, options
     // omahaTurnRiverRaiseIsPriced and omahaBigBetCallsArePriced): on the
     // PLO4/PLO5 cash turn and river a raise that is not priced above the call
@@ -1930,6 +2057,21 @@ function policyGraphIsValidInScope(
       context !== undefined &&
       String(context.gameState.gameVariant).toLowerCase() === variant &&
       omahaReraiseRuleProducesCall(context.player, context.gameState, transition.after.amount);
+    // PLO-LEAD-6 2026-11-24 (HorseOopReraiseRangeHolds, options omahaOopReraiseRangeHoldsVsReraise and
+    // holdemOopReraiseRangeHoldsVsReraise): in PLO4/PLO5/NLH cash an out-of-position 3-bet facing one open becomes the
+    // call where it is priced below the call the calling rule admits, or is a planned fold. The price reads the
+    // opponent memory, which the request does not carry, so raise -> call is admitted only under the decision's own
+    // option (context.oopReraiseRangeHolds), only in the spot re-derived from the request, and only for the exact chips
+    // of the call. (Its raise -> fold is the fold admission above: PLO4/PLO5 and NLH.)
+    const oopReraiseRangeCalled =
+      context?.oopReraiseRangeHolds === true &&
+      transition.node === 'wager_rules' &&
+      (variant === 'plo4' || variant === 'plo5' || variant === 'nlh') &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      ['raise', 'all_in'].includes(previous.action) &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      oopReraiseAdmitsCall(context.player, context.gameState as never, transition.after.amount);
     // EMERG lane RUNDOWNS 2026-11-20 (HorseOmahaRundownReraiseMeasured, option
     // omahaRundownReraiseRangeIsMeasured): in PLO4/PLO5 cash preflop a re-raise
     // in a measured cell where the call earned more real chips (the squeeze
@@ -1967,6 +2109,33 @@ function policyGraphIsValidInScope(
         context.gameState,
         transition.after.amount
       );
+    // PLO lead-6 2026-11-24 (HorseOmahaReraisedPotPricedRule, options omahaReraisedPotCallIsPriced and
+    // omahaReraisedPotReraiseIsPriced, default off): facing a 3-bet or more preflop in PLO4/PLO5 cash a fold or a
+    // re-raise becomes the call where the priced EV of the call is the largest. The price reads the opponent memory,
+    // which the request does not carry, so the call is admitted only with the request, only in the rule's own spot
+    // re-derived from it and only for the exact chips the call puts in. (Its call -> fold and re-raise -> fold are the
+    // PLO fold admission above; the whole-stack call is an all-in, a wager action.)
+    const omahaReraisedPotPricedCalled =
+      transition.node === 'wager_rules' &&
+      OMAHA_STRATEGY_PLO45.has(variant) &&
+      transition.after.action === 'call' &&
+      previous !== null &&
+      ['fold', 'raise', 'all_in'].includes(previous.action) &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      omahaReraisedPotPricedAdmitsCall(context.player, context.gameState, transition.after.amount);
+    // ... and a call that became the pot-size re-raise (omahaReraisedPotReraiseIsPriced), only at the largest legal
+    // raise-to in the rule's own spot re-derived from the request (the all-in is a wager action).
+    const omahaReraisedPotPricedRaised =
+      transition.node === 'wager_rules' &&
+      OMAHA_STRATEGY_PLO45.has(variant) &&
+      transition.after.action === 'raise' &&
+      previous !== null &&
+      // a call (omahaReraisedPotReraiseIsPriced) or a fold (omahaReraisedPotFoldReraiseIsPriced, default off)
+      (previous.action === 'call' || previous.action === 'fold') &&
+      context !== undefined &&
+      String(context.gameState.gameVariant).toLowerCase() === variant &&
+      omahaReraisedPotPricedAdmitsRaise(context.player, context.gameState, transition.after.amount);
     // Owner 2026-11-15 12:30 (omahaNoDrawRaiseOutOfPosition): a raise with a
     // draw out of position, or in position with a bare flush draw, becomes a
     // call. Admitted only with the request, where the bar re-run on it agrees.
@@ -2025,7 +2194,13 @@ function policyGraphIsValidInScope(
       !omahaFacingEquityCalled &&
       !omahaRiverNutsFloorCalled &&
       !omahaFourBetFoldCalled &&
+      !omahaReraisedPotPricedCalled &&
+      !omahaReraisedPotPricedRaised &&
       !plo6FacingBetPricedCalled &&
+      !plo6FacingBetPricedV2Called &&
+      !plo6FacingBetLinePricedChanged &&
+      !plo6RiverFacingCompositionChanged &&
+      !plo6RiverShownPricedChanged &&
       !omahaRaiseNeedsNutsCalled &&
       !omahaPricedRaiseCalled &&
       !omahaSampledRaiseResized &&
@@ -2048,8 +2223,12 @@ function policyGraphIsValidInScope(
       !plo6MultiwayWeakBetToCheck &&
       !omahaRiverNutRaiseToCall &&
       !omahaReraiseToCall &&
+      !oopReraiseRangeCalled &&
       !omahaRundownMeasuredCalled &&
       !omahaPreflopReraiseDefenceCalled &&
+      !plo6FacingBetLinePricedChanged &&
+      !plo6RiverFacingCompositionChanged &&
+      !plo6RiverShownPricedChanged &&
       !(
         transition.after.action === 'call' &&
         previous !== null &&
@@ -2147,8 +2326,8 @@ export function omahaStrategyInPlo6GateCandidates(
   const own = requestOpts?.omahaStrategyInPlo6 === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaStrategyInPlo6 : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaStrategyInPlo6 : undefined;
     } catch {
       return undefined;
     }
@@ -2185,6 +2364,30 @@ export const DELIVERED_SWITCH_CONFIGS_NONE: DeliveredSwitchConfigs = Object.free
   previous: undefined,
   previousUntilMs: 0,
 });
+
+/**
+ * A delivered configuration, parsed once. One object is delivered per change
+ * (deliveredSwitchConfigsNote keeps it while the configuration is unchanged),
+ * yet every worker answer is checked under it by about ten gates, and each gate
+ * walked all registered options again on the main thread. A delivered
+ * configuration is never edited in place, so the object is the key; anything
+ * that is not an object is parsed as before.
+ */
+type SwitchedOpts =
+  | { readonly ok: true; readonly opts: Readonly<Record<string, boolean>> }
+  | { readonly ok: false };
+const switchedOptsByConfig = new WeakMap<object, SwitchedOpts>();
+function switchedOptsOf(config: unknown): SwitchedOpts {
+  const key = typeof config === 'object' && config !== null ? config : null;
+  const known = key ? switchedOptsByConfig.get(key) : undefined;
+  if (known) return known;
+  const parsed = parseSwitchConfig(config);
+  const answer: SwitchedOpts = parsed.ok
+    ? { ok: true, opts: Object.freeze(optionSwitchDecisionOpts(parsed.states)) }
+    : { ok: false };
+  if (key) switchedOptsByConfig.set(key, answer);
+  return answer;
+}
 
 const sameSwitchConfig = (a: unknown, b: unknown): boolean => {
   try {
@@ -2282,9 +2485,9 @@ export function omahaPricedRaiseGateCandidates(
   const own = omahaPricedRaiseGateOf(requestOpts);
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const switched = optionSwitchDecisionOpts(parsed.states);
+      const switched = parsed.opts;
       if (OMAHA_PRICED_RAISE_GATE_OPTIONS.every((name) => switched[name] === undefined))
         return undefined;
       // A row names one option; the other keeps the request's own value.
@@ -2324,8 +2527,8 @@ export function omahaPricedInLightningGateCandidates(
   const own = requestOpts?.omahaPricedInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states).omahaPricedInLightning : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaPricedInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2359,10 +2562,8 @@ export function omahaSlowplayMixInLightningGateCandidates(
   const own = requestOpts?.omahaSlowplayMixInLightning === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaSlowplayMixInLightning
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaSlowplayMixInLightning : undefined;
     } catch {
       return undefined;
     }
@@ -2385,6 +2586,40 @@ export function omahaSlowplayMixInLightningGateCandidates(
  * while it still counts. Any of them on admits the core's choice (the choice
  * is still checked against its own receipt and the request).
  */
+/**
+ * determ21 (2026-12-17): whether the delivered switch configuration turns ownPublicHistoryIsAsOfItsRead on (the main
+ * thread's own-history caches read it). Unreadable or absent: false. Never throws.
+ */
+export function ownPublicHistoryAsOfReadGate(switchConfig: unknown): boolean {
+  try {
+    const parsed = parseSwitchConfig(switchConfig);
+    return (
+      parsed.ok &&
+      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
+        .ownPublicHistoryIsAsOfItsRead === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * seat37 (2026-12-25): whether the delivered switch configuration turns aTournamentBreakKeepsTheHorsesMemory on (the
+ * main thread's tournament snapshot builder reads it). Unreadable or absent: false. Never throws.
+ */
+export function tournamentBreakKeepsMemoryGate(switchConfig: unknown): boolean {
+  try {
+    const parsed = parseSwitchConfig(switchConfig);
+    return (
+      parsed.ok &&
+      (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)
+        .aTournamentBreakKeepsTheHorsesMemory === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function omahaMathCoreGate(
   requestOpts: Readonly<Record<string, unknown>> | null | undefined,
   switchConfig: unknown,
@@ -2393,8 +2628,61 @@ export function omahaMathCoreGate(
   if (requestOpts?.omahaMathCore === true) return true;
   const on = (config: unknown): boolean => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok && optionSwitchDecisionOpts(parsed.states).omahaMathCore === true;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok && parsed.opts.omahaMathCore === true;
+    } catch {
+      return false;
+    }
+  };
+  return on(switchConfig) || (previousSwitchConfig !== undefined && on(previousSwitchConfig));
+}
+
+/**
+ * PLO-LEAD-6 2026-11-24: whether the worker may have run this decision with omahaOopReraiseRangeHoldsVsReraise or
+ * holdemOopReraiseRangeHoldsVsReraise on, read exactly as omahaMathCoreGate reads omahaMathCore: the request's own
+ * options, the switch row this client last delivered, or the configuration before the last change while it still
+ * counts. Any of them on admits the rule's raise -> call (still only in its own spot, for the exact chips of the call).
+ */
+export function oopReraiseRangeHoldsGate(
+  requestOpts: Readonly<Record<string, unknown>> | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean {
+  const names = ['omahaOopReraiseRangeHoldsVsReraise', 'holdemOopReraiseRangeHoldsVsReraise'];
+  if (names.some((n) => requestOpts?.[n] === true)) return true;
+  const on = (config: unknown): boolean => {
+    try {
+      const parsed = switchedOptsOf(config);
+      if (!parsed.ok) return false;
+      const opts = parsed.opts as Record<string, unknown>;
+      return names.some((n) => opts[n] === true);
+    } catch {
+      return false;
+    }
+  };
+  return on(switchConfig) || (previousSwitchConfig !== undefined && on(previousSwitchConfig));
+}
+
+/**
+ * omahaPricedRaiseNeverMakesNonNutRaise (PLO-OWNER lead-5 2026-11-22): whether the worker may have run this
+ * decision with the option on, read exactly as omahaMathCoreGate reads omahaMathCore: the request's own option,
+ * the switch row this client last delivered, or the configuration before the last change while it still counts.
+ * Any of them on admits the nut rule's raise -> call in a Lightning pool (still only in the rule's own spot,
+ * with a hand it would not keep raising, for the exact chips of the call).
+ */
+export function omahaNonNutRaiseInLightningGate(
+  requestOpts: Readonly<Record<string, unknown>> | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean {
+  if (requestOpts?.omahaPricedRaiseNeverMakesNonNutRaise === true) return true;
+  const on = (config: unknown): boolean => {
+    try {
+      const parsed = switchedOptsOf(config);
+      return (
+        parsed.ok &&
+        (parsed.opts as Record<string, unknown>).omahaPricedRaiseNeverMakesNonNutRaise === true
+      );
     } catch {
       return false;
     }
@@ -2424,8 +2712,8 @@ export function omahaMathCoreAdmissionGate(
 ): Record<(typeof OMAHA_MATH_CORE_ADMISSION_FLAGS)[number], boolean> {
   const fromConfig = (config: unknown): Readonly<Record<string, boolean>> => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok ? optionSwitchDecisionOpts(parsed.states) : {};
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts : {};
     } catch {
       return {};
     }
@@ -2452,10 +2740,8 @@ export function omahaBluffPricedAgainstTheTargetGateCandidates(
   const own = requestOpts?.omahaBluffIsPricedAgainstTheTarget === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
-      return parsed.ok
-        ? optionSwitchDecisionOpts(parsed.states).omahaBluffIsPricedAgainstTheTarget
-        : undefined;
+      const parsed = switchedOptsOf(config);
+      return parsed.ok ? parsed.opts.omahaBluffIsPricedAgainstTheTarget : undefined;
     } catch {
       return undefined;
     }
@@ -2484,9 +2770,9 @@ function decisionOptionGateCandidates(
   const own = requestOpts?.[option] === true;
   const switchedOf = (config: unknown): boolean | undefined => {
     try {
-      const parsed = parseOptionSwitchConfig(config);
+      const parsed = switchedOptsOf(config);
       if (!parsed.ok) return undefined;
-      const v = (optionSwitchDecisionOpts(parsed.states) as Record<string, unknown>)[option];
+      const v = (parsed.opts as Record<string, unknown>)[option];
       return v === undefined ? undefined : v === true;
     } catch {
       return undefined;
@@ -2510,6 +2796,62 @@ export function plo6FacingBetIsPricedGateCandidates(
 ): boolean[] {
   return decisionOptionGateCandidates(
     'plo6FacingBetIsPriced',
+    requestOpts as Readonly<Record<string, unknown>> | null | undefined,
+    switchConfig,
+    previousSwitchConfig
+  );
+}
+
+/** The plo6FacingBetIsPricedV2 values the worker may have run this decision with. */
+export function plo6FacingBetIsPricedV2GateCandidates(
+  requestOpts: { plo6FacingBetIsPricedV2?: unknown } | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean[] {
+  return decisionOptionGateCandidates(
+    'plo6FacingBetIsPricedV2',
+    requestOpts as Readonly<Record<string, unknown>> | null | undefined,
+    switchConfig,
+    previousSwitchConfig
+  );
+}
+
+/** The plo6RiverFacingBetIsCompositionPriced values the worker may have run this decision with. */
+export function plo6RiverFacingBetIsCompositionPricedGateCandidates(
+  requestOpts: { plo6RiverFacingBetIsCompositionPriced?: unknown } | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean[] {
+  return decisionOptionGateCandidates(
+    'plo6RiverFacingBetIsCompositionPriced',
+    requestOpts as Readonly<Record<string, unknown>> | null | undefined,
+    switchConfig,
+    previousSwitchConfig
+  );
+}
+
+/** The plo6RiverFacingBetIsPricedOnShownHands values the worker may have run this decision with. */
+export function plo6RiverFacingBetIsPricedOnShownHandsGateCandidates(
+  requestOpts: { plo6RiverFacingBetIsPricedOnShownHands?: unknown } | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean[] {
+  return decisionOptionGateCandidates(
+    'plo6RiverFacingBetIsPricedOnShownHands',
+    requestOpts as Readonly<Record<string, unknown>> | null | undefined,
+    switchConfig,
+    previousSwitchConfig
+  );
+}
+
+/** The plo6FacingBetIsLinePriced values the worker may have run this decision with. */
+export function plo6FacingBetIsLinePricedGateCandidates(
+  requestOpts: { plo6FacingBetIsLinePriced?: unknown } | null | undefined,
+  switchConfig: unknown,
+  previousSwitchConfig?: unknown
+): boolean[] {
+  return decisionOptionGateCandidates(
+    'plo6FacingBetIsLinePriced',
     requestOpts as Readonly<Record<string, unknown>> | null | undefined,
     switchConfig,
     previousSwitchConfig
@@ -2551,6 +2893,10 @@ export function horseDecisionReceiptRefusalForGates(
     | 'omahaSlowplayMixInLightning'
     | 'omahaBluffPricedAgainstTheTarget'
     | 'plo6FacingBetIsPriced'
+    | 'plo6FacingBetIsPricedV2'
+    | 'plo6FacingBetIsLinePriced'
+    | 'plo6RiverFacingBetIsCompositionPriced'
+    | 'plo6RiverFacingBetIsPricedOnShownHands'
     | 'omahaMultiwayPricedInTournaments'
   >,
   plo6Gates: readonly boolean[],
@@ -2559,44 +2905,64 @@ export function horseDecisionReceiptRefusalForGates(
   slowplayMixInLightningGates: readonly boolean[] = [false],
   bluffPricedGates: readonly boolean[] = [false],
   plo6FacingBetPricedGates: readonly boolean[] = [false],
-  multiwayTourneyGates: readonly boolean[] = [false]
+  multiwayTourneyGates: readonly boolean[] = [false],
+  plo6FacingBetPricedV2Gates: readonly boolean[] = [false],
+  plo6FacingBetLinePricedGates: readonly boolean[] = [false],
+  plo6RiverFacingCompositionGates: readonly boolean[] = [false],
+  plo6RiverShownGates: readonly boolean[] = [false]
 ): string | null {
   let first: string | null = null;
   let seen = false;
-  for (const mwGate of multiwayTourneyGates.length > 0 ? multiwayTourneyGates : [false])
-    for (const plo6PricedGate of plo6FacingBetPricedGates.length > 0
-      ? plo6FacingBetPricedGates
+  for (const plo6ShownGate of plo6RiverShownGates.length > 0 ? plo6RiverShownGates : [false])
+    for (const plo6CompGate of plo6RiverFacingCompositionGates.length > 0
+      ? plo6RiverFacingCompositionGates
       : [false])
-      for (const bluffGate of bluffPricedGates.length > 0 ? bluffPricedGates : [false])
-        for (const slowplayGate of slowplayMixInLightningGates.length > 0
-          ? slowplayMixInLightningGates
-          : [false]) {
-          for (const lightningGate of pricedInLightningGates.length > 0
-            ? pricedInLightningGates
-            : [false]) {
-            for (const gate of pricedRaiseGates.length > 0 ? pricedRaiseGates : [false]) {
-              const refusal = horseDecisionReceiptRefusalForPlo6Gates(
-                value,
-                expectedVariant,
-                {
-                  ...context,
-                  ...(gate ? { omahaPricedRaise: true } : {}),
-                  ...(lightningGate ? { omahaPricedInLightning: true } : {}),
-                  ...(slowplayGate ? { omahaSlowplayMixInLightning: true } : {}),
-                  ...(bluffGate ? { omahaBluffPricedAgainstTheTarget: true } : {}),
-                  ...(plo6PricedGate ? { plo6FacingBetIsPriced: true } : {}),
-                  ...(mwGate ? { omahaMultiwayPricedInTournaments: true } : {}),
-                },
-                plo6Gates
-              );
-              if (refusal === null) return null;
-              if (!seen) {
-                first = refusal;
-                seen = true;
-              }
-            }
-          }
-        }
+      for (const plo6LineGate of plo6FacingBetLinePricedGates.length > 0
+        ? plo6FacingBetLinePricedGates
+        : [false])
+        for (const plo6V2Gate of plo6FacingBetPricedV2Gates.length > 0
+          ? plo6FacingBetPricedV2Gates
+          : [false])
+          for (const mwGate of multiwayTourneyGates.length > 0 ? multiwayTourneyGates : [false])
+            for (const plo6PricedGate of plo6FacingBetPricedGates.length > 0
+              ? plo6FacingBetPricedGates
+              : [false])
+              for (const bluffGate of bluffPricedGates.length > 0 ? bluffPricedGates : [false])
+                for (const slowplayGate of slowplayMixInLightningGates.length > 0
+                  ? slowplayMixInLightningGates
+                  : [false]) {
+                  for (const lightningGate of pricedInLightningGates.length > 0
+                    ? pricedInLightningGates
+                    : [false]) {
+                    for (const gate of pricedRaiseGates.length > 0 ? pricedRaiseGates : [false]) {
+                      const refusal = horseDecisionReceiptRefusalForPlo6Gates(
+                        value,
+                        expectedVariant,
+                        {
+                          ...context,
+                          ...(gate ? { omahaPricedRaise: true } : {}),
+                          ...(lightningGate ? { omahaPricedInLightning: true } : {}),
+                          ...(slowplayGate ? { omahaSlowplayMixInLightning: true } : {}),
+                          ...(bluffGate ? { omahaBluffPricedAgainstTheTarget: true } : {}),
+                          ...(plo6PricedGate ? { plo6FacingBetIsPriced: true } : {}),
+                          ...(plo6V2Gate ? { plo6FacingBetIsPricedV2: true } : {}),
+                          ...(plo6LineGate ? { plo6FacingBetIsLinePriced: true } : {}),
+                          ...(plo6CompGate ? { plo6RiverFacingBetIsCompositionPriced: true } : {}),
+                          ...(plo6ShownGate
+                            ? { plo6RiverFacingBetIsPricedOnShownHands: true }
+                            : {}),
+                          ...(mwGate ? { omahaMultiwayPricedInTournaments: true } : {}),
+                        },
+                        plo6Gates
+                      );
+                      if (refusal === null) return null;
+                      if (!seen) {
+                        first = refusal;
+                        seen = true;
+                      }
+                    }
+                  }
+                }
   return first;
 }
 

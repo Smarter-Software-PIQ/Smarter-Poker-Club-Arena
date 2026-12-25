@@ -18,6 +18,7 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
   let failure: string | null;
   let incompleteWrite: boolean;
   beforeEach(() => {
+    wallets.invalidateHorseTopUpClusterCache();
     failure = null;
     incompleteWrite = false;
     requests = [];
@@ -255,5 +256,196 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
     expect(batch?.size).toBe(6);
     expect([...batch!.values()].filter((s) => s.autoTopUp)).toHaveLength(5);
     expect(seats.filter((s) => s.table_id !== 'table-0').every((s) => !s.auto_rebuy)).toBe(true);
+  });
+  it('reuses the per-cluster 60s TTL rebalance plan so subsequent hands query only table_id without 4-table cluster JOINs', async () => {
+    wholeGame();
+    // First call populates the cluster cache via full cluster JOIN
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+    const clusterGetsBefore = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGetsBefore).toHaveLength(1);
+
+    // Subsequent calls within 60s TTL query ONLY table_id (no cluster JOIN)
+    requests.length = 0;
+    const second = await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    expect(second?.size).toBe(6);
+    const secondReads = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(secondReads).toHaveLength(1);
+    expect(secondReads[0].url.searchParams.get('table_id')).toBe('eq.table-1');
+    expect(secondReads[0].url.searchParams.get('table.cluster_id')).toBeNull();
+
+    // Explicit invalidation forces a fresh cluster-wide rebalance on the next call
+    wallets.invalidateHorseTopUpClusterCache('game');
+    requests.length = 0;
+    await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    const afterInvalidate = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(afterInvalidate).toHaveLength(1);
+    expect(afterInvalidate[0].url.searchParams.get('table.cluster_id')).toBe('eq.game');
+  });
+
+  it('coalesces concurrent cluster-TTL misses across tables into a single cluster scan (Wave 5B)', async () => {
+    wholeGame(24);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    requests.length = 0;
+
+    // Defer the first cluster GET so all 4 tables miss the cache simultaneously.
+    const origImpl = wire.fetch.getMockImplementation()!;
+    let releaseClusterScan!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseClusterScan = resolve;
+    });
+    wire.fetch.mockImplementation(async (input: any, init: any = {}) => {
+      const url = new URL(String(input));
+      if (
+        (init.method ?? 'GET') === 'GET' &&
+        url.pathname.endsWith('table_seats') &&
+        url.searchParams.get('table.cluster_id') === 'eq.game'
+      ) {
+        await gate;
+      }
+      return origImpl(input, init);
+    });
+
+    const p0 = wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    const p1 = wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    const p2 = wallets.readHorseTopUpBatch('table-2', () => true, 200, 'game');
+    const p3 = wallets.readHorseTopUpBatch('table-3', () => true, 200, 'game');
+    releaseClusterScan();
+    const results = await Promise.all([p0, p1, p2, p3]);
+
+    for (const r of results) expect(r?.size).toBe(6);
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(1);
+  });
+
+  it('re-syncs table_seats.auto_rebuy on a cached cluster hit (allKnown === true) whenever localRows shows a flag mismatch (Wave 6B)', async () => {
+    wholeGame(24);
+    wallets.invalidateHorseTopUpClusterCache('game');
+
+    // First call populates cluster cache and writes table-0's initial flags (deleting table-0 from tablesWithPendingWrites).
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+
+    // Simulate a known horse on table-0 having its seat auto_rebuy reset/drifted out of sync with the cached plan.
+    const table0Seats = seats.filter((s) => s.table_id === 'table-0');
+    const chosenSeat = table0Seats.find((s) => first!.get(s.user_id)?.autoTopUp === true);
+    expect(chosenSeat).toBeDefined();
+    chosenSeat.auto_rebuy = false;
+
+    requests.length = 0;
+    const second = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(second?.get(chosenSeat.user_id)?.autoTopUp).toBe(true);
+
+    // Fast path stayed on table_id (no cluster JOIN), yet still issued PATCH to fix the drifted auto_rebuy flag.
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(0);
+    const patches = requests.filter(
+      (r) => r.method === 'PATCH' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(patches.length).toBeGreaterThanOrEqual(1);
+    expect(chosenSeat.auto_rebuy).toBe(true);
+  });
+
+  it('updates cachedPlan incrementally when a new horse joins within the 60s cluster TTL without firing a cluster JOIN scan (Wave 7B)', async () => {
+    wholeGame(18);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+
+    // A brand-new horse sits at table-1 within the 60s TTL (18 -> 19 horses: round(19 * 0.3) = 6).
+    seats.push({
+      ...seats[0],
+      id: 'seat-99999',
+      user_id: 'horse-new-18',
+      table_id: 'table-1',
+      auto_rebuy: false,
+      stack: 100,
+    });
+    requests.length = 0;
+
+    const second = await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    expect(second?.size).toBe(7);
+    expect(second?.get('horse-new-18')?.autoTopUp).toBe(true);
+    // ZERO cluster JOIN scans fired; only a local table_id read ran.
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(0);
+    // And the new horse's table_seats.auto_rebuy flag was synced cleanly on table-1.
+    expect(seats.find((s) => s.user_id === 'horse-new-18')?.auto_rebuy).toBe(true);
+  });
+
+  it('dispatches [false, true] table_seats flag PATCHes concurrently via Promise.all (Wave 7B)', async () => {
+    // Populate cached cluster plan so `chosen` is fixed, then drift one chosen seat to false
+    // and one unchosen seat to true on table-0 so BOTH [false, true] PATCHes are needed.
+    wholeGame(18);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    const initial = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    const table0Seats = seats.filter((s) => s.table_id === 'table-0');
+    const chosenSeat = table0Seats.find((s) => initial!.get(s.user_id)?.autoTopUp === true);
+    const unchosenSeat = table0Seats.find((s) => initial!.get(s.user_id)?.autoTopUp === false);
+    expect(chosenSeat).toBeDefined();
+    expect(unchosenSeat).toBeDefined();
+    chosenSeat.auto_rebuy = false;
+    unchosenSeat.auto_rebuy = true;
+
+    const origImpl = wire.fetch.getMockImplementation()!;
+    const patchResolvers: Array<() => void> = [];
+    const patchValues: boolean[] = [];
+    wire.fetch.mockImplementation(async (input: any, init: any = {}) => {
+      const url = new URL(String(input));
+      if ((init.method ?? 'GET') === 'PATCH' && url.pathname.endsWith('table_seats')) {
+        const body = init.body ? JSON.parse(init.body) : {};
+        patchValues.push(Boolean(body.auto_rebuy));
+        await new Promise<void>((resolve) => {
+          patchResolvers.push(resolve);
+        });
+      }
+      return origImpl(input, init);
+    });
+
+    const pending = wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // Both PATCHes must be in flight concurrently before either resolves.
+    expect(patchValues).toHaveLength(2);
+    expect(new Set(patchValues)).toEqual(new Set([false, true]));
+    expect(patchResolvers).toHaveLength(2);
+    patchResolvers.forEach((r) => r());
+    const result = await pending;
+    expect(result?.size).toBe(6);
+    expect(chosenSeat.auto_rebuy).toBe(true);
+    expect(unchosenSeat.auto_rebuy).toBe(false);
+  });
+
+  it('skips club_members and cash_player_session queries when all chosen horses are sitting out or leaving (Wave 7B)', async () => {
+    seats.forEach((s) => {
+      s.is_sitting_out = s.auto_rebuy;
+    });
+    const batch = await wallets.readHorseTopUpBatch('table', () => true, 200);
+    expect(batch?.size).toBe(10);
+    expect(requests.some((r) => r.url.pathname.endsWith('club_members'))).toBe(false);
+    expect(requests.some((r) => r.url.pathname.endsWith('cash_player_session'))).toBe(false);
   });
 });

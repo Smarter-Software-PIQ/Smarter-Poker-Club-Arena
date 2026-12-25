@@ -47,6 +47,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { migrationCorpus } from './helpers/migrationCorpus';
+import { GIT_HISTORY_FETCH_TIMEOUT_MS, requireGitHistory } from './helpers/requiredGitHistory';
 import {
   WINDOW_ANNOTATION,
   WINDOW_LOCK_TIMEOUT_MS,
@@ -443,7 +444,9 @@ describe('the route runs on the daily schedule that already exists', () => {
     // Unknown/failed selection is a failure, never an empty passing corpus.
     const selection = nativeMigrationSelection('@install-window', 'supabase/migrations', {
       cwd: root,
-      timeout: 25_000,
+      // 24 s standalone on the shared Mac on 2026-11-24 (7,200 files on the
+      // external volume); 25 s killed it inside the pre-push hook twice.
+      timeout: 90_000,
     });
     expect(selection.error).toBeUndefined();
     expect([0, 1]).toContain(selection.status);
@@ -456,7 +459,7 @@ describe('the route runs on the daily schedule that already exists', () => {
       if (!/@install-window/.test(sql)) continue;
       expect(() => validateWindowMigration(f, sql, { preamble: [] }), f).not.toThrow();
     }
-  });
+  }, 120_000);
 });
 
 describe('a later explicit owner exception preserves freeze and transaction safeguards', () => {
@@ -567,7 +570,7 @@ describe('explicit database-only owner-window continuation', () => {
     expect(workflow.on.workflow_dispatch.inputs.request_engine_release.default).toBe(false);
     expect(workflow.jobs['window-migrations'].if).toContain('!inputs.request_engine_release');
     expect(workflow.jobs.detect.if).toBe(
-      "(github.event_name != 'workflow_dispatch' || (inputs.request_engine_release && !inputs.request_database_break && github.ref == 'refs/heads/main')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'success'))"
+      "(github.event_name != 'workflow_dispatch' || (inputs.request_engine_release && !inputs.request_database_break && github.ref == 'refs/heads/main')) && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'repository_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after keep-serving '))) && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')))"
     );
     expect(workflow.jobs.selection.needs).toBe('detect');
     expect(workflow.jobs.signal.needs).toEqual(['detect', 'selection']);
@@ -736,16 +739,32 @@ describe('database-only windows cannot displace engine admission', () => {
 });
 
 describe('one explicit database-only certified maintenance operation', () => {
-  it('runs real Git and seal-journal refusal/replay qualification', () => {
-    const r = spawnSync(
-      'python3',
-      ['-B', 'tests/operations/database-maintenance-reservation.test.py'],
-      // The complete 38-case Git/seal suite measured 67.3s on the owner Mac.
-      // Keep every refusal/replay assertion and bounded process/test headroom.
-      { encoding: 'utf8', timeout: 120000 }
-    );
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-  }, 130000);
+  it(
+    'runs real Git and seal-journal refusal/replay qualification',
+    () => {
+      // The suite reads these commits from this checkout's history.
+      requireGitHistory(root, [
+        {
+          commit: '4e9c32285477176df8e4afcef4e743d5fe961047',
+          why: "the owner window's 'contains' commit (scripts/ci/database-maintenance-window.py)",
+        },
+        {
+          commit: 'ef1d921b635318263b66445c33fce425a415bae1',
+          why: 'PROMO_DATABASE_WINDOW_ANCHOR, the historical promo migration source',
+        },
+      ]);
+      const r = spawnSync(
+        'python3',
+        ['-B', 'tests/operations/database-maintenance-reservation.test.py'],
+        // The complete 38-case Git/seal suite measured 67.3s on the owner Mac.
+        // Keep every refusal/replay assertion and bounded process/test headroom.
+        // It ran past 120 s inside the pre-push hook on 2026-11-24 under shared load.
+        { encoding: 'utf8', timeout: 300000 }
+      );
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+    },
+    310000 + 2 * GIT_HISTORY_FETCH_TIMEOUT_MS
+  );
   it('retains the original lock, loopback request and thaw instead of replacing the engine', () => {
     const code = read('scripts/ci/database-maintenance-window.py');
     expect(code).toContain('/var/lock/club-arena-engine-up.lock');

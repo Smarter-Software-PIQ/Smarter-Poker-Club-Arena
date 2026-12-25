@@ -528,6 +528,38 @@ def prove_empty_exec_properties(unit, fields):
     require(shlex.split(command(identity)) == ['s', unit] and shlex.split(command(get_unit)) == resolved)
 
 
+# A RELEASE UNIT PROVES CUSTODY UNDER ITS REVIEWED DROP-INS (2026-12-11).
+# The stop contract demanded an empty drop-in list, and since 2026-11-06 the
+# installer itself writes two drop-ins beside the frozen v1 release template
+# (#9669, #12620), so no loaded release unit could pass. An empty list passes
+# as before; otherwise only these paths, each once, each a root-owned 0644
+# regular file read without following links whose bytes hash to the reviewed
+# value. The same two constants stand in server/scripts/engine-release-seal.py
+# and tests/a-release-unit-proves-custody-under-its-reviewed-drop-ins.law.test.ts
+# derives both hashes from the installer heredocs.
+RELEASE_V1_DROPIN_DIR = '/etc/systemd/system/club-arena-engine-release-v1@.service.d'
+RELEASE_V1_REVIEWED_DROPINS = {
+    RELEASE_V1_DROPIN_DIR + '/bounded-restarts.conf': '0b5a0c55fabb00c2de349bded3043eb7163dd5ca9890449261a847e7002728e3',
+    RELEASE_V1_DROPIN_DIR + '/hygiene-write-paths.conf': 'f69ce24ece5c45f5702652a8560edac0387a65682d50f3093cf600c304ee4539'}
+
+
+def reviewed_release_dropins(unit, listed):
+    if listed == '':
+        return True
+    if re.fullmatch(r'club-arena-engine-release-v1@' + RUN.pattern + r'\.service', unit) is None:
+        return False
+    paths = listed.split(' ')
+    if len(set(paths)) != len(paths) or any(path not in RELEASE_V1_REVIEWED_DROPINS for path in paths):
+        return False
+    try:
+        folder = os.lstat(RELEASE_V1_DROPIN_DIR)
+        if not (stat.S_ISDIR(folder.st_mode) and folder.st_uid == 0 and not folder.st_mode & 0o022):
+            return False
+        return all(digest(regular(path, 0o644).encode()) == RELEASE_V1_REVIEWED_DROPINS[path] for path in paths)
+    except (OSError, ValueError):
+        return False
+
+
 def loaded_stop_contract(unit, key, allow_masked=False, bindings=None):
     if allow_masked and bindings and unit in bindings and masked([unit]):
         state = unit_snapshot(unit)
@@ -548,7 +580,7 @@ def loaded_stop_contract(unit, key, allow_masked=False, bindings=None):
         prove_empty_exec_properties(unit, missing)
         result.update({field: '' for field in missing})
     require(set(result) == set(fields))
-    require(result['KillMode'] == 'control-group' and result['DropInPaths'] == '')
+    require(result['KillMode'] == 'control-group' and reviewed_release_dropins(unit, result['DropInPaths']))
     require(all(result[field] == '' for field in ['ExecStop', 'RequiredBy', 'RequisiteOf', 'BoundBy', 'ConsistsOf', 'PropagatesStopTo']))
     if allow_masked and result['FragmentPath'] in {'/dev/null', str(SYSTEMD / unit)}:
         # systemd retains the mask link source as FragmentPath when loading it.

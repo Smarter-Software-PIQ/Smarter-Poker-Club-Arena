@@ -1,7 +1,7 @@
 import { privateCardLane } from './heroPrivateReservations';
 import { crownActionReservation, restingAvatarBox, tableRenderScale } from './avatarCrownBounds';
 import { buttonRadiusWidthPct } from './tableGeometry';
-import { sixSeatPhoneRail } from './sixSeatTopRail';
+import { topChairRailViewport, topChairRest } from './topChairRail';
 import {
   dealerSeatReservations,
   hiddenFanReservations,
@@ -292,7 +292,7 @@ const properties = [
   '--sp-mobile-shadow',
   '--sp-mobile-overflow',
 ];
-const frameProperties = ['x', 'y', 'w', 'h', 'background', 'border', 'radius', 'shadow'].map(
+const frameProperties = ['x', 'y', 'w', 'h', 'bw', 'background', 'border', 'radius', 'shadow'].map(
   (name) => `--sp-frame-${name}`
 );
 /** Remove the fixed mobile paint. With geometryOnly, only what moves a box
@@ -341,6 +341,7 @@ export function retainMobilePaint(scaler: HTMLElement) {
 
 /** Whether this table, as laid out now, takes the fixed mobile paint at all. */
 export function mobileAvatarPaintSupported(scaler: HTMLElement, page: HTMLElement) {
+  if (page.classList.contains('table-page--desktop-stage')) return false;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return false;
   const key = mobileProfileKey(page);
@@ -353,6 +354,7 @@ export function mobileAvatarPaintSupported(scaler: HTMLElement, page: HTMLElemen
 }
 
 function profileFor(image: HTMLImageElement, scaler: HTMLElement, page: HTMLElement) {
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const key = mobileProfileKey(page);
@@ -419,6 +421,7 @@ export function mobileFrameCardReservation(
   state?: MobilePaintState
 ): PaintBox {
   if (
+    page.classList.contains('table-page--desktop-stage') ||
     !['6', '9'].includes(page.dataset.seats ?? '') ||
     page.dataset.killEnabled !== 'false' ||
     ![2, 3, 4, 5, 6].includes(Number(page.dataset.holeCardCount)) ||
@@ -443,12 +446,20 @@ export function mobileFrameCardReservation(
   return baseline;
 }
 
-/** The occupied six-max phone top chair, which is placed by its rail station
- * and whose portrait may run up behind the tab bar (sixSeatTopRail.ts). */
-function sixSeatTopRailSeat(scaler: HTMLElement, page: HTMLElement): HTMLElement | null {
-  if (!sixSeatPhoneRail(page.dataset.seats, window.innerWidth, window.innerHeight)) return null;
-  return scaler.querySelector<HTMLElement>(
-    ':is(.seat-wrapper--cap,.seat-wrapper--top) .seat:not(.seat--empty):not(.seat--hero)'
+/** The occupied top chairs whose plates rest on their rail stations and whose
+ * portraits may therefore run up behind the tab bar (topChairRail.ts). The
+ * nine-seat phone ring keeps its own centred plates, which leave every crown
+ * on the screen, so it is not one of them. */
+function topRailSeats(scaler: HTMLElement, page: HTMLElement): Set<HTMLElement> {
+  if (
+    !topChairRailViewport(window.innerWidth, window.innerHeight) ||
+    topChairRest(page.dataset.seats, window.innerWidth, window.innerHeight) !== 'bottom'
+  )
+    return new Set();
+  return new Set(
+    scaler.querySelectorAll<HTMLElement>(
+      ':is(.seat-wrapper--cap,.seat-wrapper--top) .seat:not(.seat--empty):not(.seat--hero)'
+    )
   );
 }
 
@@ -463,6 +474,9 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
     minimum?: PaintBox;
     /** Drawn over the owner's portrait: the owner may grow behind it. */
     overlay?: boolean;
+    /** Drawn over each of these portraits (the tab bar over the rail-placed
+     * top chairs): each may grow behind it; it stays hard for every other. */
+    overlayFor?: ReadonlySet<Element>;
   }> = [];
   const badge = page.querySelector<HTMLElement>('.seat__position-badge:not(.seat__kill-badge)');
   const badgeStyle = badge ? getComputedStyle(badge) : null;
@@ -489,18 +503,18 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
       ...positionLabels.map((label) => context.measureText(label).width + label.length * letter)
     ) + 12;
   const badgeHeight = fontSize * 1.3 + 4;
-  const railTop = sixSeatTopRailSeat(scaler, page);
+  const railTop = topRailSeats(scaler, page);
   for (const element of page.querySelectorAll<HTMLElement>(
     '.seat__bounty,.seat__info,.community-area,.pot-area,.pot-display,.pot-display__pile,.table-hud button,.table-hud__corner > *,.chat-collapsed,.action-panel-wrapper,.table-tab-bar,.bbj-container,.seat:not(.seat--empty) .seat__avatar:not(.seat__avatar--bust),.seat__empty-img'
   )) {
     const box = element.getBoundingClientRect();
     if (!box.width || !box.height) continue;
-    // Dan 2026-11-22: the six-max top chair stands on the rail and its crown
-    // runs up behind the tab bar, which paints above it. The bar is therefore
-    // drawn over that one portrait, like the chair's own tag: the portrait may
+    // Dan 2026-11-22: every top chair stands on the rail and its crown runs
+    // up behind the tab bar, which paints above it. The bar is therefore drawn
+    // over each of those portraits, like the chair's own tag: the portrait may
     // sit behind it, and it stays hard for every other chair.
-    if (railTop && element.matches('.table-tab-bar'))
-      boxes.push({ box, owner: railTop, layer: false, overlay: true });
+    if (railTop.size && element.matches('.table-tab-bar'))
+      boxes.push({ box, owner: null, layer: false, overlayFor: railTop });
     else boxes.push({ box, owner: element.closest('.seat'), layer: false });
   }
   for (const seat of scaler.querySelectorAll<HTMLElement>('.seat:not(.seat--empty)')) {
@@ -609,7 +623,7 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
             wrapOverlap: parseFloat(style.getPropertyValue('--sp-wrap-overlap')) || 6,
             scale: ratio,
             side,
-            inward: crownCaption,
+            inward: false,
             count,
             discard,
           }))
@@ -624,12 +638,15 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
     x: parseFloat(e.style.left),
     y: parseFloat(e.style.top),
   }));
+  const isTournament = page.classList.contains('table-page--tournament');
   const scalerSize = {
     w: scaler.offsetWidth,
     h: scaler.offsetHeight,
     railBets: false,
     portraitTags: true,
     portraitTaper: page.dataset.hero === 'false' ? 0 : undefined,
+    portraitViewport: true,
+    landscape: false,
   };
   const dealerSize = ((buttonRadiusWidthPct(scalerSize) * scalerSize.w) / 100) * 2;
   // The puck's preferred spot beside each chair. Chips rest where the marker
@@ -643,6 +660,7 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
     dealerSize: dealerSize * ratio,
     viewportWidth: innerWidth,
     scalerSize,
+    tournament: isTournament,
   }))
     boxes.push({ box, owner: null, layer: false });
   // These rows are immutable once displayed. At an asset/layout change they
@@ -675,6 +693,8 @@ export type MobilePaintState = {
     /** The ring the size was locked for; a different ring starts over. */
     ring?: string;
     railBust?: string;
+    /** Tournament tables use equal hero-size plates; cash vs tournament refits cleanly. */
+    tournament?: boolean;
     /** The one size every portrait on this table takes, the hero's included. */
     uniform?: number;
   };
@@ -785,6 +805,7 @@ export function enlargeMobileAvatars(
       state.obstacles = undefined;
     }
   }
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const surface = page.querySelector<HTMLElement>('.table-surface');
@@ -865,7 +886,11 @@ export function enlargeMobileAvatars(
     // portrait may grow behind them; they stay hard for every other seat.
     // Own cards may only keep an existing overlap; others' objects are hard.
     const obstacles = objects
-      .filter((o) => !(o.owner === e.seat && ((o.layer && o.minimum) || o.overlay)))
+      .filter(
+        (o) =>
+          !o.overlayFor?.has(e.seat) &&
+          !(o.owner === e.seat && ((o.layer && o.minimum) || o.overlay))
+      )
       .map((o) => ({
         box: o.box,
         ownLayer: o.owner === e.seat && o.layer,
@@ -880,9 +905,9 @@ export function enlargeMobileAvatars(
     });
   }
   const viewport = page.getBoundingClientRect();
-  // Dan 2026-11-22: the six-max top chair's crown may be cut off by the tab
-  // bar or the top of the screen; its sides and plate keep the page's bounds.
-  const railTopSeat = sixSeatTopRailSeat(scaler, page);
+  // Dan 2026-11-22: a top chair's crown may be cut off by the tab bar or the
+  // top of the screen; its sides and plate keep the page's bounds.
+  const railTopSeats = topRailSeats(scaler, page);
   const openTopViewport = {
     left: viewport.left,
     top: -1e6,
@@ -954,9 +979,15 @@ export function enlargeMobileAvatars(
   // a resize, a toolbar, a new hand or a new player reuses them exactly and
   // never searches again. Only a different ring (another capacity, or the
   // viewer sitting down or standing up) starts over.
+  const isTournament = page.classList.contains('table-page--tournament');
   const railBust = page.dataset.seats === '9' ? seatRailBusts(scaler) : '';
-  if (state && (state.locked?.ring !== profileKey || state.locked.railBust !== railBust))
-    state.locked = { ring: profileKey, railBust };
+  if (
+    state &&
+    (state.locked?.ring !== profileKey ||
+      state.locked.railBust !== railBust ||
+      state.locked.tournament !== isTournament)
+  )
+    state.locked = { ring: profileKey, railBust, tournament: isTournament };
   const lock = state?.locked;
   const k = state?.ratio ? ratio / state.ratio : 1;
   // Dan 2026-11-12: every avatar on the table, the hero's included, is the
@@ -1014,7 +1045,7 @@ export function enlargeMobileAvatars(
       paintBottom: item.paintBottom,
       plateTop: item.plateTop,
       obstacles: peers(item),
-      openTop: item.e.seat === railTopSeat,
+      openTop: railTopSeats.has(item.e.seat),
     }));
     const byWrapper = new Map(
       prepared.map((item) => [item.e.seat.closest<HTMLElement>('.seat-wrapper')!, item])
@@ -1153,6 +1184,8 @@ export function enlargeMobileAvatars(
         railBets: false,
         portraitTags: true,
         portraitTaper: page.dataset.hero === 'false' ? 0 : undefined,
+        portraitViewport: true,
+        landscape: false,
       };
       const spots = dealerSeatReservations({
         canvas: scaler.getBoundingClientRect(),
@@ -1164,6 +1197,7 @@ export function enlargeMobileAvatars(
         dealerSize: ((buttonRadiusWidthPct(scalerSize) * scalerSize.w) / 100) * 2 * ratio,
         viewportWidth: innerWidth,
         scalerSize,
+        tournament: isTournament,
       });
       const per = anchorWrappers.length ? spots.length / anchorWrappers.length : 0;
       if (per >= 1 && Number.isInteger(per))
@@ -1257,6 +1291,19 @@ export function enlargeMobileFrames(
   state?: MobilePaintState
 ) {
   if (!painted) return;
+  // Tournament plates share the hero's fixed dimensions. Per-seat discretionary
+  // frame growth would make equal DOM boxes paint at different sizes again.
+  // Clear any residual frame paint if a mount transitions into tournament mode.
+  if (page.classList.contains('table-page--tournament')) {
+    state?.frames.clear();
+    for (const info of scaler.querySelectorAll<HTMLElement>('.seat__info')) {
+      if (info.style.getPropertyValue('--sp-frame-w')) {
+        for (const name of frameProperties) info.style.removeProperty(name);
+      }
+    }
+    return;
+  }
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const surface = page.querySelector<HTMLElement>('.table-surface');
@@ -1301,13 +1348,19 @@ export function enlargeMobileFrames(
     if (!choice) continue;
     state?.frames.set(info, choice);
     if (choice.scale === 1) continue;
+    if (info.style.getPropertyValue('--sp-frame-w')) {
+      for (const name of frameProperties) info.style.removeProperty(name);
+    }
     const style = getComputedStyle(info),
       next = choice.parts[0];
+    const borderLeftWidth = parseFloat(style.borderLeftWidth) || 0;
+    const borderTopWidth = parseFloat(style.borderTopWidth) || 0;
     const values = {
-      x: `${(next.left - rect.left) / ratio - parseFloat(style.borderLeftWidth)}px`,
-      y: `${(next.top - rect.top) / ratio - parseFloat(style.borderTopWidth)}px`,
+      x: `${(next.left - rect.left) / ratio - borderLeftWidth}px`,
+      y: `${(next.top - rect.top) / ratio - borderTopWidth}px`,
       w: `${next.width / ratio}px`,
       h: `${next.height / ratio}px`,
+      bw: `${borderLeftWidth}px`,
       background: style.background,
       border: style.border,
       radius: style.borderRadius,

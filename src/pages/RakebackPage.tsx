@@ -2,29 +2,40 @@
  *  RAKEBACK PAGE — Player Rakeback Dashboard with Charts
  */
 
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
+import { playerDisplayName } from '../utils/playerDisplayName';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { requestPushNudge } from '../lib/pushNudgePolicy';
 import { useAuthUser } from '../hooks/useAuthUser';
-import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useToast } from '../components/common/Toast';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import './RakebackPage.css';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import PageSkeleton from '../components/common/PageSkeleton';
-import { formatDateShort as formatDate } from '../utils/format';
+import spadeChip from '../components/lobby/console-art/cash-spade.webp';
 import { reportError } from '../utils/errorReporter';
 import { ErrorState } from '../components/common/EmptyState';
-import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import {
   getRakebackReadiness,
   nextRakebackBoundary,
   rakebackAccountingDay,
 } from '../utils/rakebackReadiness';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { readClubContextParam } from '../utils/clubScopedPath';
+import { resolvePageClubId } from '../utils/resolvePageClubId';
 
+// Periods are accounting calendar dates. Localizing a UTC midnight directly
+// displays the previous day to players west of Greenwich.
+function formatDate(day: string) {
+  return new Date(day).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 interface RakebackPeriod {
   id: string;
   club_id: string;
@@ -47,10 +58,12 @@ function rateLabel(rate: number | null | undefined) {
 
 export default function RakebackPage() {
   usePageTitle('Rakeback');
-  const navigate = useNavigate();
+  const [historyFirst, setHistoryFirst] = useState(false);
   useVisibilityRefresh(() => loadRakebackData());
   const { user } = useAuthUser();
   const toast = useToast();
+  // The club the link named. Its rakeback only; with no club named, every club.
+  const clubParam = readClubContextParam(useLocation().search);
 
   const [loadedPeriods, setPeriods] = useState<RakebackPeriod[]>([]);
   const [readyPeriod, setReadyPeriod] = useState<RakebackPeriod | null>(null);
@@ -58,17 +71,18 @@ export default function RakebackPage() {
   const [readinessAt, setReadinessAt] = useState(Date.now);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [visiblePeriodRows, setVisiblePeriodRows] = useState(new Set<number>());
   const mountedRef = useRef(true);
-  const scopeRef = useRef({ userId: user?.id, epoch: 0 });
-  // Invalidate old continuations immediately when the rendered account changes.
-  if (scopeRef.current.userId !== user?.id) {
-    scopeRef.current = { userId: user?.id, epoch: scopeRef.current.epoch + 1 };
+  const scopeRef = useRef({ userId: user?.id, clubParam, epoch: 0 });
+  // Invalidate old continuations immediately when the rendered account or club changes.
+  if (scopeRef.current.userId !== user?.id || scopeRef.current.clubParam !== clubParam) {
+    scopeRef.current = { userId: user?.id, clubParam, epoch: scopeRef.current.epoch + 1 };
   }
-  const loadRakebackDataRef = useRef<() => void>(() => {});
+  const loadRakebackDataRef = useRef<(options?: { silent?: boolean }) => void>(() => {});
   const loadingRef = useRef(false);
   const reloadQueuedRef = useRef(false);
   const ownsData = dataEpoch === scopeRef.current.epoch && !!user?.id;
+  const ownsDataRef = useRef(ownsData);
+  ownsDataRef.current = ownsData;
   const periods = useMemo(() => (ownsData ? loadedPeriods : []), [ownsData, loadedPeriods]);
   const discoveredPeriods = useMemo(
     () => (ownsData && readyPeriod ? [readyPeriod] : []),
@@ -96,31 +110,39 @@ export default function RakebackPage() {
     };
   }, []);
 
-  const loadRakebackData = async () => {
-    const { userId, epoch } = scopeRef.current;
+  const loadRakebackData = async (options?: { silent?: boolean }) => {
+    const { userId, clubParam: scopedClub, epoch } = scopeRef.current;
     if (!userId || !mountedRef.current) return;
     if (loadingRef.current) {
       reloadQueuedRef.current = true;
       return;
     }
+    const isSilent = options?.silent === true && ownsDataRef.current;
     const ownsRequest = () => mountedRef.current && scopeRef.current.epoch === epoch;
     loadingRef.current = true;
-    setLoading(true);
-    setLoadError(null);
+    if (!isSilent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       // The book is a Pacific calendar; a UTC date opens the window early.
       const accountingToday = rakebackAccountingDay(Date.now());
+      const clubId = scopedClub
+        ? await resolvePageClubId({ routeClubId: scopedClub, allowFallback: false })
+        : null;
+      if (!ownsRequest()) return;
+      // Never widen to every club because the named one could not be found.
+      if (scopedClub && !clubId) throw new Error('Rakeback club could not be resolved');
+      const ownPeriods = () => {
+        const query = supabase
+          .from('rakeback_periods')
+          .select(PERIOD_COLUMNS)
+          .eq('user_id', userId);
+        return clubId ? query.eq('club_id', clubId) : query;
+      };
       const [history, eligible] = await Promise.all([
-        supabase
-          .from('rakeback_periods')
-          .select(PERIOD_COLUMNS)
-          .eq('user_id', userId)
-          .order('period_start', { ascending: false })
-          .limit(12),
-        supabase
-          .from('rakeback_periods')
-          .select(PERIOD_COLUMNS)
-          .eq('user_id', userId)
+        ownPeriods().order('period_start', { ascending: false }).limit(12),
+        ownPeriods()
           .eq('status', 'pending')
           .gt('rakeback_earned', 0)
           .lt('period_end', accountingToday)
@@ -134,18 +156,21 @@ export default function RakebackPage() {
       setPeriods(history.data || []);
       setReadyPeriod(eligible.data?.[0] || null);
       setDataEpoch(epoch);
+      setLoadError(null);
       setReadinessAt(Date.now());
     } catch (error) {
       if (ownsRequest() && !reloadQueuedRef.current) {
         reportError(error, 'RakebackPage.Failed_to_load_rakeback');
-        setLoadError('Rakeback Data Could Not Be Refreshed. Please Try Again.');
-        toast.error('Failed To Load Rakeback Data.');
+        if (!isSilent) {
+          setLoadError('Rakeback Data Could Not Be Refreshed. Please Try Again.');
+          toast.error('Failed To Load Rakeback Data.');
+        }
       }
     } finally {
       loadingRef.current = false;
       if (reloadQueuedRef.current && mountedRef.current && scopeRef.current.userId) {
         reloadQueuedRef.current = false;
-        loadRakebackDataRef.current();
+        loadRakebackDataRef.current({ silent: true });
       } else if (ownsRequest()) {
         setLoading(false);
       }
@@ -164,42 +189,19 @@ export default function RakebackPage() {
       reloadQueuedRef.current = false;
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [user?.id, clubParam]);
 
-  // Real-time updates when rakeback periods change
-  const handleRakebackUpdate = useCallback(() => {
-    loadRakebackDataRef.current();
-  }, []);
+  // public.rakeback_periods is excluded from supabase_realtime (20260919141903);
+  // live refreshes arrive via BALANCE_UPDATED on MasterBus and visibility refresh.
 
-  useMasterBusChannel({
-    channelName: user?.id ? `rakeback-updates-${user.id}` : null,
-    table: 'rakeback_periods',
-    filter: user?.id ? `user_id=eq.${user.id}` : null,
-    event: '*',
-    onPayload: handleRakebackUpdate,
-    enabled: !!user?.id,
-  });
-
-  // Real-time wallet updates: NOT subscribed here any more (2026-08-24).
-  //
-  // A `wallet-updates-<uid>` channel on `wallets` filtered by user_id used to
-  // sit here with a handleWalletUpdate callback. PostgresSyncHooks'
-  // `global_db_sync:<userId>` channel already carries that exact listener -
-  // same table, same filter - created once at sign-in and never torn down by
-  // navigation, and it emits BALANCE_UPDATED. The bus subscriber below already
-  // reloads on BALANCE_UPDATED, so the refresh path is unchanged and one
-  // subscription per visit to this page disappears.
-  //
-  // The rakeback_periods channel above STAYS: it is genuinely specific to this
-  // page and has no equivalent in the global channel.
-
-  // Bus listeners: reload when balance changes or settlements complete
+  // Bus listeners: reload when balance changes or settlements complete (visible tab only)
   useEffect(() => {
     if (!user?.id) return;
     const unsubBalance = masterBus.subscribeDebounced(
       'BALANCE_UPDATED',
       () => {
-        loadRakebackDataRef.current();
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        loadRakebackDataRef.current({ silent: true });
       },
       500
     );
@@ -207,15 +209,6 @@ export default function RakebackPage() {
       unsubBalance();
     };
   }, [user?.id]);
-
-  // Stagger period rows
-  useEffect(() => {
-    setVisiblePeriodRows(new Set());
-    const timers = periods.map((_, i) =>
-      setTimeout(() => setVisiblePeriodRows((prev) => new Set([...prev, i])), i * 40)
-    );
-    return () => timers.forEach((t) => clearTimeout(t));
-  }, [periods.length]);
 
   // Chart data (reversed for chronological order)
   const chartData = useMemo(() => {
@@ -252,7 +245,9 @@ export default function RakebackPage() {
     const timer = setTimeout(
       () => {
         setReadinessAt(Date.now());
-        loadRakebackDataRef.current();
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+          loadRakebackDataRef.current({ silent: true });
+        }
       },
       Math.max(0, boundary - Date.now())
     );
@@ -271,11 +266,18 @@ export default function RakebackPage() {
   // closed, what is still open, and when the run will settle it. Restoring a
   // claim button here needs a paying server authority first, not a retry.
   return (
-    <div className="rakeback-page">
-      <RewardsSurfaceHeader
-        title="Rakeback Engine"
-        description="See The Value Returning From Completed Play And Inspect Every Earning Period. Rakeback Is Settled Automatically Every Monday At 4:00 AM Central Time."
-        status="RAKEBACK ENGINE // LIVE"
+    <div className="rakeback-workspace arena-workspace" data-lobby-view="detail">
+      <ArenaWorkspaceHeader
+        area="finance"
+        context={playerDisplayName(user)}
+        subtitle={
+          <>
+            <span>Weekly Settlement</span>
+            <span>{clubParam ? 'This Club' : 'All Clubs'}</span>
+          </>
+        }
+        title="Rakeback"
+        summary="See The Value Returning From Completed Play And Inspect Every Earning Period. Rakeback Is Settled Automatically Every Monday At 4:00 AM Central Time."
         steps={[
           {
             title: 'How Rakeback Works',
@@ -291,22 +293,105 @@ export default function RakebackPage() {
             target: '.rakeback-history',
           },
         ]}
-        metrics={[
-          { label: 'Recent Earnings', value: totalEarned.toLocaleString(), tone: 'live' },
-          { label: 'Latest Period Rate', value: rateLabel(currentRate) },
-          { label: 'Next Ready Period', value: readyAmount.toLocaleString(), tone: 'attention' },
-        ]}
       />
-      <div className="rakeback-settlement-note">
-        <p>Recent Pending Earnings: {pendingAmount.toLocaleString()}</p>
-        <p>Estimate For One Period. The Automatic Run May Settle More Periods.</p>
-        <p>Settled Automatically Every Monday At 4:00 AM Central Time.</p>
+      <div
+        className="rb-results"
+        role="group"
+        aria-label="Rakeback Engine Live Summary"
+        data-first={historyFirst ? 'history' : 'earnings'}
+      >
+        <section className="arena-case rb-earnings">
+          <h2 className="arena-section-title">
+            Recent Earnings<small>Chips</small>
+          </h2>
+          <div className="rb-feature">
+            <img width="60" height="60" src={spadeChip} alt="" />
+            <div>
+              <span>
+                {periods.length
+                  ? `${periods.length} Recent Period${periods.length === 1 ? '' : 's'}`
+                  : 'Earnings'}
+              </span>
+              <strong>{loading || loadError ? '-' : totalEarned.toLocaleString()}</strong>
+              {periods[0] && (
+                <span>
+                  {formatDate(periods[0].period_start)} To {formatDate(periods[0].period_end)} ·
+                  Rate {rateLabel(currentRate)}
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+        <div className="arena-switch" role="group" aria-label="Rakeback View">
+          <button type="button" aria-pressed={!historyFirst} onClick={() => setHistoryFirst(false)}>
+            Earnings
+          </button>
+          <button type="button" aria-pressed={historyFirst} onClick={() => setHistoryFirst(true)}>
+            History
+          </button>
+        </div>
+        <section className="rakeback-history arena-case">
+          <h2 className="arena-section-title">
+            Earnings History<small>Chips</small>
+          </h2>
+          {loading ? (
+            <div className="loading-state">
+              <PageSkeleton variant="financial" />
+            </div>
+          ) : loadError ? (
+            <ErrorState message={loadError} onRetry={() => void loadRakebackData()} />
+          ) : periods.length === 0 ? (
+            <div className="empty-state">
+              <p>No Rakeback History Yet. Play Some Hands To Earn Rakeback!</p>
+            </div>
+          ) : (
+            <div className="periods-list lobby-rows">
+              {periods.map((period) => (
+                <div key={period.id} className="period-row lobby-row">
+                  <strong>
+                    {formatDate(period.period_start)} To {formatDate(period.period_end)}
+                  </strong>
+                  <span>
+                    Rate {rateLabel(period.rakeback_rate)} · Rake{' '}
+                    {(period.rake_generated || 0).toLocaleString()}
+                  </span>
+                  <b className="period-earned">
+                    <span className={`amount ${period.status}`}>
+                      {(period.rakeback_earned || 0).toLocaleString()}
+                    </span>
+                    <span className={`status ${period.status}`}>
+                      {period.status === 'paid'
+                        ? 'Paid'
+                        : readyPeriodIds.has(period.id)
+                          ? 'Ready To Settle'
+                          : 'Pending'}
+                    </span>
+                  </b>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <dl className="rb-meters">
+          <div className="arena-meter">
+            <dt>Latest Period Rate</dt>
+            <dd>{rateLabel(currentRate)}</dd>
+          </div>
+          <div className="arena-meter">
+            <dt>Next Ready Period</dt>
+            <dd>{readyAmount.toLocaleString()}</dd>
+          </div>
+        </dl>
+        <div className="rakeback-settlement-note arena-case">
+          <p>Recent Pending Earnings: {pendingAmount.toLocaleString()}</p>
+          <p>Estimate For One Period. The Automatic Run May Settle More Periods.</p>
+          <p>Settled Automatically Every Monday At 4:00 AM Central Time.</p>
+        </div>
       </div>
-
       {/* Rakeback Chart */}
       {chartData.length > 0 && (
-        <div className="rakeback-chart">
-          <h3> Earnings History</h3>
+        <div className="rakeback-chart arena-case">
+          <h2 className="arena-section-title">Earnings By Period</h2>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
@@ -325,59 +410,6 @@ export default function RakebackPage() {
           </ResponsiveContainer>
         </div>
       )}
-
-      <div className="rakeback-history">
-        <h3>Recent History</h3>
-        {loading ? (
-          <div className="loading-state">
-            <PageSkeleton variant="financial" />
-          </div>
-        ) : loadError ? (
-          <ErrorState message={loadError} onRetry={() => void loadRakebackData()} />
-        ) : periods.length === 0 ? (
-          <div className="empty-state">
-            <p>No Rakeback History Yet. Play Some Hands To Earn Rakeback!</p>
-          </div>
-        ) : (
-          <div className="periods-list">
-            {periods.map((period, index) => (
-              <div
-                key={period.id}
-                className="period-row"
-                style={{
-                  opacity: visiblePeriodRows.has(index) ? 1 : 0,
-                  transform: visiblePeriodRows.has(index) ? 'translateY(0)' : 'translateY(6px)',
-                  transition: 'all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-                }}
-              >
-                <div className="period-dates">
-                  <span>
-                    {formatDate(period.period_start)} - {formatDate(period.period_end)}
-                  </span>
-                </div>
-                <div className="period-details">
-                  <span className="rake-generated">
-                    Rake: {(period.rake_generated || 0).toLocaleString()}
-                  </span>
-                  <span className="rakeback-rate">{rateLabel(period.rakeback_rate)}</span>
-                </div>
-                <div className="period-earned">
-                  <span className={`amount ${period.status}`}>
-                    {(period.rakeback_earned || 0).toLocaleString()}
-                  </span>
-                  <span className={`status ${period.status}`}>
-                    {period.status === 'paid'
-                      ? ' Paid'
-                      : readyPeriodIds.has(period.id)
-                        ? ' Ready To Settle'
-                        : ' Pending'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

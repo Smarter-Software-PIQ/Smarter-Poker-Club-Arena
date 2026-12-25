@@ -274,6 +274,7 @@ test.describe('Hamburger Menu — Settings Toggles', () => {
           response.url().includes('/rest/v1/user_table_settings') &&
           request.method() === 'POST' &&
           response.ok() &&
+          request.postDataJSON()?.user_id === certificateOwner &&
           request.postDataJSON()?.auto_time_bank === value
         );
       });

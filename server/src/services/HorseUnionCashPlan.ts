@@ -61,6 +61,91 @@ export const LIGHTNING_SEEDED_POOL_PLAYERS = 12;
 /** @deprecated the one-ring target before 2026-11-17; now the pool target. */
 export const LIGHTNING_STARTER_PLAYERS = LIGHTNING_SEEDED_POOL_PLAYERS;
 /**
+ * LIGHTNING PRIME TIME FILLS TO THE RULED POOL (Dan 2026-12-17 20:49 Chicago).
+ *
+ * "LIGHTNING GAMES FOR HOLDEM AND PLO NEED TO BE RUNNING WITH 15+ PLAYERS FROM
+ * 5PM CST UNTIL 11PM CST EVERY SINGLE DAY ... WITH MULTIPLE TABLES RUNNING FOR
+ * BOTH GAMES."
+ *
+ * The database holds the ruling (public.cash_lightning_prime_time) and, since
+ * 20261218031113, lets a ruled game take Horses up to its target (18) inside
+ * its window and ramp. This fleet still stopped a seeded game at two rings
+ * (LIGHTNING_SEEDED_POOL_PLAYERS): past twelve only a table's own vibe target
+ * asked for anyone, so a ruled game was allowed eighteen and given twelve.
+ * While the database says a game is in prime time, its pool target here is
+ * the database's (fn_lightning_prime_time_targets), never below two rings.
+ * Game id -> target, only for games active now; an unread map changes nothing.
+ */
+export type LightningPrimeTargets = ReadonlyMap<string, number>;
+/** Target pool size when a human sits in a dormant or tapering Lightning pool (2026-12-21). */
+export const LIGHTNING_HUMAN_REBOOST_TARGET = 18;
+/**
+ * Combine horse-seeded Lightning games with any Lightning game currently holding
+ * a playing human (on-demand dormant seeding & mid-taper human re-boost):
+ *   - any game with a playing human joins `seeded` so it receives starter
+ *     priority instead of waiting behind Classic tables;
+ *   - any game with a playing human has its pool target raised to at least
+ *     LIGHTNING_HUMAN_REBOOST_TARGET (18) so a human arriving during a 1-2 AM
+ *     taper or at a dormant stake rapidly gets a full 3-ring Lightning pool.
+ * Pure.
+ */
+export function lightningEffectiveSeededAndTargets(
+  seeded: ReadonlySet<string>,
+  primeTargets: LightningPrimeTargets | null | undefined,
+  humanGames: ReadonlySet<string> | null | undefined
+): { seeded: ReadonlySet<string>; targets: Map<string, number> } {
+  const targets = new Map<string, number>();
+  if (primeTargets) {
+    for (const [gameId, target] of primeTargets) targets.set(gameId, target);
+  }
+  if (!humanGames || humanGames.size === 0) {
+    return { seeded, targets };
+  }
+  const combinedSeeded = new Set<string>(seeded);
+  for (const gameId of humanGames) {
+    combinedSeeded.add(gameId);
+    const current = targets.get(gameId) ?? 0;
+    if (current < LIGHTNING_HUMAN_REBOOST_TARGET) {
+      targets.set(gameId, LIGHTNING_HUMAN_REBOOST_TARGET);
+    }
+  }
+  return { seeded: combinedSeeded, targets };
+}
+/**
+ * During an organic 1-2 AM taper where `fn_lightning_prime_time_targets` has
+ * stepped a ruled game's target below two rings (`LIGHTNING_SEEDED_POOL_PLAYERS`),
+ * stand down its Horse starter priority and pool target unless a playing human
+ * is present (human presence always re-boosts to 18 via
+ * `lightningEffectiveSeededAndTargets`). Prevents the Horse fleet from fighting
+ * an active taper by refilling a draining pool back up to 12. Pure.
+ */
+export function applyLightningTaperStandDown(
+  effective: { seeded: ReadonlySet<string>; targets: Map<string, number> },
+  taperingBelowTwoRings: ReadonlySet<string> | null | undefined,
+  humanGames: ReadonlySet<string> | null | undefined
+): { seeded: ReadonlySet<string>; targets: Map<string, number> } {
+  if (!taperingBelowTwoRings || taperingBelowTwoRings.size === 0) {
+    return effective;
+  }
+  const nextSeeded = new Set<string>(effective.seeded);
+  const nextTargets = new Map<string, number>(effective.targets);
+  for (const gameId of taperingBelowTwoRings) {
+    if (humanGames?.has(gameId)) continue;
+    nextSeeded.delete(gameId);
+    nextTargets.delete(gameId);
+  }
+  return { seeded: nextSeeded, targets: nextTargets };
+}
+export function lightningPoolTargetFor(
+  gameId: string,
+  primeTargets?: LightningPrimeTargets | null
+): number {
+  const prime = Number(primeTargets?.get(gameId));
+  return Number.isFinite(prime) && prime > LIGHTNING_SEEDED_POOL_PLAYERS
+    ? Math.floor(prime)
+    : LIGHTNING_SEEDED_POOL_PLAYERS;
+}
+/**
  * The seat target of a seeded Lightning game's starter table: as many of the
  * game's missing players as its free chairs hold. Only ever raises a target;
  * how fast those chairs fill is still the arrival pace's decision.
@@ -68,17 +153,19 @@ export const LIGHTNING_STARTER_PLAYERS = LIGHTNING_SEEDED_POOL_PLAYERS;
 export function lightningStarterSeatTarget(
   currentCount: number,
   maxPlayers: number,
-  gameTotal: number
+  gameTotal: number,
+  poolTarget: number = LIGHTNING_SEEDED_POOL_PLAYERS
 ): number {
-  const missing = Math.max(0, LIGHTNING_SEEDED_POOL_PLAYERS - Math.max(0, gameTotal));
+  const missing = Math.max(0, poolTarget - Math.max(0, gameTotal));
   return Math.max(0, Math.min(maxPlayers, currentCount + missing));
 }
 export function lightningStarterTables(
   tables: ReadonlyArray<CashPlanTable>,
   seatedAt: (tableId: string) => number,
-  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED
+  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED,
+  primeTargets?: LightningPrimeTargets | null
 ): ReadonlySet<string> {
-  return new Set(lightningStarterGameSeats(tables, seatedAt, seeded).keys());
+  return new Set(lightningStarterGameSeats(tables, seatedAt, seeded, primeTargets).keys());
 }
 
 /**
@@ -109,7 +196,8 @@ export function compareLightningStarters(
 export function lightningStarterGameSeats(
   tables: ReadonlyArray<CashPlanTable>,
   seatedAt: (tableId: string) => number,
-  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED
+  seeded: ReadonlySet<string> = LIGHTNING_HORSE_SEEDED,
+  primeTargets?: LightningPrimeTargets | null
 ): ReadonlyMap<string, number> {
   const count = (t: CashPlanTable): number => {
     const n = seatedAt(String(t.id ?? ''));
@@ -132,9 +220,9 @@ export function lightningStarterGameSeats(
     return !(Number.isFinite(max) && max > 0) || count(t) < max;
   };
   const out = new Map<string, number>();
-  for (const list of byGame.values()) {
+  for (const [gameId, list] of byGame) {
     const total = list.reduce((sum, t) => sum + count(t), 0);
-    if (total >= LIGHTNING_SEEDED_POOL_PLAYERS) continue;
+    if (total >= lightningPoolTargetFor(gameId, primeTargets)) continue;
     const first = list
       .filter(hasRoom)
       .sort(
@@ -232,17 +320,23 @@ export function playingHumansAtCashTable(
   ).length;
 }
 
-/** A GAME DOES NOT BREAK RIGHT AWAY AFTER A HUMAN LEAVES (Dan 2026-11-11:
- * "GAMES SHOULD NEVER BREAK RIGHT AWAY AFTER A HUMAN LEAVES... 20-30 MINUTE
- * MINIMUM TIME TO BREAK A GAME"). The plan remembers, per table, when it last
- * saw a playing human; for that table's own 20-30 minute dwell after the last
- * one leaves, the higher-stakes human exception stays granted, so the horses
- * play on and the fleet keeps seating instead of the table emptying on the
- * cycle after a departure. Deterministic per table so the floor does not
- * break every game on one clock. The memory is in-process: a restart forgets
- * it, which only shortens the dwell across a deploy, never play itself. */
-export const HUMAN_DEPARTURE_DWELL_MIN_MINUTES = 20;
-export const HUMAN_DEPARTURE_DWELL_MAX_MINUTES = 30;
+/** A GAME DOES NOT BREAK RIGHT AWAY AFTER A HUMAN LEAVES. Dan 2026-11-11:
+ * "GAMES SHOULD NEVER BREAK RIGHT AWAY AFTER A HUMAN LEAVES"; Dan 2026-11-29,
+ * after the hourly cap closed PLO5 1/2 Madness one hand after WooWoo busted:
+ * "30 MINUTES IS FINE AND WHAT IT SHOULD BE, NEVER BEFORE THAT" and "NOT A
+ * FLAT, A MINIMUM... IT SHOULD VARY FROM 30 MINUTES TO AN HOUR". The plan
+ * remembers, per table, when it last saw a playing human; for that table's
+ * own 30-60 minute dwell after the last one leaves, the higher-stakes human
+ * exception stays granted, so the horses play on and the fleet keeps seating
+ * instead of the table emptying on the cycle after a departure. Deterministic
+ * per table so the floor does not break every game on one clock. The
+ * database's hourly cap reads the same wait from
+ * public.fn_cash_human_departure_dwell(table) (20261129220330), the same
+ * arithmetic; a-table-never-breaks-within-thirty-minutes-of-its-last-human
+ * .law.test.ts holds the two together. The table row's last_human_seen_at
+ * carries the moment across a restart. */
+export const HUMAN_DEPARTURE_DWELL_MIN_MINUTES = 30;
+export const HUMAN_DEPARTURE_DWELL_MAX_MINUTES = 60;
 const lastPlayingHumanSeenMs = new Map<string, number>();
 
 export function humanDepartureDwellMinutes(tableId: string): number {
@@ -361,8 +455,8 @@ export function horseUnionCashTableAllowed(
   const higherStakes = Number(table.small_blind) > 0.5 || Number(table.big_blind) > 1;
   if (higherStakes && Number.isFinite(playingHumans) && playingHumans > 0) return true;
   // The human exception outlives the last playing human by this table's own
-  // 20-30 minute dwell (Dan 2026-11-11): a game never breaks right away
-  // after a human leaves.
+  // 30-60 minute dwell (Dan 2026-11-29): a game never breaks within 30
+  // minutes of a human leaving.
   if (higherStakes && withinHumanDepartureDwellFor(table, nowMs)) return true;
   const gameId = String(table.cluster_id ?? '');
   const game = games.get(gameId);

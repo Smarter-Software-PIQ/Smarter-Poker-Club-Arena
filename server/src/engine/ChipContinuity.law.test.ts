@@ -24,7 +24,15 @@
  * scripts/dev/probe-chip-continuity.sql and the changelog for the transcript.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -282,11 +290,11 @@ describe('the engine wiring (source pins - each one is a leak that shipped once 
     expect(sliceMethod(BASE, 'protected scheduleHeartbeatCheck()')).toContain(
       'releaseLeavesHeldByClock()'
     );
-    // A Lightning anchor's count moves at the pool's settlement, which this
-    // engine's mirror never sees: every held seat is read fresh before the
-    // release decides (2026-11-09, a completed blind off was never cashed out).
+    // Every held seat is read fresh from the database before deciding on ALL
+    // cash tables (Lightning pool settlements AND Classic Cash / Must Move
+    // RG_EXCLUDED / RESTRICTED compliance waivers).
     const fresh = release.indexOf('await this.chipContinuity.evaluate(');
-    expect(fresh).toBeGreaterThan(release.indexOf('if (this.isLightningAnchorNow()) {'));
+    expect(fresh).toBeGreaterThan(-1);
     expect(fresh).toBeLessThan(release.indexOf('this.handCountStack(userId, seated.stack)'));
     // #10740: a queued Lightning leave that still owes hands goes back to the pool.
     expect(release).toContain('await this.returnOwedLightningLeaveToPool(userId, seated);');
@@ -315,8 +323,13 @@ describe('the engine wiring (source pins - each one is a leak that shipped once 
     // leaveCashForTournaments - a horse leaving cash the way a person with a
     // tournament in an hour does. (2026-10-23) A fifth: the roster walk-out,
     // a benched horse or one off the PLO roster standing up at hand end.
+    // (2026-11-24) A sixth: the variety drain, a Horse leaving a Horse-only
+    // extra table at hand end so the slot goes to an owed Main 1
+    // (anExtraTableYieldsToAnOwedMain.law.test.ts), never forced.
+    // (2026-11-26) A seventh: the last Horse at a released table, alone, leaves
+    // through the lone-table door with its count confirmed.
     // Every one of them is engine.leaveTable.
-    expect((ROTATOR.match(/await engine\.leaveTable\(/g) ?? []).length).toBe(5);
+    expect((ROTATOR.match(/await engine\.leaveTable\(/g) ?? []).length).toBe(7);
     expect(ROTATOR).toContain('private async leaveCashForTournaments(');
   });
 

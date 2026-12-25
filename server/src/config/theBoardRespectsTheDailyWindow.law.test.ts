@@ -3,7 +3,10 @@
  * only from 6:00 AM to 11:00 PM Chicago; the 4 to 6 AM window and the night
  * before it hold no start. The database policy row
  * (smarter_private.daily_window_policy) holds the same bounds. One carve-out
- * (owner 2026-11-04): the Midway Union's 12:30 AM Midnight Free Buy.
+ * on the fixed board (owner 2026-11-04): the Midway Union's 12:30 AM Midnight
+ * Free Buy. The Midway Nightly 35K Satellite 5 (owner 2026-12-17) is a
+ * schedule row, not a board event, and its own carve-out is pinned in
+ * maintenance/dailyWindow.test.ts.
  */
 import { describe, it, expect } from 'vitest';
 import {

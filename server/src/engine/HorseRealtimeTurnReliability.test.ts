@@ -157,7 +157,7 @@ describe('W1.1 ServerTableEngineTurns pre-commit legalizer & side-game snapshot 
   ] as const)(
     'clamps oversized whole-stack raises into [minRaiseTo, maxRaiseTo] without promoting to an illegal shove (%j)',
     async ({ variant, isTournament }) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const engine = new ServerTableEngine(TABLE_ID) as any;
       engine.running = true;
       engine.isCurrentEngine = () => true;
@@ -365,7 +365,7 @@ describe('W1.1 ServerTableEngineTurns pre-commit legalizer & side-game snapshot 
   // reports none and the snapshot forwards none; straddleSeat forwarding on a
   // structure that straddles stays pinned by the legalizer test above.
   it('populates gameState.killPot from real HandController getKillHandState(), and no straddleSeat for a fixed-limit hand that refused its straddle', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const engine = new ServerTableEngine(TABLE_ID) as any;
       engine.running = true;
@@ -751,7 +751,7 @@ describe('W1.3 + W1.4 + W2 #8A/#9 Turn timer preservation, auto-sit-back, pre-ac
   });
 
   it('declines horse all-in insurance promptly within 650-1150ms instead of stalling 5-12s', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = new ServerTableEngine(TABLE_ID) as any;
     engine.running = true;
     engine.lifecycleCanMutate = () => true;

@@ -29,6 +29,7 @@ function engine() {
     lifecycleCanMutate: () => true,
     getMaxBuyIn: () => 200,
     clusterLightningEnabled: false,
+    requestPendingAddOnSweep: vi.fn(),
     hub: { emitEvent: vi.fn() },
   };
 }
@@ -128,15 +129,51 @@ describe('the real settlement top-up boundary', () => {
     await run(engine(), players(), new Set(['horse-0']));
     expect(calls.fund).not.toHaveBeenCalled();
   });
-  it('stops before the next purchase after lifecycle ownership changes', async () => {
+  it('dispatches zero fund calls if lifecycle ownership is already lost before dispatch', async () => {
     const e = engine();
+    e.lifecycleCanMutate = () => false;
+    const p = players();
+    await run(e, p);
+    expect(calls.fund).not.toHaveBeenCalled();
+    expect(e.hub.emitEvent).not.toHaveBeenCalled();
+    expect(p.map((x) => x.stack)).toEqual([100, 100]);
+  });
+  it('emits no add_on_applied event and mutates no stack when lifecycle ownership flips false mid-flight', async () => {
+    const e = engine();
+    const p = players();
     calls.fund.mockImplementation(async () => {
       e.lifecycleCanMutate = () => false;
       return { status: 'funded', stack: 200 };
     });
-    await run(e, players());
-    expect(calls.fund).toHaveBeenCalledTimes(1);
+    await run(e, p);
     expect(e.hub.emitEvent).not.toHaveBeenCalled();
+    expect(p.map((x) => x.stack)).toEqual([100, 100]);
+  });
+  it('executes multiple qualifying horse top-ups concurrently and emits add_on_applied in deterministic seat order', async () => {
+    const e = engine();
+    const p = players();
+    const resolvers = new Map<string, (v: { status: 'funded'; stack: number }) => void>();
+    const started: string[] = [];
+    calls.fund.mockImplementation((_tableId: string, userId: string) => {
+      started.push(userId);
+      return new Promise((resolve) => {
+        resolvers.set(userId, resolve);
+      });
+    });
+    const pending = run(e, p);
+    // Allow readHorseTopUpBatch microtask to resolve and launch parallel fund calls.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['horse-0', 'horse-1']);
+    expect(calls.fund).toHaveBeenCalledTimes(2);
+    // Resolve horse-1 BEFORE horse-0 to prove deterministic seat-order emission.
+    resolvers.get('horse-1')!({ status: 'funded', stack: 200 });
+    resolvers.get('horse-0')!({ status: 'funded', stack: 200 });
+    await pending;
+    expect(p.map((x) => x.stack)).toEqual([200, 200]);
+    expect(e.hub.emitEvent.mock.calls.map((c) => [c[1].seat, c[1].user_id, c[1].stack])).toEqual([
+      [1, 'horse-0', 200],
+      [2, 'horse-1', 200],
+    ]);
   });
   it('never touches Lightning, tournaments, or a different variant', async () => {
     for (const alter of [
@@ -181,4 +218,19 @@ describe('maximum 1/2 purchases use the existing hand boundary', () => {
       expect(e.hub.emitEvent).toHaveBeenCalledTimes(1);
     }
   );
+  it('requests the pending add-on sweep and emits no fake credit when a top-up sees a pending rebuy/add-on', async () => {
+    const e = engine();
+    const p = players();
+    calls.batch.mockResolvedValue(
+      new Map([
+        ['horse-0', { ...context }],
+        ['horse-1', { ...context }],
+      ])
+    );
+    calls.fund.mockClear().mockResolvedValue({ status: 'pending' });
+    await run(e, p);
+    expect(e.requestPendingAddOnSweep).toHaveBeenCalledTimes(2);
+    expect(e.hub.emitEvent).not.toHaveBeenCalled();
+    expect(p.map((horse) => horse.stack)).toEqual([100, 100]);
+  });
 });

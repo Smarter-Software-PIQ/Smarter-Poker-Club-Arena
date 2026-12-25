@@ -44,6 +44,192 @@ SETTLEMENT_WINDOW_MINUTES="${SETTLEMENT_WINDOW_MINUTES:-5}"
 
 die() { printf 'collect-monitoring-health: %s\n' "$1" >&2; exit 1; }
 
+# WORLD HUB WEB AVAILABILITY & VERCEL BILLING PAUSE PROBE (2026-12-02,
+# incident e00ab6af PagerDeliveryFailing). On 2026-12-02 03:01-10:51 Central,
+# Vercel paused smarter.poker with HTTP 402 (x-vercel-error: DEPLOYMENT_DISABLED)
+# for an unpaid invoice; nothing on engine-01 probed smarter.poker directly, and
+# Alertmanager webhook failures blinded the operational inbox until Vercel resumed.
+# This probe runs independently into its own textfile before any database read so
+# neither DB slowness nor Vercel pause can hide it, and a network error never
+# publishes a fake healthy 0 (fail closed: omit paused/status gauges when collect_ok=0).
+#
+# WHY A FAILED PROBE NAMES ITS KIND (2026-12-09, incident 567fc8dd
+# PagerDeliveryFailing). From 09:58:59 to about 12:06 Chicago the smarter.poker
+# registration had lapsed and the registrar parked it: the name resolved to
+# parking addresses that could not complete TLS for smarter.poker, so every
+# Alertmanager POST to https://smarter.poker/api/internal/alertmanager-page died
+# in the handshake (48 failed attempts in fifteen minutes) and the inbox heard
+# nothing from Alertmanager between 15:51:48Z and 18:06:10Z. Vercel and the
+# database were healthy the whole time, so the 402 and 503 diagnoses in
+# PagerDeliveryFailing's description both pointed the wrong way. A transport
+# failure now records curl's exit code and its kind (dns, connect, tls,
+# timeout, other) beside collect_ok=0, and WorldHubUnreachableFromMonitoring
+# alerts on it, so the next time the cause is named by the alarm itself.
+#
+# WHOSE ROAD IS DOWN (2026-12-18, incidents e2e05fc7 and e3a900aa). From
+# 04:50:53 to about 10:18 Chicago the hosting provider had suspended the
+# account for an unpaid invoice and blocked every server's public address.
+# smarter.poker served players the whole time, yet the alarm said smarter.poker
+# had not answered: one destination cannot tell "the destination is down" from
+# "this host has no internet". Two control hosts on unrelated networks are
+# asked the same question in the same run. The first is an address, not a name,
+# so a resolver fault is not read as a lost connection. No answer from either
+# is smarter_poker_monitoring_host_egress_ok 0, and the two rules named
+# WorldHubUnreachableFromMonitoring then say which side failed.
+WEB_HEALTH_OUT="${WEB_HEALTH_OUT:-$TEXTFILE_DIR/smarter_poker_web_health.prom}"
+WORLD_HUB_HEALTH_URL="${WORLD_HUB_HEALTH_URL:-https://smarter.poker/api/health}"
+WEB_HEALTH_TIMEOUT_SEC="${WEB_HEALTH_TIMEOUT_SEC:-10}"
+EGRESS_CONTROL_URLS="${EGRESS_CONTROL_URLS:-https://1.1.1.1/cdn-cgi/trace https://dns.google/resolve?name=example.com}"
+#
+# THIS PROBE RUNS FIRST, AND ITS CALLS RUN TOGETHER (2026-12-18). The unit that
+# runs this script is killed at TimeoutStartSec=45s. The probe used to follow
+# two database reads of up to 25 s each and ask its hosts one after another, so
+# with every destination black-holed it would have published at about 70 s, 25 s
+# after the kill: the case it exists for was the one it could not report. Today
+# it reported only because the lookups failed faster than they timed out. First
+# and in parallel, the worst case is WEB_HEALTH_TIMEOUT_SEC, whatever else fails.
+#
+# NOTHING HERE TOUCHES A DISK BEFORE THE RESULT (2026-12-18). Every answer is
+# read through a pipe. An answer that never arrived (no curl, no process) is
+# UNKNOWN and its gauge is omitted; only curl's own "no answer" is a 0. A full
+# disk must never be read as a lost connection.
+#
+# A NAME SERVER FAULT IS A THIRD SIDE. If neither dns.google nor smarter.poker
+# resolves while the address 1.1.1.1 answers, this host's lookups are broken:
+# smarter_poker_monitoring_host_dns_ok 0.
+PROBE_FORMAT='sp-probe %{http_code} %{time_namelookup}'
+CONTROL_FDS=()
+for control_url in $EGRESS_CONTROL_URLS; do
+  exec {control_fd}< <(curl -sS -o /dev/null -w "$PROBE_FORMAT\n" --max-time 5 "$control_url" 2>/dev/null)
+  CONTROL_FDS+=("$control_fd")
+done
+WEB_CURL_EXIT=0
+WEB_ANSWER=$(curl -sS -D - -o /dev/null -w "\n$PROBE_FORMAT\n" --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || WEB_CURL_EXIT=$?
+CONTROL_ANSWERS=""
+control_index=0
+for control_url in $EGRESS_CONTROL_URLS; do
+  control_fd="${CONTROL_FDS[$control_index]}"
+  control_index=$((control_index + 1))
+  control_answer=""
+  read -r -t 6 -u "$control_fd" control_answer || true
+  exec {control_fd}<&-
+  CONTROL_ANSWERS+="$control_url $control_answer"$'\n'
+done
+WEB_HEALTH_RENDERED=$(CONTROL_ANSWERS="$CONTROL_ANSWERS" WEB_ANSWER="$WEB_ANSWER" WEB_COLLECTED_AT="$(date +%s)" WEB_CURL_EXIT="$WEB_CURL_EXIT" python3 - <<'PY'
+import os, re, sys
+
+PROBE = re.compile(r"sp-probe (\d{3}) ([\d.]+)\s*$")
+
+def answer(text):
+    """(http code, name resolved) or None when curl never reported."""
+    m = PROBE.search(text)
+    return (int(m.group(1)), float(m.group(2)) > 0) if m else None
+
+ts = int(os.environ["WEB_COLLECTED_AT"])
+headers = os.environ.get("WEB_ANSWER") or ""
+hub = answer(headers)
+if hub is None:
+    # The probe itself did not run. Publish nothing: the last reading goes
+    # stale and RoadProbeMetricsStale says so.
+    sys.exit("smarter.poker probe produced no reading")
+code = hub[0]
+collect_ok = 1 if 100 <= code <= 599 else 0
+exit_raw = (os.environ.get("WEB_CURL_EXIT") or "0").strip()
+curl_exit = int(exit_raw) if exit_raw.isdigit() else 0
+# curl exit codes: 6 could not resolve host; 7 could not connect; 28 timed out;
+# 35/51/53/54/58/59/60/64/66/77/80/82/83/90/91 are TLS handshake, certificate
+# or pinning failures (a parked or hijacked name lands here).
+TLS_EXITS = {35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91}
+if collect_ok:
+    kind = "none"
+elif curl_exit == 6:
+    kind = "dns"
+elif curl_exit == 7:
+    kind = "connect"
+elif curl_exit == 28:
+    kind = "timeout"
+elif curl_exit in TLS_EXITS:
+    kind = "tls"
+else:
+    kind = "other"
+lines = []
+if collect_ok:
+    vercel_err = ""
+    for line in headers.splitlines():
+        m = re.match(r"^\s*x-vercel-error\s*:\s*(.+?)\s*$", line, re.IGNORECASE)
+        if m:
+            vercel_err = m.group(1).strip().upper()
+    paused = 1 if (code == 402 or vercel_err in ("DEPLOYMENT_DISABLED", "DEPLOYMENT_PAUSED")) else 0
+    lines += [
+        "# HELP smarter_poker_web_http_status Last HTTP status code returned by smarter.poker/api/health.",
+        "# TYPE smarter_poker_web_http_status gauge",
+        f"smarter_poker_web_http_status {code}",
+        "# HELP smarter_poker_web_deployment_paused 1 when smarter.poker returned HTTP 402 or x-vercel-error DEPLOYMENT_DISABLED/DEPLOYMENT_PAUSED, else 0.",
+        "# TYPE smarter_poker_web_deployment_paused gauge",
+        f"smarter_poker_web_deployment_paused {paused}",
+    ]
+lines += [
+    "# HELP smarter_poker_web_health_collected_timestamp_seconds Unix time the World Hub web availability probe ran.",
+    "# TYPE smarter_poker_web_health_collected_timestamp_seconds gauge",
+    f"smarter_poker_web_health_collected_timestamp_seconds {ts}",
+    "# HELP smarter_poker_web_health_collect_ok 1 when smarter.poker answered with an HTTP status code, else 0.",
+    "# TYPE smarter_poker_web_health_collect_ok gauge",
+    f"smarter_poker_web_health_collect_ok {collect_ok}",
+    "# HELP smarter_poker_web_probe_curl_exit_code curl exit code of the last smarter.poker/api/health probe (0 when it answered).",
+    "# TYPE smarter_poker_web_probe_curl_exit_code gauge",
+    f"smarter_poker_web_probe_curl_exit_code {0 if collect_ok else curl_exit}",
+    "# HELP smarter_poker_web_probe_failure 1 for the kind of transport failure of the last smarter.poker probe (dns, connect, tls, timeout, other); all 0 when it answered.",
+    "# TYPE smarter_poker_web_probe_failure gauge",
+]
+lines += [f'smarter_poker_web_probe_failure{{kind="{k}"}} {1 if kind == k else 0}'
+          for k in ("dns", "connect", "tls", "timeout", "other")]
+controls = []
+for row in (os.environ.get("CONTROL_ANSWERS") or "").splitlines():
+    url, _, rest = row.partition(" ")
+    if url:
+        controls.append((url, answer(rest)))
+read = [a for _, a in controls]
+if any(a and 100 <= a[0] <= 599 for a in read):
+    egress_ok = 1
+elif read and all(read):
+    egress_ok = 0
+else:
+    egress_ok = None
+# Only a control that is a NAME says anything about lookups.
+named = [a for u, a in controls if not re.match(r"https?://[\d.]+(?:[:/]|$)", u)]
+if (hub[1] and curl_exit != 6) or any(a and a[1] for a in named):
+    dns_ok = 1
+elif named and all(named):
+    dns_ok = 0
+else:
+    dns_ok = None
+if egress_ok is not None:
+    lines += [
+        "# HELP smarter_poker_monitoring_host_egress_ok 1 when an independent outside host answered this monitoring host in the same run, 0 when none did; absent when that could not be read.",
+        "# TYPE smarter_poker_monitoring_host_egress_ok gauge",
+        f"smarter_poker_monitoring_host_egress_ok {egress_ok}",
+    ]
+if dns_ok is not None:
+    lines += [
+        "# HELP smarter_poker_monitoring_host_dns_ok 1 when this monitoring host resolved smarter.poker or an independent name in the same run, 0 when it resolved neither; absent when that could not be read.",
+        "# TYPE smarter_poker_monitoring_host_dns_ok gauge",
+        f"smarter_poker_monitoring_host_dns_ok {dns_ok}",
+    ]
+print("\n".join(lines))
+PY
+) || WEB_HEALTH_RENDERED=""
+if [ -n "${DRY_RUN:-}" ]; then
+  printf '%s\n' "$WEB_HEALTH_RENDERED"
+elif [ -n "$WEB_HEALTH_RENDERED" ]; then
+  mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+  WEB_TMP="$WEB_HEALTH_OUT.$$"
+  if printf '%s\n' "$WEB_HEALTH_RENDERED" > "$WEB_TMP"; then
+    mv -f "$WEB_TMP" "$WEB_HEALTH_OUT" || rm -f "$WEB_TMP"
+  else
+    rm -f "$WEB_TMP"
+  fi
+fi
+
 [ -r "$ENV_FILE" ] || die "cannot read $ENV_FILE (set ENGINE_ENV_FILE)"
 
 # Read only the two keys needed, without sourcing the file: the engine env
@@ -167,6 +353,211 @@ else
     mv -f "$POLICY_TMP" "$POLICY_OUT" || rm -f "$POLICY_TMP"
   else
     rm -f "$POLICY_TMP"
+  fi
+fi
+
+# THE NAMES THE PLATFORM STANDS ON ARE WATCHED BEFORE THEY LAPSE (2026-12-10,
+# incident 567fc8dd). The smarter.poker registration (registrar NameCheap, not
+# Vercel: Vercel only hosts the DNS zone, so its "renew" flag means nothing
+# here) expired at 09:58:59 Chicago on 2026-12-09; the registrar parked the
+# name and every web page, API call and Alertmanager delivery failed until it
+# was renewed (now to 2027-12-09). Nothing had said a word about the date in
+# the year before. This reads each production domain's expiration from public
+# RDAP (the IANA bootstrap names each TLD's server) at most every six hours
+# into its own textfile; DomainRegistrationExpiresWithin30Days and
+# DomainRegistrationExpiresWithin7Days alert on it, and
+# DomainRegistrationExpiryUnreadable says when the date cannot be read.
+# bekavactrading.com is on the list because the delivery-loss email goes
+# there (alertmanager.yml, email-delivery-loss); the PepNationLab names share
+# the Vercel team. A failed lookup keeps the last expiration it read and says
+# check_ok 0: it never invents a date and never drops a known one.
+#
+# THE EXPIRY READS NEVER STARVE THE MONEY GAUGES (2026-12-18). Both expiry
+# blocks run before the money snapshot. One host after another at 20 s each,
+# a few silent hosts outlived the unit's 45 s, so the run was killed before it
+# wrote anything, every minute. Each block's reads now run together.
+EXPIRY_READ_TIMEOUT_SEC="${EXPIRY_READ_TIMEOUT_SEC:-5}"
+DOMAIN_EXPIRY_OUT="${DOMAIN_EXPIRY_OUT:-$TEXTFILE_DIR/smarter_poker_domain_expiry.prom}"
+DOMAIN_EXPIRY_DOMAINS="${DOMAIN_EXPIRY_DOMAINS:-smarter.poker bekavactrading.com pepnationlab.com pepnationlabs.com pepnationrx.com}"
+DOMAIN_EXPIRY_REFRESH_MIN="${DOMAIN_EXPIRY_REFRESH_MIN:-360}"
+if [ -n "${DRY_RUN:-}" ] || [ ! -f "$DOMAIN_EXPIRY_OUT" ] \
+   || [ -z "$(find "$DOMAIN_EXPIRY_OUT" -mmin "-$DOMAIN_EXPIRY_REFRESH_MIN" 2>/dev/null)" ]; then
+  DOMAIN_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/sp-domain-expiry.XXXXXX" 2>/dev/null || echo "/tmp/sp-domain-expiry.$$")
+  mkdir -p "$DOMAIN_TMPDIR"
+  curl -sS --max-time "$EXPIRY_READ_TIMEOUT_SEC" -o "$DOMAIN_TMPDIR/bootstrap.json" 'https://data.iana.org/rdap/dns.json' 2>/dev/null \
+    || rm -f "$DOMAIN_TMPDIR/bootstrap.json"
+  for domain in $DOMAIN_EXPIRY_DOMAINS; do
+    base=""
+    if [ -s "$DOMAIN_TMPDIR/bootstrap.json" ]; then
+      base=$(DOMAIN="$domain" BOOT="$DOMAIN_TMPDIR/bootstrap.json" python3 -c '
+import json, os
+tld = os.environ["DOMAIN"].rsplit(".", 1)[-1].lower()
+try:
+    services = json.load(open(os.environ["BOOT"])).get("services", [])
+except Exception:
+    services = []
+for tlds, urls in services:
+    if tld in [t.lower() for t in tlds] and urls:
+        print(next((u for u in urls if u.startswith("https://")), urls[0]))
+        break
+' 2>/dev/null)
+    fi
+    if [ -n "$base" ]; then
+      { curl -sS --max-time "$EXPIRY_READ_TIMEOUT_SEC" -H 'Accept: application/rdap+json' \
+        -o "$DOMAIN_TMPDIR/$domain.json" "${base%/}/domain/$domain" 2>/dev/null \
+        || rm -f "$DOMAIN_TMPDIR/$domain.json"; } &
+    fi
+  done
+  wait
+  DOMAIN_EXPIRY_RENDERED=$(DOMAINS="$DOMAIN_EXPIRY_DOMAINS" DIR="$DOMAIN_TMPDIR" PREVIOUS="$DOMAIN_EXPIRY_OUT" python3 - <<'PY'
+import json, os, re, time
+from datetime import datetime
+
+previous = {}
+try:
+    for line in open(os.environ["PREVIOUS"]):
+        m = re.match(r'smarter_poker_domain_expiry_timestamp_seconds\{domain="([^"]+)"\} (\d+)', line)
+        if m:
+            previous[m.group(1)] = int(m.group(2))
+except OSError:
+    pass
+
+def expiry(path):
+    try:
+        doc = json.load(open(path))
+    except Exception:
+        return None
+    for event in doc.get("events") or []:
+        if str(event.get("eventAction", "")).lower() == "expiration":
+            raw = str(event.get("eventDate", "")).replace("Z", "+00:00")
+            try:
+                return int(datetime.fromisoformat(raw).timestamp())
+            except ValueError:
+                return None
+    return None
+
+lines = [
+    "# HELP smarter_poker_domain_expiry_timestamp_seconds Registration expiration of a production domain, from public RDAP.",
+    "# TYPE smarter_poker_domain_expiry_timestamp_seconds gauge",
+]
+ok_lines = [
+    "# HELP smarter_poker_domain_expiry_check_ok 1 when the last RDAP lookup of the domain returned an expiration date, else 0.",
+    "# TYPE smarter_poker_domain_expiry_check_ok gauge",
+]
+for domain in os.environ["DOMAINS"].split():
+    value = expiry(os.path.join(os.environ["DIR"], domain + ".json"))
+    ok_lines.append(f'smarter_poker_domain_expiry_check_ok{{domain="{domain}"}} {1 if value else 0}')
+    value = value or previous.get(domain)
+    if value:
+        lines.append(f'smarter_poker_domain_expiry_timestamp_seconds{{domain="{domain}"}} {value}')
+lines += ok_lines
+lines += [
+    "# HELP smarter_poker_domain_expiry_collected_timestamp_seconds When the domain expirations were last looked up.",
+    "# TYPE smarter_poker_domain_expiry_collected_timestamp_seconds gauge",
+    f"smarter_poker_domain_expiry_collected_timestamp_seconds {int(time.time())}",
+]
+print("\n".join(lines))
+PY
+  ) || DOMAIN_EXPIRY_RENDERED=""
+  rm -rf "$DOMAIN_TMPDIR"
+  if [ -n "${DRY_RUN:-}" ]; then
+    printf '%s\n' "$DOMAIN_EXPIRY_RENDERED"
+  elif [ -n "$DOMAIN_EXPIRY_RENDERED" ]; then
+    mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+    DOMAIN_TMP="$DOMAIN_EXPIRY_OUT.$$"
+    if printf '%s\n' "$DOMAIN_EXPIRY_RENDERED" > "$DOMAIN_TMP"; then
+      mv -f "$DOMAIN_TMP" "$DOMAIN_EXPIRY_OUT" || rm -f "$DOMAIN_TMP"
+    else
+      rm -f "$DOMAIN_TMP"
+    fi
+  fi
+fi
+
+# A CERTIFICATE IS WATCHED BEFORE IT LAPSES TOO (2026-12-17). A lapsed TLS
+# certificate fails every browser, API call and Alertmanager delivery the same
+# way a lapsed registration did on 2026-12-09, and until now the only check
+# was a weekly GitHub issue (scripts/ci/check-tls-dns-drift.mjs) that reaches
+# no inbox. This reads the certificate each production host actually serves
+# (the end date of the leaf in curl's handshake log) at most every six hours into
+# its own textfile; TlsCertificateExpiresWithin21Days, TlsCertificateExpiresWithin7Days
+# and TlsCertificateExpiryUnreadable alert on it. The hosts are the ones the
+# platform and the engine stand on: the site, Commander, the event bus, the
+# engine, the static origin and the Supabase sign-in domain. A failed read
+# keeps the last end date it saw and says check_ok 0; it never invents one.
+TLS_EXPIRY_OUT="${TLS_EXPIRY_OUT:-$TEXTFILE_DIR/smarter_poker_tls_cert_expiry.prom}"
+TLS_EXPIRY_HOSTS="${TLS_EXPIRY_HOSTS:-smarter.poker commander.smarter.poker bus.smarter.poker engine.smarter.poker ca-static.smarter.poker auth.smarter.poker}"
+TLS_EXPIRY_REFRESH_MIN="${TLS_EXPIRY_REFRESH_MIN:-360}"
+if [ -n "${DRY_RUN:-}" ] || [ ! -f "$TLS_EXPIRY_OUT" ] \
+   || [ -z "$(find "$TLS_EXPIRY_OUT" -mmin "-$TLS_EXPIRY_REFRESH_MIN" 2>/dev/null)" ]; then
+  TLS_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/sp-tls-expiry.XXXXXX" 2>/dev/null || echo "/tmp/sp-tls-expiry.$$")
+  mkdir -p "$TLS_TMPDIR"
+  for host in $TLS_EXPIRY_HOSTS; do
+    # -k only so an expired or wrong certificate still shows its end date; a
+    # HEAD request, nothing is sent and the body is discarded.
+    curl -sS -k -v -I --max-time "$EXPIRY_READ_TIMEOUT_SEC" -o /dev/null "https://$host/" \
+      2> "$TLS_TMPDIR/$host.tls" &
+  done
+  wait
+  TLS_EXPIRY_RENDERED=$(HOSTS="$TLS_EXPIRY_HOSTS" DIR="$TLS_TMPDIR" PREVIOUS="$TLS_EXPIRY_OUT" python3 - <<'PY'
+import os, re, time
+from datetime import datetime, timezone
+
+previous = {}
+try:
+    for line in open(os.environ["PREVIOUS"]):
+        m = re.match(r'smarter_poker_tls_cert_expiry_timestamp_seconds\{(?:cert_)?host="([^"]+)"\} (\d+)', line)
+        if m:
+            previous[m.group(1)] = int(m.group(2))
+except OSError:
+    pass
+
+def enddate(path):
+    try:
+        text = open(path, errors="replace").read()
+    except OSError:
+        return None
+    m = re.search(r'expire date:\s*([A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}) GMT', text)
+    if not m:
+        return None
+    try:
+        return int(datetime.strptime(m.group(1), "%b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return None
+
+lines = [
+    "# HELP smarter_poker_tls_cert_expiry_timestamp_seconds End date of the TLS certificate a production host serves.",
+    "# TYPE smarter_poker_tls_cert_expiry_timestamp_seconds gauge",
+]
+ok_lines = [
+    "# HELP smarter_poker_tls_cert_expiry_check_ok 1 when the last read of the host's certificate returned an end date, else 0.",
+    "# TYPE smarter_poker_tls_cert_expiry_check_ok gauge",
+]
+for host in os.environ["HOSTS"].split():
+    value = enddate(os.path.join(os.environ["DIR"], host + ".tls"))
+    ok_lines.append(f'smarter_poker_tls_cert_expiry_check_ok{{cert_host="{host}"}} {1 if value else 0}')
+    value = value or previous.get(host)
+    if value:
+        lines.append(f'smarter_poker_tls_cert_expiry_timestamp_seconds{{cert_host="{host}"}} {value}')
+lines += ok_lines
+lines += [
+    "# HELP smarter_poker_tls_cert_expiry_collected_timestamp_seconds When the certificates were last read.",
+    "# TYPE smarter_poker_tls_cert_expiry_collected_timestamp_seconds gauge",
+    f"smarter_poker_tls_cert_expiry_collected_timestamp_seconds {int(time.time())}",
+]
+print("\n".join(lines))
+PY
+  ) || TLS_EXPIRY_RENDERED=""
+  rm -rf "$TLS_TMPDIR"
+  if [ -n "${DRY_RUN:-}" ]; then
+    printf '%s\n' "$TLS_EXPIRY_RENDERED"
+  elif [ -n "$TLS_EXPIRY_RENDERED" ]; then
+    mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+    TLS_TMP="$TLS_EXPIRY_OUT.$$"
+    if printf '%s\n' "$TLS_EXPIRY_RENDERED" > "$TLS_TMP"; then
+      mv -f "$TLS_TMP" "$TLS_EXPIRY_OUT" || rm -f "$TLS_TMP"
+    else
+      rm -f "$TLS_TMP"
+    fi
   fi
 fi
 
@@ -332,6 +723,133 @@ PY
 ) || CLIENT_RENDERED='poker_client_error_collect_ok 0'
 RENDERED="$RENDERED
 $CLIENT_RENDERED"
+
+# ── Players who could not enter a tournament (2026-12-24) ────────────────
+# src/lib/entryCardWatch.ts reports a Sign Up card whose Confirm button is out
+# of view, and a card closed and reopened within seconds. Neither is a failure,
+# so neither reaches ClientErrorSpike. Distinct players behind each code in the
+# last 10 minutes, for PlayersCouldNotEnterTournament. NOT fail closed, like the
+# client error half: a failed read drops these series and sets
+# poker_entry_card_collect_ok to 0, never the gauges above.
+ENTRY_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+ENTRY_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id,code&code=in.(ENTRY_CONFIRM_HIDDEN,ENTRY_CARD_REOPENED)&automated=is.false&received_at=gte.$ENTRY_SINCE&limit=1000" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || ENTRY_BODY=''
+ENTRY_RENDERED=$(python3 - "$ENTRY_BODY" <<'PY'
+import json, sys
+
+GAUGES = [
+    ("poker_entry_confirm_hidden_users_10m", "ENTRY_CONFIRM_HIDDEN",
+     "Distinct players whose tournament entry card was open with Confirm out of view in the last 10 minutes."),
+    ("poker_entry_card_reopened_users_10m", "ENTRY_CARD_REOPENED",
+     "Distinct players who closed and reopened the same event's entry card within 15 seconds, in the last 10 minutes."),
+]
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError(f"expected rows, got {str(rows)[:200]}")
+    for metric, code, help_text in GAUGES:
+        users = len({row["user_id"] for row in rows if row["code"] == code})
+        lines += [f"# HELP {metric} {help_text}", f"# TYPE {metric} gauge", f"{metric} {users}"]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: entry card gauges skipped: {exc}\n")
+    lines = []
+    collected = 0
+lines += [
+    "# HELP poker_entry_card_collect_ok 1 when the entry card gauges were read this run, else 0.",
+    "# TYPE poker_entry_card_collect_ok gauge",
+    f"poker_entry_card_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || ENTRY_RENDERED='poker_entry_card_collect_ok 0'
+RENDERED="$RENDERED
+$ENTRY_RENDERED"
+
+# ── Players the terms are keeping out (2026-12-24) ───────────────────────
+# From 10:26 to 14:17 UTC the database refused the terms this client sends:
+# 21 players could not enter Club Arena and nothing was raised, because they
+# came a few an hour and ClientErrorSpike needs ten in ten minutes. Distinct
+# players refused in the last 60 minutes, for PlayersLockedOutByTerms. NOT fail
+# closed, like the two reads above.
+TERMS_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+TERMS_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id&message=ilike.*Terms%20have%20changed*&automated=is.false&received_at=gte.$TERMS_SINCE&limit=1000" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || TERMS_BODY=''
+TERMS_RENDERED=$(python3 - "$TERMS_BODY" <<'PY'
+import json, sys
+
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError(f"expected rows, got {str(rows)[:200]}")
+    users = len({row["user_id"] for row in rows if row["user_id"]})
+    lines = [
+        "# HELP poker_terms_refused_users_60m Distinct players the database refused when they accepted the terms, in the last 60 minutes.",
+        "# TYPE poker_terms_refused_users_60m gauge",
+        f"poker_terms_refused_users_60m {users}",
+    ]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: terms gauge skipped: {exc}\n")
+    collected = 0
+lines += [
+    "# HELP poker_terms_refused_collect_ok 1 when the terms gauge was read this run, else 0.",
+    "# TYPE poker_terms_refused_collect_ok gauge",
+    f"poker_terms_refused_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || TERMS_RENDERED='poker_terms_refused_collect_ok 0'
+RENDERED="$RENDERED
+$TERMS_RENDERED"
+
+# ── Players whose wheel cannot be read (2026-12-24) ──────────────────────
+# One player's page refused one receipt on every visit from 2026-12-21 to 24. It is
+# kept on the device and sent again, so the player cannot spin until it is fixed, and
+# one player never reaches ClientErrorSpike's ten. Distinct players in the last 60
+# minutes, for WheelReceiptUnreadable. NOT fail closed, like the reads above.
+WHEEL_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+WHEEL_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id&code=eq.WheelReceiptUnverified&automated=is.false&received_at=gte.$WHEEL_SINCE&limit=1000" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || WHEEL_BODY=''
+WHEEL_RENDERED=$(python3 - "$WHEEL_BODY" <<'PY'
+import json, sys
+
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError(f"expected rows, got {str(rows)[:200]}")
+    users = len({row["user_id"] for row in rows if row["user_id"]})
+    lines = [
+        "# HELP poker_wheel_receipt_unread_users_60m Distinct players whose Diamond Spins page could not read a wheel receipt, in the last 60 minutes.",
+        "# TYPE poker_wheel_receipt_unread_users_60m gauge",
+        f"poker_wheel_receipt_unread_users_60m {users}",
+    ]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: wheel receipt gauge skipped: {exc}\n")
+    collected = 0
+lines += [
+    "# HELP poker_wheel_receipt_unread_collect_ok 1 when the wheel receipt gauge was read this run, else 0.",
+    "# TYPE poker_wheel_receipt_unread_collect_ok gauge",
+    f"poker_wheel_receipt_unread_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || WHEEL_RENDERED='poker_wheel_receipt_unread_collect_ok 0'
+RENDERED="$RENDERED
+$WHEEL_RENDERED"
 
 # ── Repeatedly failing pg_cron jobs (2026-11-07) ─────────────────────────
 # pg_cron job 117 failed every run for hours while the fleet gauge above only

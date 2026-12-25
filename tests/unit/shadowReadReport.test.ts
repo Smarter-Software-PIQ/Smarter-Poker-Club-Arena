@@ -183,7 +183,8 @@ describe('shadow-read-report-lib', () => {
       });
       expect(assertReadOnlySql(batchSql)).toContain('public.horse_brain_flush_receipts');
       expect(batchSql).toContain('public.horse_brain_telemetry');
-      expect(batchSql).toContain('public.horse_error_log');
+      // horse_error_log is read by the one shared three-source read (horse-errors-lib.mjs), not by this batch
+      expect(batchSql).not.toContain('horse_error_log');
       expect(batchSql).toContain('option\\_switch\\_holdemCallDownExcludesCurrentHand\\_%\\_seen');
       expect(batchSql).toContain('option_shadow_holdemCallDownExcludesCurrentHand_same_seen');
       expect(batchSql).toContain("'horse_decision_refused_isolated'");
@@ -459,6 +460,105 @@ describe('shadow-read-report-lib', () => {
       switchRow: activeSwitch,
       auditRows: activeAudit,
       nowMs: Date.parse('2026-11-22T15:20:00Z'),
+    });
+
+    it('prints the direction, the street x size cells, the Lightning split and the option own stage counters; engine-host flush identities are not missing pickups (2026-11-27)', () => {
+      const o = 'holdemPersonaPostflop';
+      const base = makeHealthySnapshot(o);
+      const report = buildShadowReadReport({
+        option: o,
+        switchRow: activeSwitch,
+        auditRows: activeAudit,
+        windowMeta: activeWindow,
+        dbSnapshot: {
+          ...base,
+          receiptSummary: { ...base.receiptSummary, active_workers: 10, decision_workers: 8 },
+          receiptFires: [
+            ...base.receiptFires,
+            { feature: `option_shadow_${o}_dir_fold_to_call_seen`, fires: 30, distinct_workers: 5 },
+            {
+              feature: `option_shadow_${o}_dir_fold_to_call_person_seen`,
+              fires: 3,
+              distinct_workers: 2,
+            },
+            { feature: `option_shadow_${o}_dir_size_seen`, fires: 20, distinct_workers: 5 },
+            {
+              feature: `option_shadow_${o}_cell_turn_facing_70plus_fold_to_call_seen`,
+              fires: 25,
+              distinct_workers: 5,
+            },
+            {
+              feature: `option_shadow_${o}_cell_turn_facing_70plus_fold_to_call_person_seen`,
+              fires: 2,
+              distinct_workers: 1,
+            },
+            {
+              feature: `option_shadow_${o}_cell_river_facing_lt40_fold_to_call_seen`,
+              fires: 5,
+              distinct_workers: 2,
+            },
+            { feature: `fmt_l_option_shadow_${o}_same_seen`, fires: 300, distinct_workers: 3 },
+            { feature: `fmt_l_option_shadow_${o}_changed_seen`, fires: 12, distinct_workers: 3 },
+            {
+              feature: `fmt_l_option_shadow_${o}_dir_fold_to_call_seen`,
+              fires: 9,
+              distinct_workers: 3,
+            },
+            {
+              feature: `fmt_l_option_shadow_${o}_cell_turn_facing_70plus_fold_to_call_seen`,
+              fires: 7,
+              distinct_workers: 3,
+            },
+            {
+              feature: `option_shadow_${o}_stage_skipped_backlog_seen`,
+              fires: 11,
+              distinct_workers: 4,
+            },
+            { feature: `option_shadow_${o}_stage_slow_seen`, fires: 1, distinct_workers: 1 },
+          ],
+        },
+        health: evaluateLiveHealth(HEALTHY_ENGINE),
+        measuredAt: '2026-11-22T15:20:00Z',
+      });
+      const d = report.shadow.directions;
+      expect(d.byDirection).toEqual([
+        { direction: 'fold_to_call', all: 30, person: 3, lightning: 9 },
+        { direction: 'size', all: 20, person: 0, lightning: 0 },
+      ]);
+      expect(d.directionTotal).toBe(50);
+      expect(d.cells).toEqual([
+        {
+          street: 'turn',
+          size: 'facing_70plus',
+          direction: 'fold_to_call',
+          all: 25,
+          person: 2,
+          lightning: 7,
+        },
+        {
+          street: 'river',
+          size: 'facing_lt40',
+          direction: 'fold_to_call',
+          all: 5,
+          person: 0,
+          lightning: 0,
+        },
+      ]);
+      expect(d.lightning).toEqual({ same: 300, changed: 12, samePerson: 0, changedPerson: 0 });
+      expect(d.stage).toEqual({ skipped_backlog: 11, slow: 1 });
+      expect(report.pickup.decisionWorkers).toBe(8);
+      expect(report.pickup.hostIdentitiesExcluded).toBe(2);
+      expect(report.pickup.missingDecisionWorkers).toBe(0);
+      expect(report.window.activeWorkers).toBe(8);
+      const text = formatShadowReportText(report);
+      expect(text).toContain('Changed by direction (50 of 50 changed carry one):');
+      expect(text).toContain(
+        'turn    facing_70plus  fold_to_call       all=25 person=2 lightning=7'
+      );
+      expect(text).toContain(
+        'missing pickup=0 (engine-host flush identities with no decide latency excluded: 2)'
+      );
+      expect(report.inboxReceipt).toContain('dir(fold_to_call=30,size=20)');
     });
 
     it('produces HEALTHY_ACTIVE with exact Wilson CIs, people-first share, and crisp inbox receipt', () => {
@@ -762,15 +862,24 @@ describe('shadow-read-report-lib', () => {
       const healthMock = vi.fn().mockResolvedValue({ status: 200, body: HEALTHY_ENGINE });
 
       const jsonLines: string[] = [];
+      const metricsMock = vi
+        .fn()
+        .mockResolvedValue(
+          'poker_horse_decision_fallbacks_total{reason="expired"} 0\npoker_horse_legalizer_degraded_total{variant="nlh",mode="cash",reason="x"} 0\n'
+        );
       const okRes = await runCli(['holdemGearShiftReach', '--json'], {
         querySupabase: queryMock,
         fetchHealth: healthMock,
+        fetchMetricsText: metricsMock,
         now: () => Date.parse('2026-11-22T15:20:00Z'),
         stdout: (m: string) => jsonLines.push(m),
         stderr: (m: string) => err.push(m),
       });
       expect(okRes.exitCode).toBe(0);
-      expect(queryMock).toHaveBeenCalledTimes(2);
+      // the two of its own and the three SELECTs of the shared Horse error read
+      expect(queryMock).toHaveBeenCalledTimes(5);
+      expect(metricsMock).toHaveBeenCalledTimes(1);
+      expect(metricsMock.mock.calls[0]![0]).toMatch(/\/metrics$/);
       expect(healthMock).toHaveBeenCalledTimes(1);
       const parsed = JSON.parse(jsonLines.join('\n'));
       expect(parsed.verdict).toBe('HEALTHY_ACTIVE');
@@ -798,13 +907,13 @@ describe('shadow-read-report-lib', () => {
             },
           },
         ])
+        .mockResolvedValueOnce([{ snapshot: makeHealthySnapshot('holdemGearShiftReach') }])
+        // the shared Horse error read: horse_error_log, the failing receipt features, the receipt coverage
         .mockResolvedValueOnce([
-          {
-            snapshot: makeHealthySnapshot('holdemGearShiftReach', {
-              errorLog: { count: 1, recent: [{ id: 'e1', error_type: 'fatal' }] },
-            }),
-          },
-        ]);
+          { error_type: 'decision_fallback', reason: 'expired', log_rows: '1', occurrences: '1' },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ receipts: '90', workers: '9', releases: '1' }]);
       const skippedHealthMock = vi.fn();
       const rbLines: string[] = [];
       const rbRes = await runCli(['holdemGearShiftReach', '--skip-health'], {
@@ -817,6 +926,12 @@ describe('shadow-read-report-lib', () => {
       expect(rbRes.exitCode).toBe(1);
       expect(skippedHealthMock).not.toHaveBeenCalled();
       expect(rbLines.join('\n')).toContain('Verdict: ROLLBACK_TRIGGERED');
+      expect(rbLines.join('\n')).toContain('horse_error_log=1');
+      // --skip-health reaches no engine: the live counters are a source NOT READ, never a zero
+      expect(rbLines.join('\n')).toMatch(/3\. live \/metrics: NOT READ \(skipped by the caller\)/);
+      expect(rbLines.join('\n')).toMatch(
+        /HORSE_ERRORS=ERRORS reasons=horse_error_log=1 \(1 rows\)/
+      );
     });
   });
 });

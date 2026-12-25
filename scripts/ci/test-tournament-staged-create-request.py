@@ -12,12 +12,16 @@ MIGRATION=ROOT/'supabase/migrations/20261101034459_staged_tournament_creation_se
 STAGES=ROOT/'scripts/ci/fixtures/tournament-create-request/current-stage-authority.json'
 CAPTURE=ROOT/'scripts/ci/fixtures/tournament-create-request/current-authority.json'
 DEPS=ROOT/'scripts/ci/fixtures/tournament-create-request/current-dependencies.json'
+# R6 (20261217060744) as it runs in production: the badge guard, the seal that
+# writes the badge, the acceptance recorder the seal requires, and their two
+# tournaments triggers. Captured from production with md5 of each definition.
+BADGE=ROOT/'scripts/ci/fixtures/tournament-create-request/current-badge-authority.json'
 p=argparse.ArgumentParser();p.add_argument('--work-root',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--pg-bin',type=Path,default=Path(os.environ.get('PG_BIN','/usr/lib/postgresql/17/bin')));a=p.parse_args()
 a.output.mkdir(parents=True,exist_ok=False)
 cluster=Path(tempfile.mkdtemp(prefix='stcreate-',dir=a.work_root));socket=cluster/'s';socket.mkdir()
 env={k:v for k,v in os.environ.items() if not k.startswith('PG')};env['LC_ALL']='C'
 cmd=[str(a.pg_bin/'psql'),'-XqAt','-v','ON_ERROR_STOP=1','-h',str(socket),'-p','55472','-U','postgres','postgres']
-report={'passed':False,'cleanup':False,'cases':[],'source_sha256':{str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in [CAPTURE,DEPS,CREATE_MIGRATION,STAGES,MIGRATION]}}
+report={'passed':False,'cleanup':False,'cases':[],'source_sha256':{str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in [CAPTURE,DEPS,CREATE_MIGRATION,STAGES,MIGRATION,BADGE]}}
 OWNER='00000000-0000-4000-8000-0000000000a1';OTHER='00000000-0000-4000-8000-0000000000b2';CLUB='00000000-0000-4000-8000-00000000c1ab';CLUB2='00000000-0000-4000-8000-00000000c2ab'
 REQUEST='11111111-1111-4111-8111-111111111111'
 payload={'name':'Native Original','type':'mtt','gameVariant':'NLH','buyIn':100,'startingStack':10000,'minPlayers':3,'maxPlayers':100,'tableSize':9,'blindStructure':[{'level':1,'smallBlind':25,'bigBlind':50,'ante':0,'durationMinutes':10}],'payoutStructure':[{'place':1,'percentage':100}],'payoutPercent':15}
@@ -158,6 +162,61 @@ CREATE FUNCTION public.fn_active_maintenance_release_boundary() RETURNS timestam
  sql('committed-event-and-plan-visible',"SELECT (SELECT count(*) FROM public.tournaments WHERE id='"+held_id+"')||':'||(SELECT count(*) FROM public.tournament_stage_plans WHERE tournament_id='"+held_id+"');",'1:1')
  sql('final-counts',state(),'4:3:4:2')
  sql('unchanged-authorities',"SELECT md5(pg_get_functiondef('public.fn_create_tournament(uuid,jsonb)'::regprocedure))||':'||md5(pg_get_functiondef('public.fn_operator_seal_stage_plan(uuid,jsonb)'::regprocedure))||':'||md5(pg_get_functiondef('public.fn_seal_tournament_stage_plan(uuid,jsonb)'::regprocedure));",'d3585069bf906c99bdb3ae795ac4304d:8ec06ec0a3cce9fcf2d15b2e78aaeaf4:c2b49a7ab4fd7f796edec122bfccd7d2')
+ # ---- R6: the sealed plan is the only door to the multi-day badge ----------
+ badge=json.loads(BADGE.read_text())
+ for f in badge['functions']:require(hashlib.md5(f['definition'].encode()).hexdigest()==f['md5'],'Badge source drift '+f['signature'])
+ # fn_capability_available is stood in by the readiness it really reads.
+ badge_fixture=("CREATE TABLE public.platform_capabilities(capability_id text PRIMARY KEY,rule_version text NOT NULL,readiness text NOT NULL);"
+  "INSERT INTO public.platform_capabilities VALUES('"+badge['capability']['capability_id']+"','"+badge['capability']['rule_version']+"','deployed');"
+  "CREATE OR REPLACE FUNCTION public.fn_capability_available(p text) RETURNS boolean LANGUAGE sql STABLE AS "
+  "$$SELECT EXISTS(SELECT 1 FROM public.platform_capabilities WHERE capability_id=p AND readiness IN ('deployed','production_verified'))$$;")
+ for rel in badge['relations']:badge_fixture+=rel['ddl']+';'
+ for f in badge['functions']:badge_fixture+=f['definition']+';'
+ for t in badge['triggers']:badge_fixture+=t['definition']+';'
+ badge_fixture+="REVOKE ALL ON FUNCTION public.fn_seal_tournament_stage_plan(uuid,jsonb) FROM PUBLIC,anon,authenticated;GRANT EXECUTE ON FUNCTION public.fn_seal_tournament_stage_plan(uuid,jsonb) TO service_role;"
+ sql('badge-authority-install',badge_fixture)
+ sql('badge-authority-is-production',"SELECT md5(prosrc) FROM pg_proc WHERE oid IN ('public.fn_seal_tournament_stage_plan(uuid,jsonb)'::regprocedure,'public.fn_tournaments_refuse_unbuilt_multi_day()'::regprocedure) ORDER BY proname;",
+  '104bb67a9b5443bb41d2c77ad89301ab\necd1f31f6276d2a974886465245f9f72')
+ def badge_of(event):return "SELECT is_multi_day::text||':'||total_days FROM public.tournaments WHERE id='"+event+"';"
+ def badged():return "SELECT count(*) FROM public.tournaments WHERE is_multi_day OR total_days>1;"
+ before_badge=sql('badge-before-counts',state())
+ # The atomic create-plus-seal writes the badge in the same transaction as the plan.
+ badge_key='55555555-5555-4555-8555-555555555555'
+ made=json.loads(sql('badge-atomic-create',user('SELECT '+staged(key=badge_key)+';')))
+ require(made['success'] and made['stage_plan']['ok'] and made['stage_plan']['stage_count']==2,'Badged atomic create')
+ badge_event=made['tournament_id']
+ sql('badge-written-with-the-plan',badge_of(badge_event),'true:2')
+ sql('badge-plan-seal-and-acceptance-together',"SELECT (SELECT count(*) FROM public.tournament_stage_plans WHERE tournament_id='"+badge_event+"')||':'||(SELECT count(*) FROM public.tournament_stage_transitions WHERE tournament_id='"+badge_event+"' AND kind='seal')||':'||(SELECT count(*) FROM public.accepted_event_operations WHERE event_id='"+badge_event+"');",'1:1:1')
+ replay=json.loads(sql('badge-replay',user('SELECT '+staged(key=badge_key)+';')))
+ require(replay['tournament_id']==badge_event and replay['stage_plan']['replay'],'Badged replay')
+ sql('badge-replay-one-badge',badged(),'1')
+ # A creator payload that asks for the badge is refused at INSERT; nothing is created.
+ sql('badge-creator-payload-refused',user('SELECT '+call({**payload,'isMultiDay':True,'totalDays':2},'66666666-6666-4666-8666-666666666666')+';'),error='written only by a sealed stage plan')
+ sql('badge-direct-insert-refused',"INSERT INTO public.tournaments(id,name,club_id,status,is_multi_day,total_days) VALUES(gen_random_uuid(),'x','"+CLUB+"','REGISTERING',true,2);",error='written only by a sealed stage plan')
+ sql('badge-is-permanent',"UPDATE public.tournaments SET is_multi_day=false,total_days=1 WHERE id='"+badge_event+"';",error='badge of a sealed event is permanent')
+ for column,value in [('day_number','2'),('flight_number','1'),('parent_tournament_id',"'"+badge_event+"'")]:
+  sql('badge-structure-refused-'+column,"UPDATE public.tournaments SET "+column+"="+value+" WHERE id='"+badge_event+"';",error='Multi flight tournament structure is not built')
+ # A recurring event is refused by the seal inside the atomic request: nothing is created.
+ rkey='77777777-7777-4777-8777-777777777777'
+ answer=json.loads(sql('badge-restart-series-refused',user('SELECT '+staged(key=rkey,config={**payload,'restartEveryMinutes':60})+';')))
+ require(answer.get('error')=='staged_tournament_plan_refused' and answer.get('reason')=='restart_series_not_multi_day' and answer.get('request_state')=='not_created','Restart series refusal: '+json.dumps(answer))
+ # Day 1 must end after the entry cutoff plus the add-on levels (6 + 1 = 7 here).
+ akey='88888888-8888-4888-8888-888888888888'
+ addon_cfg={**payload,'lateRegistrationLevels':6,'isRebuy':True,'rebuyCost':100,'rebuyChips':10000,'addOnAvailable':True,'addOnCost':100,'addOnChips':10000,'addOnLevels':1}
+ inside={**plan,'stages':[{'stage_no':1,'end_after_level':7,'scheduled_start_utc':None},plan['stages'][1]]}
+ answer=json.loads(sql('badge-add-on-window-refused',user('SELECT '+staged(key=akey,config=addon_cfg,chosen=inside)+';')))
+ require(answer.get('reason')=='entry_window_crosses_day_end' and answer.get('request_state')=='not_created','Add-on window refusal: '+json.dumps(answer))
+ after={**plan,'stages':[{'stage_no':1,'end_after_level':8,'scheduled_start_utc':None},plan['stages'][1]]}
+ ok_addon=json.loads(sql('badge-after-add-on-window-admitted',user('SELECT '+staged(key=akey,config=addon_cfg,chosen=after)+';')))
+ require(ok_addon['success'] and ok_addon['stage_plan']['ok'],'Day 1 after the add-on window')
+ sql('badge-after-add-on-window-badged',badge_of(ok_addon['tournament_id']),'true:2')
+ # Capability withdrawn: the atomic request refuses and nothing is badged or created.
+ sql('badge-capability-withdrawn',"UPDATE public.platform_capabilities SET readiness='tested';")
+ wkey='99999999-9999-4999-8999-999999999999'
+ answer=json.loads(sql('badge-withdrawn-refused',user('SELECT '+staged(key=wkey)+';')))
+ require(answer.get('reason')=='capability_unavailable' and answer.get('request_state')=='not_created','Withdrawn refusal: '+json.dumps(answer))
+ sql('badge-final-count',badged(),'2')
+ b=before_badge.split(':');sql('badge-final-counts',state(),str(int(b[0])+2)+':'+str(int(b[1])+2)+':'+str(int(b[2])+2)+':'+str(int(b[3])+2))
  report['passed']=True
 finally:
  if started:

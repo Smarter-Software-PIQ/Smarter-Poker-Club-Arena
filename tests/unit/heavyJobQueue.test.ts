@@ -164,6 +164,34 @@ describe('heavy-job queue', () => {
     expect(r.stderr).toContain('No check is skipped');
   });
 
+  // 2026-11-29: a job that found the counter mutex held, and saw it released
+  // before it looked again, read the queue as broken and ran unqueued. Two
+  // jobs launched together on the Mac both ran, and this file's FIFO case
+  // timed out in CI (the third job started while the second still held the
+  // mutex). A shim mkdir refuses the mutex once without creating it: exactly
+  // "held, then released between the mkdir and the check".
+  it('a mutex released between the attempt and the check is retried, never read as a broken queue', () => {
+    const shim = join(dir, 'bin');
+    mkdirSync(shim);
+    const once = join(dir, 'mutex-refused-once');
+    writeFileSync(
+      join(shim, 'mkdir'),
+      `#!/bin/bash
+for a in "$@"; do
+  case "$a" in */mutex) if [ ! -e ${once} ]; then : > ${once}; exit 1; fi ;; esac
+done
+exec /bin/mkdir "$@"
+`,
+      { mode: 0o755 }
+    );
+    const r = run(['run', '--', 'echo', 'ran'], { PATH: `${shim}:${process.env.PATH}` });
+    expect(existsSync(once)).toBe(true);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('ran\n');
+    expect(r.stderr).not.toContain('heavy-job queue is unavailable');
+    expect(tickets()).toEqual([]);
+  });
+
   it('returns the command exit code and leaves no ticket behind', () => {
     const r = run(['run', '--', 'bash', '-c', 'exit 3']);
     expect(r.status).toBe(3);
@@ -244,6 +272,16 @@ describe('heavy-job queue wiring', () => {
     expect(branch.indexOf('hq_acquire "agent-push $BRANCH"')).toBeGreaterThan(0);
     expect(branch.indexOf('hq_acquire')).toBeLessThan(branch.indexOf('while [ "$cores" -gt 0 ]'));
     expect(helper).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
+  });
+
+  it('agent-push waits for the clone push lock before it takes a heavy slot (2026-12-17)', () => {
+    // Three of four slots sat idle in push-lock wait-acquire while gates queued behind them.
+    const lock = helper.indexOf('wait-acquire \\');
+    const slot = helper.indexOf('hq_acquire "agent-push $BRANCH"');
+    expect(lock).toBeGreaterThan(0);
+    expect(slot).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(slot);
+    expect(slot).toBeLessThan(helper.indexOf('say "pushing $BRANCH ($HEAD_SHA) to $REMOTE'));
   });
 
   it('the hook queues before every suite it starts and releases in its exit handler', () => {

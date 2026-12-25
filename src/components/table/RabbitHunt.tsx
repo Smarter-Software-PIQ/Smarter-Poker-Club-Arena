@@ -28,7 +28,8 @@
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { vipService, FEATURE_PRICING } from '../../services/VIPService';
+import { vipService, featureCost } from '../../services/VIPService';
+import { loadFeaturePricing } from '../../services/featurePricingLoader';
 import './RabbitHunt.css';
 import { reportError } from '../../utils/errorReporter';
 /* Dan: "use the actual rabbit hunt dynamic image". Updated to the custom
@@ -77,11 +78,11 @@ export interface RabbitHuntProps {
    */
   cardsAvailable: number;
   /**
-   * Live diamond price from the server's `feature_pricing` row, delivered with
-   * the offer. The button used to render a hardcoded 5 from the client's
-   * FEATURE_PRICING while the charge came from that table, so repricing in the
-   * dashboard — which the migration explicitly supports — made the label lie.
-   * Falls back to the constant only if the offer arrived without one.
+   * The MEMBER price from the server's `feature_pricing` row, delivered with
+   * the offer: the engine sends one number to the whole table, so it is right
+   * for a VIP only. A player without VIP is shown `costWithoutVip` from the
+   * same row, read by loadFeaturePricing. A repricing reaches both without a
+   * deploy. The constant is only the fallback for an offer without a price.
    */
   rabbitDiamondCost?: number | null;
   /** Authenticated player supplied by TablePage, the owner of the session. */
@@ -147,6 +148,8 @@ export function RabbitHunt({
     !!userId && signedInProfile?.id === userId && signedInProfile?.vip_status === 'lifetime';
   const [isVIP, setIsVIP] = useState(seed.isVIP);
   const [isLifetime, setIsLifetime] = useState(seed.isLifetime);
+  /** Paid or Lifetime membership, once the server answered. It sets the price; `isVIP` opens the hunt. */
+  const [isMember, setIsMember] = useState<boolean | null>(null);
   const [entitlementStateUserId, setEntitlementStateUserId] = useState<string | null>(
     userId || null
   );
@@ -195,11 +198,27 @@ export function RabbitHunt({
     setKnownRemaining({ userId, value: vipRemaining });
   }, [userId, vipRemaining]);
 
-  // Server price when we have it, the constant only as a fallback.
+  // The viewer's own price. The offer carries the member price only.
+  const [, setPricingRevision] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void loadFeaturePricing().then(() => {
+      if (alive) setPricingRevision((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const profileSaysVip =
+    !!userId && signedInProfile?.id === userId && signedInProfile?.vip_status === 'vip';
+  // The free week and a pass are not membership: past their allowance the server
+  // charges the price without VIP, so the button must not promise the other one.
+  const paysMemberPrice =
+    lookupAnswered && isMember !== null ? isMember : profileSaysVip || profileSaysLifetime;
   const cost =
-    typeof rabbitDiamondCost === 'number' && rabbitDiamondCost > 0
+    paysMemberPrice && typeof rabbitDiamondCost === 'number' && rabbitDiamondCost > 0
       ? rabbitDiamondCost
-      : FEATURE_PRICING.rabbit_hunt.cost;
+      : featureCost('rabbit_hunt', paysMemberPrice);
 
   // Label only. The server decides the actual price, so this lookup must never
   // be able to block the button: it used to drive a `disabled={isCheckingVIP}`
@@ -227,6 +246,7 @@ export function RabbitHunt({
       entitlementUserRef.current = entitlementUser;
       setEntitlementStateUserId(entitlementUser);
       setIsVIP(fresh.isVIP);
+      setIsMember(null);
       setIsLifetime(fresh.isLifetime);
       setVipRemaining(fresh.vipRemaining);
     }
@@ -244,6 +264,7 @@ export function RabbitHunt({
         const usageVersion = rabbitVipUsageVersion(userId);
         const status = await vipService.checkVIPStatus(userId);
         if (cancelled || activeUserRef.current !== entitlementUser) return;
+        setIsMember(!!status?.isVIP);
         if (rabbitVipUsageVersion(userId) !== usageVersion) {
           const latest = initialRabbitEntitlement(userId, useUserStore.getState().user);
           setEntitlementStateUserId(entitlementUser);
@@ -255,7 +276,7 @@ export function RabbitHunt({
         }
         setEntitlementStateUserId(entitlementUser);
         setAnsweredFor(entitlementUser);
-        setIsVIP(!!status?.isVIP);
+        setIsVIP(!!status?.entitled);
         const lifetime = status?.status === 'lifetime';
         setIsLifetime(lifetime);
         if (lifetime) {
@@ -269,7 +290,7 @@ export function RabbitHunt({
           });
           return;
         }
-        if (!status?.isVIP) {
+        if (!status?.entitled) {
           setVipRemaining(null);
           rememberRabbitEntitlement(entitlementUser as string, {
             isVIP: false,

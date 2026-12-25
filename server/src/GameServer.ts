@@ -1,4 +1,5 @@
-import { classifyHeldStall, type HeldTableStall } from './engine/heldTableStall.js';
+import { classifyHeldStall, HELD_STALL_MS, type HeldTableStall } from './engine/heldTableStall.js';
+import { onWakeCashTable } from './cluster/cashSeatCommittedSignal.js';
 import {
   SPIN_MAX_TWO_OF_THREE,
   clampSpinRungWaitMs,
@@ -7,8 +8,13 @@ import {
   nextRungMs,
   spinTwoOfThreeDeferMs,
 } from './config/seatFirstLadder.js';
+import type { PlayerHudTableRecord } from './services/playerHud/PlayerHudTable.js';
 import { secureRandomInt } from './engine/CryptoRandom.js';
 import type { TournamentAbortClosureMode } from './tournament/TournamentAbortBoundary.js';
+import {
+  registerInProcessTournamentWakeListener,
+  type InProcessTournamentWakeReason,
+} from './tournament/inProcessTournamentWakeBus.js';
 import { readDurableTerminalRequest } from './tournament/terminalDurableRequest.js';
 import {
   ORIGINAL_RECOVERY_OPERATION,
@@ -16,7 +22,21 @@ import {
 } from './handlers/tournamentOriginalRecovery.js';
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
-import { snapshotEventLoopDelay } from './observability/eventLoopMonitor.js';
+import {
+  snapshotEventLoopDelay,
+  startEventLoopMonitor,
+  stopEventLoopMonitor,
+} from './observability/eventLoopMonitor.js';
+import {
+  summarizeHorseActionClamped,
+  summarizeHorseUpgradeAuthorities,
+} from './observability/horseTelemetrySummary.js';
+import {
+  horseDecisionJournalHealth,
+  horseDecisionJournalWorkerMemories,
+  horseJournalStoppedWriters,
+} from './services/HorseDecisionJournal.js';
+import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
   completeF06Custody,
@@ -34,9 +54,12 @@ import {
   nearbyMaintenanceWindows,
   MAINTENANCE_FREQUENCY,
 } from './maintenance/maintenanceSchedule.js';
+import { finishBreakHeldSignupChips } from './maintenance/finishBreakHeldSignupChips.js';
 import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
+import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
   renderBrainWatchcountersPrometheus,
@@ -60,6 +83,7 @@ import {
 } from './services/TournamentRetirementCustody.js';
 import {
   EMPTY_PAST_START_CANCEL_RETRY_MS,
+  EMPTY_PAST_START_LANE_BUSY_RETRY_MS,
   emptyEventAwaitsOnlyItsTopUp,
   isCancellationLaneBusy,
   laneBusyCancelAskedAt,
@@ -67,6 +91,25 @@ import {
   type EmptyPastStartEvent,
 } from './tournament/emptyPastStartEvent.js';
 import { throughCancellationLane } from './tournament/cancellationLane.js';
+import { forgetTournamentLevel } from './tournament/tournamentLevelRegistry.js';
+import { forgetTournamentSpentLevelBanks } from './engine/TimeBankEngine.js';
+import {
+  cancelUnattendedGuaranteedMtt,
+  GUARANTEED_MTT_HOLD_DEMAND_READ_MS,
+  GUARANTEED_MTT_HOLD_UNKNOWN_READS,
+  markStartsFreshAfterDemandHold,
+  recordDemandHold,
+  releaseDemandHold,
+} from './tournament/guaranteedMttWaitsForPerson.js';
+import {
+  guaranteedMttHoldCloseMs,
+  guaranteedMttStartVerdict,
+  guaranteedMttWaitApplies,
+  humanDemandSupplySettingsFrom,
+} from './services/humanDemandHorseSupply.js';
+import { readTournamentDemandNow, tournamentEntryState } from './services/tournamentHumanEntry.js';
+import { engineRuntimeSettings } from './engine/runtimeSettings/index.js';
+import { synchronizedBreakCallAt } from './tournament/cutoverHourBreak.js';
 import { wakeCommitsASeat } from './tournament/committedSeatShow.js';
 import { projectTournamentAdmission } from './tournament/tournamentAdmission.js';
 import {
@@ -76,7 +119,25 @@ import {
   readPersistedTournamentFormatContract,
 } from './tournament/tournamentEntryCapacity.js';
 import { horseAdaptiveJournalWorker } from './services/HorseAdaptiveJournalWorker.js';
-import { bindToProcessRoot } from './services/supabase/dataActorContext.js';
+import {
+  bindCashCriticalDbScopeMethods,
+  bindToProcessRoot,
+} from './services/supabase/dataActorContext.js';
+import {
+  eventDatabaseBulkhead,
+  eventDbBulkheadPrometheusLines,
+} from './services/supabase/eventDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  backgroundDbBulkheadPrometheusLines,
+  serviceDbBulkheadPrometheusLines,
+  serviceReadBulkhead,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  cashAndServiceDbMetrics,
+  cashAndServiceDbPrometheusLines,
+} from './services/supabase/cashAndServiceDbMetrics.js';
+import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
   f06CustodyRefusalKey,
@@ -115,6 +176,7 @@ import { ServerTableEngine } from './engine/ServerTableEngine.js';
 import { TableRestartBackoff } from './engine/TableRestartBackoff.js';
 import { equityGovernor } from './engine/EquityLoadGovernor.js';
 import { stopBrainTelemetryFlush } from './services/BrainTelemetryFlush.js';
+import { stopHorseErrorLog } from './services/HorseErrorLog.js';
 import { stopHorseUpgradeEvidenceFlush } from './services/HorseUpgradeEvidenceFlush.js';
 import { HorseDecisionAbortedError } from './engine/horseDecision/client.js';
 import {
@@ -148,17 +210,25 @@ import {
 } from './services/supabase.js';
 import { HorseFleetManager } from './services/HorseFleetManager.js';
 import { ClusterController } from './cluster/ClusterController.js';
-import { LightningOperatorEvents } from './lightning/LightningOperatorEvents.js';
+import {
+  LightningOperatorEvents,
+  operatorEventsDatabaseFallbackFrom,
+} from './lightning/LightningOperatorEvents.js';
+import { EngineChangeFeed, type FeedRealtimeClient } from './services/supabase/engineChangeFeed.js';
 import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
 import { LightningPresenceReporter } from './lightning/LightningPresenceReporter.js';
-import { setLightningEngineInputDeviceSink } from './lightning/LightningEngineInputDevice.js';
+import {
+  setLightningAnchorAbsenceSink,
+  setLightningEngineInputDeviceSink,
+} from './lightning/LightningEngineInputDevice.js';
 import { LightningAutoRebuyExecutor } from './lightning/LightningAutoRebuy.js';
 import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
   reconcileLightningPresence,
 } from './lightning/LightningPresenceReconciliation.js';
+import { reapOrphanedLightningSessions } from './services/LightningOrphanSessionDoor.js';
 import { createSupabaseLightningHandBackend } from './lightning/LightningHandBackend.js';
 import { lightningAnchorSeat } from './services/supabase/lightningAnchor.js';
 import type { LightningLease } from './lightning/LightningHandHost.js';
@@ -203,16 +273,23 @@ import {
   lightningFoldSessionToPrometheus,
 } from './services/lightningFoldSession.js';
 import {
-  startLightningLaneSession,
-  stopLightningLaneSession,
+  f06LaneSnapshot,
+  f06LaneToPrometheus,
   lightningLaneToPrometheus,
+  startF06LaneSession,
+  startLightningLaneSession,
+  stopF06LaneSession,
+  stopLightningLaneSession,
 } from './services/lightningLaneSession.js';
+import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
 import { handProjectionWakesToPrometheus } from './services/supabase/handProjection.js';
 import {
   wsAuthRefusalPrometheusLines,
   wsProtocolRefusalPrometheusLines,
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
+import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
+import { failedTokenGuard } from './http/failedTokenGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -225,6 +302,11 @@ import {
   equityGovernorSamplerLateMs,
   eventLoopDelayP50,
   eventLoopDelayP99,
+  eventLoopDelayRecentP95,
+  eventLoopDelayRecentP99,
+  eventLoopDelayRecentMax,
+  eventLoopLag,
+  ENGINE_METRICS_ENABLED,
   horseDecisionWorkerActiveJobAgeMs,
   horseDecisionWorkerEventLoopDelayP50,
   horseDecisionWorkerEventLoopDelayP99,
@@ -232,6 +314,7 @@ import {
   horseDecisionWorkerLastComputeMs,
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
+  horseJournalWritersStopped,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -242,6 +325,7 @@ import {
   equityWorkerPoolQueueDepth,
   equityWorkerPoolOldestQueuedAgeMs,
   equityWorkerPoolLastCompletionAgeMs,
+  refreshNextHandGapGauges,
   mainEventLoopGovernorSamplerLateMs,
   mainEventLoopGovernorScale,
   leaseRenewalPassesTotal,
@@ -249,7 +333,11 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
-import { processMemoryHealth, sampleProcessMemory } from './observability/processMemory.js';
+import {
+  buildMemoryHealthBreakdown,
+  processMemoryHealth,
+  sampleProcessMemory,
+} from './observability/processMemory.js';
 import { MemoryGovernor } from './observability/memoryGovernor.js';
 import {
   pendingPostCommitObservation,
@@ -267,6 +355,7 @@ import {
 } from './services/liveTournamentTableRecovery.js';
 import { HorseLifecycleManager } from './services/HorseLifecycleManager.js';
 import { DealRateVerifier } from './services/DealRateVerifier.js';
+import { designedCashClosedWindowGauge } from './services/cashDesignedClosedWindow.js';
 import {
   renewLeadership,
   LEADERSHIP_STALE_SECONDS,
@@ -339,7 +428,11 @@ import {
   type TournamentManagerWakeDatabaseState,
   type TournamentManagerWakeReceipt,
 } from './tournament/TournamentManagerWakeProtocol.js';
-import { isMaintenanceFrozen, setWeeklyPayoutFrozen } from './maintenance/freezeState.js';
+import {
+  isMaintenanceFrozen,
+  onMaintenanceThaw,
+  setWeeklyPayoutFrozen,
+} from './maintenance/freezeState.js';
 import { WeeklyPayoutPause } from './maintenance/WeeklyPayoutPause.js';
 import {
   createWeeklyPayoutPauseStore,
@@ -420,7 +513,10 @@ import {
   type HandoffUnit,
 } from './handoff/RollingHandoffCoordinator.js';
 import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
-import { supabase as rollingHandoffDatabase } from './services/supabase/client.js';
+import {
+  getSupabaseKeepAliveStats,
+  supabase as rollingHandoffDatabase,
+} from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
   launchWouldCrossLastHand,
@@ -552,6 +648,17 @@ type DirectTableAdmission =
  * engine restart asks afresh. 2026-09-29.
  */
 const RETAINED_HAND_REFUSAL_RECHECK_MS = 10 * 60_000;
+/**
+ * The FIRST recheck after HAND_SUBMISSION_HANDOFF_STATE_CHANGED (2026-12-25).
+ * When a chair left under a refused hand, the resume door disposes that hand
+ * itself once it is two minutes old (hand_submission_dispose_refused_vacated).
+ * The engine first asks a few seconds after the refusal, so a ten-minute hold
+ * kept six seated players waiting eight minutes for a hand the door could
+ * already have closed (table 3517278a). It is asked once when that disposal is
+ * due; the same answer then means something else holds it, and the ten-minute
+ * clock above applies.
+ */
+const RETAINED_HAND_DISPOSAL_DUE_MS = 2 * 60_000 + 5_000;
 /**
  * `stage_resume` (multi-day, 2026-09-24): a BAGGED event whose next stage is
  * due. The manager claims the stage resume receipt, seats every entitlement,
@@ -705,6 +812,22 @@ interface SeatFirstOccupancy {
   humanUserIds?: ReadonlySet<string>;
 }
 
+/** What one engine process has said and asked about a guaranteed MTT with entrants and no person (rule C). */
+interface GuaranteedMttWait {
+  heldSaid?: boolean;
+  askedAt?: number;
+  gaveUp?: boolean;
+  /** Value 2: when the hold closes; null = could not tell (the event starts as today). */
+  holdCloseMs?: number | null;
+  /** Value 2: the board carries this event's hold. */
+  holdRecorded?: boolean;
+  /** Value 2: when the roster was last read fresh, and how many reads in a row could not tell. */
+  demandReadAt?: number;
+  unknownReads?: number;
+  /** Value 2: the hold's release has been asked of the board by this process. */
+  releaseAsked?: boolean;
+}
+
 export class GameServer {
   private tableEngines: Map<string, ServerTableEngine> = new Map();
   /** One shared, classified readiness promise per on-demand engine start. */
@@ -723,6 +846,16 @@ export class GameServer {
   private directTableRecoveryTimers: Map<string, NodeJS.Timeout> = new Map();
   private directTableRecoveryAttempts: Map<string, number> = new Map();
   /**
+   * Idle cash engine eviction (Phase 2 dormant zero-chatter): a non-tournament,
+   * non-dealing cash engine with 0 seated players AND 0 WS subscribers
+   * continuously for 180s is stopped and its DB lease released so it stops
+   * renewing `heartbeat_table_leases_v4` every 5s. On-demand
+   * `ensureCashTableEngine(tableId)` reloads it cleanly on reconnect.
+   */
+  static readonly IDLE_CASH_EVICTION_MS = 180_000;
+  private idleCashTableSince = new Map<string, number>();
+  private evictingIdleCashTables = new Map<string, Promise<boolean>>();
+  /**
    * Each cash table's failure streak, which - unlike the attempt count above -
    * survives the replacement reaching ready and ends only once a replacement
    * has stayed up. See engine/TableRestartBackoff.ts for the 2026-10-13 loop
@@ -738,7 +871,7 @@ export class GameServer {
    * durable state: the refusal code and when the table may be asked again.
    * Optional so a bare test server needs no setup; created on first hold.
    */
-  private retainedHandHolds?: Map<string, { code: string; until: number }>;
+  private retainedHandHolds?: Map<string, { code: string; until: number; heldSince?: number }>;
   /** One caller-selected protocol-2 generation reused by one causal admission retry. */
   private directTableAdmissionLeaseGenerations = new Map<string, string>();
   /** Exact acquired generations whose local proof expired before admission. */
@@ -1968,14 +2101,24 @@ export class GameServer {
   private holdRetainedHandRefusal(tableId: string, code: string): void {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
-    holds.set(tableId, { code, until: Date.now() + RETAINED_HAND_REFUSAL_RECHECK_MS });
+    const now = Date.now();
+    const recheckMs =
+      !previous && code === 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED'
+        ? RETAINED_HAND_DISPOSAL_DUE_MS
+        : RETAINED_HAND_REFUSAL_RECHECK_MS;
+    holds.set(tableId, {
+      code,
+      until: now + recheckMs,
+      heldSince: previous?.heldSince ?? now,
+    });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
     markRetainedHandHold(tableId);
     if (previous?.code === code) return;
     reportError(
       new Error(
         `Retained hand refused this cash table's start: ${code}. The table is held, ` +
-          `not rebuilt, and asked again every ${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
+          `not rebuilt, asked again in ${Math.round(recheckMs / 1_000)} seconds, then every ` +
+          `${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
       ),
       'GameServer.retained_hand_refusal_holds_table',
       { tableId, code, previousCode: previous?.code ?? null }
@@ -1999,7 +2142,7 @@ export class GameServer {
   }
 
   /** Read-only view for /health and tests. */
-  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number }> {
+  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number; heldSince?: number }> {
     return this.retainedHandHolds ?? new Map();
   }
 
@@ -2175,6 +2318,7 @@ export class GameServer {
     // TournamentManager owns tournament replacement and installs its own
     // generation callback. Never race that authority from the cash lane.
     if (this.tournamentOwnedTables.has(tableId)) return;
+    if (this.evictingIdleCashTables?.has(tableId)) return;
 
     const leaseAuthority = engine.getEngineLeaseAuthority();
     try {
@@ -2242,6 +2386,153 @@ export class GameServer {
     this.directTableRestartBackoff.recordFailure(tableId);
     const outcome = await this.ensureCashTableEngineAdmission(tableId);
     this.finishDirectTableAdmission(tableId, reason, outcome);
+  }
+
+  /**
+   * Evict non-tournament, non-dealing cash table engines that have had 0
+   * seated players AND 0 WS subscribers continuously for IDLE_CASH_EVICTION_MS.
+   * Stopping the engine and releasing its DB lease removes it from the 5s
+   * `heartbeat_table_leases_v4` loop until a player or viewer reconnects via
+   * `ensureCashTableEngine(tableId)`.
+   */
+  async sweepIdleCashTables(
+    nowMs: number,
+    seatedCounts: ReadonlyMap<string, number>
+  ): Promise<string[]> {
+    const evicted: string[] = [];
+    for (const trackedId of this.idleCashTableSince.keys()) {
+      if (!this.tableEngines.has(trackedId)) {
+        this.idleCashTableSince.delete(trackedId);
+      }
+    }
+    const candidates: Array<[string, ServerTableEngine]> = [];
+    for (const [id, engine] of this.tableEngines) {
+      if (
+        this.tournamentOwnedTables.has(id) ||
+        engine.isTournament() ||
+        !engine.isRunning() ||
+        this.evictingIdleCashTables.has(id) ||
+        this.directTableAdmissionOperations.has(id)
+      ) {
+        this.idleCashTableSince.delete(id);
+        continue;
+      }
+      const isIdle =
+        (seatedCounts.get(id) ?? 0) === 0 &&
+        engine.seatedCount() === 0 &&
+        !engine.hasActiveHand() &&
+        tableStateHub.subscriberCount(id) === 0;
+      if (!isIdle) {
+        this.idleCashTableSince.delete(id);
+        continue;
+      }
+      const since = this.idleCashTableSince.get(id);
+      if (since === undefined) {
+        this.idleCashTableSince.set(id, nowMs);
+        continue;
+      }
+      if (nowMs - since >= GameServer.IDLE_CASH_EVICTION_MS) {
+        candidates.push([id, engine]);
+      }
+    }
+    for (const [id, engine] of candidates) {
+      try {
+        if (await this.evictIdleCashTableEngine(id, engine)) {
+          evicted.push(id);
+        }
+      } catch (err) {
+        reportError(err, 'GameServer.idle_cash_engine_eviction_failed', { tableId: id });
+      }
+    }
+    return evicted;
+  }
+
+  private async evictIdleCashTableEngine(
+    tableId: string,
+    engine: ServerTableEngine
+  ): Promise<boolean> {
+    if (
+      !this.running ||
+      this.evictingIdleCashTables.has(tableId) ||
+      this.tableEngines.get(tableId) !== engine ||
+      this.tournamentOwnedTables.has(tableId) ||
+      engine.isTournament()
+    ) {
+      return false;
+    }
+    // Re-check live occupancy and subscribers right before tearing down.
+    if (
+      engine.seatedCount() > 0 ||
+      engine.hasActiveHand() ||
+      tableStateHub.subscriberCount(tableId) > 0
+    ) {
+      this.idleCashTableSince.delete(tableId);
+      return false;
+    }
+    let retired = false;
+    let shouldReadmit = false;
+    const evictionPromise = (async (): Promise<boolean> => {
+      const leaseAuthority = engine.getEngineLeaseAuthority();
+      try {
+        await engine.stop();
+      } catch (error) {
+        if (!engine.hasReleasedProcessOwnership()) throw error;
+      }
+      if (this.tableEngines.get(tableId) !== engine) return false;
+      // Once engine.stop() has released process ownership, always remove the
+      // stopped engine from tableEngines, release weekly payout custody, and
+      // drop its hub state even if releaseTables fails or is unconfirmed.
+      this.tableEngines.delete(tableId);
+      retired = true;
+      this.idleCashTableSince.delete(tableId);
+      this.releaseWeeklyPayout(engine);
+      tableStateHub.dropTable(tableId);
+
+      if (leaseAuthority?.scope === 'cash' && leaseAuthority.verified) {
+        let release: Awaited<ReturnType<typeof releaseTables>>;
+        try {
+          release = await releaseTables([{ tableId, leaseGeneration: leaseAuthority.generation }]);
+        } catch (error) {
+          this.directTablePendingLeaseReleases.set(tableId, leaseAuthority.generation);
+          throw error;
+        }
+        if (release.status !== 'confirmed') {
+          this.directTablePendingLeaseReleases.set(tableId, leaseAuthority.generation);
+          throw new Error(
+            `Idle cash lease release was not confirmed for ${tableId}/${leaseAuthority.generation}: ` +
+              `${release.reason} after ${release.attempts} attempt(s): ${release.detail}`
+          );
+        }
+      }
+
+      if (tableStateHub.subscriberCount(tableId) > 0) {
+        shouldReadmit = true;
+      } else {
+        this.clearDirectTableRecovery(tableId);
+        this.directTableRestartBackoff.forget(tableId);
+      }
+      console.log(
+        `[GameServer] Evicted idle cash table engine ${tableId} (0 seated, 0 subscribers for >=${GameServer.IDLE_CASH_EVICTION_MS / 1000}s; lease released)`
+      );
+      return true;
+    })();
+    this.evictingIdleCashTables.set(tableId, evictionPromise);
+    try {
+      return await evictionPromise;
+    } finally {
+      if (this.evictingIdleCashTables.get(tableId) === evictionPromise) {
+        this.evictingIdleCashTables.delete(tableId);
+      }
+      if (
+        retired &&
+        this.running &&
+        (shouldReadmit || tableStateHub.subscriberCount(tableId) > 0)
+      ) {
+        void this.ensureCashTableEngine(tableId).catch((err) =>
+          reportError(err, 'GameServer.idle_cash_eviction_readmit_failed', { tableId })
+        );
+      }
+    }
   }
 
   /**
@@ -4005,6 +4296,71 @@ export class GameServer {
    * readDurableEmptyTopUps / recordPastStartTopUpOutcome.
    */
   private pastStartTopUpClock: Map<string, PastStartTopUpClock> = new Map();
+
+  /**
+   * Rule C of services/humanDemandHorseSupply.ts (2026-12-07, switched off by
+   * default): what this process has said and asked about a guaranteed MTT it
+   * found with entrants and no person at its start. `gaveUp` means the event is
+   * started as it is today. Nothing here is needed after a restart: the
+   * decision is read from the board each pass and the cancellation authority
+   * answers a repeated ask with its stored receipt. Pruned with lastMttRampAt.
+   */
+  private guaranteedMttWaits?: Map<string, GuaranteedMttWait>;
+
+  /**
+   * Value 2 of rule C (held through late registration), for an event at or
+   * past its advertised start: when its hold closes and whether a person is
+   * entered. The close is read once per process from the event's own entry
+   * terms (guaranteedMttHoldCloseMs; the recorded hold's close
+   * replaces it once the board has one). The roster is read fresh at most
+   * every GUARANTEED_MTT_HOLD_DEMAND_READ_MS; between reads the last answer,
+   * which was "nobody", stands. A read that could not tell keeps the event
+   * held for that pass (nothing is ever cancelled on it: the cancel does its
+   * own fresh read) and after GUARANTEED_MTT_HOLD_UNKNOWN_READS in a row the
+   * event is started as it is today.
+   */
+  private async readGuaranteedMttHoldState(
+    tournamentId: string,
+    startTimeMs: number,
+    waits: Map<string, GuaranteedMttWait>
+  ): Promise<{ holdCloseMs: number | null; humanEntered: boolean | null }> {
+    if (waits.get(tournamentId)?.holdCloseMs === undefined) {
+      let closeMs: number | null = null;
+      try {
+        const { data, error } = await supabase
+          .from('tournaments')
+          .select(
+            'id, late_reg_levels, rebuy_levels, late_reg_mins, blind_structure, is_multi_day, total_days, synchronized_breaks, add_on_available, addon_break_minutes'
+          )
+          .eq('id', tournamentId)
+          .maybeSingle();
+        if (!error && data) closeMs = guaranteedMttHoldCloseMs(data, startTimeMs);
+      } catch (err) {
+        reportError(err, 'GameServer.guaranteed_mtt_hold_terms_unreadable', { tournamentId });
+      }
+      waits.set(tournamentId, { ...waits.get(tournamentId), holdCloseMs: closeMs });
+    }
+    const holdCloseMs = waits.get(tournamentId)?.holdCloseMs ?? null;
+    if (holdCloseMs === null) return { holdCloseMs, humanEntered: null };
+    const readAt = waits.get(tournamentId)?.demandReadAt;
+    if (readAt !== undefined && Date.now() - readAt < GUARANTEED_MTT_HOLD_DEMAND_READ_MS)
+      return { holdCloseMs, humanEntered: false };
+    const demand = await readTournamentDemandNow(tournamentId);
+    const wait = { ...waits.get(tournamentId), demandReadAt: Date.now() };
+    if (demand === null) {
+      const unknownReads = (wait.unknownReads ?? 0) + 1;
+      waits.set(tournamentId, { ...wait, unknownReads });
+      return {
+        holdCloseMs,
+        humanEntered: unknownReads >= GUARANTEED_MTT_HOLD_UNKNOWN_READS ? null : false,
+      };
+    }
+    waits.set(tournamentId, { ...wait, unknownReads: 0 });
+    return {
+      holdCloseMs,
+      humanEntered: demand.humanEntered || demand.satelliteEntry || demand.ticketPending,
+    };
+  }
   /**
    * REGISTERING rows whose prize pool is already finalized, reported once each
    * (2026-09-11). Such a row has left registration whatever its status says;
@@ -4180,10 +4536,23 @@ export class GameServer {
   private externalShutdownOwnershipBarrier: (() => Promise<void>) | null = null;
   private startTime: number = Date.now();
 
+  private onCashTableWoken(tableId: string, clusterId?: string | null): void {
+    const engine = this.getTableEngine(tableId);
+    engine?.wakeWaitingForPlayers();
+    const rawClusterId = clusterId ?? engine?.getTableInfo()?.cluster_id;
+    const resolvedClusterId = typeof rawClusterId === 'string' ? rawClusterId.trim() : '';
+    if (resolvedClusterId.length > 0) {
+      this.lightningSupervisor.admit(resolvedClusterId);
+    }
+  }
+
   // Server-side services (replaces browser-based DealerPage services)
   private horseFleet = new HorseFleetManager({
     /* Where a horse sits reads the button of the hand being dealt (HorseSeatChoice). */
     buttonSeatOf: (tableId) => this.getTableEngine(tableId)?.getCurrentButtonSeat() ?? null,
+    wakeCashTable: (tableId, clusterId) => this.onCashTableWoken(tableId, clusterId),
+    seatArrivalOf: (tableId, userId, request) =>
+      this.getTableEngine(tableId)?.noteSeatArrival(userId, request) ?? null,
   });
   /** Operation Table Stakes, Slice 6: the tables of a must-move game open,
    *  feed, break and sleep on their own. Leader-only, like the fleet. */
@@ -4230,6 +4599,8 @@ export class GameServer {
   });
   /** The one post-boot presence reconciliation pass (Phase 9 remediation). */
   private lightningPresenceReconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Unsubscribe handle for post-maintenance-thaw orphan Lightning session reaping. */
+  private unsubLightningOrphanThaw: (() => void) | null = null;
   private lightningHosting = new LightningHosting({
     registry: this.lightningRooms,
     backend: createSupabaseLightningHandBackend(),
@@ -4245,16 +4616,49 @@ export class GameServer {
     // Lightning Phase 10: auto-rebuy is asked for between hands only, at the
     // settled boundary; the database validates and moves every chip.
     autoRebuy: new LightningAutoRebuyExecutor(),
+    // Wave 4: surface player-agnostic IP/device overlap telemetry cleanly.
+    onCollusionConflict: (event) => {
+      reportError(
+        new Error(`Lightning hand collusion identity overlap (${event.conflicts.length} pair(s))`),
+        'LightningHosting.collusion_conflict',
+        {
+          clusterId: event.clusterId,
+          handId: event.handId,
+          instanceId: event.instanceId,
+          pairCount: event.conflicts.length,
+          pairs: event.conflicts,
+        }
+      );
+    },
   });
-  private lightningOperatorEvents = new LightningOperatorEvents(undefined, undefined, (receipt) => {
-    void this.getTableEngine(receipt.table_id)
-      ?.reflectLightningTopUp(receipt)
-      .catch((error) => reportError(error, 'LightningTopUp.reflect'));
-    tableStateHub.emitEvent(receipt.pool_session_id, {
-      type: 'lightning_top_up_completed',
-      ...receipt,
-    });
+  /**
+   * ENGINE-ONLY CHANGE FEED (2026-12-05). cash_cluster_events reaches this
+   * process as a private Realtime broadcast (migration 20261205191347, topic
+   * engine:change-feed) instead of through Realtime's WAL poller, skipping
+   * retention deletes (~3,000/min) and redundant per-seat/tick sub-events.
+   * postgres_changes is a fallback behind the runtime setting
+   * lightning.operatorEventsDatabaseFallback (compiled off, 2026-12-07).
+   */
+  private engineChangeFeed = new EngineChangeFeed({
+    client: supabase as unknown as FeedRealtimeClient,
+    onError: (error, site) => reportError(error, `GameServer.${site}`),
   });
+  private lightningOperatorEvents = new LightningOperatorEvents(
+    undefined,
+    undefined,
+    (receipt) => {
+      void this.getTableEngine(receipt.table_id)
+        ?.reflectLightningTopUp(receipt)
+        .catch((error) => reportError(error, 'LightningTopUp.reflect'));
+      tableStateHub.emitEvent(receipt.pool_session_id, {
+        type: 'lightning_top_up_completed',
+        ...receipt,
+      });
+    },
+    this.engineChangeFeed,
+    undefined,
+    () => operatorEventsDatabaseFallbackFrom(engineRuntimeSettings().current())
+  );
   private lightningSupervisor = new LightningSupervisor({
     presenceSource: () => this.lightningPresenceReports(),
     hosting: this.lightningHosting,
@@ -4297,7 +4701,9 @@ export class GameServer {
    * nothing said so). See services/supabase/handOutboxMetrics.ts.
    */
   private handOutboxMetrics = new HandOutboxMetrics();
-  private lifecycle = new HorseLifecycleManager();
+  private lifecycle = new HorseLifecycleManager({
+    isTableEngineActive: (tableId) => this.tableEngines.has(tableId),
+  });
 
   /**
    * Liveness the engine cannot fake — see services/DealRateVerifier.ts.
@@ -4335,6 +4741,8 @@ export class GameServer {
 
   // Synchronized break timer — last hand announced at :55, break runs 5 min after it lands
   private breakTimer: NodeJS.Timeout | null = null;
+  /** A cutover hour's last-hand call, deferred from :55 to the maintenance last hand. */
+  private cutoverHourBreakTimer: NodeJS.Timeout | null = null;
   /**
    * The maintenance break that hides the engine restart (Dan 2026-09-01).
    *
@@ -4381,12 +4789,47 @@ export class GameServer {
     }
   }
 
+  public invalidateAndRefreshAllOperatorFloors(): Promise<PromiseSettledResult<void>[]> {
+    const seenEngines = new Set<ServerTableEngine>();
+    const refreshes: Promise<void>[] = [];
+    for (const engine of this.tableEngines?.values() ?? []) {
+      seenEngines.add(engine);
+      engine.invalidateOperatorFloorCache?.();
+      refreshes.push(engine.refreshOperatorFloor());
+    }
+    for (const tm of this.tournamentEngines?.values() ?? []) {
+      if (typeof tm.invalidateAndRefreshOperatorFloor === 'function') {
+        refreshes.push(
+          tm.invalidateAndRefreshOperatorFloor(seenEngines).then((results) => {
+            const rejected = results.find(
+              (r): r is PromiseRejectedResult => r.status === 'rejected'
+            );
+            if (rejected) throw rejected.reason;
+          })
+        );
+      } else {
+        const mockEngines = (tm as unknown as { tableEngines?: Map<string, ServerTableEngine> })
+          .tableEngines;
+        if (mockEngines) {
+          for (const engine of mockEngines.values()) {
+            engine.invalidateOperatorFloorCache?.();
+            if (!seenEngines.has(engine)) {
+              seenEngines.add(engine);
+              refreshes.push(engine.refreshOperatorFloor());
+            }
+          }
+        }
+      }
+    }
+    return Promise.allSettled(refreshes);
+  }
+
   async applyOperatorFloorCommand(command: OperatorCommand) {
     // Persisted state was committed first; each original dealer reads its own
     // hold and closes only after its settlement barrier. No second dealer.
-    const settled = await Promise.allSettled(
-      [...this.tableEngines.values()].map((engine) => engine.refreshOperatorFloor())
-    );
+    // Invalidates and refreshes BOTH registered cash/tournament tableEngines
+    // AND every TournamentManager's tableEngines (Prime-Time Phase 7, Item #5b).
+    const settled = await this.invalidateAndRefreshAllOperatorFloors();
     if (command.action === 'close_cash') {
       const { data, error } = await supabase
         .from('ca_operator_table_closes')
@@ -4569,6 +5012,12 @@ export class GameServer {
         reportError(error, 'GameServer.weekly_payout_state_unknown')
       );
     });
+    const wakeOperatorFloor = bindToProcessRoot(() => {
+      if (!this.running || generation !== this.weeklyPayoutGeneration) return;
+      void this.invalidateAndRefreshAllOperatorFloors().catch((error) =>
+        reportError(error, 'GameServer.operator_floor_notification_refresh_failed')
+      );
+    });
     const channel = supabase
       .channel(`weekly-payout-owned:${INSTANCE_ID}:${generation}`)
       .on(
@@ -4576,6 +5025,18 @@ export class GameServer {
         { event: '*', schema: 'public', table: 'weekly_accounting_payout_pauses' },
         wake
       );
+    if (typeof channel?.on === 'function') {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_operator_floor_hold' },
+        wakeOperatorFloor
+      );
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ca_engine_operator_commands' },
+        wakeOperatorFloor
+      );
+    }
     this.weeklyPayoutChannel = channel;
     channel.subscribe(
       bindToProcessRoot((status: string) => {
@@ -4738,6 +5199,9 @@ export class GameServer {
     // hand_history reveals from outside. Insert-only; a failure is reported
     // by MaintenanceBreak and never delays the resume.
     recordOutcome: async (o) => {
+      if (o.thawOk) {
+        playerExperienceTelemetry.observeThawStarted(o.breakEndedAtMs);
+      }
       try {
         const { error } = await supabase.from('engine_maintenance_break_log').insert({
           break_started_at: new Date(o.breakStartedAtMs).toISOString(),
@@ -4830,6 +5294,15 @@ export class GameServer {
           reportError(error, 'GameServer.booked_level_release_failed');
         }
       }
+      // Signup chips this break refused are finished now, off the release path.
+      void finishBreakHeldSignupChips(
+        async () => {
+          const { data, error } = await supabase.rpc('fn_ca_finish_break_held_signup_chips');
+          if (error) throw new Error(error.message);
+          return data;
+        },
+        (error) => reportError(error, 'GameServer.break_held_signup_chips_failed')
+      );
     },
     thaw: bindToProcessRoot(async (request, signal) => {
       const release = await runMaintenanceThawV3(
@@ -4890,6 +5363,12 @@ export class GameServer {
       const { data, error } = await supabase.rpc('ca_stats_health');
       if (error) throw new Error(error.message);
       return data;
+    },
+    catchUpIndex: async () => {
+      const { error } = await supabase.rpc('ca_refresh_hand_player_index', {
+        p_max_hands: 60000,
+      });
+      if (error) throw new Error(error.message);
     },
     raise: (a) => raiseEngineAlert(a),
     resolve: (name, component, note) => resolveEngineAlert(name, component, note),
@@ -4987,6 +5466,7 @@ export class GameServer {
     // Lightning's per-hand lane (matcher writer, dealing, settlement); until it
     // is ready those calls use PostgREST exactly as before.
     void startLightningLaneSession();
+    void startF06LaneSession();
     // E2E test mode — when set, MAINTENANCE_MODE still applies (no auto-spawn,
     // no recurring tournaments, no horse fleet) but a single table engine is
     // booted for this exact tableId so a tester can sit down and play hands
@@ -5051,6 +5531,9 @@ export class GameServer {
       console.log('[GameServer] HANDOFF SUCCESSOR in maintenance or test mode: staying inert.');
       return;
     }
+    // Wave 7B: Pre-warm 4 TLS keep-alive sockets on sharedSupabaseDispatcher
+    // before leadership claim / table thaw (strict 2s cap, never throws).
+    await warmSupabaseKeepAlivePool(4);
     const endLeadershipPhase = this.bootTimeline.begin('leadership_claim');
     // A successor neither claims nor renews here (claimLeadershipAsHandoffSuccessor
     // decides that, strictly); a takeover was just granted the row.
@@ -5102,6 +5585,7 @@ export class GameServer {
        * of becoming a leader that does nothing. See markBootedAsStandby().
        */
       markBootedAsStandby();
+      startEventLoopMonitor({ reset: false });
       const d = leadershipDiagnostics();
       console.log(
         `[GameServer] STANDBY - ${d.holder} holds leadership. Claiming nothing, ` +
@@ -5379,6 +5863,7 @@ export class GameServer {
        * TABLE_DISCOVERY_INTERVAL, so tables the fleet creates late are adopted
        * on the next sweep rather than missed.
        */
+      onWakeCashTable((tableId, clusterId) => this.onCashTableWoken(tableId, clusterId));
       this.launchServerLifecycleJob(this.horseFleet.start(), 'GameServer.horse_fleet_start_failed');
 
       // Slice 6: the cluster lifecycle, beside the fleet, on the leader only.
@@ -5387,7 +5872,12 @@ export class GameServer {
       // controller, behind the same leader gate. Dark until a Cluster qualifies.
       this.lightningSupervisor.start();
       this.lightningOperatorEvents.start();
-      this.lightningOperatorEvents.start();
+      // Wave 3 audit hardening: reap orphaned pool sessions after every
+      // maintenance thaw in addition to post-boot recovery, never during freeze.
+      this.unsubLightningOrphanThaw?.();
+      this.unsubLightningOrphanThaw = onMaintenanceThaw(() => {
+        void reapOrphanedLightningSessions('maintenance_thaw');
+      });
       // Lightning Phase 9 remediation: a restart loses the registry's socket
       // counts, so a player who left BEFORE the restart would never be
       // reported disconnected and their open pool session would sit until
@@ -5406,9 +5896,14 @@ export class GameServer {
             scheduleLightningPresenceReconcile();
             return;
           }
-          void reconcileLightningPresence({
-            presenceSource: () => this.lightningPresenceReports(),
-            report: this.lightningPresenceReporter,
+          // Sequence orphan reaping BEFORE presence reconciliation so closed
+          // orphans are never needlessly stamped disconnected.
+          void reapOrphanedLightningSessions('engine_restart').finally(() => {
+            if (isMaintenanceFrozen()) return;
+            void reconcileLightningPresence({
+              presenceSource: () => this.lightningPresenceReports(),
+              report: this.lightningPresenceReporter,
+            });
           });
         }, LIGHTNING_PRESENCE_RECONCILE_DELAY_MS);
         (this.lightningPresenceReconcileTimer as { unref?: () => void }).unref?.();
@@ -5421,6 +5916,30 @@ export class GameServer {
       setLightningEngineInputDeviceSink((clusterId, playerId, poolSessionId) =>
         this.lightningRooms.engineInputDeviceLive(clusterId, playerId, poolSessionId)
       );
+      // 2026-12-12: a parked anchor reports an absent player whose open pool
+      // session never received a room socket disconnect (conversion without
+      // room subscribe, room-then-anchor drop, or dropped disconnect RPC)
+      // through the same presence reporter a closing room socket uses.
+      setLightningAnchorAbsenceSink({
+        isConnectedAnywhere: (clusterId, playerId) =>
+          this.lightningRooms.isPlayerConnectedAnywhere(clusterId, playerId),
+        reportAbsent: (clusterId, playerId) =>
+          this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
+        unstampedPoolSessions: (clusterId, playerIds) =>
+          this.lightningRooms.unstampedPoolSessions(clusterId, playerIds),
+        // 2026-12-18: a player connected ONLY at their anchor (their client
+        // never opened the Lightning room) is on the five-minute away clock:
+        // after the anchor-only grace the parked anchor reports them
+        // disconnected through the same reporter, and the reaper's ordinary
+        // timeout does the rest. The registry keeps the clock.
+        observeAnchorOnly: (clusterId, playerId) =>
+          this.lightningRooms.observeAnchorOnlyPlayer(clusterId, playerId),
+        clearAnchorOnly: (clusterId, playerId, onlyIfNoLongerAnchorOnly) =>
+          this.lightningRooms.clearAnchorOnlyPlayer(clusterId, playerId, onlyIfNoLongerAnchorOnly),
+        restartAnchorOnlyClocks: () => this.lightningRooms.restartAnchorOnlyClocks(),
+        reportAnchorOnlyOverdue: (clusterId, playerId) =>
+          this.lightningRooms.reportAnchorOnlyPlayerOverdue(clusterId, playerId),
+      });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)
       this.tournamentRecurring.start();
@@ -5593,6 +6112,7 @@ export class GameServer {
     // leak - but a stopped engine should not keep reading a loop it no
     // longer drives.
     equityGovernor.stopSampling();
+    stopEventLoopMonitor();
     this.memoryGovernor?.stop();
     const stoppingGeneration = this.lifecycleGeneration;
     this.running = false;
@@ -5623,6 +6143,12 @@ export class GameServer {
     return teardown;
   }
 
+  /** The last teardown step that finished, for the deadline's own row (stdout goes with the container). */
+  private lastShutdownStep: { step: string; atMs: number } | null = null;
+  getLastShutdownStep(): { step: string; atMs: number } | null {
+    return this.lastShutdownStep;
+  }
+
   private async performStop(
     tournamentManagersAtFence: Array<[string, TournamentManager]>,
     externalOwnership?: Promise<ExternalShutdownOwnershipResult>
@@ -5641,6 +6167,7 @@ export class GameServer {
         `[GameServer] shutdown step ${step} took ${now - shutdownStepStartedAt}ms (${now - shutdownStartedAt}ms since shutdown began)`
       );
       shutdownStepStartedAt = now;
+      this.lastShutdownStep = { step, atMs: now - shutdownStartedAt };
     };
     type OwnedStopResult =
       | { service: string; status: 'fulfilled' }
@@ -5675,6 +6202,8 @@ export class GameServer {
       }
     };
     const beginOwnedProducerStops = (): Array<Promise<OwnedStopResult>> => {
+      onWakeCashTable(null);
+      this.idleCashTableSince?.clear();
       const stops: Array<[service: string, stop: () => Promise<void>]> = [
         ['HorseFleetManager', () => this.horseFleet.stop()],
         ['ClusterController', () => this.clusterController.stop()],
@@ -5690,7 +6219,10 @@ export class GameServer {
               clearTimeout(this.lightningPresenceReconcileTimer);
               this.lightningPresenceReconcileTimer = null;
             }
+            this.unsubLightningOrphanThaw?.();
+            this.unsubLightningOrphanThaw = null;
             setLightningEngineInputDeviceSink(null);
+            setLightningAnchorAbsenceSink(null);
             return this.lightningPresenceReporter.stop();
           },
         ],
@@ -5747,6 +6279,10 @@ export class GameServer {
     if (this.breakTimer) {
       clearTimeout(this.breakTimer);
       this.breakTimer = null;
+    }
+    if (this.cutoverHourBreakTimer) {
+      clearTimeout(this.cutoverHourBreakTimer);
+      this.cutoverHourBreakTimer = null;
     }
     /**
      * Drop the maintenance break's TIMERS but deliberately NOT its row.
@@ -5825,6 +6361,9 @@ export class GameServer {
       ownershipFailures.push(externalOwnershipResult.reason);
     }
 
+    await this.engineChangeFeed
+      .stop()
+      .catch((err) => reportError(err, 'GameServer.engine_change_feed_stop_failed'));
     if (this.tournamentManagerWakeChannel) {
       const wakeChannel = this.tournamentManagerWakeChannel;
       this.tournamentManagerWakeChannel = null;
@@ -5860,6 +6399,21 @@ export class GameServer {
     if (this.tournamentCapacityWakeRecheckTimer) {
       clearTimeout(this.tournamentCapacityWakeRecheckTimer);
       this.tournamentCapacityWakeRecheckTimer = null;
+    }
+    this.tournamentManagerWakeChannelSubscribed = false;
+    this.tournamentManagerWakeInitialDrainCompleted = false;
+    if (this.unregisterInProcessWakeBus) {
+      this.unregisterInProcessWakeBus();
+      this.unregisterInProcessWakeBus = null;
+    }
+    if (this.pendingWakeAckBatches) {
+      for (const [, pendingBatch] of this.pendingWakeAckBatches) {
+        clearTimeout(pendingBatch.timer);
+        for (const waiter of pendingBatch.waiters) {
+          waiter.resolve({ ok: false, current: [] });
+        }
+      }
+      this.pendingWakeAckBatches.clear();
     }
     this.tournamentManagerWakeDrainRetryGeneration++;
     this.tournamentManagerWakeDrainRetryBackoffMs = 250;
@@ -6051,6 +6605,11 @@ export class GameServer {
       // is not an ownership stop: unwritten evidence is reported, never a reason to hold the leases.
       stopHorseUpgradeEvidenceFlush(),
     ]);
+    // The Horse error log closes its open minutes AFTER the decision workers have drained, so a fallback
+    // taken during the drain is still a row, then waits at most 5,000 ms for the last writes (usually
+    // none in flight). It never rejects and owns no lease: an unwritten row is logged, never a reason to
+    // hold the leases.
+    await stopHorseErrorLog();
     if (horseDecisionStop.status === 'rejected') {
       const error = new AggregateError(
         [horseDecisionStop.reason],
@@ -6141,6 +6700,7 @@ export class GameServer {
     await stopLeaseHeartbeatSessions();
     await stopLightningFoldSession();
     await stopLightningLaneSession();
+    await stopF06LaneSession();
     markShutdownStep('leadership-release');
 
     // Phase 1.1 PR-5: no Supabase Realtime channels to clean up — engine
@@ -6148,6 +6708,46 @@ export class GameServer {
     // shutdown; TableStateHub has no channels to close.
 
     console.log('[GameServer] Shutdown complete.');
+  }
+
+  /**
+   * Lightweight O(1)-ish liveness verdict for the loopback-only `/livez`
+   * Docker HEALTHCHECK listener (incidents b87d2b52 / 7bf7a01f). Uses the
+   * exact same `evaluateEngineLiveness` contract as `getStatus()` without
+   * building the 168 KB `/health` telemetry payload, cloning worker state, or
+   * reading `/proc`.
+   */
+  getLiveness(): { running: boolean; liveness: 'ok' | 'standby' | 'dead' } {
+    const now = Date.now();
+    const tables: Array<{
+      dealable: number;
+      paused: boolean;
+      liveDecisionClock: boolean;
+      msSinceProgress: number;
+    }> = [];
+    for (const engine of this.tableEngines.values()) {
+      tables.push({
+        dealable: engine.dealableCount(),
+        paused: engine.isPausedByDesign(),
+        liveDecisionClock: engine.hasLiveDecisionClock?.() === true,
+        msSinceProgress: engine.msSinceProgress(),
+      });
+    }
+    const livenessVerdict = evaluateEngineLiveness({
+      isLeader: isLeader(),
+      processUptimeMs: now - this.processStartedAt,
+      discoveryLoopStalledMs: now - this.lastDiscoveryAttemptAt,
+      discoveryStaleMs: now - this.lastDiscoveryOkAt,
+      dbConfirmedDead: this.dealRateVerifier.snapshot().dbConfirmedDead,
+      tables,
+      ...(this.handoffSuccessorPhase
+        ? { handoffSuccessorDealerReady: this.dealerPrerequisitesReady }
+        : {}),
+    });
+    return {
+      running: this.running,
+      liveness: livenessVerdict.status,
+    };
   }
 
   getStatus(livenessQuery?: PublicTableLivenessQuery) {
@@ -6160,6 +6760,7 @@ export class GameServer {
       livenessQuery?.kind === 'tables' ? new Set(livenessQuery.tableIds) : undefined
     );
     const liveStalledTables = tableLiveness
+      .filter((t) => !t.liveDecisionClock)
       .filter((t) => t.dealable >= 2 && !t.paused && t.msSinceProgress > 120_000)
       .map((t) => ({
         tableId: t.tableId,
@@ -6386,23 +6987,25 @@ export class GameServer {
       tableMetrics.length > 0
         ? Math.round(tableMetrics.reduce((s, t) => s + t.handsPerHour, 0) / tableMetrics.length)
         : 0;
-    // Bible V8 §9.1: Aggregate action performance metrics
-    let totalActionProcessingMs = 0;
-    let actionCount = 0;
-    let processingViolations = 0;
-    let broadcastViolations = 0;
+    // Bible V8 §9.1: Aggregate monotonic fleet action performance metrics
+    const liveTelemetries: EngineTelemetry[] = [];
     for (const engine of this.tableEngines.values()) {
-      // Performance summary is on the telemetry instance via engine
-      const perf = engine.getPerformanceSummary();
-      if (perf) {
-        totalActionProcessingMs += perf.avgProcessingMs * perf.actionCount;
-        actionCount += perf.actionCount;
-        processingViolations += perf.processingViolations;
-        broadcastViolations += perf.broadcastViolations;
+      if (engine.telemetry) {
+        liveTelemetries.push(engine.telemetry);
       }
     }
-
-    return {
+    const performance = EngineTelemetry.aggregateFleetPerformance(liveTelemetries);
+    let journalCatalogBytes: number | null = null;
+    let journalWorkerMemories: ReturnType<typeof horseDecisionJournalWorkerMemories> = [];
+    try {
+      journalCatalogBytes = horseDecisionJournalHealth()?.catalogBytes ?? null;
+      journalWorkerMemories = horseDecisionJournalWorkerMemories();
+    } catch {
+      journalCatalogBytes = null;
+      journalWorkerMemories = [];
+    }
+    const eventLoopDelay = snapshotEventLoopDelay();
+    const status = {
       // ── Phase 5.1.4: spec-compliant top-level fields (master plan §8.1.4)
       //   status: 'ok' while the dealer loop is running, 'degraded' otherwise
       //   version: git SHA baked in at build time (GIT_COMMIT_SHA env var)
@@ -6525,10 +7128,16 @@ export class GameServer {
       // Still useful, but a different question: can the realtime table loop
       // service sockets, clocks, leases and state broadcasts without delay?
       mainEventLoopGovernor: equityGovernor.snapshot(),
-      // Whole-process RSS and main-isolate memory, rounded to decimal MB.
-      // Unavailable /proc observations are null. The legacy arena field is
-      // [heap] virtual extent, not RSS or allocation ownership.
-      memory: processMemoryHealth(),
+      // Whole-process RSS and main-isolate memory, rounded to decimal MB,
+      // enriched with non-heap RAM attribution (arrayBuffersMb, nonHeapRssMb,
+      // decision worker V8 heaps) plus informational on-disk Horse journal catalog size.
+      memory: buildMemoryHealthBreakdown(
+        processMemoryHealth(),
+        liveHorseDecision.workers,
+        journalCatalogBytes,
+        equityWorkers.workerMemory,
+        journalWorkerMemories
+      ),
       // Phase 6: what the process is DOING about that memory (soft: no new
       // cash tables + journal ring bounded; hard: controlled hand-off).
       memoryGovernor: this.memoryGovernor?.health() ?? null,
@@ -6540,6 +7149,15 @@ export class GameServer {
       // running (handsAudited, riverActionsAudited) and whether it is firing.
       horseRiverValueAlarm: horseRiverValueAlarmSnapshot(),
       horseWatchcounters: peekBrainWatchcounters(),
+      // Per-hand option receipt writes (2026-11-26): attempted, written, failed
+      // and the last failure class, so a lost receipt is visible without a shell.
+      // Pure counter read; it cannot throw.
+      horseHandReceipts: horseHandReceiptsSnapshot(),
+      // Per-hand decision record writes (2026-12-17): hands kept, shed (by the
+      // per-minute ceiling, the open-write ceiling, the rest after a failure),
+      // failed and timed out, so a hand without its record is visible without
+      // counting rows against hands. Pure counter read; it cannot throw.
+      horseDecisionRecords: horseDecisionRecordsTally(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
@@ -6556,6 +7174,12 @@ export class GameServer {
       // not fit inside the rest. See engine/NextHandGap.ts.
       nextHandGap: nextHandGap.snapshot(),
       cashNextHandStart: cashDealGap.snapshot(),
+      eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
+      backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      serviceDbBulkhead: serviceReadBulkhead.snapshot(),
+      cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
+      f06Lane: f06LaneSnapshot(),
+      supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
       // are seated. Horses are excluded — they do not care.
@@ -6565,7 +7189,7 @@ export class GameServer {
       // by a restart while a human's could not. This counts tables actually
       // mid-hand, whoever is sitting at them, and is what the gate reads now.
       handsInFlightTotal: tableLiveness.filter(
-        (t) => t.dealable >= 2 && !t.paused && t.msSinceProgress < 120_000
+        (t) => t.dealable >= 2 && !t.paused && (t.liveDecisionClock || t.msSinceProgress < 120_000)
       ).length,
       /**
        * THE RESTART GATE (Dan 2026-09-01).
@@ -6580,6 +7204,7 @@ export class GameServer {
        * than a race the workflow observes.
        */
       maintenance: { ...this.maintenanceBreak.snapshot(), dbClockSkewMs: this.lastDbSkewMs },
+      playerExperience: playerExperienceTelemetry.snapshot(now),
       weeklyPayout: (() => {
         const state = this.weeklyPayoutPause.snapshot();
         if (!state) return null;
@@ -6607,6 +7232,12 @@ export class GameServer {
          the private game only when the engine it plays on says so: a hold an
          older engine cannot see would be filled by its horses. */
       privateGameHolds: 1,
+      /* A SIT & GO HOLDS ITS FRIENDS' SEATS (2026-11-23). This engine's horse
+         fill registers no horse into a Sit & Go seat held for an invited
+         friend (registerHorses, privateGameHolds.ts). The client offers the
+         Sit & Go hold only when the engine serving the tables says so: an
+         engine that has only the Spin and Heads Up half would fill it. */
+      privateSitAndGoHolds: 1,
       // Public liveness comes from the worker-owned store. The main thread no
       // longer hydrates a second solver artifact whose status could look healthy
       // while the live action path was empty or failed.
@@ -6658,7 +7289,8 @@ export class GameServer {
             .reduce((max, t) => Math.max(max, t.msSinceLoopPhase), 0) / 1000
         ),
       },
-      eventLoopDelay: snapshotEventLoopDelay(),
+      eventLoopDelay,
+      eventLoop: eventLoopDelay,
       ...(livenessQuery
         ? { tableLiveness: selectPublicTableLiveness(tableLiveness, livenessQuery) }
         : {}),
@@ -6734,13 +7366,14 @@ export class GameServer {
         tablesWithMetrics: tableMetrics.length,
       },
       // Bible V8 §9.1 Performance Instrumentation
-      performance: {
-        avgActionProcessingMs:
-          actionCount > 0 ? Math.round(totalActionProcessingMs / actionCount) : 0,
-        totalActionsRecorded: actionCount,
-        processingThresholdViolations: processingViolations,
-        broadcastThresholdViolations: broadcastViolations,
-      },
+      performance,
+    };
+    return {
+      ...status,
+      horseActionClampedSummary: summarizeHorseActionClamped(
+        status.horseWatchcounters.poker_horse_action_clamped_total
+      ),
+      horseAuthoritySummary: summarizeHorseUpgradeAuthorities(status.horseUpgradeManifest),
     };
   }
 
@@ -6787,7 +7420,9 @@ export class GameServer {
        could deal and did not is a stall, which is the definition the liveness
        verdict and the alerts already use. */
     const stalledSamples = liveness
-      .filter((t) => t.dealable >= 2 && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS)
+      .filter(
+        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
+      )
       .sort((a, b) => b.msSinceProgress - a.msSinceProgress)
       .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
     const undealableSamples = liveness
@@ -6806,7 +7441,7 @@ export class GameServer {
         : {}),
     });
     const stalled = liveness.filter(
-      (t) => t.dealable >= 2 && !t.paused && t.msSinceProgress > 120_000
+      (t) => t.dealable >= 2 && !t.paused && !t.liveDecisionClock && t.msSinceProgress > 120_000
     );
     const pausedCount = liveness.filter((t) => t.paused).length;
     const failingAdmission = this.tournamentTablesFailingAdmission(now);
@@ -6884,6 +7519,17 @@ export class GameServer {
       '# HELP poker_horses_seated Horses seated with chips across every live table and Lightning pool',
       '# TYPE poker_horses_seated gauge',
       `poker_horses_seated ${horseSeatCounts.horses}`,
+      '# HELP poker_fleet_floor_target_tables Active America/Chicago hour designed minimum tables from fn_cash_hourly_table_range (fail-closed fallback 2)',
+      '# TYPE poker_fleet_floor_target_tables gauge',
+      `poker_fleet_floor_target_tables ${this.dealRateVerifier.snapshot().fleetFloorTargetTables}`,
+      /* THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 1 only while
+         a fresh, good read of fn_cash_hourly_table_range says table_cap 0
+         (04:00-05:59 Chicago). The horse fleet rules stand down on
+         max_over_time(...[30m]) == 1; a failed, stale or absent read is 0 and
+         silences nothing. See cashDesignedClosedWindow.ts. */
+      '# HELP poker_cash_designed_closed_window 1 while fn_cash_hourly_table_range says horse-only cash is closed by design (table_cap 0), 0 otherwise or when unknown',
+      '# TYPE poker_cash_designed_closed_window gauge',
+      `poker_cash_designed_closed_window ${designedCashClosedWindowGauge()}`,
       '# HELP poker_tables_with_horses Live tables holding at least one horse with chips',
       '# TYPE poker_tables_with_horses gauge',
       `poker_tables_with_horses ${horseSeatCounts.tables}`,
@@ -7085,7 +7731,7 @@ export class GameServer {
       `poker_fleet_table_stall_max_ms ${fleetStallMaxMs(liveness)}`,
       '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
       '# TYPE poker_fleet_tables_stalled gauge',
-      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
+      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
       '# HELP poker_fleet_dealable_seats Seats able to be dealt into, summed across every table',
       '# TYPE poker_fleet_dealable_seats gauge',
       `poker_fleet_dealable_seats ${liveness.reduce((sum, t) => sum + t.dealable, 0)}`,
@@ -7182,6 +7828,28 @@ export class GameServer {
       // DatabaseRepliesLost / DatabaseWriteRetriesExhausted. See
       // services/supabase/dbReplyMetrics.ts.
       ...dbReplyPrometheusLines(),
+      // ── EVENT DATABASE BULKHEAD ──────────────────────────────────────
+      // Per-event & fleet database concurrency protection (PR #11926). Read by
+      // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
+      ...eventDbBulkheadPrometheusLines(),
+      // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
+      ...backgroundDbBulkheadPrometheusLines(),
+      // ── BOUNDED SERVICE READ DATABASE BULKHEAD (Phase 7) ─────────────
+      ...serviceDbBulkheadPrometheusLines(),
+      // ── CASH & SERVICE NON-BULKHEAD POSTGREST POOL SHARE (40/40) ─────
+      ...cashAndServiceDbPrometheusLines(),
+      // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
+      ...(() => {
+        let parked = 0;
+        let oldestMs = 0;
+        for (const tm of this.tournamentEngines.values()) {
+          const s = tm.getGapBalanceParkedSummary?.(now);
+          if (!s) continue;
+          parked += s.parked;
+          if (s.oldestMs > oldestMs) oldestMs = s.oldestMs;
+        }
+        return gapBalancePrometheusLines({ parked, oldestMs });
+      })(),
       // ── REPLICATION OBSERVABILITY (2026-09-04) ───────────────────────
       // How far behind the realtime replication slot is, in bytes, per slot.
       // See services/ReplicationMetrics.ts.
@@ -7193,12 +7861,14 @@ export class GameServer {
       // publication. See services/supabase/handOutboxListener.ts.
       ...handProjectionWakesToPrometheus(),
       ...this.handOutboxListener.toPrometheus(),
+      ...this.engineChangeFeed.toPrometheus(),
       // Which transport renews leases (2026-09-24). transport="shared" climbing
       // while ENGINE_PG_LISTEN_URL is set means the dedicated session is down.
       // See services/leaseHeartbeatSession.ts.
       ...leaseHeartbeatSessionsToPrometheus(),
       ...lightningFoldSessionToPrometheus(),
       ...lightningLaneToPrometheus(),
+      ...f06LaneToPrometheus(),
       ...this.handOutboxMetrics.toPrometheus(),
       // ── IS ANYBODY ACTUALLY PLAYING? (2026-09-04) ────────────────────
       //
@@ -7243,7 +7913,7 @@ export class GameServer {
       '# HELP poker_human_tables_ms_since_progress_max Worst time-since-progress among tables with a human seated',
       '# TYPE poker_human_tables_ms_since_progress_max gauge',
       `poker_human_tables_ms_since_progress_max ${liveness
-        .filter((t) => t.humans > 0)
+        .filter((t) => t.humans > 0 && !t.liveDecisionClock)
         .reduce((m, t) => Math.max(m, t.msSinceProgress), 0)}`,
       // ── AUTH REFUSALS (2026-09-04) ───────────────────────────────────
       // Every socket Dan opened was refused for 22 hours and nothing paged,
@@ -7253,6 +7923,10 @@ export class GameServer {
       ...wsAuthRefusalPrometheusLines(),
       ...wsProtocolRefusalPrometheusLines(),
       ...wsTrustLimitPrometheusLines(),
+      // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
+      ...connectionFloodGuard.prometheusLines(),
+      // HTTP requests held back for a stream of refused tokens (2026-12-21, http/failedTokenGuard.ts).
+      ...failedTokenGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -7273,6 +7947,23 @@ export class GameServer {
         // impossible to confuse with the worker core.
         eventLoopDelayP50.set(Number.isFinite(main.p50Ms) ? main.p50Ms : 0);
         eventLoopDelayP99.set(Number.isFinite(main.p99Ms) ? main.p99Ms : 0);
+        const recentEventLoop = snapshotEventLoopDelay().recentWindow;
+        eventLoopDelayRecentP95.set(
+          Number.isFinite(recentEventLoop.p95Ms) ? recentEventLoop.p95Ms : 0
+        );
+        eventLoopDelayRecentP99.set(
+          Number.isFinite(recentEventLoop.p99Ms) ? recentEventLoop.p99Ms : 0
+        );
+        eventLoopDelayRecentMax.set(
+          Number.isFinite(recentEventLoop.maxMs) ? recentEventLoop.maxMs : 0
+        );
+        if (
+          ENGINE_METRICS_ENABLED &&
+          Number.isFinite(recentEventLoop.p95Ms) &&
+          recentEventLoop.sampleCount > 0
+        ) {
+          eventLoopLag.observe(recentEventLoop.p95Ms);
+        }
         mainEventLoopGovernorScale.set(Number.isFinite(main.scale) ? main.scale : 1);
         mainEventLoopGovernorSamplerLateMs.set(
           Number.isFinite(main.timerLateMs) ? main.timerLateMs : 0
@@ -7284,6 +7975,7 @@ export class GameServer {
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
+        horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
         horseDecisionWorkerRecoverableRequestErrors.set(worker.recoverableRequestErrors);
         horseDecisionWorkerActiveJobAgeMs.set(worker.activeJobAgeMs ?? 0);
@@ -7313,6 +8005,7 @@ export class GameServer {
         equityWorkerPoolQueueDepth.set(equityWorkers.queueDepth);
         equityWorkerPoolOldestQueuedAgeMs.set(equityWorkers.oldestQueuedAgeMs);
         equityWorkerPoolLastCompletionAgeMs.set(equityWorkers.lastCompletionAgeMs ?? -1);
+        refreshNextHandGapGauges(nextHandGap.snapshot());
         return [];
       })(),
       ...alwaysOnPrometheusLines(),
@@ -7527,6 +8220,20 @@ export class GameServer {
         // An engine that cannot be read is not named here; the reapers own it.
       }
     }
+    const nowMs = Date.now();
+    for (const [tableId, hold] of this.retainedHandHolds ?? []) {
+      if (exclude.has(tableId) || out.some((entry) => entry.tableId === tableId)) continue;
+      const msHeld =
+        hold.heldSince !== undefined ? Math.max(0, nowMs - hold.heldSince) : HELD_STALL_MS + 1;
+      if (msHeld <= HELD_STALL_MS) continue;
+      out.push({
+        tableId,
+        dealable: 0,
+        secsIdle: Math.round(msHeld / 1000),
+        reason: 'held_original_unstarted',
+        heldBy: [`retained_hand_refusal:${hold.code}`],
+      });
+    }
     return out.sort((x, y) => y.secsIdle - x.secsIdle);
   }
 
@@ -7603,6 +8310,7 @@ export class GameServer {
           ? { postHandTiming: engine.postHandTimingSnapshot?.() ?? null }
           : {}),
         paused: engine.isPausedByDesign(),
+        liveDecisionClock: engine.hasLiveDecisionClock?.() === true,
         // Registered, and never started once. See hasNeverStarted() on the
         // engine base for why this could not be inferred from the fields
         // above: such a table reports dealable 0, so it is outside every
@@ -7671,13 +8379,46 @@ export class GameServer {
      */
     this.breakTimer = setTimeout(() => {
       if (!this.running) return;
-      this.launchServerLifecycleJob(
-        this.triggerSynchronizedBreak(),
-        'GameServer.synchronized_break_failed'
-      );
+      this.callSynchronizedBreak('GameServer.synchronized_break_failed');
       // Re-arm from the wall clock, never from this moment.
       this.scheduleSynchronizedBreaks();
     }, msUntilNextBreak);
+  }
+
+  /**
+   * ONE PAUSE IN A CUTOVER HOUR, NOT TWO (2026-12-06).
+   *
+   * In an hour whose scheduled maintenance break starts within one tournament
+   * break of :55 (the three-hourly cutover at 01, 04, 07, 10, 13, 16, 19 and
+   * 22 Chicago), the tournament's last hand is called WITH the maintenance
+   * last hand, so its break is the maintenance window. Calling it at :55 made
+   * the tournament break run :55 to :05 (tournamentBreakEndsAt ends it with
+   * the maintenance break): measured 2026-12-06, every MTT dealt its last hand
+   * by 12:58 Chicago and dealt again at 13:05:01, ten minutes of pause. Every
+   * other hour still calls it at :55. See tournament/cutoverHourBreak.ts.
+   */
+  private callSynchronizedBreak(errorLabel: string): void {
+    const now = Date.now();
+    const callAt = synchronizedBreakCallAt(
+      now,
+      this.maintenanceBreak.msUntilNextLastHand(),
+      GameServer.BREAK_DURATION_MS
+    );
+    if (callAt <= now) {
+      this.launchServerLifecycleJob(this.triggerSynchronizedBreak(), errorLabel);
+      return;
+    }
+    console.log(
+      `[GameServer] Cutover hour: tournament last hand called with the maintenance last hand at ${new Date(
+        callAt
+      ).toISOString()} - one pause, not two`
+    );
+    if (this.cutoverHourBreakTimer) clearTimeout(this.cutoverHourBreakTimer);
+    this.cutoverHourBreakTimer = setTimeout(() => {
+      this.cutoverHourBreakTimer = null;
+      if (!this.running) return;
+      this.launchServerLifecycleJob(this.triggerSynchronizedBreak(), errorLabel);
+    }, callAt - now);
   }
 
   /**
@@ -8158,6 +8899,14 @@ export class GameServer {
    * One resume timer per tournament. A tournament is never resumed by another
    * tournament's timer, and never left with two pending.
    */
+  static readonly BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS = 4_000;
+  private tournamentBreakWarmupTimerMap?: Map<TournamentManager, NodeJS.Timeout>;
+
+  private tournamentBreakWarmupTimers(): Map<TournamentManager, NodeJS.Timeout> {
+    this.tournamentBreakWarmupTimerMap ??= new Map();
+    return this.tournamentBreakWarmupTimerMap;
+  }
+
   private scheduleTournamentBreakResume(
     tm: TournamentManager,
     countdownEndsAt: number,
@@ -8165,18 +8914,41 @@ export class GameServer {
     breakGeneration: number
   ): void {
     const timers = this.tournamentBreakResumeTimers();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
     const previous = timers.get(tm);
     if (previous) clearTimeout(previous);
-    const breakResumeTimer = setTimeout(
-      () => {
-        timers.delete(tm);
-        this.launchServerLifecycleJob(
-          this.resumeTournamentBreak(tm, generation, breakGeneration),
-          'GameServer.synchronized_break_resume_failed'
-        );
-      },
-      Math.max(0, countdownEndsAt - Date.now())
-    );
+    const previousWarmup = warmupTimers.get(tm);
+    if (previousWarmup) {
+      clearTimeout(previousWarmup);
+      warmupTimers.delete(tm);
+    }
+    const remainingMs = Math.max(0, countdownEndsAt - Date.now());
+    if (remainingMs > GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS) {
+      const warmupTimer = setTimeout(() => {
+        warmupTimers.delete(tm);
+        if (
+          !this.directAdmissionIsCurrent(generation) ||
+          this.synchronizedBreakGeneration !== breakGeneration
+        ) {
+          return;
+        }
+        void warmSupabaseKeepAlivePool().catch(() => {});
+      }, remainingMs - GameServer.BREAK_RESUME_PRE_UNPARK_WARM_LEAD_MS);
+      warmupTimer.unref?.();
+      warmupTimers.set(tm, warmupTimer);
+    }
+    const breakResumeTimer = setTimeout(() => {
+      timers.delete(tm);
+      const pendingWarmup = warmupTimers.get(tm);
+      if (pendingWarmup) {
+        clearTimeout(pendingWarmup);
+        warmupTimers.delete(tm);
+      }
+      this.launchServerLifecycleJob(
+        this.resumeTournamentBreak(tm, generation, breakGeneration),
+        'GameServer.synchronized_break_resume_failed'
+      );
+    }, remainingMs);
     breakResumeTimer.unref?.();
     timers.set(tm, breakResumeTimer);
   }
@@ -8208,11 +8980,30 @@ export class GameServer {
   }
 
   /**
-   * Resume the tournaments named, all at once (2026-09-10): one still waiting
-   * on the maintenance thaw holds nobody, a failure is reported for that
-   * manager alone. Since 2026-10-25 this is handed exactly the tournaments
-   * whose own five minutes have run out; it never sweeps every engine,
-   * because another tournament may still be on its break.
+   * Deterministic inter-tournament stagger on synchronized hourly break thaw:
+   * for small break groups (<= 3 tournaments), all resume immediately; for
+   * larger peak bursts (>= 4 concurrent tournaments), spreads resumes by 25 ms
+   * each (capped at 150 ms) so table-0 DB reads from 10+ tournaments do not
+   * collide on the exact same millisecond.
+   */
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS = 4;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_STEP_MS = 25;
+  static readonly SYNCHRONIZED_BREAK_STAGGER_MAX_MS = 150;
+
+  static synchronizedBreakResumeDelayMs(index: number, total: number): number {
+    if (total < GameServer.SYNCHRONIZED_BREAK_STAGGER_MIN_TOURNAMENTS || index <= 0) return 0;
+    return Math.min(
+      GameServer.SYNCHRONIZED_BREAK_STAGGER_MAX_MS,
+      index * GameServer.SYNCHRONIZED_BREAK_STAGGER_STEP_MS
+    );
+  }
+
+  /**
+   * Resume the tournaments named (2026-09-10): one still waiting on the
+   * maintenance thaw holds nobody, a failure is reported for that manager
+   * alone. Since 2026-10-25 this is handed exactly the tournaments whose own
+   * five minutes have run out; it never sweeps every engine, because another
+   * tournament may still be on its break.
    */
   private async resumeSynchronizedBreak(
     breakEngines: TournamentManager[],
@@ -8220,8 +9011,13 @@ export class GameServer {
   ): Promise<void> {
     if (!this.directAdmissionIsCurrent(generation)) return;
     await Promise.all(
-      breakEngines.map(async (tm) => {
+      breakEngines.map(async (tm, index) => {
         try {
+          const staggerMs = GameServer.synchronizedBreakResumeDelayMs(index, breakEngines.length);
+          if (staggerMs > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, staggerMs));
+            if (!this.directAdmissionIsCurrent(generation)) return;
+          }
           await tm.resumeFromBreak();
         } catch (err: any) {
           reportError(err, 'GameServer.Failed_to_resume_tournament');
@@ -8283,10 +9079,7 @@ export class GameServer {
     console.log(
       `[GameServer] Started inside the :${GameServer.BREAK_START_MINUTE} break window - taking this hour's break now`
     );
-    this.launchServerLifecycleJob(
-      this.triggerSynchronizedBreak(),
-      'GameServer.synchronized_break_catch_up_failed'
-    );
+    this.callSynchronizedBreak('GameServer.synchronized_break_catch_up_failed');
   }
 
   /** Nothing starting from here on is in a break, and must not be held. */
@@ -8312,6 +9105,9 @@ export class GameServer {
     const timers = this.tournamentBreakResumeTimers();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
+    const warmupTimers = this.tournamentBreakWarmupTimers();
+    for (const timer of warmupTimers.values()) clearTimeout(timer);
+    warmupTimers.clear();
   }
 
   /**
@@ -9179,6 +9975,13 @@ export class GameServer {
           }
         }
 
+        // Phase 2 dormant cash table zero-chatter: evict cash engines with
+        // 0 seated players and 0 WS subscribers continuously for 180s and
+        // release their DB lease.
+        await this.sweepIdleCashTables(Date.now(), seatedCounts).catch((err) =>
+          reportError(err, 'GameServer.idle_cash_eviction_sweep_failed')
+        );
+
         /**
          * ═══════════════════════════════════════════════════════════════════
          *  A VERDICT AGAINST THE WHOLE FLEET IS A VERDICT AGAINST ITSELF
@@ -9393,12 +10196,13 @@ export class GameServer {
           guaranteed_prize: number | null;
           prize_pool: number | null;
           prize_pool_finalized: boolean | null;
+          is_pinned: boolean | null;
         }>(
           (cursor, want) => {
             let q = supabase
               .from('tournaments')
               .select(
-                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target'
+                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target, is_pinned'
               )
               .eq('status', 'REGISTERING')
               .order('id', { ascending: true })
@@ -9527,6 +10331,10 @@ export class GameServer {
           this.directAdmissionIsCurrent(generation) && !isMaintenanceFrozen()
             ? await this.readPendingSatelliteTicketTargets()
             : null;
+
+        /* Rule C's switch, read once per pass. Off (the compiled default) makes
+           every line of it below unreachable. */
+        const demandSettings = humanDemandSupplySettingsFrom(engineRuntimeSettings().current());
 
         for (const tournament of registering || []) {
           if (!this.directAdmissionIsCurrent(generation)) break;
@@ -9701,6 +10509,205 @@ export class GameServer {
           // Preserve the old past-start minimum-field gate, including a
           // malformed row whose maximum is below its minimum.
           const needsPastStartTopUp = !poolFinalized && isPastStart && fieldCount < minPlayers;
+
+          /**
+           * A GUARANTEED MTT NOBODY HAS ENTERED IS NOT DEALT (2026-12-07; rule C
+           * of services/humanDemandHorseSupply.ts; SWITCHED OFF by default,
+           * tournamentSupply.guaranteedMttWaitsForHuman).
+           *
+           * Before its start nothing changes: horses pre-register, the lobby
+           * is today's, and a person who enters gets the normal event. Once
+           * the event's preparation time has come, entrants are on its roster
+           * and a complete read finds no person among them, the field is not
+           * pre-seated ('hold'); at the advertised start it is offered to the
+           * cancellation authority ('cancel'), which refunds every entry in
+           * full and closes the event at zero. It never launched, so no hand
+           * is dealt and no guarantee is owed. Every "could not tell", a
+           * pending satellite ticket, and a refused cancel are 'start': the
+           * lines below then run exactly as before this block existed.
+           */
+          if (
+            demandSettings.guaranteedMttWaitsForHuman &&
+            !isSngOrSpin &&
+            !poolFinalized &&
+            guaranteedMttWaitApplies(demandSettings, tournament) &&
+            scheduledPreparationAt(startTime, fieldCount) <= now
+          ) {
+            const waits = (this.guaranteedMttWaits ??= new Map());
+            const wait = waits.get(tournament.id);
+            const rosterCount = rosterByTournament.get(tournament.id);
+            const ticketPending = ticketTargets ? ticketTargets.has(tournament.id) : null;
+            /* VALUE 2: at or past its advertised start the event is held
+               open through its late registration period instead of being
+               cancelled (readGuaranteedMttHoldState). Before the start, and
+               with value 1, the read below is the 2026-12-07 one unchanged. */
+            const holdsOpen =
+              demandSettings.guaranteedMttHoldsThroughLateRegistration && startTime <= Date.now();
+            const undecidable =
+              wait?.gaveUp ||
+              rosterCount === undefined ||
+              rosterCount <= 0 ||
+              ticketPending !== false;
+            const entry =
+              undecidable || holdsOpen ? null : await tournamentEntryState(tournament.id);
+            const held =
+              undecidable || !holdsOpen
+                ? null
+                : await this.readGuaranteedMttHoldState(String(tournament.id), startTime, waits);
+            if (!this.directAdmissionIsCurrent(generation) || isMaintenanceFrozen()) break;
+            const verdict = guaranteedMttStartVerdict({
+              settings: demandSettings,
+              event: tournament,
+              rosterCount,
+              humanEntered: held ? held.humanEntered : entry ? entry.humanEntered : null,
+              ticketPending,
+              poolFinalized,
+              gaveUp: wait?.gaveUp === true,
+              startTimeMs: startTime,
+              nowMs: Date.now(),
+              holdCloseMs: held ? held.holdCloseMs : null,
+            });
+            if (verdict === 'hold_open') {
+              const tournamentId = String(tournament.id);
+              if (!waits.get(tournamentId)?.holdRecorded) {
+                const closeMs = held?.holdCloseMs ?? startTime;
+                const recorded = await recordDemandHold(() =>
+                  supabase.rpc('fn_ca_tournament_demand_hold_record', {
+                    p_tournament_id: tournamentId,
+                    p_hold_until: new Date(closeMs).toISOString(),
+                  })
+                );
+                if (!this.directAdmissionIsCurrent(generation) || isMaintenanceFrozen()) break;
+                const label = `"${tournament.name}" (${tournamentId.slice(0, 8)})`;
+                if (recorded.outcome === 'held') {
+                  waits.set(tournamentId, {
+                    ...waits.get(tournamentId),
+                    holdRecorded: true,
+                    holdCloseMs: recorded.holdUntilMs,
+                  });
+                  console.log(
+                    `[GameServer] ${label} is held, not dealt: ${rosterCount} entered and no person ` +
+                      `among them. It stays open for registration until ` +
+                      `${new Date(recorded.holdUntilMs).toISOString()} (its late registration period), ` +
+                      `starts the moment a person enters, and is cancelled with every entry refunded otherwise`
+                  );
+                } else {
+                  // A hold the board does not carry is not a hold: start it as today.
+                  waits.set(tournamentId, { ...waits.get(tournamentId), gaveUp: true });
+                  if (recorded.outcome === 'refused') {
+                    reportError(
+                      new Error(
+                        `[GameServer] ${label} could not be held for a person (${recorded.message}); it starts as usual`
+                      ),
+                      'GameServer.guaranteed_mtt_hold_not_recorded',
+                      { tournamentId }
+                    );
+                  }
+                }
+              }
+              continue;
+            }
+            if (
+              verdict === 'start' &&
+              holdsOpen &&
+              !waits.get(String(tournament.id))?.releaseAsked
+            ) {
+              /* The event is about to be started at or past its advertised
+                 start. If the board holds a demand hold for it, release it
+                 (the monitors then measure this start from now) and start it
+                 fresh. Asked once per process; a restarted engine asks again
+                 and the board gives the same answer. */
+              const tournamentId = String(tournament.id);
+              waits.set(tournamentId, { ...waits.get(tournamentId), releaseAsked: true });
+              const wasHeld = await releaseDemandHold(() =>
+                supabase.rpc('fn_ca_tournament_demand_hold_release', {
+                  p_tournament_id: tournamentId,
+                  p_reason: held?.humanEntered === true ? 'person_entered' : 'started',
+                })
+              );
+              if (!this.directAdmissionIsCurrent(generation) || isMaintenanceFrozen()) break;
+              if (wasHeld === true) {
+                markStartsFreshAfterDemandHold(tournamentId);
+                console.log(
+                  `[GameServer] "${tournament.name}" (${tournamentId.slice(0, 8)}) leaves its hold and ` +
+                    `starts now, fresh at level 1 with ${rosterCount ?? fieldCount} entered`
+                );
+              } else if (wasHeld === null) {
+                reportError(
+                  new Error(
+                    `[GameServer] "${tournament.name}" (${tournamentId.slice(0, 8)}): the demand hold could not be read at its start; it starts as any late start does`
+                  ),
+                  'GameServer.guaranteed_mtt_hold_release_unreadable',
+                  { tournamentId }
+                );
+              }
+            }
+            if (verdict === 'hold') {
+              if (!wait?.heldSaid) {
+                waits.set(tournament.id, { ...wait, heldSaid: true });
+                console.log(
+                  `[GameServer] "${tournament.name}" (${String(tournament.id).slice(0, 8)}) is not ` +
+                    `pre-seated yet: ${rosterCount} entered and no person among them; it starts the ` +
+                    `moment a person enters and is cancelled with every entry refunded at its start otherwise`
+                );
+              }
+              continue;
+            }
+            if (verdict === 'cancel') {
+              const askedAt = wait?.askedAt ?? 0;
+              if (Date.now() - askedAt < EMPTY_PAST_START_LANE_BUSY_RETRY_MS) continue;
+              const tournamentId = String(tournament.id);
+              this.launchEmptyEventCancel(tournamentId, generation, async (canContinue) => {
+                waits.set(tournamentId, { ...waits.get(tournamentId), askedAt: Date.now() });
+                const result = await cancelUnattendedGuaranteedMtt({
+                  tournamentId,
+                  readDemand: readTournamentDemandNow,
+                  cancel: () =>
+                    supabase.rpc('atomic_cancel_tournament', {
+                      p_tournament_id: tournamentId,
+                      p_admin_id: null,
+                    }),
+                  canContinue,
+                });
+                const label = `"${tournament.name}" (${tournamentId.slice(0, 8)})`;
+                if (result.outcome === 'cancelled') {
+                  console.log(
+                    `[GameServer] Cancelled ${label} at its start: ${result.entrants} entered and no ` +
+                      `person among them; ${result.refundedCount} entries refunded in full ` +
+                      `(${result.totalRefunded}) by the cancellation receipt, no hand dealt`
+                  );
+                  return;
+                }
+                if (result.outcome === 'lane_busy') {
+                  console.log(
+                    `[GameServer] ${label} waits for the cancellation lane (${result.message}); asking again in a minute`
+                  );
+                  return;
+                }
+                if (result.outcome === 'unknown' || result.outcome === 'stopped') return;
+                // Wanted, empty or refused: this event is started as it is today.
+                waits.set(tournamentId, { ...waits.get(tournamentId), gaveUp: true });
+                if (result.outcome === 'refused') {
+                  reportError(
+                    new Error(
+                      `[GameServer] ${label} had no person entered at its start and was not cancelled: ` +
+                        `${result.message}; it starts as usual`
+                    ),
+                    'GameServer.unattended_guaranteed_mtt_cancel_refused',
+                    { tournamentId }
+                  );
+                } else {
+                  console.log(
+                    `[GameServer] ${label} is started after all: ${
+                      result.outcome === 'wanted' ? result.why : 'its roster emptied'
+                    }`
+                  );
+                }
+              });
+              continue;
+            }
+          }
+
           if (shouldStart && !needsPastStartTopUp) {
             const isScheduledMtt = isPersistedUnlimitedMtt(tournament);
             if (isScheduledMtt) {
@@ -9834,7 +10841,15 @@ export class GameServer {
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
-              if (rampTarget > 0 || redeemTickets) {
+              /* The fleet's last ask for this event was declined because no
+                 person is entered (humanDemandHorseSupply.ts): the answer is
+                 known for the next minute, so the ask is not launched. Ticket
+                 delivery keeps its own cadence. */
+              const waitsOnDemand = this.tournamentRecurring.horseSupplyWaitsOnDemand(
+                tournament.id,
+                now
+              );
+              if ((rampTarget > 0 && !waitsOnDemand) || redeemTickets) {
                 this.launchDiscoveryTopUp(
                   tournament.id,
                   generation,
@@ -9912,6 +10927,10 @@ export class GameServer {
                 emptyClock?.misses ?? 0,
                 durableEmptyTopUps.get(tournament.id) ?? 0
               ),
+              /* A satellite the fleet is holding its horses out of until a
+                 person enters (2026-12-07): cancelled a minute past its start,
+                 not thirty, because no top-up is coming. */
+              heldForDemand: this.tournamentRecurring.satelliteHeldForDemand(tournament.id, now),
             };
             /* A CANCEL DOES NOT WAIT FOR A TOP-UP THAT CANNOT ADD ANYONE
                (2026-11-20). Due on every count but the empty top-up: ask once
@@ -9987,7 +11006,11 @@ export class GameServer {
                       8
                     )}): nobody entered it, it is ${Math.round(
                       (now - startTime) / 60_000
-                    )} minute(s) past its start and no horse could fill it; nothing to refund`
+                    )} minute(s) past its start and ${
+                      emptyEvent.heldForDemand === true
+                        ? 'no horse enters a satellite before a person does'
+                        : 'no horse could fill it'
+                    }; nothing to refund`
                   );
                   await this.recordPastStartTopUpOutcome(tournament.id, null);
                 });
@@ -10022,10 +11045,16 @@ export class GameServer {
                     { pass: topUpPass }
                   );
                   /* A partner hold refusing the ask is a deliberate wait,
-                     not an empty pool: it does not back the event off. */
+                     not an empty pool: it does not back the event off. So is a
+                     satellite the fleet holds its horses out of until a person
+                     enters (2026-12-07): it is asked again every tick, which
+                     keeps that answer current for the cancel above and serves
+                     a person who enters within the tick. */
                   const held =
                     added === 0 &&
-                    this.tournamentRecurring.seatFirstPartnerHoldUntil(tournament.id) > Date.now();
+                    (this.tournamentRecurring.seatFirstPartnerHoldUntil(tournament.id) >
+                      Date.now() ||
+                      this.tournamentRecurring.satelliteHeldForDemand(tournament.id));
                   const settledMisses = added > 0 ? 0 : held ? misses : misses + 1;
                   this.pastStartTopUpClock.set(tournament.id, { at: now, misses: settledMisses });
                   /* Durable only where it decides anything: an event with no
@@ -10181,6 +11210,7 @@ export class GameServer {
         // retain any unresolved owner. Other departed events can be forgotten.
         if (
           this.lastMttRampAt.size > 0 ||
+          (this.guaranteedMttWaits?.size ?? 0) > 0 ||
           this.pastStartTopUpClock.size > 0 ||
           this.registeringButFinalizedReported.size > 0 ||
           spinLaunchParks.size > 0
@@ -10196,6 +11226,10 @@ export class GameServer {
           }
           for (const id of this.pastStartTopUpClock.keys()) {
             if (!stillRegistering.has(id)) this.pastStartTopUpClock.delete(id);
+          }
+          for (const id of this.guaranteedMttWaits?.keys() ?? []) {
+            if (!stillRegistering.has(id) && !this.emptyEventCancelsInFlight.has(id))
+              this.guaranteedMttWaits?.delete(id);
           }
           for (const id of this.registeringButFinalizedReported) {
             if (!stillRegistering.has(id)) this.registeringButFinalizedReported.delete(id);
@@ -10931,11 +11965,19 @@ export class GameServer {
   static readonly STUCK_TOURNAMENT_HANDOFF_SPACING_MS = 10 * 60_000;
   /**
    * An admitted elimination sweep normally settles inside its 5 s work budget
-   * plus one 15 s Supabase attempt. Two minutes in flight means it is stalled
-   * and no bust of that event can be recorded (see
+   * plus one 15 s Supabase attempt. Two minutes stuck in a single step or with
+   * an unrecorded bust waiting means it is stalled and no bust of that event
+   * can be recorded (see
    * TournamentManagerBase.requestSuccessorForStalledEliminationSweep).
    */
   static readonly STALLED_ELIMINATION_SWEEP_MS = 2 * 60_000;
+  /**
+   * Hard upper bound on a single elimination sweep that keeps advancing steps
+   * (keeping `msInStep` and `msBustWaiting` below 2 minutes) yet never finishes
+   * its pass. Catches step-cycling livelocks without interrupting a healthy
+   * 20-bust batch recording smoothly under transient DB contention.
+   */
+  static readonly STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS = 10 * 60_000;
   private stalledSweepLastHandoffAt?: Map<string, number>;
   private stuckTournamentTableSince?: Map<string, number>;
   private stuckTournamentTableHandoffs?: Map<string, number>;
@@ -11006,7 +12048,11 @@ export class GameServer {
         const dealerless = !engine || !engine.isRunning() || failing.has(tableId);
         if (!dealerless) {
           // A dealer that is running again ends the table's hand-off budget.
-          if (engine && engine.msSinceProgress() < 120_000) handoffs$.delete(tableId);
+          if (
+            engine &&
+            (engine.hasLiveDecisionClock?.() === true || engine.msSinceProgress() < 120_000)
+          )
+            handoffs$.delete(tableId);
           continue;
         }
         seen.add(tableId);
@@ -11032,15 +12078,65 @@ export class GameServer {
         );
       }
     }
+    // A SUCCESSOR DRAIN HELD ONLY BY PARKED TABLES IS REBUILT (2026-12-02).
+    // Every table still holding the drain is parked with no decision clock,
+    // so no hand boundary is coming: the manager is retired through the
+    // dark-event door and RUNNING resume rebuilds it from durable state. See
+    // tournament/unprovedHandSuccessor.ts.
+    if (!isMaintenanceFrozen()) {
+      const heldDrains: Array<[string, TournamentManager, string[], number]> = [];
+      for (const [tournamentId, manager] of this.tournamentEngines) {
+        const held = manager.getSuccessorDrainHeldAtAPark?.(now);
+        if (!held) continue;
+        if (this.tournamentManagerQuarantine?.heldBy(tournamentId) === manager) continue;
+        heldDrains.push([tournamentId, manager, held.tableIds, held.msRequested]);
+      }
+      for (const [tournamentId, manager, tableIds, msRequested] of heldDrains) {
+        if (
+          !this.mayRebuildTournamentForStall(
+            tournamentId,
+            this.tournamentStallSignature(manager),
+            'GameServer.successor_drain_held_at_a_park_rebuild',
+            now,
+            manager.lastHandCompletedAtMs?.() ?? 0
+          )
+        )
+          continue;
+        reportError(
+          new Error(
+            `Tournament ${tournamentId} asked for a successor ${Math.round(msRequested / 1000)}s ago ` +
+              `and ${tableIds.length} parked table(s) with no hand in play still hold the drain - ` +
+              `retiring its manager so RUNNING resume rebuilds it`
+          ),
+          'GameServer.successor_drain_held_at_a_park_rebuilt',
+          { tournamentId, tableIds: tableIds.slice(0, 20) }
+        );
+        this.retireTournamentManagerInDiscovery(
+          tournamentId,
+          manager,
+          'GameServer.successor_drain_held_at_a_park_rebuild'
+        );
+      }
+    }
     // A stalled elimination sweep is handed on directly, before any table
     // has to die of it (Coffee Break Freeroll f5a98d7e, 2026-10-22).
     const sweepLastAt$ = (this.stalledSweepLastHandoffAt ??= new Map());
     for (const [tournamentId, manager] of this.tournamentEngines) {
       const stalled = manager.getStalledEliminationSweep?.(now);
+      if (!stalled) continue;
+      // An elimination sweep recording a large bust batch advances
+      // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
+      // recorded bust. Checking `msInFlight >= 2m` alone falsely triggered
+      // full-tournament successor drains (69-145 s freezes) while `msInStep`
+      // and `msBustWaiting` were 2-8 s (Prime Time Free Buy, 2026-12-15).
+      // Gate the 2-minute trigger on actual step stall (`msInStep` when a
+      // step is tracked, falling back to `msInFlight` when `step === null`)
+      // or `msBustWaiting`, with a 10-minute absolute livelock ceiling.
+      const msInCurrentStep = stalled.step !== null ? stalled.msInStep : stalled.msInFlight;
       if (
-        !stalled ||
-        (stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
-          stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS)
+        msInCurrentStep < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
+        stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
+        stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
       )
         continue;
       const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);
@@ -11844,7 +12940,111 @@ export class GameServer {
     this.bountyRecoveryDueTimer.unref?.();
   }
 
+  static readonly WAKE_ACK_COALESCE_MS = 250;
+  static readonly CAPACITY_WAKE_RECHECK_SUBSCRIBED_MS = 30_000;
+  private tournamentManagerWakeChannelSubscribed = false;
+  private tournamentManagerWakeInitialDrainCompleted = false;
+  private unregisterInProcessWakeBus: (() => void) | null = null;
+  private tournamentWakeDirtyEpochs?: Map<string, number>;
+  private tournamentWakeCleanEpochs?: Map<string, number>;
+  private tournamentWakeCleanAtMs?: Map<string, number>;
+  private pendingWakeAckBatches?: Map<
+    string,
+    {
+      merged: Map<number, number>;
+      waiters: Array<{
+        ids: number[];
+        resolve: (res: { ok: boolean; current: TournamentManagerWakeDatabaseState[] }) => void;
+      }>;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >;
+
+  private getWakeDirtyEpochs(): Map<string, number> {
+    return (this.tournamentWakeDirtyEpochs ??= new Map());
+  }
+
+  private getWakeCleanEpochs(): Map<string, number> {
+    return (this.tournamentWakeCleanEpochs ??= new Map());
+  }
+
+  private getWakeCleanAtMs(): Map<string, number> {
+    return (this.tournamentWakeCleanAtMs ??= new Map());
+  }
+
+  private getPendingWakeAckBatches() {
+    return (this.pendingWakeAckBatches ??= new Map());
+  }
+
+  private ensureInProcessTournamentWakeBus(): void {
+    if (this.unregisterInProcessWakeBus) return;
+    this.unregisterInProcessWakeBus = registerInProcessTournamentWakeListener(
+      (tournamentId, reason) => this.notifyInProcessTournamentWake(tournamentId, reason)
+    );
+  }
+
+  private markTournamentWakeFeedDirty(tournamentId: string): void {
+    if (!tournamentId) return;
+    const dirty = this.getWakeDirtyEpochs();
+    dirty.set(tournamentId, (dirty.get(tournamentId) ?? 0) + 1);
+  }
+
+  public captureTournamentWakeDirtyEpoch(tournamentId: string): number {
+    return this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+  }
+
+  public markTournamentWakeFeedCleanIfUnchanged(
+    tournamentId: string,
+    capturedDirtyEpoch?: number
+  ): void {
+    if (!tournamentId) return;
+    const currentEpoch = this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+    if (capturedDirtyEpoch !== undefined && capturedDirtyEpoch !== currentEpoch) return;
+    this.getWakeCleanEpochs().set(tournamentId, currentEpoch);
+    this.getWakeCleanAtMs().set(tournamentId, Date.now());
+  }
+
+  public isTournamentWakeFeedClean(tournamentId: string, maxAgeMs = 15_000): boolean {
+    if (
+      !this.tournamentManagerWakeChannelSubscribed ||
+      !this.tournamentManagerWakeInitialDrainCompleted
+    ) {
+      return false;
+    }
+    const dirtyEpoch = this.getWakeDirtyEpochs().get(tournamentId) ?? 0;
+    const cleanEpoch = this.getWakeCleanEpochs().get(tournamentId);
+    if (cleanEpoch === undefined || cleanEpoch !== dirtyEpoch) return false;
+    const cleanAt = this.getWakeCleanAtMs().get(tournamentId) ?? 0;
+    return Date.now() - cleanAt < maxAgeMs;
+  }
+
+  /**
+   * 0-ms in-process tournament wake delivery after a local engine RPC commits,
+   * eliminating Realtime WAL replication latency while marking the durable wake
+   * feed dirty so the next sweep consumes/acknowledges the persisted DB row.
+   */
+  public notifyInProcessTournamentWake(
+    tournamentId: string,
+    reason: InProcessTournamentWakeReason
+  ): void {
+    if (!tournamentId || !this.running) return;
+    this.markTournamentWakeFeedDirty(tournamentId);
+    const manager = this.tournamentEngines.get(tournamentId);
+    if (!manager || !manager.isRunning() || manager.isF06RecoveryOwner?.()) return;
+    if (wakeCommitsASeat(reason)) {
+      manager.showCommittedSeats?.();
+    }
+    manager.requestEliminationSweep(reason);
+    if (reason === 'late_registration') {
+      this.launchServerLifecycleJob(
+        this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager),
+        'GameServer.in_process_capacity_wake_failed'
+      );
+    }
+  }
+
   private startTournamentManagerWakeSubscription(): void {
+    this.ensureInProcessTournamentWakeBus();
     if (this.tournamentManagerWakeChannel) return;
     if (currentTournamentDataAuthority() !== null) {
       throw new Error('Tournament recovery subscriptions must start outside tournament authority');
@@ -11924,6 +13124,7 @@ export class GameServer {
       AsyncResource.bind((status: string) => {
         if (this.tournamentManagerWakeChannel !== channel) return;
         if (status === 'SUBSCRIBED') {
+          this.tournamentManagerWakeChannelSubscribed = true;
           tournamentManagerWakeRealtimeConnected.set(1);
           this.tournamentManagerWakeReconnectBackoffMs = 1_000;
           // Subscription comes first, drain second: an INSERT cannot disappear
@@ -11934,6 +13135,8 @@ export class GameServer {
             'GameServer.tournament_manager_wake_initial_drain_failed'
           );
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.tournamentManagerWakeChannelSubscribed = false;
+          this.tournamentManagerWakeInitialDrainCompleted = false;
           tournamentManagerWakeRealtimeConnected.set(0);
           reportError(
             new Error(`Tournament manager wake channel entered ${status}`),
@@ -11952,6 +13155,8 @@ export class GameServer {
           );
           this.scheduleTournamentManagerWakeSubscriptionReconnect();
         } else if (status === 'CLOSED') {
+          this.tournamentManagerWakeChannelSubscribed = false;
+          this.tournamentManagerWakeInitialDrainCompleted = false;
           tournamentManagerWakeRealtimeConnected.set(0);
           this.tournamentManagerWakeChannel = null;
           this.launchServerLifecycleJob(
@@ -12055,6 +13260,7 @@ export class GameServer {
     ) {
       return false;
     }
+    this.markTournamentWakeFeedDirty(tournamentId);
     let manager = this.tournamentEngines.get(tournamentId);
     if (manager?.isF06RecoveryOwner?.()) {
       // The durable request is also the continuation signal for this exact
@@ -12141,6 +13347,10 @@ export class GameServer {
   private scheduleTournamentCapacityWakeRecheck(): void {
     if (!this.running || this.tournamentCapacityWakeRecheckTimer) return;
     const lifecycle = this.lifecycleGeneration;
+    const recheckCadenceMs =
+      this.tournamentManagerWakeChannelSubscribed && this.tournamentManagerWakeInitialDrainCompleted
+        ? GameServer.CAPACITY_WAKE_RECHECK_SUBSCRIBED_MS
+        : GameServer.CAPACITY_WAKE_RECHECK_MS;
     this.tournamentCapacityWakeRecheckTimer = setTimeout(() => {
       this.tournamentCapacityWakeRecheckTimer = null;
       if (!this.running || this.lifecycleGeneration !== lifecycle) return;
@@ -12150,12 +13360,26 @@ export class GameServer {
         ),
         'GameServer.tournament_capacity_wake_recheck_failed'
       );
-    }, GameServer.CAPACITY_WAKE_RECHECK_MS);
+    }, recheckCadenceMs);
     this.tournamentCapacityWakeRecheckTimer.unref?.();
+  }
+
+  private anyActiveManagerCanAcceptCapacityWake(): boolean {
+    if (this.tournamentEngines.size === 0) return false;
+    for (const manager of this.tournamentEngines.values()) {
+      if (!manager || !manager.isRunning() || manager.isF06RecoveryOwner?.()) continue;
+      if (!this.tournamentManagersReadyForCapacityWake?.has(manager)) continue;
+      const canAccept = (
+        manager as unknown as { canAcceptLateRegistrationCapacityWake?: () => boolean }
+      ).canAcceptLateRegistrationCapacityWake;
+      if (typeof canAccept !== 'function' || canAccept.call(manager)) return true;
+    }
+    return false;
   }
 
   private async recheckTournamentCapacityWakes(): Promise<void> {
     if (this.tournamentCapacityWakeRecheckInFlight || isMaintenanceFrozen()) return;
+    if (!this.anyActiveManagerCanAcceptCapacityWake()) return;
     this.tournamentCapacityWakeRecheckInFlight = true;
     try {
       const lifecycle = this.lifecycleGeneration;
@@ -12216,55 +13440,115 @@ export class GameServer {
       exactIds.add(wake.id);
     }
 
-    const current: TournamentManagerWakeDatabaseState[] = [];
-    try {
-      for (const chunk of chunkTournamentManagerWakeReceipts(wakeReceipts)) {
-        const { data, error } = await supabase.rpc('fn_ack_tournament_manager_wakes', {
-          p_tournament_id: tournamentId,
-          p_wake_ids: chunk.map((wake) => wake.id),
-          p_wake_generations: chunk.map((wake) => wake.generation),
-        });
-        const result = (data ?? {}) as {
-          ok?: boolean;
-          reason?: string;
-          current_receipts?: unknown;
-        };
-        const rows = Array.isArray(result.current_receipts) ? result.current_receipts : [];
-        const parsed = rows
-          .map((value) => value as Record<string, unknown>)
-          .map((value) => ({
-            id: Number(value.id),
-            generation: Number(value.generation),
-            consumed: value.consumed === true,
-          }));
-        const expectedIds = new Set(chunk.map((wake) => wake.id));
-        const validContract =
-          parsed.length === chunk.length &&
-          parsed.every(
-            (wake) =>
-              Number.isSafeInteger(wake.id) &&
-              expectedIds.delete(wake.id) &&
-              Number.isSafeInteger(wake.generation) &&
-              wake.generation > 0
-          ) &&
-          expectedIds.size === 0;
-        if (!error && result.ok === true && validContract) {
-          current.push(...parsed);
-          continue;
+    const executeAckChunks = async (
+      receiptsToAck: TournamentManagerWakeReceipt[]
+    ): Promise<{ ok: boolean; current: TournamentManagerWakeDatabaseState[] }> => {
+      const current: TournamentManagerWakeDatabaseState[] = [];
+      try {
+        for (const chunk of chunkTournamentManagerWakeReceipts(receiptsToAck)) {
+          const { data, error } = await supabase.rpc('fn_ack_tournament_manager_wakes', {
+            p_tournament_id: tournamentId,
+            p_wake_ids: chunk.map((wake) => wake.id),
+            p_wake_generations: chunk.map((wake) => wake.generation),
+          });
+          const result = (data ?? {}) as {
+            ok?: boolean;
+            reason?: string;
+            current_receipts?: unknown;
+          };
+          const rows = Array.isArray(result.current_receipts) ? result.current_receipts : [];
+          const parsed = rows
+            .map((value) => value as Record<string, unknown>)
+            .map((value) => ({
+              id: Number(value.id),
+              generation: Number(value.generation),
+              consumed: value.consumed === true,
+            }));
+          const expectedIds = new Set(chunk.map((wake) => wake.id));
+          const validContract =
+            parsed.length === chunk.length &&
+            parsed.every(
+              (wake) =>
+                Number.isSafeInteger(wake.id) &&
+                expectedIds.delete(wake.id) &&
+                Number.isSafeInteger(wake.generation) &&
+                wake.generation > 0
+            ) &&
+            expectedIds.size === 0;
+          if (!error && result.ok === true && validContract) {
+            current.push(...parsed);
+            continue;
+          }
+          reportError(
+            new Error(
+              `[GameServer] exact tournament manager wake acknowledgement failed for ${tournamentId}: ${error?.message ?? result.reason ?? (validContract ? 'database refusal' : 'invalid acknowledgement contract')}`
+            ),
+            'GameServer.tournament_manager_wake_ack_failed'
+          );
+          return { ok: false, current };
         }
-        reportError(
-          new Error(
-            `[GameServer] exact tournament manager wake acknowledgement failed for ${tournamentId}: ${error?.message ?? result.reason ?? (validContract ? 'database refusal' : 'invalid acknowledgement contract')}`
-          ),
-          'GameServer.tournament_manager_wake_ack_failed'
-        );
+        return { ok: true, current };
+      } catch (err) {
+        reportError(err, 'GameServer.tournament_manager_wake_ack_threw');
         return { ok: false, current };
       }
-      return { ok: true, current };
-    } catch (err) {
-      reportError(err, 'GameServer.tournament_manager_wake_ack_threw');
-      return { ok: false, current };
+    };
+
+    if (
+      !this.tournamentManagerWakeChannelSubscribed ||
+      !this.tournamentManagerWakeInitialDrainCompleted
+    ) {
+      return await executeAckChunks(wakeReceipts);
     }
+
+    return await new Promise<{ ok: boolean; current: TournamentManagerWakeDatabaseState[] }>(
+      (resolve) => {
+        const batches = this.getPendingWakeAckBatches();
+        let batch = batches.get(tournamentId);
+        if (!batch) {
+          const timer = setTimeout(() => {
+            const active = batches.get(tournamentId);
+            batches.delete(tournamentId);
+            if (!active) return;
+            const mergedReceipts: TournamentManagerWakeReceipt[] = [...active.merged.entries()].map(
+              ([id, generation]) => ({ id, generation })
+            );
+            void executeAckChunks(mergedReceipts)
+              .then((outcome) => {
+                const byId = new Map(outcome.current.map((entry) => [entry.id, entry]));
+                for (const waiter of active.waiters) {
+                  const subset: TournamentManagerWakeDatabaseState[] = [];
+                  let allFound = outcome.ok;
+                  for (const id of waiter.ids) {
+                    const found = byId.get(id);
+                    if (found) subset.push(found);
+                    else allFound = false;
+                  }
+                  waiter.resolve({ ok: allFound, current: subset });
+                }
+              })
+              .catch((err) => {
+                reportError(err, 'GameServer.tournament_manager_wake_ack_batch_failed', {
+                  tournamentId,
+                });
+                for (const waiter of active.waiters) {
+                  waiter.resolve({ ok: false, current: [] });
+                }
+              });
+          }, GameServer.WAKE_ACK_COALESCE_MS);
+          (timer as { unref?: () => void }).unref?.();
+          batch = { merged: new Map(), waiters: [], timer };
+          batches.set(tournamentId, batch);
+        }
+        for (const wake of wakeReceipts) {
+          batch.merged.set(wake.id, Math.max(batch.merged.get(wake.id) ?? 0, wake.generation));
+        }
+        batch.waiters.push({
+          ids: wakeReceipts.map((wake) => wake.id),
+          resolve,
+        });
+      }
+    );
   }
 
   /**
@@ -12297,6 +13581,9 @@ export class GameServer {
         if (!drained) {
           this.scheduleTournamentManagerWakeDrainRetry();
           break;
+        }
+        if (this.tournamentManagerWakeChannelSubscribed) {
+          this.tournamentManagerWakeInitialDrainCompleted = true;
         }
         this.resetTournamentManagerWakeDrainRetry();
       }
@@ -12465,6 +13752,7 @@ export class GameServer {
           ? [...new Set(answer.settled_tournament_ids.map((id) => String(id)))].slice(0, 20)
           : [];
         for (const tournamentId of settledTournamentIds) {
+          this.markTournamentWakeFeedDirty(tournamentId);
           this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('bounty_settled');
         }
 
@@ -13114,6 +14402,8 @@ export class GameServer {
         throw new Error('tournament_abort_runtime_slot_retained');
       this.operatorClosureHolds?.delete(tournamentId);
       await this.clearDurableOperatorClosureHold(operationId, tournamentId);
+      forgetTournamentLevel(tournamentId);
+      forgetTournamentSpentLevelBanks(tournamentId);
       return { ...data, runtime_retired: true };
     }
     if (
@@ -14010,7 +15300,8 @@ export class GameServer {
          any seat count, for as long as the database says the hold is live
          (privateGameHolds.ts). Unreadable: wait for the next pass rather than
          seat a horse into a friend's seat - this board is retried in 12 s. */
-      const privateUntil = await this.tournamentRecurring.privateGameHolds.holdUntilMs(tournamentId);
+      const privateUntil =
+        await this.tournamentRecurring.privateGameHolds.holdUntilMs(tournamentId);
       if (privateUntil === null) return;
       const waitOverride =
         seats === 2
@@ -14937,7 +16228,11 @@ export class GameServer {
   private *lightningAnchorPresenceReports(): Iterable<PresenceTableReport> {
     for (const engine of this.tableEngines.values()) {
       try {
-        if (!engine.isRunning()) continue;
+        // A tournament table anchors no Cluster (its report always said
+        // clusterId null), and nobody is dealt into a pool on a report from
+        // outside it. Building one per tournament seat, several times a pass,
+        // cost the main thread most in the largest fields (2026-12-22).
+        if (engine.isTournament() || !engine.isRunning()) continue;
         yield engine.lightningPresenceReport();
       } catch (err) {
         reportError(err, 'GameServer.lightning_presence_report_failed');
@@ -15028,6 +16323,7 @@ export class GameServer {
     this.dealerPrerequisitesReady = true;
     this.settleDealerPrerequisiteGate(generation, true);
     this.bootTimeline.markDealerReady();
+    startEventLoopMonitor({ reset: true });
     return true;
   }
 
@@ -15056,6 +16352,11 @@ export class GameServer {
     generation: number
   ): Promise<DirectTableAdmission> {
     if (!(await this.awaitDealerPrerequisites(generation))) return 'not_wakeable';
+    const inFlightEviction = this.evictingIdleCashTables?.get(tableId);
+    if (inFlightEviction) {
+      await inFlightEviction.catch(() => undefined);
+      if (!this.dealerAdmissionIsCurrent(generation)) return 'not_wakeable';
+    }
     const existingStart = this.tableEngineStartPromises.get(tableId);
     if (existingStart) return existingStart;
     const existingEngine = this.tableEngines.get(tableId);
@@ -15234,6 +16535,7 @@ export class GameServer {
       generation: lease.leaseGeneration,
       proofDeadlineMonotonicMs: lease.proofDeadlineMonotonicMs,
     });
+    bindCashCriticalDbScopeMethods(engine);
     engine.setHub(tableStateHub);
     this.wireDirectTableEngineRecovery(tableId, engine);
     this.tableEngines.set(tableId, engine);
@@ -15708,7 +17010,31 @@ export class GameServer {
           return;
         }
         const m = manager(unit);
-        if (m) for (const engine of managerTables(m)) engine.resumeFromMaintenance();
+        if (m) {
+          const entries = m
+            .getTableIds()
+            .map((id) => ({ id, engine: this.tableEngines.get(id) }))
+            .filter(
+              (entry): entry is { id: string; engine: ServerTableEngine } =>
+                entry.engine !== undefined
+            );
+          if (entries.length <= 2) {
+            for (const { engine } of entries) engine.resumeFromMaintenance();
+          } else {
+            entries[0]!.engine.resumeFromMaintenance();
+            for (let i = 1; i < entries.length; i += 1) {
+              const { id: tableId, engine } = entries[i]!;
+              const delayMs = Math.min(1_200, i * 25);
+              const timer = setTimeout(() => {
+                if (!this.running || isMaintenanceFrozen()) return;
+                if (this.tournamentEngines.get(unit.key) !== m || !m.isRunning()) return;
+                if (this.tableEngines.get(tableId) !== engine || !engine.isRunning()) return;
+                engine.resumeFromMaintenance();
+              }, delayMs);
+              timer.unref?.();
+            }
+          }
+        }
       },
 
       boundaryState: (unit) => {
@@ -15839,6 +17165,60 @@ export class GameServer {
    */
   getTableEngine(tableId: string): ServerTableEngine | undefined {
     return this.tableEngines.get(tableId);
+  }
+
+  /**
+   * THE SMARTER HUD (2026-12-03, handlers/playerHud.ts): what the HUD read path may know about one live table,
+   * from memory only: the ruleset in play, the tournament row's category fields, the user ids in the chairs and
+   * this engine's hand count. A Lightning pool_session_id answers the hand that room is being shown now (lane
+   * ENGINE-FIX): the ids of the players in that hand, its ruleset, and the hand's id to tell one hand from the
+   * next. Null when this engine holds no such table, and for a Lightning room with no hand being dealt at this
+   * moment.
+   */
+  playerHudTable(tableId: string): PlayerHudTableRecord | null {
+    const engine = this.tableEngines.get(tableId);
+    if (!engine) {
+      const host = this.lightningRooms.hostForRoom(tableId);
+      // the ruleset the hand is being dealt as: the host's own read-only answer (no card, stack or action is read)
+      const variant = host?.handVariant;
+      const handId = host?.currentHandId;
+      if (!host || typeof variant !== 'string' || !variant || !handId) return null;
+      return {
+        variant,
+        tournament: false,
+        tournamentRow: null,
+        seatedUserIds: host.participantIds(),
+        handCount: 0,
+        handId,
+        // the club's HUD switch: a room is governed by its cluster's game (PlayerHudTableSwitch.ts)
+        hudSwitchKey: host.clusterId || null,
+        anonymous:
+          host.isAnonymous === true ||
+          (host as unknown as { rules?: { is_anonymous?: boolean } }).rules?.is_anonymous === true,
+      };
+    }
+    const tournamentId = engine.getTournamentId();
+    const manager = tournamentId ? this.tournamentEngines.get(tournamentId) : undefined;
+    return {
+      variant: engine.horseLedgerVariant(),
+      tournament: engine.isTournament(),
+      tournamentRow: manager?.getPlayerHudTournamentRow() ?? null,
+      // the chairs that HOLD a seat: a busted tournament player not yet stood up is not one (ENGINE-GAMES)
+      seatedUserIds: engine.playerHudSeatHolderIds(),
+      handCount: engine.getHandCount(),
+      // the club's HUD switch: the table's cash game or tournament when it has one, else the table (PlayerHudTableSwitch.ts)
+      hudSwitchKey: engine.playerHudCashGameId() ?? engine.playerHudTournamentId() ?? tableId,
+      anonymous: engine.playerHudIsAnonymous(),
+    };
+  }
+
+  /**
+   * THE SMARTER HUD: the category fields of a tournament this engine is running, by tournament id, from the
+   * manager's loaded row (no IO). The HUD recorder classifies a tournament hand from it with the same function the
+   * read path uses. Null when this engine holds no manager for it or its row is not loaded yet.
+   */
+  playerHudTournamentRow(tournamentId: string): PlayerHudTableRecord['tournamentRow'] {
+    return this.tournamentEngines.get(tournamentId)?.getPlayerHudTournamentRow() ?? null;
   }
 
   /**

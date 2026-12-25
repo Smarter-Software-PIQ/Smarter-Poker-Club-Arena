@@ -9,8 +9,8 @@ import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } f
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
-import { retryTransient } from './transient-retry.mjs';
-import { awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
+import { retryTransient, TRANSIENT_RETRY_DELAYS_MS } from './transient-retry.mjs';
+import { awaitMembershipWindow, awaitPlatformThaw, describeThaw, freezeBudgetMs } from './platform-freeze-window.mjs';
 
 const ACCOUNT_PREFIX = 'ca-customization-cert-postdeploy-';
 const ACCOUNT_SUFFIX = '@example.invalid';
@@ -21,6 +21,40 @@ const DEFAULT_E2E_CLUB_ID = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 export const DEFAULT_E2E_LIGHTNING_CLUB_ID = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
 export const DEFAULT_E2E_TEMPLATE_CLUB_ID = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
 const PROFILE_ATTEMPTS = 24;
+
+/* EVERY PRODUCTION REQUEST HAS A DEADLINE (2026-12-04).
+   Post-Deploy E2E run 47233216590's "Prepare the isolated row-delivery
+   target" step sat from 00:37 to 02:20 UTC, until the job's 120-minute limit
+   cancelled the whole job. A cancelled job keeps no log, so the certificate
+   lost every result it had and nobody could see where it stopped. Nothing in
+   this script waits that long on purpose: its loops and freeze waits are
+   bounded, so the only unbounded wait left was a request with no deadline.
+   Each request now gives up after REQUEST_DEADLINE_MS and fails by name.
+   An abort is not a transient failure (transient-retry.mjs), so a write whose
+   outcome is unknown is reported, never replayed. Pinned by
+   tests/unit/productionE2EAccountRequestsHaveADeadline.test.ts. */
+export const REQUEST_DEADLINE_MS = 120_000;
+export function deadlineFetch(
+  fetchImpl = (url, init) => globalThis.fetch(url, init),
+  deadlineMs = REQUEST_DEADLINE_MS
+) {
+  return async (url, init = {}) => {
+    try {
+      return await fetchImpl(url, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(deadlineMs),
+      });
+    } catch (error) {
+      if (error?.name !== 'TimeoutError') throw error;
+      const target = String(url).replace(/^https?:\/\/[^/]+/, '');
+      throw new Error(
+        `Production request ${init.method || 'GET'} ${target} gave no answer within ` +
+          `${deadlineMs / 1000} s; its outcome is unknown and it is not repeated.`
+      );
+    }
+  };
+}
+const boundedFetch = deadlineFetch();
 // The explicit natural-multirun certificate can own its account for 148 minutes.
 // Recovery must never retire it while that job can still be running; preserve
 // the existing fourteen minutes of provider/clock headroom (148 + 14 = 162).
@@ -32,14 +66,29 @@ export const STALE_ACCOUNT_AGE_MS = 162 * 60_000;
  * ("Refusing to clean more than 20 stale accounts at once"), and it ran only
  * inside certification jobs. Once residue passed 20 the recovery could never
  * run again, and the queue grew to 429 PostDeploy / crest_cert identities and
- * three live 'Crest Cert' clubs. It now works through the inventory in
- * batches until it is empty or its time budget is spent, re-reading the
- * inventory between batches; the hourly Cert Residue Sweep workflow
+ * three live 'Crest Cert' clubs. It now works through the inventory page
+ * by page until it ends or its time budget is spent (STALE_INVENTORY_PAGE
+ * below); the hourly Cert Residue Sweep workflow
  * (.github/workflows/cert-residue-sweep.yml) gives it a long budget, and a
  * certification job's own cleanup a short one. The 162-minute age floor
  * (STALE_ACCOUNT_AGE_MS) is unchanged: nothing younger is ever a candidate.
  */
-const STALE_ACCOUNT_BATCH = 20;
+/*
+ * THE INVENTORY IS WALKED PAGE BY PAGE (2026-11-25).
+ *
+ * fn_ca_stale_certification_accounts returns only the 21 oldest listed
+ * identities, and the sweep keeps some identities for good (the owner of
+ * record of a retired fixture, a player of record of its finished game): a
+ * kept identity is never deleted, so it never leaves the listing. On
+ * 2026-11-25 the listing held 21 and every stale one was kept, with Rabbit
+ * Hunt Certification adding one a day. A page full of identities no door
+ * removes hides every newer stale identity, which is the failure of
+ * 2026-11-14 (39 filled the LIMIT 21) and of 2026-10-31 above. The sweep now
+ * reads fn_ca_stale_certification_accounts_after (20261125235742): the same
+ * listing, strictly after the last identity of the previous page, until a
+ * short page ends it or the time budget is spent.
+ */
+export const STALE_INVENTORY_PAGE = 21;
 export const STALE_CLEANUP_DEFAULT_BUDGET_MS = 6 * 60_000;
 function staleCleanupBudgetMs(environment, budgetMs) {
   if (Number.isFinite(budgetMs) && budgetMs > 0) return budgetMs;
@@ -218,7 +267,7 @@ async function responseBody(response) {
   }
 }
 
-async function serviceRequest(configuration, path, init = {}, fetchImpl = fetch) {
+async function serviceRequest(configuration, path, init = {}, fetchImpl = boundedFetch) {
   const response = await fetchImpl(`${configuration.supabaseUrl}${path}`, {
     ...init,
     headers: {
@@ -283,7 +332,7 @@ async function normalizeProfile(configuration, userId, fetchImpl) {
 
 export async function cleanupProductionE2EAccount({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   record,
   // The reserved email this job's `create` step exported (SP_EMAIL /
@@ -462,7 +511,7 @@ export async function cleanupProductionE2EAccount({
  */
 export async function prepareProductionE2ESpectatorMembership({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
 } = {}) {
   return prepareProductionE2EStaffMembership({
     environment: {
@@ -484,7 +533,7 @@ export async function prepareProductionE2ESpectatorMembership({
  */
 export async function prepareProductionE2EStaffMembership({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   requireStandalone = false,
   reusePreparedMembership = false,
   memberRole = 'admin',
@@ -550,6 +599,10 @@ export async function prepareProductionE2EStaffMembership({
     );
   }
 
+  await awaitMembershipWindow(
+    (path, signal) => serviceRequest(configuration, path, { signal }, fetchImpl),
+    wait
+  );
   // Membership creation itself must go through the public join contract. The
   // database correctly rejects even service-role inserts that bypass it.
   const authResponse = await fetchImpl(
@@ -564,18 +617,36 @@ export async function prepareProductionE2EStaffMembership({
   if (!authResponse.ok || !session?.access_token) {
     throw new Error(`Reserved staff authentication failed (${authResponse.status}).`);
   }
-  const joinResponse = await fetchImpl(`${configuration.supabaseUrl}/rest/v1/rpc/fn_join_club`, {
-    method: 'POST',
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ p_club_id: clubId }),
-  });
-  const joinResult = await responseBody(joinResponse);
-  if (!joinResponse.ok || joinResult?.error) {
-    throw new Error(`Reserved staff public join failed (${joinResponse.status}).`);
+  // A parallel fixture can hold the cashier hierarchy lock during fn_join_club.
+  // Repeat only an explicitly aborted transaction. Network failures and
+  // gateways can lose an acknowledgement after commit, so never replay those.
+  for (let attempt = 0; ; attempt++) {
+    const joinResponse = await fetchImpl(`${configuration.supabaseUrl}/rest/v1/rpc/fn_join_club`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_club_id: clubId }),
+    });
+    const joinResult = await responseBody(joinResponse);
+    if (joinResponse.ok && !joinResult?.error && joinResult?.success !== false) break;
+    const rolledBack =
+      !joinResponse.ok && ['55P03', '40P01', '40001', '57014'].includes(joinResult?.code);
+    if (!rolledBack || attempt >= TRANSIENT_RETRY_DELAYS_MS.length) {
+      throw new Error(`Reserved staff public join failed (${joinResponse.status}).`);
+    }
+    await wait(TRANSIENT_RETRY_DELAYS_MS[attempt]);
+    const current = await serviceRequest(
+      configuration,
+      `/rest/v1/club_members?${query.toString()}`,
+      {},
+      fetchImpl
+    );
+    if (!Array.isArray(current) || current.length !== 0) {
+      throw new Error('Cannot prove the reserved membership is still absent after join rollback.');
+    }
   }
 
   const joined = await serviceRequest(
@@ -639,7 +710,7 @@ export async function prepareProductionE2EStaffMembership({
  * of its local admin membership; never weaken that gate or mint a test club. */
 export function prepareProductionE2ETemplateMembership({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
 } = {}) {
   return prepareProductionE2EStaffMembership({
     environment: {
@@ -665,6 +736,8 @@ async function createIsolatedTemplateClub({
   const client = databaseClientFactory
     ? await databaseClientFactory(environment.DATABASE_URL)
     : new (await import('pg')).Client({
+        connectionTimeoutMillis: 30_000,
+        query_timeout: 180_000,
         connectionString: environment.DATABASE_URL,
         application_name: commit
           ? 'postdeploy-template-create'
@@ -781,7 +854,7 @@ export async function qualifyTemplateClubCreate(options) {
  * Crest Cert through normal creation instead of adopting mutable player clubs. */
 export async function prepareProductionE2ETemplateFixture({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   databaseClientFactory,
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
 } = {}) {
@@ -972,7 +1045,7 @@ export async function prepareProductionE2ETemplateFixture({
  * club owns its own games and needs only its own membership. */
 export async function prepareProductionE2ELightningMembership({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
 } = {}) {
   const clubId = environment.E2E_LIGHTNING_CLUB_ID || DEFAULT_E2E_LIGHTNING_CLUB_ID;
   const member = await prepareProductionE2EStaffMembership({
@@ -1001,9 +1074,204 @@ export async function prepareProductionE2ELightningMembership({
   return member;
 }
 
+/** The certification clubs that play by design; retired, their games are history. */
+const PLAYED_CERTIFICATION_CLUB_NAME_PREFIXES = [
+  RABBIT_HUNT_CLUB_NAME_PREFIX,
+  HEADS_UP_CLUB_NAME_PREFIX,
+];
+const TERMINAL_TOURNAMENT_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'CANCELED']);
+const isZero = (value) => Number(value || 0) === 0;
+
+/*
+ * A PLAYER OF A RETIRED CERTIFICATION CLUB'S FINISHED GAME IS HISTORY (2026-11-25).
+ *
+ * The heads-up rematch certificate plays one real Sit & Go. Retiring its club
+ * keeps that completed game, and with it each player's tournament entry and
+ * closed seat: immutable history, exactly like the club itself. The account
+ * door refuses any identity that still has a tournament entry
+ * (CERTIFICATION_RETIREMENT_HAS_AUTHORITY_OR_CUSTODY), which is right for a
+ * live game and can never clear for a finished one. Manual run 45506954667
+ * (2026-11-24 23:05Z) left two such players; from the moment they aged into
+ * the stale inventory every Club Create Certification failed on them, for 20
+ * hours and 32 runs, while club creation itself was fine.
+ *
+ * The owner of a retired fixture is already kept as its owner of record. A
+ * player is kept the same way, and only when everything it still holds is
+ * proved terminal here, from the rows themselves:
+ *   - the door's refusal was exactly the authority-or-custody one;
+ *   - it owns no club and is no agent;
+ *   - every membership is a zero-balance player row of a RETIRED club that
+ *     plays by design ('Cert RH ' / 'Cert HU ');
+ *   - it has at least one tournament entry, and every entry is a COMPLETED or
+ *     CANCELLED game of one of those retired clubs;
+ *   - it sits at no table and every wallet is empty.
+ * Anything else stays a failed recovery. Returns the retired club ids, or null.
+ */
+export async function participantOfRetiredFixtureHistory({
+  environment = process.env,
+  fetchImpl = boundedFetch,
+  account,
+  error,
+} = {}) {
+  const message = String(error?.message || error || '');
+  if (!message.includes('CERTIFICATION_RETIREMENT_HAS_AUTHORITY_OR_CUSTODY')) return null;
+  return provenPlayerOfRetiredFixtureHistory({ environment, fetchImpl, account });
+}
+
+/*
+ * A DOOR THAT CAN ONLY REFUSE IS NOT ASKED (2026-11-26).
+ *
+ * The proof above used to run only AFTER the account door had refused. A kept
+ * player is kept for ever (its finished game is immutable history), so the
+ * stale inventory lists it on every Club Create Certification and the heads-up
+ * certificate retires two new ones each run. Each was sent to
+ * cleanup_reserved_certification_account first, every time, and the door
+ * answered the same 500 (CERTIFICATION_RETIREMENT_HAS_AUTHORITY_OR_CUSTODY,
+ * SQLSTATE 55000, raised because a tournament_players row exists): 160 refused
+ * calls in the 24 hours to 2026-11-26 21:45 UTC for four identities, two to
+ * four per run, none of which could ever succeed.
+ *
+ * The same row-by-row proof, run BEFORE the door, keeps the identity without
+ * sending the call. It needs no refusal to start from: every condition is read
+ * from the rows, and it includes at least one tournament entry, which alone is
+ * a precondition the door refuses. A proof that fails or cannot be read leaves
+ * the door to decide, exactly as before. Keeping writes nothing, so a wrong
+ * "kept" could only ever leave a removable fixture in place, never remove one.
+ */
+export async function provenPlayerOfRetiredFixtureHistory({
+  environment = process.env,
+  fetchImpl = boundedFetch,
+  account,
+} = {}) {
+  if (!account?.id || !reserved(account.email || '')) return null;
+  const configuration = requireEnvironment(environment);
+  const id = encodeURIComponent(account.id);
+  const read = async (path) => {
+    const rows = await serviceRequest(configuration, `/rest/v1/${path}`, {}, fetchImpl);
+    if (!Array.isArray(rows))
+      throw new Error(`Retained history read of ${path} returned a non-array body.`);
+    return rows;
+  };
+  const list = (ids) => `(${[...ids].map((value) => encodeURIComponent(value)).join(',')})`;
+
+  if ((await read(`clubs?select=id&owner_id=eq.${id}&limit=1`)).length) return null;
+  if ((await read(`agents?select=user_id&user_id=eq.${id}&limit=1`)).length) return null;
+
+  const memberships = await read(
+    'club_members?select=club_id,role,chip_balance,promo_balance,held_chips,locked_chips,' +
+      `credit_used,credit_limit,parent_agent_id&user_id=eq.${id}`
+  );
+  if (!memberships.length) return null;
+  if (
+    !memberships.every(
+      (row) =>
+        row.role === 'player' &&
+        row.parent_agent_id == null &&
+        Number.isFinite(Number(row.chip_balance ?? 0)) &&
+        Number(row.chip_balance ?? 0) >= 0 &&
+        isZero(row.promo_balance) &&
+        isZero(row.held_chips) &&
+        isZero(row.locked_chips) &&
+        isZero(row.credit_used) &&
+        isZero(row.credit_limit)
+    )
+  ) {
+    return null;
+  }
+  const clubIds = new Set(memberships.map((row) => row.club_id));
+  const clubs = await read(
+    `clubs?select=id,name,lifecycle_status,retired_at&id=in.${list(clubIds)}`
+  );
+  if (
+    clubs.length !== clubIds.size ||
+    !clubs.every(
+      (club) =>
+        clubIds.has(club.id) &&
+        club.lifecycle_status === 'retired' &&
+        PLAYED_CERTIFICATION_CLUB_NAME_PREFIXES.some((prefix) =>
+          String(club.name || '').startsWith(prefix)
+        )
+    )
+  ) {
+    return null;
+  }
+  // A retired Cert HU / Cert RH club that ran real tournament hands settles
+  // its weekly standalone fee recognition and Round 3 rakeback on Monday
+  // (round3-period:*), crediting pennies (e.g. 0.01) into already-zeroed
+  // retired-club player wallets days after retirement (2026-11-30, incident
+  // d394ec12). Accept a positive chip_balance ONLY when every cent is proved
+  // by posted post-retirement weekly rakeback ledger legs for that retired
+  // club and zero non-rakeback credits landed after retirement.
+  const clubsById = new Map(clubs.map((club) => [club.id, club]));
+  for (const row of memberships) {
+    if (isZero(row.chip_balance)) continue;
+    const club = clubsById.get(row.club_id);
+    const retiredAt = club?.retired_at;
+    const retiredMs = typeof retiredAt === 'string' ? Date.parse(retiredAt) : Number.NaN;
+    if (!Number.isFinite(retiredMs)) return null;
+    const expectedCents = Math.round(Number(row.chip_balance) * 100);
+    if (!(expectedCents > 0)) return null;
+    const postCredits = await read(
+      'chip_ledger?select=amount,category,to_type,status,created_at,idempotency_key' +
+        `&club_id=eq.${encodeURIComponent(row.club_id)}` +
+        `&to_entity_id=eq.${id}` +
+        '&to_type=eq.player_wallet' +
+        '&status=eq.posted' +
+        `&created_at=gt.${encodeURIComponent(retiredAt)}`
+    );
+    if (!postCredits.length) return null;
+    let rakebackCents = 0;
+    for (const leg of postCredits) {
+      const amount = Number(leg.amount);
+      const legMs = Date.parse(String(leg.created_at || ''));
+      if (
+        leg.category !== 'rakeback' ||
+        leg.to_type !== 'player_wallet' ||
+        leg.status !== 'posted' ||
+        !String(leg.idempotency_key || '').startsWith('round3-period:') ||
+        !Number.isFinite(amount) ||
+        amount <= 0 ||
+        !Number.isFinite(legMs) ||
+        legMs <= retiredMs
+      ) {
+        return null;
+      }
+      rakebackCents += Math.round(amount * 100);
+    }
+    if (rakebackCents !== expectedCents) return null;
+  }
+
+  const entries = await read(`tournament_players?select=tournament_id&user_id=eq.${id}`);
+  if (!entries.length) return null;
+  const tournamentIds = new Set(entries.map((row) => row.tournament_id));
+  const tournaments = await read(
+    `tournaments?select=id,status,club_id&id=in.${list(tournamentIds)}`
+  );
+  if (
+    tournaments.length !== tournamentIds.size ||
+    !tournaments.every(
+      (game) =>
+        tournamentIds.has(game.id) &&
+        clubIds.has(game.club_id) &&
+        TERMINAL_TOURNAMENT_STATUSES.has(String(game.status || '').toUpperCase())
+    )
+  ) {
+    return null;
+  }
+
+  if ((await read(`table_seats?select=table_id&user_id=eq.${id}&left_at=is.null&limit=1`)).length) {
+    return null;
+  }
+  const wallets = await read(`wallets?select=balance,locked_balance&user_id=eq.${id}`);
+  if (!wallets.every((wallet) => isZero(wallet.balance) && isZero(wallet.locked_balance))) {
+    return null;
+  }
+  return [...clubIds].sort();
+}
+
 export async function cleanupStaleProductionE2EAccounts({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   now = Date.now(),
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   budgetMs,
@@ -1015,11 +1283,18 @@ export async function cleanupStaleProductionE2EAccounts({
   const budget = staleCleanupBudgetMs(environment, budgetMs);
   const startedAt = clock();
   const outOfTime = () => clock() - startedAt >= budget;
-  const inventory = async () => {
+  const readPage = async (after) => {
     const accounts = await serviceRequest(
       configuration,
-      '/rest/v1/rpc/fn_ca_stale_certification_accounts',
-      { method: 'POST', body: JSON.stringify({ p_before: cutoff }) },
+      '/rest/v1/rpc/fn_ca_stale_certification_accounts_after',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          p_before: cutoff,
+          p_after_created_at: after ? after.created_at : null,
+          p_after_id: after ? after.id : null,
+        }),
+      },
       fetchImpl
     );
     if (!Array.isArray(accounts)) throw new Error('Stale account query returned a non-array body.');
@@ -1035,6 +1310,10 @@ export async function cleanupStaleProductionE2EAccounts({
         throw new Error('Refusing an invalid stale post-deploy account candidate.');
       }
     }
+    // A page that does not move forward would be read for ever: refuse it.
+    if (after && accounts.some((account) => account.id === after.id)) {
+      throw new Error('Stale account inventory returned a page that does not advance.');
+    }
     return accounts;
   };
   // ONE REFUSED ACCOUNT NO LONGER STRANDS THE REST (2026-10-26). This loop
@@ -1046,25 +1325,25 @@ export async function cleanupStaleProductionE2EAccounts({
   // reached. Each account is now recovered on its own; any that fails is still
   // reported, all together, after every other account has been tried.
   //
-  // Every identity is attempted at most once per run: one that fails or is
-  // kept as an owner of record is still in the next inventory read, and must
-  // not be retried in a loop.
-  const attempted = new Set();
+  // Every identity is attempted at most once per run: each page starts
+  // strictly after the last identity of the page before it, so one that fails
+  // or is kept as an owner or player of record is never read twice.
   const failures = [];
   const keptOwners = [];
+  const keptPlayers = [];
   let recovered = 0;
   let seen = 0;
   let remaining = 0;
+  let moreBehind = false;
+  let after = null;
   for (;;) {
-    const pending = (await inventory()).filter((account) => !attempted.has(account.id));
-    if (!pending.length) break;
-    if (outOfTime()) {
-      remaining = pending.length;
-      break;
-    }
-    for (const account of pending.slice(0, STALE_ACCOUNT_BATCH)) {
+    const page = await readPage(after);
+    if (!page.length) break;
+    const fullPage = page.length >= STALE_INVENTORY_PAGE;
+    let handled = 0;
+    for (const account of page) {
       if (outOfTime()) break;
-      attempted.add(account.id);
+      handled += 1;
       seen += 1;
       try {
         // A certification run that died between creating its fixture clubs and
@@ -1097,6 +1376,29 @@ export async function cleanupStaleProductionE2EAccounts({
           );
           continue;
         }
+        // A player of a retired fixture's finished game can never pass the
+        // account door: prove it from the rows first and never send the call
+        // (provenPlayerOfRetiredFixtureHistory). An unreadable proof falls
+        // through to the door, which still decides.
+        let provenHistory = null;
+        try {
+          provenHistory = await provenPlayerOfRetiredFixtureHistory({
+            environment,
+            fetchImpl,
+            account,
+          });
+        } catch {
+          provenHistory = null;
+        }
+        if (provenHistory) {
+          keptPlayers.push(account.id);
+          console.log(
+            `[production-e2e-account] kept stale identity ${account.id} as a player of record of ` +
+              `retired fixture(s) ${provenHistory.join(', ')}: its finished games keep immutable ` +
+              'history and are never deleted.'
+          );
+          continue;
+        }
         await cleanupProductionE2EAccount({
           environment,
           fetchImpl,
@@ -1106,15 +1408,42 @@ export async function cleanupStaleProductionE2EAccounts({
         });
         recovered += 1;
       } catch (error) {
+        // A player of a retired fixture's finished game is kept like its owner
+        // (participantOfRetiredFixtureHistory); a failed proof read keeps the
+        // door's own refusal as the failure.
+        let retainedHistory = null;
+        try {
+          retainedHistory = await participantOfRetiredFixtureHistory({
+            environment,
+            fetchImpl,
+            account,
+            error,
+          });
+        } catch {
+          retainedHistory = null;
+        }
+        if (retainedHistory) {
+          keptPlayers.push(account.id);
+          console.log(
+            `[production-e2e-account] kept stale identity ${account.id} as a player of record of ` +
+              `retired fixture(s) ${retainedHistory.join(', ')}: its finished games keep immutable ` +
+              'history and are never deleted.'
+          );
+          continue;
+        }
         failures.push(error);
       }
     }
-    // The inventory is everything older than a FIXED cutoff, so it can only
-    // shrink: a pass that covered the whole of it leaves nothing to re-read.
-    if (pending.length <= STALE_ACCOUNT_BATCH) {
-      if (outOfTime()) remaining = pending.filter((account) => !attempted.has(account.id)).length;
+    if (handled < page.length) {
+      // Out of time inside this page; a full page may have more behind it.
+      remaining = page.length - handled;
+      moreBehind = fullPage;
       break;
     }
+    // The inventory is everything older than a FIXED cutoff, in a fixed
+    // order: a short page is its end.
+    if (!fullPage) break;
+    after = page[page.length - 1];
   }
   if (recovered) {
     console.log(`[production-e2e-account] recovered ${recovered} stale account(s).`);
@@ -1124,7 +1453,7 @@ export async function cleanupStaleProductionE2EAccounts({
     // a backlog is never silent.
     console.log(
       `[production-e2e-account] stale cleanup time budget (${Math.round(budget / 1000)}s) spent; ` +
-        `${remaining} stale account(s) remain for the next sweep.`
+        `${remaining}${moreBehind ? ' or more' : ''} stale account(s) remain for the next sweep.`
     );
   }
   if (failures.length) {
@@ -1154,7 +1483,7 @@ export async function cleanupStaleProductionE2EAccounts({
  */
 export async function cleanupStaleCertificationClubs({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   now = Date.now(),
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   budgetMs,
@@ -1383,7 +1712,7 @@ export async function retireCertificationClubWithRetry({
   configuration,
   clubId,
   reason,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   environment = process.env,
   databaseClientFactory,
@@ -1419,6 +1748,8 @@ export async function retireCertificationClubWithRetry({
     const client = databaseClientFactory
       ? await databaseClientFactory(databaseUrl)
       : new (await import('pg')).Client({
+          connectionTimeoutMillis: 30_000,
+          query_timeout: 180_000,
           connectionString: databaseUrl,
           application_name: 'club-create-certification-retirement',
         });
@@ -1778,7 +2109,7 @@ export const RETIREMENT_REFUSAL_CLUB_HAS_HISTORY = 'this club has played: it is 
  */
 export async function retireProductionCreateClubFixtures({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   wait,
   record,
   reason = 'ui-cert-cleanup',
@@ -1998,7 +2329,7 @@ export async function retireProductionCreateClubFixtures({
 
 export async function createProductionE2EAccount({
   environment = process.env,
-  fetchImpl = fetch,
+  fetchImpl = boundedFetch,
   wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   firstRun = false,
   spectator = false,
@@ -2013,7 +2344,11 @@ export async function createProductionE2EAccount({
   const suffix = `${Date.now()}-${randomUUID()}`;
   const email = `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
   const password = `Ca!${randomUUID()}aA7`;
-  const alias = `${firstRun ? 'FirstRun' : 'PostDeploy'}${suffix.slice(-8)}`;
+  // handle_new_user clips non-exact aliases to 15 characters, leaving
+  // just five hex digits after PostDeploy. Retired profiles can still own
+  // those names. Use the full 20-character exact signup contract so a
+  // conflict fails the insert atomically instead of stranding an auth user.
+  const alias = `PostDeploy${suffix.slice(-10)}`;
   let account;
 
   try {
@@ -2028,8 +2363,9 @@ export async function createProductionE2EAccount({
           email_confirm: true,
           ...(spectator && { app_metadata: { ca_certification_purpose: 'table-spectator' } }),
           user_metadata: {
-            username: alias,
-            poker_alias: alias,
+            // First run exercises a sign-up without a chosen poker alias.
+            // The database supplies its own unique handle and default avatar.
+            ...(!firstRun && { username: alias, poker_alias: alias, signup_exact_alias: true }),
             display_name: 'Post-Deploy Certification',
             full_name: 'Post-Deploy Certification',
           },
@@ -2045,11 +2381,6 @@ export async function createProductionE2EAccount({
     const path = firstRun ? firstRunFixturePath(environment) : fixturePath(environment);
     writeFileSync(path, `${JSON.stringify(account)}\n`, { mode: 0o600 });
     await waitForProfile(configuration, id, fetchImpl, wait);
-    // A FIRST-RUN account is left exactly as a brand-new sign-up arrives: its
-    // alias chosen on the sign-up form and NO arena avatar, so the profile gate
-    // stands in front of it. Every other certification account is normalized
-    // past that gate, which is why the gate itself went uncertified until a
-    // real iPhone player found ENTER ARENA dead (2026-10-17).
     if (!firstRun) await normalizeProfile(configuration, id, fetchImpl);
 
     process.stdout.write(`::add-mask::${email}\n::add-mask::${password}\n`);
@@ -2061,7 +2392,7 @@ export async function createProductionE2EAccount({
     );
     console.log(
       firstRun
-        ? '[production-e2e-account] isolated first-run account created (no arena avatar).'
+        ? '[production-e2e-account] isolated first-run account created without a chosen alias.'
         : '[production-e2e-account] isolated account created and normalized.'
     );
     return account;

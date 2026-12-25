@@ -1,3 +1,14 @@
+import {
+  committedPrizePoolCents,
+  type CommittedPoolCounts,
+} from '../engine/HorseTournamentCommittedPool.js';
+import { finalPoolCentsPerChip } from '../engine/HorseHoldemTournamentExactHead.js';
+import {
+  dueAddOnPricingPoolCents,
+  dueAddOns,
+  isMidwayFreeBuyFormat,
+} from '../engine/HorseTournamentDueAddOns.js';
+import { isSatelliteEvent } from '../tournament/isSatelliteEvent.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import {
   captureHorseTournamentPayoutTerms,
@@ -27,6 +38,8 @@ import {
  */
 
 import { supabase } from './supabase.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { resolvePayoutStructure, type PayoutSubject } from '../tournament/payoutStructure.js';
 import {
@@ -35,6 +48,7 @@ import {
   lastPlayableIndex,
 } from '../tournament/blindEscalation.js';
 import { observedStepRatio } from '../tournament/blindLadder.js';
+import { satelliteBubbleLines } from '../tournament/satelliteBubbleLine.js';
 import { continueBookedSpinBlinds } from '../tournament/SpinDrawReceipt.js';
 import { spinBlindsForLevel } from '../config/spinSpec.js';
 import { acceleratedLevelMs } from '../tournament/acceleratedLevels.js';
@@ -120,13 +134,30 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   addOnChips: number | null;
   addOnLevels: number | null;
   onBreak: boolean;
-  /** The manager's rule is playersLeft === spotsPaid + 1. */
+  /** The manager's rule: playersLeft === spotsPaid + 1 (a satellite: from its
+   *  hand-for-hand line + 1 down to one off its seats, satelliteBubbleLines). */
   handForHandExpected: boolean;
   /** PKO: share of the prize pool sitting in bounties (0 = not a bounty) */
   bountyFactor: number;
   /** Funded regular and bounty pools, normalized to cents for Phase 7 utility. */
   prizePoolCents: number;
   bountyPoolCents: number;
+  /** What the entries, rebuys and add-ons actually taken already owe the regular prize pool, floored at the
+   *  guarantee (HorseTournamentCommittedPool; no forecast, bounty money excluded). While entry is open prizePoolCents
+   *  is only the pool credited so far or the guarantee. Null: unreadable, or a Spin. Counting only: read by
+   *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool (default OFF) and by nothing else. */
+  committedPrizePoolCents: number | null;
+  /** The committed pool plus the add-ons the seated field is due at the measured rate (HorseTournamentDueAddOns), with
+   *  a free-buy rebuy taking no fee where the database takes none. A DERIVED PRICING FIGURE: never credited, never paid.
+   *  Null: unreadable, or a Spin. Read only by holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF). */
+  dueAddOnPricingPoolCents: number | null;
+  /** The chips of those due add-ons (null with the figure above). Same reader, same rule. */
+  dueAddOnChips: number | null;
+  /** The regular prize pool per final chip, cents (HorseHoldemTournamentExactHead.finalPoolCentsPerChip): the committed
+   *  pool at the purchases taken, the add-on count raised to the measured final share while the add-on is offered and
+   *  not over, over the chips those purchases put in play. A DERIVED PRICING FIGURE: never credited, never paid. Null:
+   *  unreadable, or a Spin. Read only by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF). */
+  finalPoolCentsPerChip: number | null;
   /** Entry/recovery terms. These are observations only; the brain moves no money. */
   buyInCents: number | null;
   startingStackChips: number | null;
@@ -197,6 +228,96 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   satellite: boolean;
   /** seats (tickets) awarded — the real number of equal prizes */
   satelliteSeats: number;
+  /**
+   * The satellite's award plan as the pool funds it NOW, before entry closes (satelliteSeatEquityDecidesBeforeChips,
+   * PLO lead-17 nlh-sat 2026-12-10). Data only: it changes no field above and no context status. Read by a Horse only
+   * under that option (default OFF). Null when the plan is frozen, the event is not a satellite or the economics are
+   * unknown.
+   */
+  satelliteProvisional?: SatelliteProvisionalPlan | null;
+}
+
+/**
+ * THE SEATS THE POOL FUNDS NOW (PLO lead-17 nlh-sat 2026-12-10). A satellite's award plan
+ * (tournament_satellite_entitlements) is frozen only when entry closes, which in a rebuy satellite is 60 to 80
+ * minutes into play. Until then the context carries `satellite_award_depth_unavailable` and is incomplete, so no
+ * satellite read runs: on the 15 Horse-only satellites after the seat-line change 4,713 of 5,581 hands (84%) were
+ * dealt before their plan existed. The plan's arithmetic is the materializer's own
+ * (a_satellite_finish_pays_one_frozen_entitlement_plan: seats = min(field, max(configured, floor(pool / ticket))),
+ * the left over to the next place), applied to the pool collected so far and the ticket value frozen at the start
+ * (tournament_satellite_economic_snapshots). The pool only grows until entry closes, so these seats are the fewest
+ * the frozen plan can award.
+ */
+export interface SatelliteProvisionalPlan {
+  version: 1;
+  seats: number;
+  paidLine: number;
+  handForHandLine: number;
+  payoutPct: number[];
+  inMoney: boolean;
+  nearBubble: boolean;
+  pool: number;
+  ticketValue: number;
+}
+
+/** Pure: the provisional award plan (see SatelliteProvisionalPlan), or null where it cannot be built. */
+export function satelliteProvisionalPlan(args: {
+  configuredSeats: number;
+  ticketValue: number;
+  pool: number;
+  field: number;
+  playersLeft: number;
+}): SatelliteProvisionalPlan | null {
+  const configured = Math.floor(Number(args.configuredSeats) || 0);
+  const ticket = Number(args.ticketValue);
+  const pool = Number(args.pool);
+  const field = Math.floor(Number(args.field) || 0);
+  const left = Math.floor(Number(args.playersLeft) || 0);
+  if (!(configured > 0) || !(ticket > 0) || !Number.isFinite(pool) || !(pool > 0) || !(field >= 1))
+    return null;
+  const seats = Math.min(field, Math.max(configured, Math.floor(pool / ticket + 1e-9)));
+  if (!(seats > 0)) return null;
+  const remainder = Math.max(0, Math.round((pool - seats * ticket) * 100) / 100);
+  const rows: SatelliteAwardPlanRowLite[] = [];
+  for (let i = 1; i <= seats; i++)
+    rows.push({
+      position: i,
+      award_kind: 'seat_or_cash',
+      ticket_value: ticket,
+      remainder_value: 0,
+    });
+  if (remainder > 0 && seats + 1 <= field)
+    rows.push({
+      position: seats + 1,
+      award_kind: 'cash',
+      ticket_value: 0,
+      remainder_value: remainder,
+    });
+  const lines = satelliteBubbleLines(rows);
+  if (!lines) return null;
+  const total = rows.reduce((a, r) => a + r.ticket_value + r.remainder_value, 0);
+  const payoutPct = rows.map((r) => (100 * (r.ticket_value + r.remainder_value)) / total);
+  const inMoney = left > 0 && left <= lines.paidLine;
+  return {
+    version: 1,
+    seats: lines.seats,
+    paidLine: lines.paidLine,
+    handForHandLine: lines.handForHandLine,
+    payoutPct,
+    inMoney,
+    nearBubble:
+      !inMoney &&
+      left > 0 &&
+      left <= Math.max(lines.paidLine + 1, Math.ceil(lines.paidLine * 1.15)),
+    pool,
+    ticketValue: ticket,
+  };
+}
+interface SatelliteAwardPlanRowLite {
+  position: number;
+  award_kind: 'seat_or_cash' | 'cash';
+  ticket_value: number;
+  remainder_value: number;
 }
 
 export interface TournamentRowLite {
@@ -208,6 +329,9 @@ export interface TournamentRowLite {
   satellite_target_id?: string | null;
   satellite_target?: string | null;
   tournament_type: string | null;
+  /** The owning club and union (selected by the context read; the Midway free-buy fee rule reads them). */
+  club_id?: string | null;
+  union_id?: string | null;
   free_buy?: boolean | null;
   status?: string | null;
   game_type?: string | null;
@@ -646,8 +770,9 @@ export function deriveContext(
   chests: ChestRow[] = [],
   /** V26: live per-player bounties in cents (PKO), any order. */
   liveBounties: number[] = [],
-  /** V37: what one target seat costs (buy-in + fee), 0 when unknown/none. */
-  _satelliteTicketCost: number = 0,
+  /** V37: what one target seat costs (the ticket value frozen at the start), 0 when unknown/none. Read only for
+   *  the provisional award plan before entry closes (satelliteProvisional, data only). */
+  satelliteTicketCost: number = 0,
   /** V37: live bounty per user id, cents. */
   bountyByUser: Record<string, number> = {},
   nowMs: number = Date.now(),
@@ -673,7 +798,6 @@ export function deriveContext(
   // `variant` made every otherwise-complete production snapshot fail the
   // worker's canonical ruleset check (for example freezeout !== nlh).
   const gameVariant = (row.game_type || '').toLowerCase();
-  const tournamentVariant = (row.variant || '').toLowerCase();
   const recordedFormat = readPersistedTournamentFormatContract(row);
   const format: TournamentFormat =
     recordedFormat === 'spin-v1'
@@ -712,13 +836,21 @@ export function deriveContext(
   // remainder goes to the single next finisher and is carried as one small
   // extra place so the model does not pretend the bubble pays nothing at all.
   const configuredSeats = Math.max(0, Math.floor(Number(row.satellite_seats) || 0));
-  const hasTarget = !!(row.satellite_target_id || row.satellite_target);
-  const isSatellite =
-    format !== 'spin' &&
-    (configuredSeats > 0 || hasTarget || tournamentVariant === 'satellite' || type === 'SATELLITE');
+  const isSatellite = format !== 'spin' && tournamentNeedsSatelliteEntitlements(row);
   let satelliteSeats = 0;
-  let satelliteAwardDepth = 0;
+  /*
+   * THE HORSES' SATELLITE BUBBLE IS THE LAST SEAT (Dan 2026-12-08).
+   * Satellite 414b178c froze 19 seats and a 2-chip left over for 20th. The
+   * money line here was the award depth (20), so at 20 left every Horse read
+   * inMoney with a seat still to win, and nearBubble switched off exactly on
+   * the bubble. The left-over place is a small cash place (it stays in
+   * payoutPct at its true share), not a seat: the bubble is the seat line,
+   * the same satelliteBubbleLines the hand-for-hand stage reads.
+   */
+  let satellitePaidLine = 0;
+  let satelliteHandForHandLine = 0;
   let satellitePlanValid = false;
+  let satelliteProvisional: SatelliteProvisionalPlan | null = null;
   if (isSatellite) {
     const entitlements = fidelity.entitlementRows
       .map((entitlement) => ({
@@ -739,8 +871,11 @@ export function deriveContext(
           ['seat_or_cash', 'cash'].includes(entitlement.awardKind) &&
           entitlement.ticketValue + entitlement.remainderValue > 0
       );
-    if (satellitePlanValid) {
-      satelliteAwardDepth = entitlements.length;
+    const bubbleLines = satellitePlanValid ? satelliteBubbleLines(fidelity.entitlementRows) : null;
+    if (!bubbleLines) satellitePlanValid = false;
+    if (satellitePlanValid && bubbleLines) {
+      satellitePaidLine = bubbleLines.paidLine;
+      satelliteHandForHandLine = bubbleLines.handForHandLine;
       satelliteSeats = entitlements.filter(
         (entitlement) => entitlement.awardKind === 'seat_or_cash'
       ).length;
@@ -760,7 +895,21 @@ export function deriveContext(
       // but it is not the immutable entry-close award depth and therefore can
       // never make this context complete.
       satelliteSeats = configuredSeats;
-      satelliteAwardDepth = configuredSeats;
+      satellitePaidLine = configuredSeats;
+      satelliteHandForHandLine = configuredSeats;
+      // Data only (no field above changes): the plan the pool funds now, read by a Horse under
+      // satelliteSeatEquityDecidesBeforeChips (default OFF). Not while the plan read failed.
+      if (fidelity.satelliteEntitlements === 'known' && fidelity.entitlementRows.length === 0)
+        satelliteProvisional = satelliteProvisionalPlan({
+          configuredSeats,
+          ticketValue: satelliteTicketCost,
+          pool: Math.max(
+            Math.max(0, Number(row.prize_pool) || 0),
+            row.prize_pool_finalized === true ? 0 : Math.max(0, Number(row.guaranteed_prize) || 0)
+          ),
+          field: entrants,
+          playersLeft,
+        });
       places =
         configuredSeats > 0
           ? Array.from({ length: configuredSeats }, (_, index) => ({
@@ -772,8 +921,8 @@ export function deriveContext(
   }
 
   const spotsPaid =
-    isSatellite && satelliteAwardDepth > 0
-      ? satelliteAwardDepth
+    isSatellite && satellitePaidLine > 0
+      ? satellitePaidLine
       : places && places.length > 0
         ? places.length
         : 0;
@@ -1126,12 +1275,78 @@ export function deriveContext(
     onBreak: row.on_break === true,
     handForHandExpected:
       format === 'mtt' &&
-      playersLeft === spotsPaid + 1 &&
+      (isSatellite
+        ? playersLeft > spotsPaid && playersLeft <= satelliteHandForHandLine + 1
+        : playersLeft === spotsPaid + 1) &&
       playersLeft > seatsPerTable &&
       (!isSatellite || satellitePlanValid),
     bountyFactor: Math.max(0, Math.min(1, bountyFactor)),
     prizePoolCents: Math.round(Math.max(0, prizePool) * 100),
     bountyPoolCents: Math.round(Math.max(0, bountyPool) * 100),
+    committedPrizePoolCents: committedPrizePoolOfRow(
+      row,
+      {
+        entries: entrants,
+        recoveries: Object.values(playerOptions.reloadsByUser ?? {}).reduce(
+          (sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)),
+          0
+        ),
+        addOns: Object.values(playerOptions.addOnTakenByUser ?? {}).filter(
+          (taken) => taken === true
+        ).length,
+      },
+      format
+    ),
+    ...dueAddOnPricingOfRow(
+      row,
+      {
+        entries: entrants,
+        recoveries: Object.values(playerOptions.reloadsByUser ?? {}).reduce(
+          (sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)),
+          0
+        ),
+        addOns: Object.values(playerOptions.addOnTakenByUser ?? {}).filter(
+          (taken) => taken === true
+        ).length,
+      },
+      {
+        seatedWithoutAddOn: Object.entries(playerOptions.stackByUser ?? {}).filter(
+          ([user, chips]) =>
+            Number.isFinite(chips) && chips > 0 && playerOptions.addOnTakenByUser?.[user] !== true
+        ).length,
+        addOnOver:
+          prizePoolFinalized ||
+          (row.addon_period_triggered === true &&
+            Number.isFinite(addOnEndsMs) &&
+            nowMs >= addOnEndsMs),
+      },
+      format
+    ),
+    finalPoolCentsPerChip: finalPoolPerChipOfRow(
+      row,
+      {
+        entries: entrants,
+        recoveries: Object.values(playerOptions.reloadsByUser ?? {}).reduce(
+          (sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)),
+          0
+        ),
+        addOns: Object.values(playerOptions.addOnTakenByUser ?? {}).filter(
+          (taken) => taken === true
+        ).length,
+      },
+      {
+        seatedWithoutAddOn: Object.entries(playerOptions.stackByUser ?? {}).filter(
+          ([user, chips]) =>
+            Number.isFinite(chips) && chips > 0 && playerOptions.addOnTakenByUser?.[user] !== true
+        ).length,
+        addOnOver:
+          prizePoolFinalized ||
+          (row.addon_period_triggered === true &&
+            Number.isFinite(addOnEndsMs) &&
+            nowMs >= addOnEndsMs),
+      },
+      format
+    ),
     buyInCents:
       row.buy_in_amount != null && Number.isFinite(Number(row.buy_in_amount))
         ? Math.round(
@@ -1177,6 +1392,7 @@ export function deriveContext(
     satellite: isSatellite,
     satelliteSeats,
     bountyByUser,
+    ...(satelliteProvisional ? { satelliteProvisional } : {}),
   };
 }
 
@@ -1259,6 +1475,11 @@ interface CacheEntry {
   generation: number;
   /** Consecutive refreshes that timed out; reset by a published context. */
   timeoutStreak?: number;
+  /** Cached tournament format flags used to skip irrelevant side-table reads on repeat refreshes. */
+  knownFormat?: {
+    isMysteryBounty: boolean;
+    isSatellite: boolean;
+  };
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -1319,7 +1540,7 @@ export function refreshTournamentBrainContext(tournamentId: string): TournamentB
     e.inFlight = true;
     e.lastAttemptAt = now;
     e.generation += 1;
-    void refresh(tournamentId, e, e.generation, now);
+    void refreshAtRoot(tournamentId, e, e.generation, now);
   }
   return e.ctx;
 }
@@ -1344,7 +1565,7 @@ export function refreshTournamentBrainContextAfterClockCommit(tournamentId: stri
   e.inFlight = true;
   e.lastAttemptAt = now;
   e.generation += 1;
-  void refresh(tournamentId, e, e.generation, now);
+  void refreshAtRoot(tournamentId, e, e.generation, now);
 }
 
 /**
@@ -1490,8 +1711,146 @@ interface TournamentPurchaseQuote {
   addOnChips: number | null;
 }
 
-/** Mirror the canonical RPC's whole-unit price, fee and bounty split. */
-function tournamentPurchaseQuote(row: TournamentRowLite): TournamentPurchaseQuote {
+/**
+ * The committed prize pool of an event row and its purchase counts (HorseTournamentCommittedPool.committedPrizePoolCents
+ * with the terms read from the row and the context's own purchase quote). Pure; exported for the replay and the tests.
+ */
+export function committedPrizePoolOfRow(
+  row: TournamentRowLite,
+  counts: CommittedPoolCounts,
+  format?: string | null
+): number | null {
+  const quote = tournamentPurchaseQuote(row);
+  const cents = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+  };
+  return committedPrizePoolCents(
+    {
+      format: format ?? null,
+      freeBuy: row.free_buy === true,
+      isPko: row.is_pko === true,
+      isBounty: row.is_bounty === true,
+      isMysteryBounty: row.is_mystery_bounty === true,
+      buyInCents: cents(row.buy_in_amount),
+      bountyHeadCents: cents(row.bounty_amount) ?? 0,
+      recoveryCostCents: quote.recoveryCostCents,
+      recoveryPrizeContributionCents: quote.recoveryPrizeContributionCents,
+      addOnCostCents: quote.addOnCostCents,
+      guaranteeCents: cents(row.guaranteed_prize) ?? 0,
+      creditedPrizePoolCents: cents(row.prize_pool) ?? 0,
+      finalized: row.prize_pool_finalized === true,
+    },
+    counts
+  );
+}
+
+/**
+ * The prize pool a Horse's bounty head is priced on (holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool, default OFF):
+ * the committed-pool rule (HorseTournamentCommittedPool, unchanged) on the terms of the row, the rebuy quote taking no
+ * fee where the database takes none (a Midway free-buy format), and the add-on count raised by the add-ons the seated
+ * entries are due at the measured rate (HorseTournamentDueAddOns); and those add-ons' chips. A DERIVED PRICING FIGURE:
+ * never credited, never paid, never written. Pure; exported for the replay and the tests.
+ */
+export function dueAddOnPricingOfRow(
+  row: TournamentRowLite,
+  counts: CommittedPoolCounts,
+  seated: { seatedWithoutAddOn: number; addOnOver: boolean },
+  format?: string | null
+): { dueAddOnPricingPoolCents: number | null; dueAddOnChips: number | null } {
+  const quote = tournamentPurchaseQuote(row, { freeBuyTakesNoFeeWhereTheDatabaseTakesNone: true });
+  const cents = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+  };
+  const flags = {
+    freeBuy: row.free_buy === true,
+    isPko: row.is_pko === true,
+    isBounty: row.is_bounty === true,
+    isMysteryBounty: row.is_mystery_bounty === true,
+  };
+  const due = dueAddOns(flags, {
+    addOnAvailable: row.add_on_available === true,
+    addOnOver: seated.addOnOver,
+    seatedWithoutAddOn: seated.seatedWithoutAddOn,
+    addOnChips: quote.addOnChips,
+  });
+  const pool = dueAddOnPricingPoolCents(
+    {
+      format: format ?? null,
+      ...flags,
+      buyInCents: cents(row.buy_in_amount),
+      bountyHeadCents: cents(row.bounty_amount) ?? 0,
+      recoveryCostCents: quote.recoveryCostCents,
+      recoveryPrizeContributionCents: quote.recoveryPrizeContributionCents,
+      addOnCostCents: quote.addOnCostCents,
+      guaranteeCents: cents(row.guaranteed_prize) ?? 0,
+      creditedPrizePoolCents: cents(row.prize_pool) ?? 0,
+      finalized: row.prize_pool_finalized === true,
+    },
+    counts,
+    due
+  );
+  if (pool === null || due === null) return { dueAddOnPricingPoolCents: null, dueAddOnChips: null };
+  return { dueAddOnPricingPoolCents: pool, dueAddOnChips: due.chips };
+}
+
+/**
+ * The regular prize pool per final chip of the event (HorseHoldemTournamentExactHead.finalPoolCentsPerChip), from the
+ * event row and the purchases taken: the same terms and quote as dueAddOnPricingOfRow (a free-buy rebuy takes no fee
+ * where the database takes none). Counting only: read by holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole
+ * (default OFF) and by nothing else; never credited, never paid.
+ */
+export function finalPoolPerChipOfRow(
+  row: TournamentRowLite,
+  counts: CommittedPoolCounts,
+  seated: { seatedWithoutAddOn: number; addOnOver: boolean },
+  format?: string | null
+): number | null {
+  const quote = tournamentPurchaseQuote(row, { freeBuyTakesNoFeeWhereTheDatabaseTakesNone: true });
+  const cents = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+  };
+  const chipsOf = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || !(n > 0) ? null : n;
+  };
+  return finalPoolCentsPerChip(
+    {
+      format: format ?? null,
+      freeBuy: row.free_buy === true,
+      isPko: row.is_pko === true,
+      isBounty: row.is_bounty === true,
+      isMysteryBounty: row.is_mystery_bounty === true,
+      buyInCents: cents(row.buy_in_amount),
+      bountyHeadCents: cents(row.bounty_amount) ?? 0,
+      recoveryCostCents: quote.recoveryCostCents,
+      recoveryPrizeContributionCents: quote.recoveryPrizeContributionCents,
+      addOnCostCents: quote.addOnCostCents,
+      guaranteeCents: cents(row.guaranteed_prize) ?? 0,
+      creditedPrizePoolCents: cents(row.prize_pool) ?? 0,
+      finalized: row.prize_pool_finalized === true,
+    },
+    counts,
+    {
+      addOnAvailable: row.add_on_available === true,
+      addOnOver: seated.addOnOver,
+      startingChips: chipsOf(row.starting_chips),
+      recoveryChips: quote.recoveryChips ?? chipsOf(row.rebuy_chips),
+      addOnChips: quote.addOnChips ?? chipsOf(row.addon_chips),
+    }
+  );
+}
+
+/** Mirror the canonical RPC's whole-unit price, fee and bounty split. `freeBuyTakesNoFeeWhereTheDatabaseTakesNone`
+ *  (read only by dueAddOnPricingOfRow): the fee ratio is 0 for a Midway free-buy format, as the database's purchase and
+ *  refund paths set it (fn_ca_process_tournament_chip_purchase_money_v1, fn_ca_tournament_charge_split); without it the
+ *  quote is exactly as before (the context's live rebuy figures are unchanged). */
+function tournamentPurchaseQuote(
+  row: TournamentRowLite,
+  quoteOptions: { freeBuyTakesNoFeeWhereTheDatabaseTakesNone?: boolean } = {}
+): TournamentPurchaseQuote {
   const finite = (value: unknown): number | null => {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
@@ -1540,11 +1899,14 @@ function tournamentPurchaseQuote(row: TournamentRowLite): TournamentPurchaseQuot
      */
     const unitCents =
       row.unit_cents == null ? UNIT_CENTS_ASSET_NOT_READ : normalizeUnitCents(row.unit_cents);
-    const feeRatio = tournamentPurchaseFeeRatio(
-      configuredBuyIn ?? Number.NaN,
-      configuredBuyInFee ?? Number.NaN,
-      unitCents
-    );
+    const feeRatio =
+      quoteOptions.freeBuyTakesNoFeeWhereTheDatabaseTakesNone === true && isMidwayFreeBuyFormat(row)
+        ? 0
+        : tournamentPurchaseFeeRatio(
+            configuredBuyIn ?? Number.NaN,
+            configuredBuyInFee ?? Number.NaN,
+            unitCents
+          );
     const floorToUnit = (cents: number) => unitFloorCents(cents, unitCents);
     const feeCents = recoveryFeeCents(recoveryCostCents, feeRatio, unitCents);
     const netCents = Math.max(0, recoveryCostCents - feeCents);
@@ -1641,6 +2003,16 @@ async function readTournamentFunding(
   return { complete: true, rebuyAffordableByUser, addOnAffordableByUser };
 }
 
+function tournamentNeedsChestInventory(row: TournamentRowLite): boolean {
+  return row.is_mystery_bounty === true;
+}
+
+function tournamentNeedsSatelliteEntitlements(row: TournamentRowLite): boolean {
+  // A legacy Horse snapshot can carry only the advertised seat count. This
+  // fallback requests entitlements for strategy and never routes a payment.
+  return isSatelliteEvent(row) || Math.floor(Number(row.satellite_seats)) > 0;
+}
+
 /** Complete, counted keyset reads share the owning refresh deadline and generation. */
 async function readTournamentContextRows<T>(
   tournamentId: string,
@@ -1649,63 +2021,78 @@ async function readTournamentContextRows<T>(
   idKey: 'id' | 'position',
   shouldContinue: () => boolean
 ): Promise<{ data: T[] | null; error: { message: string } | null }> {
-  let expected: number | null = null;
-  const seen = new Set<string>();
   const failure = { message: `${relation} inventory is incomplete` };
-  const result = await fetchAllRows<Record<string, unknown>>(
-    async (cursor, limit) => {
-      let query = supabase
-        .from(relation)
-        .select(`${idKey}, ${columns}`, { count: 'exact' })
-        .eq('tournament_id', tournamentId)
-        .order(idKey, { ascending: true })
-        .limit(limit);
-      if (cursor !== null) query = query.gt(idKey, cursor);
-      const { data: responseData, error, count } = await query;
-      // Dynamic projections are runtime-validated below; the query type parser cannot infer them.
-      const data = responseData as unknown as Record<string, unknown>[] | null;
-      if (
-        error ||
-        !Array.isArray(data) ||
-        typeof count !== 'number' ||
-        !Number.isSafeInteger(count) ||
-        count < 0 ||
-        (expected !== null && count !== expected - seen.size) ||
-        data.length !== Math.min(limit, count)
-      ) {
-        return { data: null, error: error ?? failure };
-      }
-      expected ??= count;
-      let previous = cursor;
-      for (const row of data) {
-        const key = row[idKey];
+  // A live mystery bounty chest opening or late registration between two pages
+  // shifts exact count mid-pagination. Retry the full keyset pass once while
+  // the owning refresh is still active, staying 100% fail-closed if the second
+  // pass is also inconsistent or fails.
+  for (let fullAttempt = 1; fullAttempt <= 2; fullAttempt++) {
+    if (!shouldContinue()) break;
+    let expected: number | null = null;
+    const seen = new Set<string>();
+    const result = await fetchAllRows<Record<string, unknown>>(
+      async (cursor, limit) => {
+        let query = supabase
+          .from(relation)
+          .select(`${idKey}, ${columns}`, { count: 'exact' })
+          .eq('tournament_id', tournamentId)
+          .order(idKey, { ascending: true })
+          .limit(limit);
+        if (cursor !== null) query = query.gt(idKey, cursor);
+        const { data: responseData, error, count } = await query;
+        // Dynamic projections are runtime-validated below; the query type parser cannot infer them.
+        const data = responseData as unknown as Record<string, unknown>[] | null;
         if (
-          (idKey === 'position'
-            ? !Number.isSafeInteger(key) || Number(key) < 1
-            : typeof key !== 'string' || !key) ||
-          seen.has(String(key)) ||
-          (previous !== null &&
-            (idKey === 'position' ? Number(key) <= Number(previous) : String(key) <= previous))
+          error ||
+          !Array.isArray(data) ||
+          typeof count !== 'number' ||
+          !Number.isSafeInteger(count) ||
+          count < 0 ||
+          (expected !== null && count !== expected - seen.size) ||
+          data.length !== Math.min(limit, count)
         ) {
-          return { data: null, error: failure };
+          return { data: null, error: error ?? failure };
         }
-        previous = String(key);
-        seen.add(previous);
+        expected ??= count;
+        let previous = cursor;
+        for (const row of data) {
+          const key = row[idKey];
+          if (
+            (idKey === 'position'
+              ? !Number.isSafeInteger(key) || Number(key) < 1
+              : typeof key !== 'string' || !key) ||
+            seen.has(String(key)) ||
+            (previous !== null &&
+              (idKey === 'position' ? Number(key) <= Number(previous) : String(key) <= previous))
+          ) {
+            return { data: null, error: failure };
+          }
+          previous = String(key);
+          seen.add(previous);
+        }
+        return { data, error: null };
+      },
+      {
+        label: `TournamentBrainContext.${relation}`,
+        idKey,
+        pageAttempts: 1,
+        maxRows: Number.MAX_SAFE_INTEGER,
+        shouldContinue,
       }
-      return { data, error: null };
-    },
-    {
-      label: `TournamentBrainContext.${relation}`,
-      idKey,
-      pageAttempts: 1,
-      maxRows: Number.MAX_SAFE_INTEGER,
-      shouldContinue,
+    );
+    if (result.complete && result.rows.length === expected) {
+      return { data: result.rows as T[], error: null };
     }
-  );
-  return result.complete && result.rows.length === expected
-    ? { data: result.rows as T[], error: null }
-    : { data: null, error: failure };
+  }
+  return { data: null, error: failure };
 }
+
+// Read-only horse ICM/field context refreshes are observe-only background reads
+// triggered from table/manager callbacks. Bind to the process root so their
+// full-field tournament_players + club_members scans run as service actor and
+// never compete for the tournament's EventDatabaseBulkhead slots or halve its
+// dealing/settlement concurrency limit on a slow wallet read (incident 1e532243).
+const refreshAtRoot = bindToProcessRoot(refresh);
 
 async function refresh(
   tournamentId: string,
@@ -1713,252 +2100,339 @@ async function refresh(
   generation: number,
   readStartedAtMs: number
 ): Promise<void> {
-  const ownsEntry = (): boolean => cache.get(tournamentId) === e && e.generation === generation;
-  const publishFailure = (issue: string): void => {
-    if (ownsEntry()) e.lastFailureIssue = issue;
-  };
-
-  try {
-    // Core tournament truth and per-player wallet truth have separate failure
-    // domains. A wallet timeout must invalidate affordability immediately,
-    // but it must not discard a fresh field/payout/blind snapshot and thereby
-    // disable every unrelated tournament layer. Generation fencing prevents
-    // either timed-out request from publishing over a newer refresh.
-    const [tRes, pRes, cRes, entitlementRes] = await withRefreshTimeout(
-      Promise.all([
-        supabase
-          .from('tournaments')
-          .select(
-            'payout_club:clubs!tournaments_club_id_fkey(asset, is_platform, union_id), club_id, union_id, bubble_protection, format_contract, tournament_type, status, game_type, variant, free_buy, max_players, table_size, payout_structure, spin_multiplier, prize_pool, prize_pool_finalized, guaranteed_prize, bounty_pool, buy_in_amount, buy_in_fee, starting_chips, rebuy_cost, rebuy_chips, bounty_amount, is_pko, is_bounty, is_mystery_bounty, mystery_bounty_stage, blind_structure, current_level, level_started_at, started_at, late_reg_mins, late_reg_levels, is_reentry, max_reentries, is_rebuy, rebuy_levels, max_rebuys, add_on_available, addon_cost, addon_chips, addon_levels, addon_period_triggered, addon_period_started_at, addon_period_ends_at, on_break, break_started_at, break_ends_at, accelerated_mtt, big_blind_ante, authorized_to_register, satellite_seats, satellite_target_id, satellite_target'
-          )
-          .eq('id', tournamentId)
-          .maybeSingle(),
-        readTournamentContextRows<TournamentPlayerContextRow>(
-          tournamentId,
-          'tournament_players',
-          'user_id, club_id, chips, status, current_bounty, rebuys, add_on, rebuy_prompt_until',
-          'id',
-          () => ownsEntry() && e.inFlight
-        ),
-        readTournamentContextRows<ChestRow>(
-          tournamentId,
-          'tournament_bounty_chests',
-          'status, amount_cents',
-          'id',
-          () => ownsEntry() && e.inFlight
-        ),
-        readTournamentContextRows<SatelliteEntitlementRow>(
-          tournamentId,
-          'tournament_satellite_entitlements',
-          'award_kind, ticket_value, remainder_value',
-          'position',
-          () => ownsEntry() && e.inFlight
-        ),
-      ])
-    );
-
-    if (tRes.error) throw new Error(`tournament read failed: ${tRes.error.message}`);
-    if (pRes.error) throw new Error(`tournament players read failed: ${pRes.error.message}`);
-    if (!tRes.data) {
-      reportError(
-        new Error(`tournament ${tournamentId} read returned no row`),
-        'TournamentBrainContext.missing'
-      );
-      publishFailure('tournament_context_missing');
-      return;
-    }
-
-    const rows = (pRes.data ?? []) as TournamentPlayerContextRow[];
-    const [tournament] = (await withRefreshTimeout(
-      projectTournamentAdmission([{ ...tRes.data, id: tournamentId }])
-    )) as Array<TournamentRowLite & { id: string }>;
-    const needsFunding =
-      tournament.is_rebuy === true ||
-      tournament.is_reentry === true ||
-      tournament.add_on_available === true;
-    let fundingRes: Awaited<ReturnType<typeof readTournamentFunding>> = {
-      complete: true,
-      rebuyAffordableByUser: {},
-      addOnAffordableByUser: {},
+  return runInBackgroundDbLane('TournamentBrainContext', async () => {
+    const ownsEntry = (): boolean => cache.get(tournamentId) === e && e.generation === generation;
+    const publishFailure = (issue: string): void => {
+      if (ownsEntry()) e.lastFailureIssue = issue;
     };
-    if (needsFunding) {
-      try {
-        fundingRes = await withRefreshTimeout(readTournamentFunding(rows, tournament));
-      } catch (error) {
-        reportError(error, 'TournamentBrainContext.recovery_funding_unavailable');
-        fundingRes = {
-          complete: false,
-          rebuyAffordableByUser: {},
-          addOnAffordableByUser: {},
+
+    try {
+      // Core tournament truth and per-player wallet truth have separate failure
+      // domains. A wallet timeout must invalidate affordability immediately,
+      // but it must not discard a fresh field/payout/blind snapshot and thereby
+      // disable every unrelated tournament layer. Generation fencing prevents
+      // either timed-out request from publishing over a newer refresh.
+      // On repeat refreshes where format is already known, skip mystery-chest and
+      // satellite-entitlement side-table reads for non-mystery/non-satellite MTTs,
+      // with a fail-closed fallback below if the tournament row reports otherwise.
+      const readChests = !e.knownFormat || e.knownFormat.isMysteryBounty;
+      const readSatellites = !e.knownFormat || e.knownFormat.isSatellite;
+      const [tRes, pRes, cRes, entitlementRes] = await withRefreshTimeout(
+        Promise.all([
+          supabase
+            .from('tournaments')
+            .select(
+              'payout_club:clubs!tournaments_club_id_fkey(asset, is_platform, union_id), club_id, union_id, bubble_protection, format_contract, tournament_type, status, game_type, variant, free_buy, max_players, table_size, payout_structure, spin_multiplier, prize_pool, prize_pool_finalized, guaranteed_prize, bounty_pool, buy_in_amount, buy_in_fee, starting_chips, rebuy_cost, rebuy_chips, bounty_amount, is_pko, is_bounty, is_mystery_bounty, mystery_bounty_stage, blind_structure, current_level, level_started_at, started_at, late_reg_mins, late_reg_levels, is_reentry, max_reentries, is_rebuy, rebuy_levels, max_rebuys, add_on_available, addon_cost, addon_chips, addon_levels, addon_period_triggered, addon_period_started_at, addon_period_ends_at, on_break, break_started_at, break_ends_at, accelerated_mtt, big_blind_ante, authorized_to_register, satellite_seats, satellite_target_id, satellite_target'
+            )
+            .eq('id', tournamentId)
+            .maybeSingle(),
+          readTournamentContextRows<TournamentPlayerContextRow>(
+            tournamentId,
+            'tournament_players',
+            'user_id, club_id, chips, status, current_bounty, rebuys, add_on, rebuy_prompt_until',
+            'id',
+            () => ownsEntry() && e.inFlight
+          ),
+          readChests
+            ? readTournamentContextRows<ChestRow>(
+                tournamentId,
+                'tournament_bounty_chests',
+                'status, amount_cents',
+                'id',
+                () => ownsEntry() && e.inFlight
+              )
+            : Promise.resolve({ data: [] as ChestRow[], error: null }),
+          readSatellites
+            ? readTournamentContextRows<SatelliteEntitlementRow>(
+                tournamentId,
+                'tournament_satellite_entitlements',
+                'award_kind, ticket_value, remainder_value',
+                'position',
+                () => ownsEntry() && e.inFlight
+              )
+            : Promise.resolve({ data: [] as SatelliteEntitlementRow[], error: null }),
+        ])
+      );
+
+      if (tRes.error) throw new Error(`tournament read failed: ${tRes.error.message}`);
+      if (pRes.error) throw new Error(`tournament players read failed: ${pRes.error.message}`);
+      if (!tRes.data) {
+        reportError(
+          new Error(`tournament ${tournamentId} read returned no row`),
+          'TournamentBrainContext.missing'
+        );
+        publishFailure('tournament_context_missing');
+        return;
+      }
+
+      const actualNeedsChests = tournamentNeedsChestInventory(tRes.data as TournamentRowLite);
+      const actualNeedsSatellites = tournamentNeedsSatelliteEntitlements(
+        tRes.data as TournamentRowLite
+      );
+      if (ownsEntry()) {
+        e.knownFormat = {
+          isMysteryBounty: actualNeedsChests,
+          isSatellite: actualNeedsSatellites,
         };
       }
-      if (!fundingRes.complete) {
+
+      let finalCRes = cRes;
+      let finalEntitlementRes = entitlementRes;
+      const missingChests = !readChests && actualNeedsChests;
+      const missingSatellites = !readSatellites && actualNeedsSatellites;
+      if (missingChests || missingSatellites) {
+        const [lateCRes, lateEntitlementRes] = await withRefreshTimeout(
+          Promise.all([
+            missingChests
+              ? readTournamentContextRows<ChestRow>(
+                  tournamentId,
+                  'tournament_bounty_chests',
+                  'status, amount_cents',
+                  'id',
+                  () => ownsEntry() && e.inFlight
+                )
+              : Promise.resolve(finalCRes),
+            missingSatellites
+              ? readTournamentContextRows<SatelliteEntitlementRow>(
+                  tournamentId,
+                  'tournament_satellite_entitlements',
+                  'award_kind, ticket_value, remainder_value',
+                  'position',
+                  () => ownsEntry() && e.inFlight
+                )
+              : Promise.resolve(finalEntitlementRes),
+          ])
+        );
+        finalCRes = lateCRes;
+        finalEntitlementRes = lateEntitlementRes;
+      }
+
+      const rows = (pRes.data ?? []) as TournamentPlayerContextRow[];
+      const [tournament] = (await withRefreshTimeout(
+        projectTournamentAdmission([{ ...tRes.data, id: tournamentId }])
+      )) as Array<TournamentRowLite & { id: string }>;
+      const needsFunding =
+        tournament.is_rebuy === true ||
+        tournament.is_reentry === true ||
+        tournament.add_on_available === true;
+      let fundingRes: Awaited<ReturnType<typeof readTournamentFunding>> = {
+        complete: true,
+        rebuyAffordableByUser: {},
+        addOnAffordableByUser: {},
+      };
+      if (needsFunding) {
+        try {
+          fundingRes = await withRefreshTimeout(readTournamentFunding(rows, tournament));
+        } catch (error) {
+          reportError(error, 'TournamentBrainContext.recovery_funding_unavailable');
+          fundingRes = {
+            complete: false,
+            rebuyAffordableByUser: {},
+            addOnAffordableByUser: {},
+          };
+        }
+        if (!fundingRes.complete) {
+          reportError(
+            new Error('tournament recovery funding read was incomplete'),
+            'TournamentBrainContext.recovery_funding_unavailable'
+          );
+        }
+      }
+
+      const fidelity: TournamentContextFidelity = {
+        mysteryInventory: finalCRes?.error ? 'read_failed' : 'known',
+        satelliteEntitlements: finalEntitlementRes?.error ? 'read_failed' : 'known',
+        entitlementRows: finalEntitlementRes?.error
+          ? []
+          : ((finalEntitlementRes?.data ?? []) as SatelliteEntitlementRow[]),
+      };
+      const chestRows = finalCRes?.error ? [] : ((finalCRes?.data ?? []) as ChestRow[]);
+      if (finalCRes?.error) {
         reportError(
-          new Error('tournament recovery funding read was incomplete'),
-          'TournamentBrainContext.recovery_funding_unavailable'
+          new Error(`chest inventory read failed: ${finalCRes.error.message}`),
+          'TournamentBrainContext.chests_unavailable'
         );
       }
-    }
-
-    const fidelity: TournamentContextFidelity = {
-      mysteryInventory: cRes?.error ? 'read_failed' : 'known',
-      satelliteEntitlements: entitlementRes?.error ? 'read_failed' : 'known',
-      entitlementRows: entitlementRes?.error
-        ? []
-        : ((entitlementRes?.data ?? []) as SatelliteEntitlementRow[]),
-    };
-    const chestRows = cRes?.error ? [] : ((cRes?.data ?? []) as ChestRow[]);
-    if (cRes?.error) {
-      reportError(
-        new Error(`chest inventory read failed: ${cRes.error.message}`),
-        'TournamentBrainContext.chests_unavailable'
-      );
-    }
-    if (entitlementRes?.error) {
-      reportError(
-        new Error(`satellite entitlement read failed: ${entitlementRes.error.message}`),
-        'TournamentBrainContext.satellite_entitlements_unavailable'
-      );
-    }
-
-    const liveBounties: number[] = [];
-    const bountyByUser: Record<string, number> = {};
-    const stackByUser: Record<string, number> = {};
-    const reloadsByUser: Record<string, number> = {};
-    const horseRebuyCapByUser: Record<string, number> = {};
-    const addOnTakenByUser: Record<string, boolean> = {};
-    const entrants = rows.length;
-    const observedAtMs = Date.now();
-    let playersLeft = 0;
-    let pendingRecoveryPlayers = 0;
-    let chipSum = 0;
-    const liveStacks: number[] = [];
-    for (const row of rows) {
-      if (typeof row.user_id === 'string' && row.user_id) {
-        reloadsByUser[row.user_id] = Math.max(0, Math.floor(Number(row.rebuys) || 0));
-        if (tournament.free_buy === true) {
-          const policyCap = horseRebuyAllowance(
-            row.user_id,
-            tournamentId,
-            tournament as unknown as Record<string, unknown>
-          );
-          const configuredCap = tournament.is_rebuy
-            ? tournament.max_rebuys
-            : tournament.max_reentries;
-          const databaseCap =
-            configuredCap == null
-              ? policyCap
-              : Math.min(policyCap, Math.max(0, Math.floor(Number(configuredCap) || 0)));
-          horseRebuyCapByUser[row.user_id] = databaseCap;
-        }
-        addOnTakenByUser[row.user_id] = row.add_on === true;
-      }
-      const playerStatus = (row.status || '').toLowerCase();
-      if (
-        playerStatus === 'eliminated' ||
-        playerStatus === 'busted' ||
-        playerStatus === 'unregistered'
-      ) {
-        continue;
-      }
-      const chips = Number(row.chips) || 0;
-      // The atomic hand settlement writes the busted stack before the
-      // elimination sweep advances tournament_players.status. Under load that
-      // status hand-off can lag for many sweeps, so `status = playing` alone is
-      // not proof that a player still belongs in the active ICM stack vector.
-      // An unexpired database-owned recovery prompt is different: that player
-      // is not eliminated yet, so preserve the lifecycle count and mark the
-      // context incomplete below. Once the prompt expires, the zero stack is a
-      // completed bust for decision purposes even if the status sweep lags.
-      if (chips <= 0) {
-        const promptUntilMs = row.rebuy_prompt_until
-          ? Date.parse(row.rebuy_prompt_until)
-          : Number.NaN;
-        if (Number.isFinite(promptUntilMs) && promptUntilMs > observedAtMs) {
-          playersLeft += 1;
-          pendingRecoveryPlayers += 1;
-        }
-        continue;
-      }
-      playersLeft += 1;
-      chipSum += chips;
-      liveStacks.push(chips);
-      if (typeof row.user_id === 'string' && row.user_id) {
-        stackByUser[row.user_id] = chips;
+      if (finalEntitlementRes?.error) {
+        reportError(
+          new Error(`satellite entitlement read failed: ${finalEntitlementRes.error.message}`),
+          'TournamentBrainContext.satellite_entitlements_unavailable'
+        );
       }
 
-      // tournament_players.current_bounty is stored in whole currency units;
-      // the Horse Brain contract is cents throughout.
-      const bountyCents = Math.round(Math.max(0, Number(row.current_bounty) || 0) * 100);
-      if (bountyCents > 0) {
-        liveBounties.push(bountyCents);
+      const liveBounties: number[] = [];
+      const bountyByUser: Record<string, number> = {};
+      const stackByUser: Record<string, number> = {};
+      const reloadsByUser: Record<string, number> = {};
+      const horseRebuyCapByUser: Record<string, number> = {};
+      const addOnTakenByUser: Record<string, boolean> = {};
+      const entrants = rows.length;
+      const observedAtMs = Date.now();
+      let playersLeft = 0;
+      let pendingRecoveryPlayers = 0;
+      let chipSum = 0;
+      const liveStacks: number[] = [];
+      for (const row of rows) {
         if (typeof row.user_id === 'string' && row.user_id) {
-          bountyByUser[row.user_id] = bountyCents;
+          reloadsByUser[row.user_id] = Math.max(0, Math.floor(Number(row.rebuys) || 0));
+          if (tournament.free_buy === true) {
+            const policyCap = horseRebuyAllowance(
+              row.user_id,
+              tournamentId,
+              tournament as unknown as Record<string, unknown>
+            );
+            const configuredCap = tournament.is_rebuy
+              ? tournament.max_rebuys
+              : tournament.max_reentries;
+            const databaseCap =
+              configuredCap == null
+                ? policyCap
+                : Math.min(policyCap, Math.max(0, Math.floor(Number(configuredCap) || 0)));
+            horseRebuyCapByUser[row.user_id] = databaseCap;
+          }
+          addOnTakenByUser[row.user_id] = row.add_on === true;
+        }
+        const playerStatus = (row.status || '').toLowerCase();
+        if (
+          playerStatus === 'eliminated' ||
+          playerStatus === 'busted' ||
+          playerStatus === 'unregistered'
+        ) {
+          continue;
+        }
+        const chips = Number(row.chips) || 0;
+        // The atomic hand settlement writes the busted stack before the
+        // elimination sweep advances tournament_players.status. Under load that
+        // status hand-off can lag for many sweeps, so `status = playing` alone is
+        // not proof that a player still belongs in the active ICM stack vector.
+        // An unexpired database-owned recovery prompt is different: that player
+        // is not eliminated yet, so preserve the lifecycle count and mark the
+        // context incomplete below. Once the prompt expires, the zero stack is a
+        // completed bust for decision purposes even if the status sweep lags.
+        if (chips <= 0) {
+          const promptUntilMs = row.rebuy_prompt_until
+            ? Date.parse(row.rebuy_prompt_until)
+            : Number.NaN;
+          if (Number.isFinite(promptUntilMs) && promptUntilMs > observedAtMs) {
+            playersLeft += 1;
+            pendingRecoveryPlayers += 1;
+          }
+          continue;
+        }
+        playersLeft += 1;
+        chipSum += chips;
+        liveStacks.push(chips);
+        if (typeof row.user_id === 'string' && row.user_id) {
+          stackByUser[row.user_id] = chips;
+        }
+
+        // tournament_players.current_bounty is stored in whole currency units;
+        // the Horse Brain contract is cents throughout.
+        const bountyCents = Math.round(Math.max(0, Number(row.current_bounty) || 0) * 100);
+        if (bountyCents > 0) {
+          liveBounties.push(bountyCents);
+          if (typeof row.user_id === 'string' && row.user_id) {
+            bountyByUser[row.user_id] = bountyCents;
+          }
         }
       }
-    }
 
-    const nextContext = deriveContext(
-      tournament,
-      playersLeft,
-      entrants,
-      chipSum,
-      liveStacks,
-      chestRows,
-      liveBounties,
-      0,
-      bountyByUser,
-      observedAtMs,
-      fidelity,
-      {
-        stackByUser,
-        reloadsByUser,
-        horseRebuyCapByUser,
-        addOnTakenByUser,
-        rebuyAffordableByUser: fundingRes.rebuyAffordableByUser,
-        addOnAffordableByUser: fundingRes.addOnAffordableByUser,
-        pendingRecoveryPlayers,
+      // satelliteSeatEquityDecidesBeforeChips (PLO lead-17 nlh-sat 2026-12-10): before entry closes a satellite has no
+      // frozen award plan; the ticket value frozen at its start lets the context carry the plan the pool funds now
+      // (satelliteProvisional, data only). One row, read only for a satellite whose plan is not frozen yet; a failed
+      // read leaves the provisional plan out and changes nothing else.
+      let satelliteTicketValue = 0;
+      if (
+        actualNeedsSatellites &&
+        !finalEntitlementRes?.error &&
+        (finalEntitlementRes?.data ?? []).length === 0
+      ) {
+        try {
+          const econ = await withRefreshTimeout(
+            supabase
+              .from('tournament_satellite_economic_snapshots')
+              .select('ticket_value, configured_seats')
+              .eq('tournament_id', tournamentId)
+              .maybeSingle()
+          );
+          const econRow = (econ?.data ?? null) as {
+            ticket_value?: number | string | null;
+            configured_seats?: number | null;
+          } | null;
+          if (
+            !econ?.error &&
+            econRow &&
+            Math.floor(Number(econRow.configured_seats) || 0) ===
+              Math.max(0, Math.floor(Number(tournament.satellite_seats) || 0))
+          )
+            satelliteTicketValue = Math.max(0, Number(econRow.ticket_value) || 0);
+        } catch {
+          satelliteTicketValue = 0;
+        }
       }
-    );
-    if (!ownsEntry()) return;
-    const publishedContext = freezeContextValue(structuredClone(nextContext));
-    const contextDigest = createHash('sha256')
-      .update(JSON.stringify(publishedContext))
-      .digest('hex');
-    const readCompletedAtMs = Date.now();
-    // This interval encloses multiple independent source reads and projections;
-    // it is not a PostgreSQL snapshot timestamp or a source-authority receipt.
-    const source: HorseTournamentContextSource = freezeContextValue({
-      version: 1,
-      tournamentId,
-      cacheId: e.cacheId,
-      generation,
-      readStartedAtMs,
-      readCompletedAtMs,
-      contextDigest,
-      ...(tournament.format_contract === 'mtt-v1' || tournament.format_contract === 'mtt-v2'
-        ? { mttFormatContract: tournament.format_contract }
-        : {}),
-      contextStatus: publishedContext.contextStatus,
-      contextIssues: [...publishedContext.contextIssues],
-    });
-    e.ctx = publishedContext;
-    e.source = source;
-    e.lastSuccessAt = readCompletedAtMs;
-    e.lastFailureIssue = null;
-    e.timeoutStreak = 0;
-  } catch (error) {
-    const timedOut = error instanceof Error && error.message.includes('timed out');
-    noteTournamentContextRefreshFailure(error, tournamentId);
-    if (ownsEntry()) e.timeoutStreak = timedOut ? (e.timeoutStreak ?? 0) + 1 : 0;
-    publishFailure(
-      timedOut ? 'tournament_context_refresh_timed_out' : 'tournament_context_refresh_failed'
-    );
-    // Keep the last known context. The snapshot labels it stale once its
-    // freshness boundary is crossed; a failed first read remains incomplete.
-  } finally {
-    if (ownsEntry()) {
-      e.inFlight = false;
+
+      const nextContext = deriveContext(
+        tournament,
+        playersLeft,
+        entrants,
+        chipSum,
+        liveStacks,
+        chestRows,
+        liveBounties,
+        satelliteTicketValue,
+        bountyByUser,
+        observedAtMs,
+        fidelity,
+        {
+          stackByUser,
+          reloadsByUser,
+          horseRebuyCapByUser,
+          addOnTakenByUser,
+          rebuyAffordableByUser: fundingRes.rebuyAffordableByUser,
+          addOnAffordableByUser: fundingRes.addOnAffordableByUser,
+          pendingRecoveryPlayers,
+        }
+      );
+      if (!ownsEntry()) return;
+      const publishedContext = freezeContextValue(structuredClone(nextContext));
+      const contextDigest = createHash('sha256')
+        .update(JSON.stringify(publishedContext))
+        .digest('hex');
+      const readCompletedAtMs = Date.now();
+      // This interval encloses multiple independent source reads and projections;
+      // it is not a PostgreSQL snapshot timestamp or a source-authority receipt.
+      const source: HorseTournamentContextSource = freezeContextValue({
+        version: 1,
+        tournamentId,
+        cacheId: e.cacheId,
+        generation,
+        readStartedAtMs,
+        readCompletedAtMs,
+        contextDigest,
+        ...(tournament.format_contract === 'mtt-v1' || tournament.format_contract === 'mtt-v2'
+          ? { mttFormatContract: tournament.format_contract }
+          : {}),
+        contextStatus: publishedContext.contextStatus,
+        contextIssues: [...publishedContext.contextIssues],
+      });
+      e.ctx = publishedContext;
+      e.source = source;
+      e.lastSuccessAt = readCompletedAtMs;
+      e.lastFailureIssue = null;
+      e.timeoutStreak = 0;
+    } catch (error) {
+      const timedOut = error instanceof Error && error.message.includes('timed out');
+      noteTournamentContextRefreshFailure(error, tournamentId);
+      if (ownsEntry()) e.timeoutStreak = timedOut ? (e.timeoutStreak ?? 0) + 1 : 0;
+      publishFailure(
+        timedOut ? 'tournament_context_refresh_timed_out' : 'tournament_context_refresh_failed'
+      );
+      // Keep the last known context. The snapshot labels it stale once its
+      // freshness boundary is crossed; a failed first read remains incomplete.
+    } finally {
+      if (ownsEntry()) {
+        e.inFlight = false;
+      }
     }
-  }
+  });
 }

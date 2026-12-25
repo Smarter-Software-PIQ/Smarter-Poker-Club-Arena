@@ -81,13 +81,12 @@ describe('a money key identifies the purchase, not the attempt', () => {
   });
 
   it('the VIP purchase holds its key across an ambiguous failure', () => {
+    // VIP is bought by Card only since 2026-12-22; the Diamond purchase and
+    // its own key are gone (tests/vip-is-bought-with-money-only.law.test.ts).
     const src = strip(read('src/pages/marketplace/MembershipTab.tsx'));
-    expect(src).toContain("marketplacePurchaseScope(userId, 'vip-diamonds', planKey)");
-    expect(src).toContain('readMarketplacePurchaseIntent(purchaseScope, payloadKey)');
-    expect(src).toContain('readOrCreateMarketplacePurchaseIntent(purchaseScope, payloadKey)');
+    expect(src).toContain("marketplacePurchaseScope(userId, 'vip-card', currentPlan.id)");
     expect(src).toContain('priceDiamonds: currentPlan.priceDiamonds');
-    expect(src).toContain('isVerifiedVipPurchasePrecommitRefusal(err, {');
-    expect(src).toContain('verifiedVipDiamondPurchaseReceipt(');
+    expect(src).not.toContain("'vip-diamonds'");
     expect(src).not.toContain('intentKeyRef');
     expect(src).not.toContain('intentPlanRef');
   });
@@ -213,7 +212,12 @@ describe('a frame is read against the state that belongs to it', () => {
 
   it('a fresh holding is not refused for colliding with the PREVIOUS hand board', () => {
     const src = strip(read('src/lib/tableCardDisplay.ts'));
-    expect(src).toMatch(/const boardIsOlder = rowHand > 0 && liveHand > 0 && rowHand > liveHand;/);
+    // 2026-12-06: widened, not replaced. The 2026-09-09 arm (row newer than the
+    // live hand) stays; a board whose own hand is older than the row is the
+    // same case seen from the other clock (a-fresh-deal-is-not-judged-by-the-last-board).
+    expect(src).toMatch(
+      /const boardIsOlder =\s*\(rowHand > 0 && liveHand > 0 && rowHand > liveHand\) \|\|\s*!boardCanJudgeHolding\(rowHand, boardHandNumber\);/
+    );
     expect(src).toMatch(/if \(!boardIsOlder && heroCardsCollideWithBoard\(/);
   });
 

@@ -1,0 +1,11 @@
+scripts/ci/test-midway-referral-verdict.py
+scripts/qualification/production-alert-core-identity.sql
+scripts/verification-harness/cash-retention-vacuum-trigger.py
+supabase/migrations/20260908211251_cashout_rejects_invalid_money_before_any_write.sql
+supabase/migrations/20260917051350_horse_commitment_reviews_preserve_format_and_canonical_rosters.sql
+supabase/migrations/20260918125231_tournament_felt_guard_recognizes_conserved_hands.sql
+supabase/migrations/20260922153234_one_club_membership_cap_one_count_one_lock.sql
+supabase/migrations/20261027163923_reporting_reads_attribution_rows_once_per_cash_hand.sql
+supabase/migrations/20261028223011_v31_feature_subsets_avoid_per_hand_sql.sql
+tests/fixtures/horse-reads-db/club-bank-ledger-live.sql
+tests/sql/diamond-midway-earned-claim.sql

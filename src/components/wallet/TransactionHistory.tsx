@@ -108,6 +108,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   addon_refund: 'Add-On Refund',
   bounty_own: 'Own Bounty',
   prize_reversal: 'Prize Reversal',
+  promo_reversal: 'Promo Chips Returned To Sponsor',
   // 'TIP' intentionally absent: dealer tipping was removed on 2026-08-20 and no
   // row has ever carried this category. The fallback below would still render a
   // legacy row rather than blanking it.
@@ -170,6 +171,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   bounty_own: '#22c55e',
   addon_refund: '#22c55e',
   prize_reversal: '#ef4444',
+  promo_reversal: '#ef4444',
 };
 
 /** Filters offered in the dropdown. `value` is either a type or a category. */
@@ -266,24 +268,35 @@ function TransactionHistoryInner({ walletId, limit = 20 }: TransactionHistoryPro
      user switched, refresh raced a Load More). */
   const requestSeqRef = useRef(0);
 
+  /* Mirrors the rows on screen, so a read can start from what is SHOWN. A page
+     counter moved on the tap, before the page arrived: a failed Load More left
+     it one ahead and the next tap skipped a whole page of movements. */
+  const rowsRef = useRef<Transaction[]>([]);
+  const showRows = useCallback((rows: Transaction[]) => {
+    rowsRef.current = rows;
+    setTransactions(rows);
+  }, []);
+
   // ── Load one page ─────────────────────────────────────────────────────────
-  // append=false replaces the list (first load, filter change, bus refresh);
-  // append=true adds the next page.
+  // reset    replaces the list (first load, filter or account change)
+  // more     adds the page after the last row shown
+  // refresh  reads the newest page and MERGES it, so a balance event never
+  //          takes away the pages Load More already brought
   const loadPage = useCallback(
-    async (page: number, append: boolean) => {
+    async (mode: 'reset' | 'more' | 'refresh') => {
       const seq = ++requestSeqRef.current;
       if (!targetUserId) {
         if (isMounted.current) {
-          setTransactions([]);
+          showRows([]);
           setHasMore(false);
           setLoading(false);
         }
         return;
       }
-      if (append) setLoadingMore(true);
+      if (mode === 'more') setLoadingMore(true);
 
       try {
-        const from = page * pageSize;
+        const from = mode === 'more' ? rowsRef.current.length : 0;
         let query = supabase
           .from('wallet_transactions')
           .select(
@@ -322,14 +335,18 @@ function TransactionHistoryInner({ walletId, limit = 20 }: TransactionHistoryPro
           walletType: t.wallet_type || 'PLAYER',
         }));
 
-        setTransactions((prev) => {
-          if (!append) return mapped;
-          // A row that arrived while the user was reading would otherwise shift
-          // the window and duplicate a key across pages.
-          const seen = new Set(prev.map((t) => t.id));
-          return [...prev, ...mapped.filter((t) => !seen.has(t.id))];
-        });
-        setHasMore(mapped.length === pageSize);
+        // A row that arrived while the user was reading shifts the window, so
+        // a page can repeat a row already shown; it is never shown twice.
+        const shown = rowsRef.current;
+        const seen = new Set(shown.map((t) => t.id));
+        const unseen = mapped.filter((t) => !seen.has(t.id));
+        // A refresh joins only where it meets the rows on screen. More new rows
+        // than one page leaves a gap between them, so it reads from the top.
+        const joins = mode === 'refresh' && shown.length > 0 && unseen.length < mapped.length;
+        if (mode === 'more') showRows([...shown, ...unseen]);
+        else if (joins) showRows([...unseen, ...shown]);
+        else showRows(mapped);
+        if (!joins) setHasMore(mapped.length === pageSize);
         setLoadError(false);
         toastedErrorRef.current = false;
       } catch (e) {
@@ -347,28 +364,24 @@ function TransactionHistoryInner({ walletId, limit = 20 }: TransactionHistoryPro
         }
       }
     },
-    [targetUserId, pageSize, filter, isMounted]
+    [targetUserId, pageSize, filter, isMounted, showRows]
   );
 
-  /* Which page the list currently ends on. A ref, not state: it must not be a
-     render input (the list length already is), and keeping it out of state
-     stops a Load More from racing a refresh into two overlapping fetches. */
-  const pageRef = useRef(0);
-
   useEffect(() => {
-    pageRef.current = 0;
+    // Another filter or account is another list: if its read fails, the old
+    // rows must not stand under the new name.
+    showRows([]);
     setLoading(true);
-    loadPage(0, false);
-  }, [loadPage]);
+    loadPage('reset');
+  }, [loadPage, showRows]);
 
-  // ── Bus listeners: refresh page 0 in place, no skeleton ───────────────────
+  // ── Bus listeners: refresh the newest page in place, no skeleton ──────────
   // Includes CHIPS_ADDED and CHIPS_WITHDRAWN, which the wallet panel already
   // refreshes on (WALLET_BUS_EVENTS in DynamicWallet) but this ledger did not -
   // so a top-up moved the balance above the list while the list below it still
   // showed the movement missing.
   const refresh = useCallback(() => {
-    pageRef.current = 0;
-    loadPage(0, false);
+    loadPage('refresh');
   }, [loadPage]);
 
   useMasterBusSubscriptions(
@@ -466,8 +479,7 @@ function TransactionHistoryInner({ walletId, limit = 20 }: TransactionHistoryPro
               disabled={loadingMore}
               onClick={() => {
                 if (loadingMore) return;
-                pageRef.current += 1;
-                loadPage(pageRef.current, true);
+                loadPage('more');
               }}
             >
               {loadingMore ? 'Loading...' : 'Load More'}

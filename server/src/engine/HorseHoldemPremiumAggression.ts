@@ -96,6 +96,7 @@
  */
 import type { Card, CardRank, SeatPlayer } from '../types.js';
 import { nlhNutStatus, scoreHoldem } from './HorseEval.js';
+import { horseOptionActsInMode } from './HorseOptionModeEvidence.js';
 
 const RANK_VALUE: Readonly<Record<CardRank, number>> = {
   '2': 2,
@@ -123,13 +124,32 @@ export const FOUR_BET_MULTIPLE = 2.3;
 const TOKEN_CALL_REQUIRED_EQUITY = 0.15;
 const POSTFLOP_JAM_STACK_SHARE = 0.6;
 
+/** The option that owns the two behaviours #12873 added under the one-size option (default OFF, ungraded). */
+export const HOLDEM_JAM_OVER_THREE_BET_OPTION = 'holdemJamOverThreeBetIsPricedOneSize' as const;
+
+/**
+ * True when holdemPremiumFourBetIsOneSize is on AND this decision's mode is one its evidence is met for
+ * (HorseOptionModeEvidence.ts, held equal to the option's authority doc by a law). In a mode that is not MET the
+ * option decides exactly as if it were off.
+ */
+export function premiumFourBetOneSizeActs(i: {
+  fourBetIsOneSize?: boolean;
+  tournament?: boolean;
+}): boolean {
+  return (
+    i.fourBetIsOneSize === true &&
+    horseOptionActsInMode('holdemPremiumFourBetIsOneSize', i.tournament === true)
+  );
+}
+
 export type HoldemPremiumRule =
   | 'dominated_3bet_fold'
   | 'premium_preflop_raise'
   | 'premium_postflop_bet'
   | 'no_four_bet_bluff'
   | 'premium_flat_deep_three_bet'
-  | 'four_bettor_continues';
+  | 'four_bettor_continues'
+  | 'premium_four_bet_one_size';
 
 export interface HoldemPremiumDecision {
   action: string;
@@ -186,6 +206,20 @@ export interface HoldemPremiumInput {
   chipUnit?: number;
   /** False skips rule 1 (the commit-time recheck has no opponent reads). */
   dominatedFold?: boolean;
+  /**
+   * holdemPremiumFourBetIsOneSize (FIND15, default OFF): a sized premium 4-bet over a 3-bet is priced by rule 4a
+   * AND made at the one rule-2 size (FOUR_BET_MULTIPLE x the 3-bet + one per caller), whichever layer proposed it.
+   */
+  fourBetIsOneSize?: boolean;
+  /**
+   * holdemJamOverThreeBetIsPricedOneSize (default OFF, ungraded; split out of holdemPremiumFourBetIsOneSize on
+   * 2026-12-08, where #12873 had added it after that option's grade). Two things, neither of them in the one-size
+   * option's graded scope: (1) the "raise over a 3-bet or more" block is entered when ANY live opponent is deeper
+   * than push/fold, not only the last raiser, so a sized re-raise over a short 3-bet with a deeper player live is
+   * flatted by every non-premium hand (a blanket flat: no price is read); (2) a premium all-in over exactly a 3-bet
+   * is made the one rule-2 size, or a flat when that size does not commit. Calls it makes carry their amount.
+   */
+  jamOverThreeBetIsPricedOneSize?: boolean;
   /** Tournament chips: rule 4's call price carries the bust premium. */
   tournament?: boolean;
   /**
@@ -204,11 +238,24 @@ export interface HoldemPremiumInput {
    * (`read.raises >= 1`) still triggers a mandatory limp-3-bet.
    */
   epLimpTrap?: boolean;
+  /**
+   * True when an explicit priced slowplay / tournament-aggression option
+   * (`horseSlowplayIsPriced` or `holdemTournamentAggressionIsPriced`) priced
+   * this postflop `check`. Rule 3 (`postflopVerdict`) respects an explicitly
+   * priced check instead of flipping it back into a bet. Default false.
+   */
+  slowplayPricedCheck?: boolean;
 }
 
 export interface HoldemPremiumVerdict<D extends HoldemPremiumDecision = HoldemPremiumDecision> {
   rule: HoldemPremiumRule;
   decision: D;
+  /**
+   * Set when this verdict exists only because holdemJamOverThreeBetIsPricedOneSize is on (the deep-field entry
+   * into rule 4a, or the premium all-in made the one size). The caller writes that option's own receipt instead
+   * of the rule's, so nothing it does is counted under another option or under the legacy rule.
+   */
+  byOption?: typeof HOLDEM_JAM_OVER_THREE_BET_OPTION;
 }
 
 const rv = (c: Card | undefined): number => (c ? (RANK_VALUE[c.rank] ?? 0) : 0);
@@ -596,10 +643,25 @@ function preflopVerdict(
 ): HoldemPremiumVerdict | null {
   const read = readPreflop(i);
   const toCall = toCallOf(i);
+  const callAmt = Math.min(Math.max(0, finite(i.hero.stack)), Math.max(0, toCall));
   const { legal } = legalMenu(i);
-  const bb = finite(i.bigBlind);
 
-  const deepEnough = effectiveBB(i, read.lastRaiserSeat) > PUSH_FOLD_EFFECTIVE_BB;
+  // holdemPremiumFourBetIsOneSize acts only inside its graded scope (a premium's sized 4-bet over exactly a 3-bet,
+  // in a mode whose evidence is met): it never changes the depth test, another hand, an all-in or a call's shape.
+  const oneSize = premiumFourBetOneSizeActs(i);
+  // holdemJamOverThreeBetIsPricedOneSize (default OFF, ungraded): the depth test reads ANY live opponent, and a
+  // call it makes carries its amount. Off: the last-raiser depth test and the bare call, exactly as before #12873.
+  const jamPriced = i.jamOverThreeBetIsPricedOneSize === true;
+  const deepVsLastRaiser = effectiveBB(i, read.lastRaiserSeat) > PUSH_FOLD_EFFECTIVE_BB;
+  const deepEnough = jamPriced ? effectiveBB(i, null) > PUSH_FOLD_EFFECTIVE_BB : deepVsLastRaiser;
+  // Rule 4a is entered here only because the jam option widened the depth test: every verdict it then gives is
+  // that option's, and is marked so.
+  const deepFieldOnly = jamPriced && deepEnough && !deepVsLastRaiser;
+  const owned = <V extends HoldemPremiumVerdict>(v: V): V =>
+    deepFieldOnly ? { ...v, byOption: HOLDEM_JAM_OVER_THREE_BET_OPTION } : v;
+  const callDecision = jamPriced
+    ? { action: 'call' as const, amount: callAmt }
+    : { action: 'call' as const };
 
   // 4b. A horse whose 4-bet was re-raised never folds: it calls, and AA/KK
   // continue into rule 2 below and put the rest in.
@@ -610,7 +672,7 @@ function preflopVerdict(
     heroFourBetWasReRaised(read) &&
     fourBetCommits(i, h, read, finite(i.hero.bet)).commits
   ) {
-    if (legal.has('call')) continued = keepThink(decision, { action: 'call' });
+    if (legal.has('call')) continued = keepThink(decision, callDecision);
     else if (legal.has('all_in')) continued = keepThink(decision, { action: 'all_in' });
   }
   if (continued) {
@@ -642,6 +704,36 @@ function preflopVerdict(
   // 4a. A sized re-raise over a 3-bet or more is made only with QQ+/AK that
   // can call the jam it invites. Every other hand calls instead, and QQ/AK
   // too deep for the price flat, so no 4-bet is ever made to fold.
+  // holdemJamOverThreeBetIsPricedOneSize (default OFF, ungraded): a premium all-in over exactly a 3-bet is made the
+  // one rule-2 size when that is a legal raise short of all in, or a flat when that size does not commit. This is
+  // NOT holdemPremiumFourBetIsOneSize, which never changes an all-in.
+  if (
+    jamPriced &&
+    decision.action === 'all_in' &&
+    read.raises === 2 &&
+    read.heroRaiseLevel < 3 &&
+    toCall > 0.005 &&
+    legal.has('call') &&
+    deepEnough &&
+    isPremium(h)
+  ) {
+    const one = FOUR_BET_MULTIPLE * read.level + read.callersSinceLastRaise * read.level;
+    const sized = wager(i, one, 'raise');
+    if (sized && sized.action === 'raise') {
+      if (!fourBetCommitsAgainstEveryJammer(i, h, read, one)) {
+        return {
+          rule: 'premium_four_bet_one_size',
+          decision: keepThink(decision, { action: 'call', amount: callAmt }),
+          byOption: HOLDEM_JAM_OVER_THREE_BET_OPTION,
+        };
+      }
+      return {
+        rule: 'premium_four_bet_one_size',
+        decision: keepThink(decision, sized),
+        byOption: HOLDEM_JAM_OVER_THREE_BET_OPTION,
+      };
+    }
+  }
   if (
     decision.action === 'raise' &&
     read.raises >= 2 &&
@@ -650,16 +742,36 @@ function preflopVerdict(
     deepEnough
   ) {
     if (!isPremium(h)) {
-      return { rule: 'no_four_bet_bluff', decision: keepThink(decision, { action: 'call' }) };
+      return owned({
+        rule: 'no_four_bet_bluff',
+        decision: keepThink(decision, callDecision),
+      });
+    }
+    // FIND15 holdemPremiumFourBetIsOneSize: the brain's own 4-bet size is a draw (PF-4bet-size, 2.2-2.6x) and its
+    // wish to 4-bet rather than flat rides the preflop strength jitter (V7-strength-jitter); rule 4a priced that
+    // drawn size, so whether a premium 4-bet or flatted the same 3-bet was a coin flip (the QQ complaint law, on a
+    // mixed stream). With the option the 4-bet over a 3-bet is the one rule-2 size, priced here exactly as made:
+    // the same node always 4-bets (when that size commits against every jammer) or always flats.
+    if (oneSize && read.raises === 2 && read.heroRaiseLevel < 3) {
+      const one = FOUR_BET_MULTIPLE * read.level + read.callersSinceLastRaise * read.level;
+      if (!fourBetCommitsAgainstEveryJammer(i, h, read, one)) {
+        return owned({
+          rule: 'premium_four_bet_one_size',
+          decision: keepThink(decision, callDecision),
+        });
+      }
+      const sized = wager(i, one, 'raise');
+      if (sized)
+        return owned({ rule: 'premium_four_bet_one_size', decision: keepThink(decision, sized) });
     }
     const to = Number.isFinite(decision.amount)
       ? (decision.amount as number)
       : FOUR_BET_MULTIPLE * read.level + read.callersSinceLastRaise * read.level;
     if (!fourBetCommitsAgainstEveryJammer(i, h, read, to)) {
-      return {
+      return owned({
         rule: 'premium_flat_deep_three_bet',
-        decision: keepThink(decision, { action: 'call' }),
-      };
+        decision: keepThink(decision, callDecision),
+      });
     }
   }
 
@@ -717,6 +829,7 @@ function postflopVerdict(
   i: HoldemPremiumInput
 ): HoldemPremiumVerdict | null {
   if (decision.action !== 'check') return null;
+  if (i.slowplayPricedCheck === true) return null;
   if (toCallOf(i) > 0.005) return null;
   const cards = i.hero.cards;
   if (!isPremiumMadeHand(cards, i.board)) return null;
@@ -733,6 +846,25 @@ function postflopVerdict(
   const next = wager(i, to, finite(i.currentBet) > 0 ? 'raise' : 'bet');
   if (!next) return null;
   return { rule: 'premium_postflop_bet', decision: keepThink(decision, next) };
+}
+
+/**
+ * Pure rare-spot predicate for `holdemPremiumFourBetIsOneSize` shadow admission:
+ * NLH, one board, non-bomb-pot, preflop, Horse holds QQ+/AK, faces a wager over
+ * exactly a 3-bet (`read.raises === 2` and `heroRaiseLevel < 3`). Reads only the
+ * deciding Horse's own cards and public preflop state — zero opponent memory,
+ * zero random draws, zero Monte Carlo, reusing this module's own `inScope`,
+ * `holeShape`, `isPremium`, `readPreflop`, and `toCallOf` so definitions never drift.
+ */
+export function isHoldemPremiumFacingThreeBetPreflop(i: HoldemPremiumInput): boolean {
+  if (!inScope(i)) return false;
+  if (String(i.stage) !== 'preflop') return false;
+  if (Array.isArray(i.board) && i.board.length > 0) return false;
+  const h = holeShape(i.hero.cards);
+  if (!h || !isPremium(h)) return false;
+  if (!(toCallOf(i) > 0.005)) return false;
+  const read = readPreflop(i);
+  return read.raises === 2 && read.heroRaiseLevel < 3;
 }
 
 /**

@@ -1019,14 +1019,14 @@ describe('promo cashout refusals preserve atomic outcomes and current figures', 
       vi.mocked(readMyPromoPlayThrough).mockResolvedValueOnce({
         cashable: 18.5,
         fee_remaining: 175,
-        profit_fee_remaining: 75,
+        profit_fee_remaining: 225,
       } as never);
       const error = await request().catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(CashoutRefusedError);
       expect(error).toMatchObject({ definitive: true, operationId: ID.operation, token: hint });
       expect(error.message).toContain('Withdrawable Balance: 18.50 Chips');
-      expect(error.message).toContain('175.00 More Chips In Fees To Reach Four Times');
-      expect(error.message).toContain('75.00 More Chips In Fees To Reach Two Times');
+      expect(error.message).toContain('175.00 More In Fees Unlocks All Your Free Chips.');
+      expect(error.message).toContain('Your Winnings Unlock At 225.00 More.');
       expect(readMyPromoPlayThrough).toHaveBeenLastCalledWith(ID.club);
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(masterBus.emit).not.toHaveBeenCalled();

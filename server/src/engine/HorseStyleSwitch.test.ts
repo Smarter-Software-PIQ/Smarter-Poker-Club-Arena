@@ -1,6 +1,10 @@
 /**
- * STYLE READ LIVE SWITCH (2026-11-13): off, shadow, canary and on; the source default; a malformed or unreadable
- * configuration fails safe to off; a switch-off lands within one poll interval; every change is receipted.
+ * STYLE READ LIVE SWITCH (2026-11-13): off, shadow, canary and on; the source default; a malformed configuration
+ * fails safe to off; a switch-off lands within one poll interval; every change is receipted.
+ *
+ * 2026-12-13 (lead-20 ruling, HOLD THE LAST GOOD READ): an unreadable or stale configuration no longer turns every
+ * option off. It keeps the last good read, alarms at every check, and turns every option off only once that read
+ * is SWITCH_HOLD_LAST_GOOD_MS (30 minutes) old.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -10,8 +14,10 @@ import {
   STYLE_SWITCH_POLL_MS,
   STYLE_SWITCH_SOURCE_DEFAULT,
   STYLE_SWITCH_STALE_MS,
+  SWITCH_HOLD_LAST_GOOD_MS,
   StyleSwitchHolder,
   parseStyleSwitchConfig,
+  switchHoldAgeBucket,
   styleCanaryBucket,
   styleSwitchBrainOpts,
   styleSwitchDecisionOpts,
@@ -96,7 +102,7 @@ describe('style read live switch', () => {
     ]);
   });
 
-  it('malformed or unreadable configuration fails safe to off, with a receipt', () => {
+  it('a malformed configuration fails safe to off at once, with a receipt; an unreadable one holds the last good read', () => {
     const bad: unknown[] = [
       null,
       42,
@@ -125,8 +131,17 @@ describe('style read live switch', () => {
     t.set(() => {
       throw new Error('read failed');
     });
-    expect(t.holder.refresh(T0 + STYLE_SWITCH_POLL_MS)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    // 2026-12-13: the read failed, the last good read stands (it was off before this date)
+    expect(t.holder.refresh(T0 + STYLE_SWITCH_POLL_MS).styleFoldBluff).toBe('on');
     expect(t.notes).toContain('style_switch_config_unreadable_seen');
+    expect(t.notes).toContain('style_switch_config_held_last_good_seen');
+    expect(t.notes).not.toContain('style_switch_styleFoldBluff_off_seen');
+    // a source that has NEVER answered has nothing to hold: off, with the alarm and no hold receipt
+    const never = rig(() => {
+      throw new Error('read failed');
+    });
+    expect(never.holder.refresh(T0)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    expect(never.notes).toEqual(['style_switch_config_unreadable_seen']);
     const odd = rig({ kind: 'weird' } as never);
     expect(odd.holder.refresh(T0)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
     expect(odd.notes).toEqual(['style_switch_config_invalid_seen']);
@@ -194,23 +209,96 @@ describe('style read live switch', () => {
     ]);
   });
 
-  it('L1 stale, strict: a configuration stops 120 s after it was received, at any decision, not only at a read', () => {
+  it('L1 stale: past 120 s the alarm fires at every read and the configuration is HELD; it stops 30 minutes after it was received, at any decision, not only at a read', () => {
     expect(STYLE_SWITCH_STALE_MS).toBe(2 * STYLE_SWITCH_POLL_MS);
     // a source that keeps serving the same delivery, received at T0
     const r = rig({
       kind: 'present',
-      raw: { version: 1, options: { styleFoldBluff: 'on' } },
+      raw: { version: 1, options: { styleFoldBluff: 'on', styleRaiseRespect: 'shadow' } },
       receivedAtMs: T0,
     });
     expect(r.holder.refresh(T0 + 1).styleFoldBluff).toBe('on');
-    // at exactly the bound it still holds
+    // at exactly the stale bound it is still fresh: no alarm
     expect(r.holder.refresh(T0 + STYLE_SWITCH_STALE_MS).styleFoldBluff).toBe('on');
-    // one millisecond later it is off, although no read is due (the last read was at T0 + 120 s)
-    expect(r.holder.refresh(T0 + STYLE_SWITCH_STALE_MS + 1)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
-    expect(r.notes).toContain('style_switch_config_stale_seen');
+    expect(r.notes).not.toContain('style_switch_config_stale_seen');
+    // one millisecond later no read is due and nothing changes (before 2026-12-13 every option went off here)
+    expect(r.holder.refresh(T0 + STYLE_SWITCH_STALE_MS + 1).styleFoldBluff).toBe('on');
+    // every read from here on raises the stale alarm and the hold receipt, and every state is kept
+    const count = (f: string) => r.notes.filter((n) => n === f).length;
+    for (let k = 1; k <= 3; k++) {
+      const states = r.holder.refresh(T0 + STYLE_SWITCH_STALE_MS + k * STYLE_SWITCH_POLL_MS);
+      expect(states.styleFoldBluff).toBe('on');
+      expect(states.styleRaiseRespect).toBe('shadow');
+      expect(count('style_switch_config_stale_seen')).toBe(k);
+      expect(count('style_switch_config_held_last_good_seen')).toBe(k);
+      expect(count('style_switch_config_held_last_good_le5min_seen')).toBe(k);
+    }
+    expect(r.notes).not.toContain('style_switch_styleFoldBluff_off_seen');
+    // at exactly the hold bound it still holds
+    expect(r.holder.refresh(T0 + SWITCH_HOLD_LAST_GOOD_MS).styleFoldBluff).toBe('on');
+    expect(r.notes).toContain('style_switch_config_held_last_good_le30min_seen');
+    expect(r.notes).not.toContain('style_switch_config_hold_expired_seen');
+    // one millisecond later it is off, although no read is due
+    expect(r.holder.refresh(T0 + SWITCH_HOLD_LAST_GOOD_MS + 1)).toEqual(
+      STYLE_SWITCH_SOURCE_DEFAULT
+    );
+    expect(count('style_switch_config_hold_expired_seen')).toBe(1);
     expect(r.notes).toContain('style_switch_styleFoldBluff_off_seen');
-    // and a later read of the same old delivery stays off
-    expect(r.holder.refresh(T0 + 10 * STYLE_SWITCH_POLL_MS)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    expect(r.notes).toContain('style_switch_styleRaiseRespect_off_seen');
+    // a later read of the same old delivery stays off and raises the distinct alarm again
+    expect(r.holder.refresh(T0 + SWITCH_HOLD_LAST_GOOD_MS + 10 * STYLE_SWITCH_POLL_MS)).toEqual(
+      STYLE_SWITCH_SOURCE_DEFAULT
+    );
+    expect(count('style_switch_config_hold_expired_seen')).toBe(2);
+    // and a fresh read brings the operator's states straight back
+    r.set(present({ styleFoldBluff: 'canary' }));
+    expect(
+      r.holder.refresh(T0 + SWITCH_HOLD_LAST_GOOD_MS + 11 * STYLE_SWITCH_POLL_MS).styleFoldBluff
+    ).toBe('canary');
+    expect(count('style_switch_config_hold_expired_seen')).toBe(2);
+  });
+
+  it('the hold bound is a named constant well under one 3 hour release, and the age receipt names its bucket', () => {
+    expect(SWITCH_HOLD_LAST_GOOD_MS).toBe(30 * 60_000);
+    expect(SWITCH_HOLD_LAST_GOOD_MS).toBeGreaterThan(STYLE_SWITCH_STALE_MS);
+    expect(SWITCH_HOLD_LAST_GOOD_MS * 6).toBeLessThanOrEqual(3 * 3_600_000);
+    expect(switchHoldAgeBucket(0)).toBe('le5min');
+    expect(switchHoldAgeBucket(5 * 60_000)).toBe('le5min');
+    expect(switchHoldAgeBucket(5 * 60_000 + 1)).toBe('le15min');
+    expect(switchHoldAgeBucket(15 * 60_000 + 1)).toBe('le30min');
+    expect(switchHoldAgeBucket(SWITCH_HOLD_LAST_GOOD_MS)).toBe('le30min');
+  });
+
+  it('an invalid configuration forgets the held read: a failure after it has nothing to hold', () => {
+    const r = rig(present({ styleFoldBluff: 'on' }));
+    r.holder.refresh(T0);
+    r.set((nowMs) => ({ kind: 'present', raw: 'garbage', receivedAtMs: nowMs }));
+    expect(r.holder.refresh(T0 + STYLE_SWITCH_POLL_MS)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    r.set(() => {
+      throw new Error('read failed');
+    });
+    expect(r.holder.refresh(T0 + 2 * STYLE_SWITCH_POLL_MS)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    expect(r.notes).not.toContain('style_switch_config_held_last_good_seen');
+  });
+
+  it('an unreadable reading that carries the last good read is held from that read, never from now', () => {
+    const lastGood = {
+      raw: { version: 1, options: { styleBigBetHonesty: 'on' } },
+      receivedAtMs: T0 - 20 * 60_000,
+    };
+    const r = rig({ kind: 'unreadable', lastGood });
+    expect(r.holder.refresh(T0).styleBigBetHonesty).toBe('on');
+    expect(r.notes).toContain('style_switch_config_unreadable_seen');
+    expect(r.notes).toContain('style_switch_config_held_last_good_le30min_seen');
+    // 20 minutes old already: 10 minutes and one poll later it has expired
+    expect(r.holder.refresh(T0 + 10 * 60_000 + STYLE_SWITCH_POLL_MS)).toEqual(
+      STYLE_SWITCH_SOURCE_DEFAULT
+    );
+    expect(r.notes).toContain('style_switch_config_hold_expired_seen');
+    // nothing carried and nothing held: off
+    const none = rig({ kind: 'unreadable', lastGood: null });
+    expect(none.holder.refresh(T0)).toEqual(STYLE_SWITCH_SOURCE_DEFAULT);
+    expect(none.notes).toEqual(['style_switch_config_unreadable_seen']);
   });
 
   it('L1 strict: a present reading without its receive time is invalid and fails safe to off', () => {

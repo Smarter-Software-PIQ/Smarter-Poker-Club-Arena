@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { normaliseState, type GameState } from './DiamondGamesService';
 import { parseChoiceState, type ChoiceState } from './DiamondChoiceService';
 import type { BonusGame } from './DiamondBonusService';
@@ -20,9 +21,15 @@ import {
 import {
   crashCashoutFloorCents,
   crashPointFloorCents,
-  crashReturnPpm,
+  statedCrashFloorCents,
 } from '../utils/diamondGamesFairness';
 import { CHOICE_MODE } from '../utils/diamondChoiceMath';
+import {
+  SEALED_FLOOR_CENTS,
+  SEALED_PLINKO_TABLE,
+  parseSealedQuote,
+  type SealedQuote,
+} from '../utils/sealedGame';
 
 /** What the server says this award will start with, read before Start. The
  * server is the authority; the client mirror only refuses a quote that
@@ -44,6 +51,8 @@ export interface BonusGuarantee {
   paidDiamonds: number;
   /** Crash only: the first hundredth this contract lets a player book. */
   cashoutFloorCents: number;
+  /** Wheel contract 7: the game is drawn and paid when it starts, and plays itself out. */
+  sealed?: SealedQuote;
 }
 export interface EarnedGameAward extends WheelBonusAward {
   club_id: string;
@@ -81,6 +90,21 @@ export function parseBonusGuarantee(
   game: BonusGame
 ): BonusGuarantee {
   const boost = award.boost_multiplier === 2 ? 2 : 1;
+  if (g.sealed === true) {
+    const sealed = parseSealedQuote(g, award, game);
+    if (g.plinko_table !== SEALED_PLINKO_TABLE || award.bet_diamonds !== award.base_diamonds)
+      throw new Error('The Award Guarantee Could Not Be Quoted');
+    return {
+      guarantee: boost === 2 ? 'super' : 'standard',
+      minimumPayoutChips: sealed.guaranteeChips,
+      mode: game === 'crossing' || game === 'mines' ? CHOICE_MODE[game] : null,
+      plinkoTable: SEALED_PLINKO_TABLE,
+      payoutVersion: sealed.payoutVersion,
+      paidDiamonds: award.entry_diamonds,
+      cashoutFloorCents: SEALED_FLOOR_CENTS,
+      sealed,
+    };
+  }
   const rate = Number(
     g.diamonds_per_chip ?? (g.config as Record<string, unknown>)?.diamonds_per_chip
   );
@@ -108,19 +132,24 @@ export function parseBonusGuarantee(
     (g.mode ?? null) !== expectedMode ||
     g.plinko_table !== table ||
     (sealedWithFloor && g.paid_diamonds !== undefined && g.paid_diamonds !== paid) ||
+    (game === 'crash' && version === 6 && g.crash_floor_cents !== crashPointFloorCents(version)) ||
+    // Contract 7 states the floor its start will seal, held to this award's own
+    // stake, minimum and wheel guarantee. A return, if one is stated, is the club's
+    // own number and is not read here.
     (game === 'crash' &&
-      version >= 6 &&
-      (g.crash_floor_cents !== crashPointFloorCents(version) || g.crash_return_ppm != null)) ||
+      version >= 7 &&
+      statedCrashFloorCents(g.crash_floor_cents, {
+        betChips,
+        minimumPayoutChips: floor,
+        guaranteeChips: earnedWheelMinimum({
+          ...g,
+          bonus: { base_diamonds: award.base_diamonds },
+        }),
+      }) === null) ||
     (sealedWithFloor &&
       game === 'crash' &&
       g.cashout_floor_cents !== undefined &&
-      g.cashout_floor_cents !== crashCashoutFloorCents(version)) ||
-    // Contract 5 states the return the start will seal (Dan, 2026-10-12: a 2.9x
-    // average); it is the mirror's, from the same stake and floor, or refused.
-    (game === 'crash' &&
-      version === 5 &&
-      g.crash_return_ppm !== undefined &&
-      g.crash_return_ppm !== crashReturnPpm(betChips, floor, version))
+      g.cashout_floor_cents !== crashCashoutFloorCents(version))
   )
     throw new Error('The Award Guarantee Could Not Be Quoted');
   return {
@@ -243,11 +272,20 @@ export const WheelBonusEntryService = {
           )
       )
         throw new Error('The Award Entry Could Not Be Quoted');
+      // A sealed game has no open round and no odds to read: its quote is enough.
       gameState =
-        game === 'mines' || game === 'crossing'
-          ? parseChoiceState(g, club, game)
-          : normaliseState(g);
+        g.sealed === true && game !== 'plinko'
+          ? null
+          : game === 'mines' || game === 'crossing'
+            ? parseChoiceState(g, club, game)
+            : normaliseState(g);
       quote = parseBonusGuarantee(g, award, game);
+    }
+    if (
+      award?.status === 'redeemed' &&
+      typeof ownProfileMod.invalidateOwnProfileCache === 'function'
+    ) {
+      ownProfileMod.invalidateOwnProfileCache();
     }
     return { enabled: v.enabled, award, gameState, quote };
   },

@@ -1,7 +1,38 @@
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { lobbyTabLabel, selectLobbyGameTypeTab } from './support/lobbyGameTabs';
+import {
+  awaitPlatformThaw,
+  describeThaw,
+  PLATFORM_FREEZE_WORST_CASE_MS,
+} from '../../scripts/ci/platform-freeze-window.mjs';
 
 const certificationEnabled = process.env.E2E_NEW_CLUB_CERT === '1';
+
+/**
+ * A new club's opening grant writes chip_transactions, which the database
+ * refuses while a scheduled engine break is on. On 2026-12-22 and 23 three runs
+ * pressed Create Club inside a break and reported "create RPC returned 500",
+ * although nothing was wrong. Wait for the break to end, then press once.
+ */
+async function waitOutAScheduledBreak(): Promise<void> {
+  const admin = createClient(
+    process.env.SUPABASE_URL || '',
+    process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    { auth: { persistSession: false, autoRefreshToken: false } }
+  );
+  const thaw = await awaitPlatformThaw({
+    isFrozen: async () => {
+      const { data, error } = await admin.rpc('fn_platform_frozen');
+      if (error) throw new Error(error.message || 'fn_platform_frozen could not be read');
+      return data === true;
+    },
+    budgetMs: PLATFORM_FREEZE_WORST_CASE_MS,
+  });
+  if (thaw.outcome !== 'thawed')
+    throw new Error(`Create Club was not pressed: ${describeThaw(thaw)}`);
+}
+
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test.describe('Production Create A Club Certificate', () => {
@@ -13,7 +44,7 @@ test.describe('Production Create A Club Certificate', () => {
   test('a brand-new player creates and opens a real standalone club', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(240_000 + PLATFORM_FREEZE_WORST_CASE_MS);
     await page.setViewportSize({ width: 393, height: 852 });
     const stamp = `${Date.now()}`.slice(-9);
     const clubName = `Crest Cert ${stamp}`;
@@ -81,6 +112,8 @@ test.describe('Production Create A Club Certificate', () => {
     // at the Club Arena mobile acceptance width.
     await page.screenshot({ path: 'test-results/create-club-ready-mobile.png', fullPage: true });
 
+    await waitOutAScheduledBreak();
+    await expect(submit).toBeEnabled();
     const createResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -143,7 +176,9 @@ test.describe('Production Create A Club Certificate', () => {
     await expect(invite).toBeVisible();
     const inviteInput = invite.getByLabel('Your Invite Link', { exact: true });
     await expect(inviteInput).toHaveValue(/^https:\/\/smarter\.poker\/i\/[A-HJ-NP-Z2-9]{7}$/);
-    await expect(invite.getByRole('button', { name: 'Send Link', exact: true })).toBeEnabled();
+    // Desktop Chromium has no Web Share sheet, so the button says what the tap does:
+    // Copy Link (src/lib/share.ts hasShareSheet, #10982). A phone shows Send Link.
+    await expect(invite.getByRole('button', { name: 'Copy Link', exact: true })).toBeEnabled();
     await page.screenshot({
       path: 'test-results/create-club-send-link-mobile.png',
       fullPage: true,
@@ -159,12 +194,14 @@ test.describe('Production Create A Club Certificate', () => {
     });
     expect(await page.evaluate(() => typeof navigator.share)).toBe('undefined');
     const shortUrl = await inviteInput.inputValue();
-    await invite.getByRole('button', { name: 'Send Link', exact: true }).click();
+    await invite.getByRole('button', { name: 'Copy Link', exact: true }).click();
     await expect(invite.getByRole('button', { name: 'Link Copied', exact: true })).toBeVisible();
     const copiedInvite = await page.evaluate(() => navigator.clipboard.readText());
     expect(copiedInvite).toContain(shortUrl);
     expect(copiedInvite).toContain(`Invited You To Join ${clubName} On Smarter.Poker!`);
-    expect(copiedInvite).toMatch(/Club ID: \S+/);
+    // Since #11455 (2026-11-19) the shared text is the signed headline, the club's
+    // measured figures and the link; it no longer carries a Club ID line.
+    expect(copiedInvite).not.toContain('Club ID');
     const copiedScreenshot = 'test-results/create-club-link-copied-mobile.png';
     await page.screenshot({ path: copiedScreenshot, fullPage: true });
     await testInfo.attach('Send Link Clipboard Result', {
@@ -184,7 +221,8 @@ test.describe('Production Create A Club Certificate', () => {
     // wallet announcement that happens to contain the same number.
     // The club starts at 100K, then the atomic welcome transaction moves the
     // reviewed 100 BBJ seed and 200 Spins seed into their club-owned reserves.
-    await expect(page.getByLabel(/^99\.7K Club Bank Chips$/)).toBeVisible({
+    // Figures print exactly since #10797 (2026-11-14): compactChips is exactChips.
+    await expect(page.getByLabel(/^99,700 Club Bank Chips$/)).toBeVisible({
       timeout: 60_000,
     });
     const welcome = page.getByRole('region', { name: 'Opening Welcome Package', exact: true });
@@ -420,6 +458,76 @@ test.describe('Production Create A Club Certificate', () => {
     }
 
     expect(cleanupErrors, 'The Disposable Banner Image Must Be Removed').toEqual([]);
+
+    // Only the standalone club just created by this reserved owner. Verify
+    // both the durable settings document and a new, independently loaded page.
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    const membership = page.locator('.club-membership');
+    await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
+    const openDesign = async () => {
+      await page.getByRole('button', { name: 'Edit Lobby Design', exact: true }).click();
+      const editor = page.locator('#settings-lobby');
+      await expect(editor.getByRole('button', { name: 'Header', exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      return (name: string) => editor.getByRole('button', { name, exact: true }).click();
+    };
+    // A new visit starts with the game sections closed. Preloaded tables have
+    // no players, so the default Active Now filter cannot show their artwork.
+    const showPreloadedCash = async () => {
+      await selectLobbyGameTypeTab(page, 'ALL');
+      const includeEmpty = page.locator('.lobby-sortline').getByRole('button', {
+        name: lobbyTabLabel('ALL'),
+        exact: true,
+      });
+      await includeEmpty.click();
+      await expect(includeEmpty).toHaveAttribute('aria-pressed', 'true');
+    };
+    const choose = await openDesign();
+    await choose('Centered');
+    await choose('Skyline');
+    await choose('Cash Games');
+    await choose('Compact');
+    await choose('Blue Room');
+    await choose('Save Design');
+    await expect(page.locator('#settings-lobby')).toContainText('Lobby Design Saved', {
+      timeout: 30000,
+    });
+    const readDesign = async () => {
+      const { data, error } = await admin
+        .from('clubs')
+        .select('settings')
+        .eq('id', savedClubId!)
+        .single();
+      if (error) throw error;
+      return data.settings?.lobby_design;
+    };
+    expect(await readDesign()).toMatchObject({
+      header: { layout: 'centered', art: 'membership-skyline' },
+      cash: { layout: 'compact', art: 'sit-blue' },
+    });
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    await expect(membership).toHaveAttribute('data-header-art', 'membership-skyline', {
+      timeout: 30000,
+    });
+    await expect(membership).toHaveAttribute('data-header-layout', 'centered');
+    await showPreloadedCash();
+    await expect(
+      page.locator('tr[data-cash-layout="compact"][data-board-scene="sit-blue"]:visible').first()
+    ).toBeVisible({ timeout: 30000 });
+    const resetDesign = await openDesign();
+    await resetDesign('Reset All');
+    await resetDesign('Save Design');
+    await expect(page.locator('#settings-lobby')).toContainText('Lobby Design Saved', {
+      timeout: 30000,
+    });
+    expect(await readDesign()).toBeUndefined();
+    await page.goto(createdClubUrl, { waitUntil: 'domcontentloaded' });
+    await expect(membership).toHaveAttribute('data-header-art', 'membership', { timeout: 30000 });
+    await showPreloadedCash();
+    await expect(page.locator('tr[data-cash-layout="panorama"]:visible').first()).toBeVisible({
+      timeout: 30000,
+    });
 
     // Prove the owner-facing lifecycle all the way through the published UI.
     // A pristine welcome club deliberately owns preloaded games and 100K of

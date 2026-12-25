@@ -55,7 +55,13 @@
  */
 
 import { createHash } from 'node:crypto';
-import { horseCashMinimum, horseMaximumBuyIn, isMaximumHorseCashStake } from './HorseBehavior.js';
+import {
+  horseCashMaximum,
+  horseCashMinimum,
+  horseMaximumBuyIn,
+  isMaximumHorseCashStake,
+  limitBuyInUnit,
+} from './HorseBehavior.js';
 import { bankrollPolicyFor, rebuyDecision, referenceBuyIn } from './HorseBankroll.js';
 import { bankrollEvent } from './HorseBankrollTelemetry.js';
 
@@ -89,6 +95,10 @@ export interface HorseRebuyRequest {
   maxBuyIn?: number | null;
   /** Reloads already taken this session. Buy-ins committed is this plus one. */
   rebuysTaken: number;
+  /** Optional pre-batched club wallet balance (Wave 4B multi-bust batch optimization). */
+  prefetchedWalletBalance?: number;
+  /** True when the caller already resolved this horse's seat wallet balance in a batch read. */
+  hasPrefetchedWalletBalance?: boolean;
 }
 
 /**
@@ -190,25 +200,43 @@ export async function horseRebuyAmount(req: HorseRebuyRequest): Promise<number> 
     },
     Number(req.minBuyIn) > 0 ? Number(req.minBuyIn) : legacy
   );
+  /* A limit game reloads in its own buy-in (owner 2026-11-29): with no
+     configured maximum the reload is the limit unit, the amount the Horse sat
+     with, and the roll is asked for that unit. Null for every other game. */
+  const limitTable = {
+    game_variant: req.variant,
+    small_blind: req.smallBlind,
+    big_blind: bigBlind,
+    min_buy_in: req.minBuyIn,
+    max_buy_in: req.maxBuyIn,
+  };
+  const limitUnit = limitBuyInUnit(limitTable);
   const maxB = horseMaximumBuyIn(
     minB,
-    Number(req.maxBuyIn) > 0 ? Number(req.maxBuyIn) : bigBlind > 0 ? bigBlind * 200 : 400
+    horseCashMaximum(
+      limitTable,
+      Number(req.maxBuyIn) > 0 ? Number(req.maxBuyIn) : bigBlind > 0 ? bigBlind * 200 : 400
+    )
   );
   if (maxB <= 0) return 0;
-  const ref = referenceBuyIn(bigBlind, minB, maxB);
+  const ref = referenceBuyIn(bigBlind, minB, maxB, limitUnit);
 
   if (!clubId || !userId) return maxB; // unknown club -> fail open
 
   let roll: number | undefined;
-  try {
-    const { readClubChipBalances, readSeatWalletClub } = await import('./supabase/wallets.js');
-    // The seat's wallet club first (a union table's own club has no wallets);
-    // the table's club when the seat cannot say.
-    const walletClub = (req.tableId && (await readSeatWalletClub(req.tableId, userId))) || clubId;
-    const balances = await readClubChipBalances(walletClub, [userId]);
-    roll = balances.get(userId);
-  } catch {
-    return maxB; // a thrown read is an unknown balance, not a poor one
+  if (req.hasPrefetchedWalletBalance) {
+    roll = req.prefetchedWalletBalance;
+  } else {
+    try {
+      const { readClubChipBalances, readSeatWalletClub } = await import('./supabase/wallets.js');
+      // The seat's wallet club first (a union table's own club has no wallets);
+      // the table's club when the seat cannot say.
+      const walletClub = (req.tableId && (await readSeatWalletClub(req.tableId, userId))) || clubId;
+      const balances = await readClubChipBalances(walletClub, [userId]);
+      roll = balances.get(userId);
+    } catch {
+      return maxB; // a thrown read is an unknown balance, not a poor one
+    }
   }
   if (roll === undefined) return maxB; // ABSENT means unread. Fail open.
 

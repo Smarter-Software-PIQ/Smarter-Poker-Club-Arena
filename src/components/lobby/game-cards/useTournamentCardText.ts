@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
-import { reportError } from '../../../utils/errorReporter';
+import { backgroundReadOutage, isNetworkStall } from '../../../lib/backgroundReadOutage';
 import { titleCase } from '../../../utils/titleCase';
 import { isRecordedSatelliteTournament } from '../../../utils/tournamentFilters';
 import { mttPhaseText, type LobbyTournamentRow } from '../lobbyEntries';
@@ -53,24 +53,58 @@ export function useTournamentCardText(data: ArenaGameCardData) {
   return { phase: phase || data.statusLabel, destination };
 }
 
+/**
+ * A STALLED READ IS RETRIED, NOT PRINTED AS "UNAVAILABLE" (2026-12-10).
+ * A lobby holds many satellite cards, and when the player's network stalled
+ * every card filed its own RequestDeadlineError (58 rows from one lobby in an
+ * hour) and then said "Satellite Destination Unavailable" for good, although
+ * the target existed. A stall now keeps "Loading" and asks again with backoff
+ * (30 s doubling to 5 min, sooner when the browser comes back online), and the
+ * whole lobby files one report per outage. A target the server really cannot
+ * resolve still reads "Unavailable" and is still reported every time.
+ */
+const SATELLITE_RETRY_BASE_MS = 30_000;
+const satelliteOutage = backgroundReadOutage('TournamentCard.satelliteDestination', {
+  baseMs: SATELLITE_RETRY_BASE_MS,
+  capMs: 5 * 60_000,
+});
+
 export function useSatelliteDestination(target: string | null | undefined) {
   const [resolved, setResolved] = useState<{ id: string; name: string | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!target) return;
     let active = true;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const again = () => {
+      if (!active) return;
+      if (retry !== null) clearTimeout(retry);
+      retry = null;
+      window.removeEventListener('online', again);
+      setAttempt((n) => n + 1);
+    };
     void targetName(target).then(
       (name) => {
+        satelliteOutage.succeed();
         if (active) setResolved({ id: target, name });
       },
       (error) => {
-        reportError(error, 'TournamentCard.satelliteDestination');
-        if (active) setResolved({ id: target, name: null });
+        satelliteOutage.fail(error);
+        if (!active) return;
+        if (isNetworkStall(error)) {
+          retry = setTimeout(again, Math.max(SATELLITE_RETRY_BASE_MS, satelliteOutage.delayMs()));
+          window.addEventListener('online', again);
+          return;
+        }
+        setResolved({ id: target, name: null });
       }
     );
     return () => {
       active = false;
+      if (retry !== null) clearTimeout(retry);
+      window.removeEventListener('online', again);
     };
-  }, [target]);
+  }, [target, attempt]);
   return !target
     ? undefined
     : resolved?.id === target

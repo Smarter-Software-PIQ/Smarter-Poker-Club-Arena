@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
   stageRpc: vi.fn(),
   realOverview: false,
   register: vi.fn(),
+  canRebuy: false,
+  processRebuy: vi.fn(),
   isRegistering: false,
   health: vi.fn(),
   getTournament: vi.fn(),
@@ -26,6 +28,9 @@ vi.mock('../../src/services/TournamentService', async (importOriginal) => {
     ...actual,
     tournamentService: {
       getTournament: fixture.getTournament,
+      canRebuy: async () => ({ allowed: fixture.canRebuy }),
+      quoteFromTournament: () => ({ totalCost: 11 }),
+      processRebuy: fixture.processRebuy,
       getCurrentLevelState: actual.tournamentService.getCurrentLevelState.bind(
         actual.tournamentService
       ),
@@ -160,18 +165,20 @@ vi.mock('../../src/components/tournament/details/DetailOverviewTab', async (impo
             entries: entries.map((e: any) => ({
               id: e.id,
               chips: e.chips,
+              status: e.status,
+              position: e.position,
               table: e.table_id,
               bounty: e.bounty_winnings,
             })),
             tables: tables.map((t: any) => t.id),
             isRegistered,
+            viewerLinkClub: props.viewerLinkClub,
           })}
         </output>
       );
     },
   };
 });
-vi.mock('../../src/components/tournament/details/BlindsTab', () => ({ default: () => null }));
 vi.mock('../../src/components/tournament/details/RankingTab', () => ({ default: () => null }));
 vi.mock('../../src/components/tournament/details/EntriesTab', () => ({ default: () => null }));
 vi.mock('../../src/components/tournament/details/UnionsTab', () => ({ default: () => null }));
@@ -185,6 +192,7 @@ vi.mock('../../src/components/tournament/MysteryBountyCelebration', () => ({
   default: () => null,
 }));
 
+import { __resetServerClock, recordServerTime } from '../../src/utils/serverClock';
 import TournamentDetails from '../../src/pages/tournament/TournamentDetails';
 import TournamentLobbyModal from '../../src/components/table/TournamentLobbyModal';
 const tournament = (id = 'a', extra: Record<string, unknown> = {}) => ({
@@ -263,7 +271,13 @@ beforeEach(() => {
   fixture.user = { id: 'viewer' };
   fixture.realOverview = false;
   fixture.stageGate = 'unavailable';
-  fixture.stageRpc.mockReset();
+  fixture.stageRpc.mockReset().mockImplementation((_fn, args) => {
+    const response = Promise.resolve({
+      data: { ok: true, tournament_id: args.p_tournament_id, status: 'RUNNING', plan: null },
+      error: null,
+    });
+    return Object.assign(response, { abortSignal: () => response });
+  });
   fixture.health.mockReset().mockResolvedValue(null);
   fixture.channels.length = 0;
   fixture.tournamentEvents.clear();
@@ -275,14 +289,59 @@ beforeEach(() => {
   fixture.navigate.mockClear();
   fixture.register.mockReset();
   fixture.isRegistering = false;
+  fixture.canRebuy = false;
+  fixture.processRebuy.mockReset();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
 });
 afterEach(() => {
   cleanup();
+  __resetServerClock();
   vi.useRealTimers();
 });
 
 describe('Tournament details snapshot recovery', () => {
+  it.each([
+    ['mtt-v1', 'COMPLETING'],
+    ['spin-v1', 'COMPLETING'],
+    ['mtt-v1', 'ABORTED'],
+    ['spin-v1', 'FINISHED'],
+    ['mtt-v1', 'COMPLETED'],
+    ['spin-v1', 'CANCELLED'],
+  ])(
+    'keeps the registered entrant in the %s lobby without admission actions during %s',
+    async (format_contract, status) => {
+      fixture.getTournament.mockResolvedValue(
+        tournament('a', { status, format_contract, max_players: 3 })
+      );
+      rows('tournament_players_public', {
+        data: [entry('a', { status: 'registered' })],
+        error: null,
+      });
+      render(<Page embedded={false} />);
+      await flush();
+      expect(snapshot().isRegistered).toBe(true);
+      expect(
+        screen.queryByRole('button', { name: /unregister|register|take (a )?seat/i })
+      ).toBeNull();
+      expect(screen.queryByRole('link', { name: /take (a )?seat/i })).toBeNull();
+      expect(fixture.navigate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes the embedded tournament link club to its roster independently of the host table address', async () => {
+    render(
+      <MemoryRouter initialEntries={['/table/host?club=table-club']}>
+        <TournamentDetails
+          tournamentIdOverride="a"
+          searchOverride="?club=tournament-club"
+          suppressAutoOpenTable
+        />
+      </MemoryRouter>
+    );
+    await flush();
+    expect(snapshot().viewerLinkClub).toBe('tournament-club');
+  });
+
   it('publishes completed snapshots while every read receives another standings event', async () => {
     const reads = Array.from({ length: 4 }, () => deferred<any>());
     for (const read of reads) fixture.getTournament.mockReturnValueOnce(read.promise);
@@ -294,7 +353,9 @@ describe('Tournament details snapshot recovery', () => {
           notify({ type: 'tournament_standings_updated', payload: {} });
       });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(100);
+        // Leading edge fires at 100ms; subsequent standings bursts in TournamentDetails
+        // pace to one trailing refresh per 5,000ms (still well inside the 12s read deadline).
+        await vi.advanceTimersByTimeAsync(index === 0 ? 100 : 5_000);
       });
       reads[index].resolve(tournament('a', { current_level: index + 2 }));
       await flush();
@@ -351,7 +412,7 @@ describe('Tournament details snapshot recovery', () => {
     expect(screen.getByTestId('snapshot')).toBeTruthy();
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('tl-tab-detail');
   });
-  it('carries received bounties through initial load, realtime and reconnect', async () => {
+  it('carries received bounties through initial load and reconnect without a dead tournament_players channel', async () => {
     rows('tournament_players_public', {
       data: [entry('entry-a', { bounty_winnings: '12.25' })],
       error: null,
@@ -359,18 +420,11 @@ describe('Tournament details snapshot recovery', () => {
     render(<Page />);
     await flush();
     expect(snapshot().entries[0].bounty).toBe(12.25);
-    const channel = fixture.channels.find((c) =>
-      c.bindings.some((b: any) => b.filter.table === 'tournament_players')
-    );
-    const changed = channel.bindings.find(
-      (b: any) => b.filter.table === 'tournament_players'
-    ).callback;
-    act(() => changed({ eventType: 'UPDATE', new: entry('entry-a', { bounty_winnings: '25.5' }) }));
-    await flush();
-    expect(snapshot().entries[0].bounty).toBe(25.5);
-    act(() => changed({ eventType: 'UPDATE', new: entry('entry-a', { chips: 600 }) }));
-    await flush();
-    expect(snapshot().entries[0].bounty).toBe(25.5);
+    // tournament_players is not in supabase_realtime, so TournamentDetails must not bind to it.
+    const deadBinding = fixture.channels
+      .flatMap((c) => c.bindings)
+      .find((b: any) => b.filter?.table === 'tournament_players');
+    expect(deadBinding).toBeUndefined();
     rows('tournament_players_public', {
       data: [entry('entry-a', { bounty_winnings: '40' })],
       error: null,
@@ -407,7 +461,9 @@ describe('Tournament details snapshot recovery', () => {
       expect(action.getAttribute('aria-label')).toMatch(/^Late Register, \d+ Levels? Remaining$/);
       expect(action.className).toContain('tournament-register-button');
       expect(action.className).toContain('late-reg');
-      expect(action.className).not.toBe(footer.getByRole('button', { name: 'Copy Link' }).className);
+      expect(action.className).not.toBe(
+        footer.getByRole('button', { name: 'Copy Link' }).className
+      );
       fireEvent.click(action);
       expect(fixture.register).toHaveBeenCalledTimes(1);
       expect(fixture.register).toHaveBeenCalledWith(
@@ -456,53 +512,39 @@ describe('Tournament details snapshot recovery', () => {
     expect(screen.queryAllByRole('button', { name: /Late Register/ })).toHaveLength(0);
   });
 
-  it.each([
-    ['002c2d27-9584-4e52-835a-bb2be148fc81', 'header'],
-    ['002c2d27-9584-4e52-835a-bb2be148fc81', 'footer'],
-    ['regular-club', 'header'],
-    ['regular-club', 'footer'],
-  ])('registration preserves the exact club and price for %s via %s', async (clubId, placement) => {
-    fixture.getTournament.mockResolvedValue(
-      tournament('a', { status: 'REGISTERING', format_contract: 'mtt-v2', club_id: clubId })
-    );
-    render(<Page />);
-    await flush();
-    fireEvent.click(
-      within(
-        document.querySelector(
-          placement === 'header' ? '.details-header__actions' : '.details-footer'
-        ) as HTMLElement
-      ).getByRole('button', { name: 'Register', exact: true })
-    );
-    expect(fixture.register).toHaveBeenCalledTimes(1);
-    expect(fixture.register).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'a',
-        club_id: clubId,
-        buy_in_amount: 10,
-        buy_in_fee: 1,
-        status: 'REGISTERING',
-      }),
-      expect.any(Function)
-    );
-  });
+  it.each(['002c2d27-9584-4e52-835a-bb2be148fc81', 'regular-club'])(
+    'registration preserves the exact club and price for %s through the lobby action',
+    async (clubId) => {
+      fixture.getTournament.mockResolvedValue(
+        tournament('a', { status: 'REGISTERING', format_contract: 'mtt-v2', club_id: clubId })
+      );
+      render(<Page />);
+      await flush();
+      const footer = within(document.querySelector('.details-footer') as HTMLElement);
+      fireEvent.click(footer.getByRole('button', { name: 'Register', exact: true }));
+      expect(fixture.register).toHaveBeenCalledTimes(1);
+      expect(fixture.register).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'a',
+          club_id: clubId,
+          buy_in_amount: 10,
+          buy_in_fee: 1,
+          status: 'REGISTERING',
+        }),
+        expect.any(Function)
+      );
+    }
+  );
 
   it.each([false, true])(
-    'keeps one Register at each entry point for embedded=%s',
+    'keeps a single Register in the approved action bar for embedded=%s',
     async (embedded) => {
       fixture.getTournament.mockResolvedValue(
         tournament('a', { status: 'REGISTERING', format_contract: 'mtt-v2' })
       );
       render(<Page embedded={embedded} />);
       await flush();
-      const action = within(
-        document.querySelector('.details-header__actions') as HTMLElement
-      ).getByRole('button', { name: 'Register', exact: true });
-      expect(action.closest('.details-header__actions')).not.toBeNull();
-      expect(action.closest('.details-footer')).toBeNull();
-      expect(screen.getAllByRole('button', { name: 'Register', exact: true })).toHaveLength(2);
-      /* Dan 2026-11-01: the footer's register action wears the header's
-         rendered plate, never the quiet Share outline. */
+      expect(screen.getAllByRole('button', { name: 'Register', exact: true })).toHaveLength(1);
       const footer = within(document.querySelector('.details-footer') as HTMLElement);
       const footerRegister = footer.getByRole('button', { name: 'Register', exact: true });
       expect(footerRegister.className).toContain('tournament-register-button');
@@ -512,21 +554,194 @@ describe('Tournament details snapshot recovery', () => {
     }
   );
 
-  it('disables both entry points during the same pending registration', async () => {
+  it('retains the custom artwork, current price and every standard tab on a scheduled event', async () => {
+    fixture.getTournament.mockResolvedValue(
+      tournament('a', {
+        name: 'Nightly 35K',
+        status: 'REGISTERING',
+        format_contract: 'mtt-v2',
+        guaranteed_prize: 35000,
+        buy_in_amount: 31.5,
+        buy_in_fee: 3.5,
+        mtt_artwork: { theme: 'major' },
+      })
+    );
+    render(<Page />);
+    await flush();
+    const scene = document.querySelector('.mtt-scene--details');
+    expect(scene).toHaveAttribute('data-theme', 'major');
+    expect(scene).toHaveTextContent('Nightly 35K');
+    expect(scene).toHaveTextContent('35,000 Guaranteed');
+    expect(document.querySelector('.mtt-price')).toHaveTextContent('31.50 + 3.50');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Details',
+      'Satellites',
+      'Blinds',
+      'Ranking',
+      'Entries',
+      'Unions',
+      'Tables',
+      'Rewards',
+    ]);
+  });
+
+  it('disables the lobby action during a pending registration', async () => {
     fixture.isRegistering = true;
     fixture.getTournament.mockResolvedValue(
       tournament('a', { status: 'REGISTERING', format_contract: 'mtt-v2' })
     );
     render(<Page />);
     await flush();
-    const buttons = screen.getAllByRole('button', { name: 'Processing...', exact: true });
-    expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
-      expect(button).toBeDisabled();
-      fireEvent.click(button);
-    }
+    const button = screen.getByRole('button', { name: 'Processing...', exact: true });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
     expect(fixture.register).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [false, 'RUNNING'],
+    [true, 'RUNNING'],
+    [false, 'LATE_REGISTRATION'],
+    [true, 'LATE_REGISTRATION'],
+  ] as const)(
+    'opens live Details and keeps the level clock on engine time in the modal=%s caller for %s',
+    async (modal, status) => {
+      const now = Date.parse('2026-11-25T22:05:54Z');
+      vi.setSystemTime(now + 90_000);
+      recordServerTime(now);
+      fixture.realOverview = true;
+      const levels = Array.from({ length: 10 }, (_, i) => ({
+        level: i + 1,
+        smallBlind: 50 * (i + 1),
+        bigBlind: 100 * (i + 1),
+        ante: 100 * (i + 1),
+        durationMinutes: 8,
+      }));
+      const live = tournament('a', {
+        name: '40 Chip Bounty',
+        format_contract: 'mtt-v2',
+        status,
+        is_bounty: true,
+        bounty_amount: 10,
+        buy_in_amount: 40,
+        current_level: 7,
+        late_reg_levels: 10,
+        started_at: new Date(now - 3_600_000).toISOString(),
+        level_started_at: new Date(now - 228_000).toISOString(),
+        // Text, as the column stores it.
+        blind_structure: JSON.stringify(levels),
+        blind_level_state: { index: 7, small_blind: 400, big_blind: 800, ante: 800 },
+      });
+      fixture.getTournament.mockResolvedValue(live);
+      render(
+        modal ? (
+          <MemoryRouter>
+            <TournamentLobbyModal
+              isOpen
+              tournamentId="a"
+              onClose={() => {}}
+              requestedTab={{ tab: 'satellites', seq: 1 }}
+            />
+          </MemoryRouter>
+        ) : (
+          <Page embedded={false} search="?tab=satellites" />
+        )
+      );
+      await flush();
+      expect(screen.getByRole('tab', { name: 'Satellites' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      const open = (name: string) => {
+        fireEvent.click(screen.getByRole('tab', { name, exact: true }));
+        return within(screen.getByRole('tabpanel', { name, exact: true }));
+      };
+      const details = open('Details');
+      expect(details.getByRole('region', { name: 'Tournament Overview' })).toBeVisible();
+      expect(details.getByText('Late Reg Ends In')).toBeVisible();
+      expect(document.querySelector('.dov-hero__time')?.textContent).toMatch(/^\d+:\d\d$/);
+      expect(details.getByText('400 / 800')).toBeVisible();
+      expect(details.getByText('4:12')).toBeVisible();
+
+      const blinds = open('Blinds');
+      const clock = () =>
+        within(blinds.getByRole('heading', { name: 'Current Level' }).closest('section')!);
+      expect(clock().getByText('Level 8')).toBeVisible();
+      expect(clock().getByText('4:12')).toBeVisible();
+      expect(clock().getByText('3:48 Elapsed')).toBeVisible();
+      expect(blinds.getByText('49:06')).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(clock().getByText('4:10')).toBeVisible();
+      // A replay of this level cannot reset its clock or resurrect a previous level.
+      const notify = (displayLevel: number) =>
+        act(() => {
+          for (const cb of fixture.bus.get('BLIND_LEVEL_CHANGE') ?? []) {
+            cb({ payload: { tournamentId: 'a', level: displayLevel } });
+          }
+        });
+      notify(8);
+      notify(7);
+      expect(clock().getByText('Level 8')).toBeVisible();
+      expect(clock().getByText('4:10')).toBeVisible();
+      // The bus has no persisted anchor. The row read contains the clock the
+      // engine actually committed, including time between commit and delivery.
+      const advanced = {
+        ...live,
+        current_level: 8,
+        level_started_at: new Date(now - 1000).toISOString(),
+        blind_level_state: { index: 8, small_blind: 450, big_blind: 900, ante: 900 },
+      };
+      fixture.getTournament.mockResolvedValue(advanced);
+      notify(9);
+      expect(clock().getByText('Level 9')).toBeVisible();
+      expect(clock().getByText('Level Clock Not Published')).toBeVisible();
+      act(() => update());
+      await flush();
+      expect(clock().getByText('Level 9')).toBeVisible();
+      expect(clock().getByText('7:57')).toBeVisible();
+      const rowUpdate = fixture.channels
+        .flatMap((channel) => channel.bindings)
+        .find((binding) => binding.filter.table === 'tournaments').callback;
+      const patch = (columns: Record<string, unknown>) =>
+        act(() => {
+          rowUpdate({ eventType: 'UPDATE', new: { id: 'a', ...columns } });
+        });
+      const resumeAt = new Date(now + 5000).toISOString();
+      patch({ on_break: true, break_ends_at: resumeAt });
+      expect(blinds.getByText('0:03')).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      patch({ on_break: false, break_ends_at: null });
+      expect(blinds.getByText('Waiting For Play To Resume')).toBeVisible();
+      expect(blinds.queryByRole('heading', { name: 'Current Level' })).toBeNull();
+      patch({ level_started_at: new Date(now + 2000).toISOString() });
+      expect(clock().getByText('7:57')).toBeVisible();
+      const revisited = open('Details');
+      expect(revisited.getByText('450 / 900')).toBeVisible();
+      expect(revisited.getByText('7:57')).toBeVisible();
+      // Above a 25-chip buy-in the engine caps playable levels at 10 minutes.
+      // A separately published break retains its own duration.
+      patch({
+        blind_structure: levels.map((level, index) => ({
+          ...level,
+          durationMinutes: index === 8 ? 14 : 12,
+          isBreak: index === 9,
+        })),
+      });
+      expect(revisited.getByText('9:57')).toBeVisible();
+      const bounded = open('Blinds');
+      expect(clock().getByText('9:57')).toBeVisible();
+      expect(clock().getByText('10 Min Level')).toBeVisible();
+      expect(
+        within(
+          bounded.getByRole('heading', { name: 'Next Level' }).closest('section')!
+        ).getAllByText('12 Min').length
+      ).toBeGreaterThan(0);
+    }
+  );
 
   it.each([false, true])(
     'renders the actual break clock through row updates in the modal=%s caller',
@@ -708,7 +923,7 @@ describe('Tournament details snapshot recovery', () => {
     expect(snapshot().level).toBe(1);
   });
 
-  it('does not erase a live entry update with an older in-flight snapshot', async () => {
+  it('does not erase a live elimination patch with an older in-flight snapshot', async () => {
     rows('tournament_players_public', { data: [entry()], error: null });
     render(<Page />);
     await flush();
@@ -716,19 +931,16 @@ describe('Tournament details snapshot recovery', () => {
     rows('tournament_players_public', old.promise);
     act(() => update());
     await flush();
-    rows('tournament_players_public', { data: [entry('entry-a', { chips: 900 })], error: null });
-    act(() =>
-      fixture.channels[0].bindings
-        .find((b: any) => b.filter.table === 'tournament_players')
-        .callback({
-          eventType: 'UPDATE',
-          new: entry('entry-a', { chips: 900 }),
-        })
-    );
+    act(() => {
+      for (const callback of fixture.bus.get('PLAYER_ELIMINATED') ?? []) {
+        callback({ payload: { tournamentId: 'a', userId: 'viewer', position: 4 } });
+      }
+    });
     await flush();
     old.resolve({ data: [entry()], error: null });
     await flush();
-    expect(snapshot().entries[0].chips).toBe(900);
+    expect(snapshot().entries[0].status).toBe('eliminated');
+    expect(snapshot().entries[0].position).toBe(4);
     expect(fixture.getTournament).toHaveBeenCalledTimes(2);
   });
   it('retires an old account read even when the tournament id stays the same', async () => {
@@ -759,10 +971,15 @@ describe('Tournament details snapshot recovery', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(['ordinary', 'later-day', 'refused', 'capability-unknown'])(
+  it.each(['ordinary', 'later-day', 'refused', 'capability-unknown', 'withdrawn', 'bagged-race'])(
     'preserves the seat-opening authority for %s stage truth',
     async (mode) => {
-      fixture.stageGate = mode === 'capability-unknown' ? 'unknown' : 'available';
+      fixture.stageGate =
+        mode === 'capability-unknown'
+          ? 'unknown'
+          : mode === 'withdrawn'
+            ? 'unavailable'
+            : 'available';
       const response = Promise.resolve({
         data:
           mode === 'refused'
@@ -770,7 +987,7 @@ describe('Tournament details snapshot recovery', () => {
             : {
                 ok: true,
                 tournament_id: 'a',
-                status: 'RUNNING',
+                status: mode === 'bagged-race' ? 'BAGGED' : 'RUNNING',
                 plan:
                   mode === 'ordinary'
                     ? null
@@ -780,7 +997,10 @@ describe('Tournament details snapshot recovery', () => {
                         stage_count: 2,
                       },
                 stages: [],
-                current_stage: { stage_no: 2, day_no: 2, state: 'running' },
+                current_stage:
+                  mode === 'bagged-race'
+                    ? { stage_no: 1, day_no: 1, state: 'bagged' }
+                    : { stage_no: 2, day_no: 2, state: 'running' },
               },
         error: null,
       });
@@ -832,27 +1052,28 @@ describe('Tournament details snapshot recovery', () => {
       state: { tournamentSeat: { tournamentId: 'a', lobbyTabId: null } },
     });
   });
-  it('does not replay a patch received before the entry query over newer database rows', async () => {
+  it('preserves live tournament updates received while the parallel snapshot is in flight', async () => {
     rows('tournament_players_public', { data: [entry()], error: null });
     render(<Page />);
     await flush();
     const header = deferred<any>();
     fixture.getTournament.mockReturnValueOnce(header.promise);
+    rows('tournament_players_public', { data: [entry('entry-a', { chips: 700 })], error: null });
     act(() => update());
     await flush();
     act(() =>
       fixture.channels[0].bindings
-        .find((b: any) => b.filter.table === 'tournament_players')
+        .find((b: any) => b.filter.table === 'tournaments')
         .callback({
           eventType: 'UPDATE',
-          new: entry('entry-a', { chips: 600 }),
+          new: tournament('a', { current_level: 5 }),
         })
     );
     await flush();
-    rows('tournament_players_public', { data: [entry('entry-a', { chips: 700 })], error: null });
-    header.resolve(tournament());
+    header.resolve(tournament('a', { current_level: 2 }));
     await flush();
     expect(snapshot().entries[0].chips).toBe(700);
+    expect(snapshot().level).toBe(5);
     expect(fixture.getTournament).toHaveBeenCalledTimes(2);
   });
 });
@@ -920,5 +1141,59 @@ describe('authoritative hand-for-hand disclosure', () => {
     view.unmount();
     expect(fixture.tournamentEvents.get('a')?.size ?? 0).toBe(0);
     presentation('a', true);
+  });
+});
+
+describe('an entry made from the in-game lobby takes the player to the seat', () => {
+  const lobby = (onClose: () => void, isOpen = true) => (
+    <MemoryRouter initialEntries={['/table/old?tab=rewards&watch=1']}>
+      <TournamentLobbyModal isOpen={isOpen} tournamentId="a" onClose={onClose} />
+    </MemoryRouter>
+  );
+
+  it('a re-entry closes the lobby and opens the table it was seated at', async () => {
+    fixture.canRebuy = true;
+    fixture.processRebuy.mockResolvedValue({ success: true, tableId: 'table-new', newStack: 1000 });
+    fixture.getTournament.mockResolvedValue(tournament('a', { is_reentry: true }));
+    rows('tournament_players_public', {
+      data: [entry('a', { status: 'eliminated', table_id: null })],
+      error: null,
+    });
+    const onClose = vi.fn();
+    render(lobby(onClose));
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Re-Enter/ })[0]);
+    await flush();
+    expect(fixture.processRebuy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fixture.navigate.mock.calls.map((call) => call[0])).toEqual(['/table/table-new']);
+  });
+
+  it('a late registration closes the lobby once it is confirmed', async () => {
+    fixture.getTournament.mockResolvedValue(
+      tournament('a', {
+        format_contract: 'mtt-v1',
+        late_reg_levels: 8,
+        started_at: new Date().toISOString(),
+      })
+    );
+    const onClose = vi.fn();
+    render(lobby(onClose));
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: /Late Reg/ })[0]);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => fixture.register.mock.calls[0][1]());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed lobby stops reading, and never takes the tab of the table under it', async () => {
+    const view = render(lobby(() => {}));
+    await flush();
+    expect(screen.getByRole('tab', { name: 'Rewards' })).toHaveAttribute('aria-selected', 'false');
+    view.rerender(lobby(() => {}, false));
+    await flush();
+    fixture.getTournament.mockClear();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+    expect(fixture.getTournament).not.toHaveBeenCalled();
   });
 });

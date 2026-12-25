@@ -40,6 +40,13 @@ on:
       - 'server/scripts/collect-monitoring-health.sh'
       - 'scripts/ci/check-alert-rules-match.mjs'
       - 'scripts/ci/rule-metric-producers.mjs'
+      # Every script this workflow runs re-runs it when it changes, and so does
+      # every local module those scripts import (2026-12-03, incident 83b9f2a0:
+      # the runbook checker's fix merged and the check it governs never ran).
+      # Pinned by tests/a-monitoring-check-reruns-when-its-own-code-changes.law.test.ts.
+      - 'scripts/ci/check-runbook-links.mjs'
+      - 'scripts/ci/record-post-deploy-verdict.mjs'
+      - 'scripts/ci/production-e2e-provenance.mjs'
       - '.github/workflows/deploy-monitoring.yml'
   # read-club-arena-monitoring is READ-ONLY: it runs only the
   # read-controller-heartbeat job below, never deploys, never reloads and
@@ -104,7 +111,7 @@ jobs:
           echo "sha=$TIP" >> "$GITHUB_OUTPUT"
           echo "DEPLOY_CONTROL_SHA=$TIP" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
@@ -137,7 +144,7 @@ jobs:
           fi
           echo "Authorized Club Arena monitoring payload from: $DEPLOY_CONTROL_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
 
@@ -428,13 +435,13 @@ jobs:
       # its release descends from every release the episode failed on, and
       # that is read with git merge-base --is-ancestor. A shallow clone would
       # make every lineage COULD NOT TELL and nothing would ever close.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Install the pinned database client
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
@@ -508,6 +515,26 @@ jobs:
           query 'time() - max(poker_health_collected_timestamp_seconds)'
           query 'max(reliability_controller_heartbeat_timestamp_seconds)'
           query 'ALERTS{component="reliability-controller"}'
+          # Domain registrations and served certificates: days left, last
+          # read OK, and age of the reading (2026-12-17).
+          query '(smarter_poker_domain_expiry_timestamp_seconds - time()) / 86400'
+          query 'smarter_poker_domain_expiry_check_ok'
+          query 'time() - smarter_poker_domain_expiry_collected_timestamp_seconds'
+          query '(smarter_poker_tls_cert_expiry_timestamp_seconds - time()) / 86400'
+          query 'smarter_poker_tls_cert_expiry_check_ok'
+          query 'time() - smarter_poker_tls_cert_expiry_collected_timestamp_seconds'
+          query 'ALERTS{component=~"domain|tls"}'
+          # The road to the inbox, and the last recovery audit (2026-12-18).
+          query 'smarter_poker_web_health_collect_ok'
+          query 'smarter_poker_monitoring_host_egress_ok'
+          query 'smarter_poker_monitoring_host_dns_ok'
+          query 'ALERTS{alertname=~"WorldHubUnreachableFromMonitoring|RoadProbeMetricsStale|RecoveryStackDegraded"}'
+          query 'time() - smarter_poker_web_health_collected_timestamp_seconds'
+          query 'club_arena_recovery_stack_failures'
+          query 'time() - club_arena_recovery_stack_last_verified_timestamp_seconds'
+          ~/hssh "curl -sf --max-time 20 http://localhost:9090/api/v1/rules" \
+            | jq -c '.data.groups[] | select(.name == "domain-registration" or .name == "tls-certificate-expiry") | .rules[]
+                     | {name, health, state, lastError, lastEvaluation}'
           ~/hssh "curl -sf --max-time 20 http://localhost:9090/api/v1/rules" \
             | jq -c '.data.groups[] | select(.name == "reliability-controller") | .rules[]
                      | {name, health, state, lastError, lastEvaluation, evaluationTime, alerts: (.alerts | length)}'

@@ -21,7 +21,15 @@
  *   - VIP gets 100 a month free, then 5 diamonds
  *   - the offer follows the hand, not the table
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // The RPC, the metadata insert, and - since the previous-hand widening of
 // 2026-11-01 - the sealed-offer lookup are everything revealRabbitHunt
@@ -31,6 +39,15 @@ const rpc = vi.fn();
 const revealInsert = vi.fn();
 const selectRow = vi.fn();
 const lastGt: Array<{ table: string; column: string; value: string }> = [];
+// The entitlement answer. Unreadable unless a test says otherwise, so the profile row decides.
+const readEntitlement = vi.fn();
+vi.mock('../services/vipEntitlement.js', async (original) => ({
+  ...(await original<typeof import('../services/vipEntitlement.js')>()),
+  readVipEntitlement: (...args: unknown[]) => readEntitlement(...args),
+}));
+beforeEach(() => {
+  readEntitlement.mockReset().mockRejectedValue(new Error('entitlement unreadable'));
+});
 vi.mock('../services/supabase.js', () => ({
   supabase: {
     rpc: (...args: unknown[]) => rpc(...args),
@@ -417,6 +434,26 @@ describe('a previous hand is purchasable, by a VIP (Dan 2026-11-01)', () => {
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/vip/i);
     expect(r.cards).toBeUndefined();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('the free first week or a pass buys a previous hand, whatever the profile row says', async () => {
+    readEntitlement.mockResolvedValue({
+      endsAtMs: Date.now() + 1000,
+      features: { rabbit_hunt: true },
+    });
+    behindTheEngine({ profiles: PLAIN_PROFILE, rabbit_hunt_offers: PERSISTED_ROW });
+    const { reveal } = makeEngine({ rabbitHuntOffers: new Map() });
+    expect((await reveal(HERO, HAND)).success).toBe(true);
+    expect(readEntitlement).toHaveBeenCalledWith(HERO);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('an entitlement that has ended refuses it, even beside a stale VIP row', async () => {
+    readEntitlement.mockResolvedValue({ endsAtMs: Date.now(), features: { rabbit_hunt: true } });
+    behindTheEngine({ profiles: VIP_PROFILE, rabbit_hunt_offers: PERSISTED_ROW });
+    const { reveal } = makeEngine({ rabbitHuntOffers: new Map() });
+    expect((await reveal(HERO, HAND)).success).toBe(false);
     expect(rpc).not.toHaveBeenCalled();
   });
 

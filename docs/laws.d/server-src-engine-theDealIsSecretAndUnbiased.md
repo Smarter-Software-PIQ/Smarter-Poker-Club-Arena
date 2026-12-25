@@ -1,0 +1,3 @@
+# server/src/engine/theDealIsSecretAndUnbiased.law.test.ts
+
+The card path is secret and unbiased: every file that builds, shuffles or deals a live deck (PokerEngine, CryptoRandom, HandController, RunItTwiceEngine, ServerTableEngineDealing) reaches no Math.random, comparator shuffle or seeded PRNG, and the Deck shuffles only through CryptoRandom.secureShuffle (rejection-sampled Fisher-Yates over WebCrypto/node:crypto); the shared hub snapshot carries no hole card before showdown and never a mucked or folded hand, the HTTP resync carries only the requester's own cards, a horse decides on public seats plus its own cards, the rabbit hunt announces a count and never the cards, and the Bad Beat near miss (main and mini) never names a hand the muck ruling kept private.

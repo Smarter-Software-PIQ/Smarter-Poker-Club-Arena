@@ -1,26 +1,36 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../src/services/featurePricingLoader', () => ({
+  isPurchasable: () => true,
+  loadFeaturePricing: () => Promise.resolve({}),
+}));
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {
-    rabbitHunts: 100,
-    timeBankSeconds: 120,
+    rabbitHunts: 500,
+    timeBankSeconds: 4000,
+    timeBanks: 200,
     emojis: 1200,
     tags: 1000,
     throwables: 500,
   },
   FEATURE_PRICING: {
     rabbit_hunt: { cost: 5, usageType: 'per_use' },
-    show_stack_bb: { cost: 5, usageType: 'per_session' },
-    offline_protection: { cost: 10, usageType: 'per_session' },
-    auto_time_bank: { cost: 5, usageType: 'per_use' },
+    show_stack_bb: { cost: 0, usageType: 'per_session' },
     time_bank_seconds: { cost: 5, usageType: 'per_use' },
     emoji_pack: { cost: 1, usageType: 'permanent' },
     tag_pack: { cost: 1, usageType: 'permanent' },
     throwable: { cost: 1, usageType: 'per_use' },
   },
-  isPurchasable: () => true,
-  loadFeaturePricing: vi.fn().mockResolvedValue({}),
+  featureCost: (feature: string, isVIP: boolean) => {
+    const member: Record<string, number> = { rabbit_hunt: 5, time_bank_seconds: 5, throwable: 1 };
+    const without: Record<string, number> = {
+      rabbit_hunt: 10,
+      time_bank_seconds: 15,
+      throwable: 2,
+    };
+    return (isVIP ? member : without)[feature] ?? (feature === 'show_stack_bb' || isVIP ? 0 : 1);
+  },
 }));
 
 import { VIPCardsModal } from '../../src/components/vip/VIPCardsModal';
@@ -31,6 +41,20 @@ afterEach(() => {
 });
 
 describe('VIP Cards Modal', () => {
+  it('prints the price this viewer pays: the member price with VIP, the other without', () => {
+    const view = render(<VIPCardsModal isOpen onClose={vi.fn()} vipStatus="none" />);
+    const price = (label: string) =>
+      [...document.querySelectorAll('[role="row"]')]
+        .find((row) => row.textContent?.includes(label))
+        ?.querySelector('[data-pricing-revision]')?.textContent;
+    expect(price('Rabbit Hunts')).toBe('10 / Per Use');
+    expect(price('Auto Time Bank')).toBe('Included');
+    expect(price('Show Stack In BBs')).toBe('Included');
+    view.rerender(<VIPCardsModal isOpen onClose={vi.fn()} vipStatus="vip" />);
+    expect(price('Rabbit Hunts')).toBe('5 / Per Use');
+    expect(price('Offline Protection')).toBe('Included');
+  });
+
   it('escapes the isolated page so fixed navigation cannot cover the benefits dialog', () => {
     const view = render(
       <main style={{ isolation: 'isolate', position: 'relative' }}>
@@ -59,8 +83,8 @@ describe('VIP Cards Modal', () => {
     const onClose = vi.fn();
     render(<VIPCardsModal isOpen={true} onClose={onClose} vipStatus="none" />);
 
-    const link = screen.getByRole('link', { name: 'Join Club Arena For A Membership' });
-    expect(link.getAttribute('href')).toBe('/hub/vip-membership');
+    const link = screen.getByRole('link', { name: 'Get VIP Membership' });
+    expect(link.getAttribute('href')).toMatch(/\/marketplace\?tab=membership&plan=vip-monthly$/);
     expect(link.getAttribute('target')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close VIP Benefits' }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -81,7 +105,7 @@ describe('VIP Cards Modal', () => {
     const corner = screen.getByRole('button', { name: 'Close' });
     expect(corner.className).toContain('sc__close');
     expect(screen.getByRole('button', { name: 'Close VIP Benefits' })).toBeTruthy();
-    const join = screen.getByRole('link', { name: 'Join Club Arena For A Membership' });
+    const join = screen.getByRole('link', { name: 'Get VIP Membership' });
 
     await waitFor(() => expect(corner).toHaveFocus());
     expect(document.body.style.overflow).toBe('hidden');

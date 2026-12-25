@@ -146,7 +146,7 @@ async function settleMicrotasks() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.spyOn(supabase, 'rpc').mockResolvedValue({
     data: { hold: null, close: null },
     error: null,

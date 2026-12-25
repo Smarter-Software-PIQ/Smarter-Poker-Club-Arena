@@ -1,0 +1,3 @@
+# tests/multi-day-one-qualification.law.test.ts
+
+One surviving qualification per player per multi-day event, consumed exactly once, and one door to the Multi-Day badge (owner decision in MULTI-DAY-DESIGN.md section 1; R6, 20261217060744): the bag is the only writer of an entitlement and the seat its only consumer, the five multi-flight structure columns are refused for every caller before anything else is read, `is_multi_day` and `total_days` are admitted only from the seal with a sealed plan of the same day count, the guard is replaced without touching its trigger, and nothing but the seal sets the marker.

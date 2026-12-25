@@ -22,18 +22,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import TermsOfServicePage from '../src/pages/legal/TermsOfServicePage';
 import PrivacyPolicyPage from '../src/pages/legal/PrivacyPolicyPage';
+import PromotionsPage from '../src/pages/legal/PromotionsPage';
 import TOSAcceptanceModal from '../src/components/legal/TOSAcceptanceModal';
 import {
   PRIVACY_LAST_UPDATED,
+  PROMOTIONS_LAST_UPDATED,
   TERMS_LAST_UPDATED,
   TERMS_REVISION,
 } from '../src/components/legal/legalDates';
 
 /** Re-record in the same commit as the words, with the date they shipped. */
 const RECORDED = {
-  terms: { date: 'November 16, 2026', words: '87a8e57589a09136' },
-  acceptanceModal: { date: 'November 16, 2026', words: 'c2881a01e3c1b5fd' },
-  privacy: { date: 'September 16, 2026', words: '9995740553602c75' },
+  terms: { date: 'December 25, 2026', words: 'b78e4875a8dde5a0' },
+  acceptanceModal: { date: 'December 25, 2026', words: 'd17d552f19ba7400' },
+  privacy: { date: 'December 3, 2026', words: '9ab394f8f51a6b40' },
+  promotions: { date: 'December 25, 2026', words: '2fd73e8bc2aa52e2' },
 };
 
 function fingerprint(ui: ReactElement, selector: string, date: string): string {
@@ -61,7 +64,7 @@ describe('legal dates move with the words', () => {
   it('the Terms of Service page', () => {
     const words = fingerprint(<TermsOfServicePage />, 'article section', TERMS_LAST_UPDATED);
     expect({ date: TERMS_LAST_UPDATED, words }, HOW).toEqual(RECORDED.terms);
-    expect(TERMS_REVISION).toBe(`2026-11-16-${words}`);
+    expect(TERMS_REVISION).toBe(`2026-12-25-${words}`);
   });
 
   it('the acceptance modal, which summarises the Terms and carries their date', () => {
@@ -76,5 +79,10 @@ describe('legal dates move with the words', () => {
   it('the Privacy Policy page', () => {
     const words = fingerprint(<PrivacyPolicyPage />, 'article section', PRIVACY_LAST_UPDATED);
     expect({ date: PRIVACY_LAST_UPDATED, words }, HOW).toEqual(RECORDED.privacy);
+  });
+
+  it('the Promotion Rules page', () => {
+    const words = fingerprint(<PromotionsPage />, 'article section', PROMOTIONS_LAST_UPDATED);
+    expect({ date: PROMOTIONS_LAST_UPDATED, words }, HOW).toEqual(RECORDED.promotions);
   });
 });

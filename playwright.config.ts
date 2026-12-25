@@ -3,6 +3,14 @@ import { cpus } from 'node:os';
 import { installStaticOriginDirect } from './tests/e2e/support/staticOriginDirect';
 
 const isCI = !!process.env.CI;
+// CSS Beat general shard 6 runs the image-heavy observer geometry cases.
+// Both attempts of run 49145976804 exhausted their existing 60s case budgets
+// at four workers. Bound this shard's concurrency without changing coverage.
+// Shard 9 mounts the real table repeatedly. With four workers, WebKit
+// reported visible pages waiting over ten seconds per frame (50616427179).
+const cssBeatImageShard =
+  process.env.CSS_BEAT_GREP?.startsWith('^(?!') &&
+  (process.argv.includes('--shard=6/10') || process.argv.includes('--shard=9/10'));
 /**
  * Club Arena is served under a BASE PATH (/hub/club-arena/), so specs navigate
  * with RELATIVE paths — goto('cashier'), not goto('/cashier'). An absolute path
@@ -53,9 +61,11 @@ export default defineConfig({
    */
   workers: process.env.PLAYWRIGHT_WORKERS
     ? Number(process.env.PLAYWRIGHT_WORKERS)
-    : isCI
-      ? Math.max(4, Math.floor(cpus().length / 2))
-      : undefined,
+    : isCI && cssBeatImageShard
+      ? 2
+      : isCI
+        ? Math.max(4, Math.floor(cpus().length / 2))
+        : undefined,
   reporter: 'html',
   /**
    * Optional authenticated session. tests/e2e/global-setup.ts logs in when
@@ -83,14 +93,24 @@ export default defineConfig({
          transport. Running the same file in Chromium would double the live
          outage and make a green Chromium retry capable of obscuring a WebKit
          regression. */
-      testIgnore: /production-(?:live-table-realtime|first-run-iphone)\.spec\.ts$/,
+      // production-desktop-table-layout runs only in its own scoped proof job
+      // (playwright.desktop-table-layout.config.ts), never in the sweep.
+      testIgnore:
+        /production-(?:live-table-realtime|first-run-iphone|desktop-table-layout)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'webkit-footer',
       /* The mobile lobby chrome spec runs here too: the three defects it pins
          were photographed on an iPad, and WebKit is the engine that iPad runs. */
-      testMatch: /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome)\.spec\.ts$/,
+      /* The table surface ink guard runs here too (2026-11-28): Safari is
+         where most players read the table, and a computed colour or
+         transform is the browser's own answer, so WebKit gets asked. */
+      /* The note post-it runs here too (2026-12-02): it was reported on an
+         iPhone, and stacking, clamp() and aspect-ratio are the engine's own
+         answer. The spec sets each viewport itself. */
+      testMatch:
+        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {
@@ -118,6 +138,14 @@ export default defineConfig({
         screenshot: 'only-on-failure',
         video: 'retain-on-failure',
       },
+    },
+    {
+      /* Desktop Firefox (Gecko) matrix for table proportions, desktop auto-fit,
+         and opponent card-back / post-it geometry so Chromium, WebKit, and Gecko
+         all run the real CSS/DOM contract (2026-12-13). */
+      name: 'firefox-desktop',
+      testMatch: /(?:table-proportions|the-post-it-is-never-under-the-plate)\.spec\.ts$/,
+      use: { ...devices['Desktop Firefox'] },
     },
   ],
   /* A manual production certification is not necessarily running under CI.

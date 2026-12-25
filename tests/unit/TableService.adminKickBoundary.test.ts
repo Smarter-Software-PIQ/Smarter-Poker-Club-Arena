@@ -78,15 +78,34 @@ describe('TableService administrative occupancy contract', () => {
     await expect(tableService.kickPlayer(table, player)).rejects.toThrow();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
-  it('retries the original occupancy and original reason after a lost response', async () => {
+  it('retries the same live occupancy with its original reason after a lost response', async () => {
     mocks.kick.mockResolvedValueOnce({ success: false, error: 'response lost' });
     await expect(tableService.kickPlayer(table, player, 'original decision')).rejects.toThrow();
-    mocks.seat.mockResolvedValue({
-      data: { seat_number: 4, occupancy_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' },
-      error: null,
-    });
     expect(await tableService.kickPlayer(table, player, 'new text')).toEqual({ deferred: false });
-    expect(mocks.seat).toHaveBeenCalledTimes(1);
+    expect(mocks.seat).toHaveBeenCalledTimes(2);
     expect(mocks.kick).toHaveBeenLastCalledWith(table, player, 2, occupancy, 'original decision');
+  });
+
+  it('forwards an explicit SeatOccupancyTarget without reading table_seats', async () => {
+    const explicitOcc = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    mocks.kick.mockResolvedValueOnce({
+      ...accepted,
+      occupancyId: explicitOcc,
+      seatNumber: 4,
+      cashout: {
+        ...receipt,
+        occupancy_id: explicitOcc,
+        seat_number: 4,
+        idempotency_key: 'cashout:occupancy:' + explicitOcc,
+      },
+    });
+    expect(
+      await tableService.kickPlayer(table, player, 'lobby kick', {
+        seatNumber: 4,
+        occupancyId: explicitOcc,
+      })
+    ).toEqual({ deferred: false });
+    expect(mocks.seat).not.toHaveBeenCalled();
+    expect(mocks.kick).toHaveBeenCalledWith(table, player, 4, explicitOcc, 'lobby kick');
   });
 });

@@ -328,8 +328,7 @@ describe('the grid keeps its rows, and the panel keeps its tags', () => {
   });
 
   it('does not report "Waiting 0" from a failed waitlist read', () => {
-    expect(PANEL).toContain('waitlistError');
-    expect(PANEL).toContain("{waitlistError ? '-' : waitlist.length}");
+    expect(PANEL).toContain("queue?.count ?? '-'");
   });
 
   it('records the average-pot failure instead of swallowing it', () => {
@@ -345,8 +344,9 @@ describe('the page tells the truth when it has nothing to show', () => {
     expect(CLUB_HOME).toContain('Spins And Heads Up Have Their Own Tabs');
   });
 
-  it('stops filtering by Favorites on the one tab that hides the Favorites control', () => {
-    expect(CLUB_HOME).toContain("if (favoritesOnly && gameType !== 'ALL')");
+  it('applies Favorites on every tab including All Games while keeping explicitly shared game links reachable', () => {
+    expect(CLUB_HOME).toContain('if (favoritesOnly) {');
+    expect(CLUB_HOME).toContain('favoriteGameIds.has(e.id) || e.id === linkedGameId');
   });
 
   it('does not toast a raw PostgREST sentence at a player', () => {

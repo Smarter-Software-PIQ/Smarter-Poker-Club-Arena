@@ -356,9 +356,20 @@ describe('a won Plinko game waits for the player, and drops what they chose', ()
     expect(requests()).toEqual([expect.objectContaining({ budget: AWARD_BUDGET })]);
   });
 
+  it("holds a won game at today's limit: the limit is for ordinary play, and the award can be played", async () => {
+    fakeClock();
+    won({ ...state, player: { ...state.player, rounds_today: 500 } });
+    render(<DiamondPlinkoPage />);
+    await advance();
+    // Owner ruling 2026-12-22: the hold begins with the award, before the
+    // player has chosen a drop value, and nothing starts for them.
+    expect(holding()).toBe(true);
+    await advance(60000);
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['during the maintenance break', { frozen: true }],
-    ["at today's limit", { player: { ...state.player, rounds_today: 500 } }],
     ['where Plinko is closed', { available: false }],
   ])('never holds the player on a won game that cannot start: %s', async (_when, change) => {
     fakeClock();

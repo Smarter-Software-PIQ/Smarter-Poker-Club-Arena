@@ -1,0 +1,6 @@
+{
+  "_owner": "agent/incident-root-fixes-20261215",
+  "_comment": "Migration 20261215160638: verified sealed weekly inventory population store (validated against public.union_pnl_inventory_checkpoints.result_md5).",
+  "tables": ["smarter_private.union_pnl_inventory_sealed_populations"],
+  "functions": []
+}

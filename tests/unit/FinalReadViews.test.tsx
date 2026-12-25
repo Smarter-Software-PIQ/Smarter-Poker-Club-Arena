@@ -356,7 +356,7 @@ describe('achievement reads and page-owned notification invalidation', () => {
         : { data: null, error: new Error('RLS refused') };
     render(<AchievementsPage />);
     await settle();
-    expect(screen.getByRole('alert').textContent).toContain('could not be loaded');
+    expect(screen.getByRole('alert').textContent).toContain('Could Not Be Loaded');
     expect(screen.queryByTestId('Getting Started')).toBeNull();
     h.response = (q) => ({
       data: q.table === 'profiles' ? { login_streak: 2 } : [progress('owner-a', 30)],
@@ -367,6 +367,17 @@ describe('achievement reads and page-owned notification invalidation', () => {
     expect(screen.getByTestId('Getting Started').textContent).toBe('30:false');
     h.response = () => ({ data: [progress('owner-b', 41)], error: null });
     expect((await achievementService.getUserAchievements('owner-b'))[0].progress).toBe(41);
+  });
+
+  it('keeps the badges on screen when a later refresh fails', async () => {
+    render(<AchievementsPage />);
+    await settle();
+    h.response = () => ({ data: null, error: new Error('refused') });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(count('training_user_achievements')).toBe(2);
+    expect(h.toast.error).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('Getting Started').textContent).toBe('10:false');
   });
 
   it('keeps a hidden unlock pending until an authoritative visible read', async () => {

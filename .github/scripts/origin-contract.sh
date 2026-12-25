@@ -3,10 +3,12 @@
 #
 # WHY BEHAVIOUR AND NOT BYTES
 # ---------------------------
-# infra/ca-origin/Caddyfile lives in git, but NOTHING deploys it: writing
-# /etc/caddy and reloading Caddy needs root, and there is deliberately no root
-# key in CI. So the box and the repo can drift the moment someone edits either
-# one, and until 2026-09-03 nothing would have noticed.
+# infra/ca-origin/ lives in git. Until 2026-12-10 NOTHING deployed it on an
+# ordinary publish, so the box and the repo could drift the moment someone
+# edited either one. The publisher now installs the reviewed site config as a
+# compare-and-swap (.github/scripts/origin-config-install.sh), and it REFUSES
+# a host file it does not recognise, so drift is still possible and this
+# contract is still what notices it.
 #
 # Comparing the file byte-for-byte would need that same root access, and it
 # would fail on a harmless comment while passing a config that serves the wrong
@@ -110,6 +112,18 @@ if echo "$H" | grep -qi '^cache-control:.*no-store'; then
 else
   fail "build-info.json is cacheable - every publish check would read a remembered sha"
 fi
+
+# 5. the ORIGIN must send its security headers. The publisher installs the
+# reviewed config (publish-to-origin, "Install the reviewed origin web server
+# config") and reads these once per publish; this is the hourly reader, and it
+# is the one that stays red when the host refused that install. "Could not
+# read" is its own answer and is never reported as missing.
+bash "$(dirname "$0")/origin-security-headers.sh" https://ca-static.smarter.poker
+case "$?" in
+  0) note "origin security headers" "ok" ;;
+  3) fail "COULD NOT READ the origin's security headers - this is not a finding that they are missing; the origin did not answer 200." ;;
+  *) fail "the ORIGIN does not send its security headers (Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy) - the reviewed config in infra/ca-origin/ is not what the host runs. Read the last Publish Club Arena run's 'Install the reviewed origin web server config' step." ;;
+esac
 
 echo
 [ "$FAIL" = "0" ] && echo "origin contract: OK" || echo "origin contract: FAILED"

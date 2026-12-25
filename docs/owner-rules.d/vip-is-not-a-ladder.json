@@ -1,0 +1,9 @@
+{
+  "id": "vip-is-not-a-ladder",
+  "rule": "Vip is not a ladder",
+  "words": "THERE IS NO SUCH THING AS 'PLATINUM VIP' BTW. JUST VIP, AND LIFETIME VIP.",
+  "wordsKind": "verbatim",
+  "date": "2026-09-04",
+  "dateSource": "stated in the law",
+  "law": "tests/vip-is-not-a-ladder.law.test.ts"
+}

@@ -17,7 +17,7 @@ describe('visible avatar crowns', () => {
     expect(Object.keys(AVATAR_CROWN_TOP).filter((file) => /^(free|vip)_/.test(file))).toHaveLength(
       200
     );
-    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(222);
+    expect(Object.keys(AVATAR_CROWN_TOP)).toHaveLength(223);
     expect(Object.values(AVATAR_CROWN_TOP).every((top) => top >= 0 && top < 0.5)).toBe(true);
   });
   it('uses the actual tech-mogul headroom seen on limplegend, including URL suffixes', () => {
@@ -37,6 +37,9 @@ describe('visible avatar crowns', () => {
       57 / 512,
       6
     );
+    expect(
+      avatarCrownTop('/avatars/table/custom_slacky_14b3e77af33d@2x.webp?art=current')
+    ).toBeCloseTo(51 / 512, 6);
     expect(AVATAR_CROWN_TOP['custom_complete_6d0344917e977c4c@2x.webp']).toBeUndefined();
   });
   it('preserves the image boundary for unknown or uploaded art', () => {

@@ -504,7 +504,9 @@ export default function AchievementsPage() {
     },
     onError: (error) => {
       reportError(error, 'AchievementsPage.Failed_to_load_achievements');
-      setLoadError('Achievement progress could not be loaded.');
+      /* A failed refresh never takes the badges off the page: the last answer
+         stays, the toast says it is not fresh, and the next read replaces it. */
+      setLoadError(achievements.length > 0 ? null : 'Achievement Progress Could Not Be Loaded.');
       setLoading(false);
       setLoadedScope(userId);
       toast?.error('Failed to load achievements');

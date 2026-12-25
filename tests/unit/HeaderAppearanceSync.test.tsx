@@ -48,6 +48,9 @@ describe('the app-level appearance owner', () => {
     act(() => model.options.onPayload({ payload: { user_id: 'player-a' } }));
     expect(model.store.refreshAppearance).toHaveBeenCalledTimes(1);
     act(() => model.options.onSubscriptionStatus('SUBSCRIBED'));
+    expect(model.store.refreshAppearance).toHaveBeenCalledTimes(1);
+    act(() => model.options.onSubscriptionStatus('CHANNEL_ERROR'));
+    act(() => model.options.onSubscriptionStatus('SUBSCRIBED'));
     expect(model.store.refreshAppearance).toHaveBeenCalledTimes(2);
   });
   it('retires the old store on account changes and has no signed-out channel', () => {

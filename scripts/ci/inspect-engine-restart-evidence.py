@@ -25,9 +25,23 @@ the process-wide elimination scheduler lines, so the shape of each sweep pass
 can be read in order. Aggregate elimination scheduler and sweep-step series
 for the window are read from the local Prometheus (127.0.0.1:9090) with a
 fixed list of queries; those are counts and durations with enumerated labels.
+
+For public reachability incidents the Caddy unit journal is counted by fixed
+event types, and the local node exporter supplies TCP counters. A missing
+entry does not establish which hop failed. Access rows carry their log
+timestamps; an upgraded socket can be logged when that connection ends.
+
+A separate current-time public-path sample retains only structured resolver
+addresses, the connected peer, HTTP/TLS outcomes and timings. It is not
+historical evidence for the requested log window. The same bounded sampler
+can run alone on Backup without reading its database or changing any host
+configuration. It performs one ordinary verified HTTPS GET, with no retries.
 """
 import datetime
+import http.client
+import ipaddress
 import json
+import math
 import re
 import selectors
 import subprocess
@@ -86,6 +100,118 @@ PROM_QUERIES = {
 LABEL = re.compile(r'[A-Za-z0-9_.:-]{1,64}')
 EVENT_ACTIONS = {'create', 'start', 'restart', 'die', 'kill', 'stop', 'destroy', 'oom', 'pause',
                  'unpause', 'update'}
+
+
+PUBLIC_HEALTH_URL = 'https://engine.smarter.poker/health'
+PUBLIC_HEALTH_HOST = 'engine.smarter.poker'
+PUBLIC_PATH_LOOKUP_TIMEOUT_S = 5
+PUBLIC_PATH_CURL_TIMEOUT_S = 10
+PUBLIC_PATH_PROCESS_TIMEOUT_S = 12
+PUBLIC_PATH_MAX_METADATA = 65_536
+
+
+def _public_path_address(value):
+    # A scope identifier is not part of the public IP evidence and can carry
+    # arbitrary interface text; export numeric addresses only.
+    if not isinstance(value, str) or '%' in value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return None
+
+
+def _public_path_number(value, *, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        if not math.isfinite(value) or value < 0:
+            return None
+    except OverflowError:
+        return None
+    if integer and int(value) != value:
+        return None
+    return int(value) if integer else value
+
+
+def public_path_now(runner=None, clock=None):
+    """Read one fresh network sample; never infer a historical failure's cause."""
+    runner = runner or subprocess.run
+    clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
+    observed = {
+        'startedAt': clock(),
+        'target': PUBLIC_HEALTH_URL,
+        'readOnly': True,
+        'attempts': 1,
+        'historicalWindowEvidence': False,
+        'resolver': {'status': 'unknown', 'addresses': []},
+        'request': {'status': 'unknown', 'connectedPeerIp': None},
+        'tlsVerificationEnforced': True,
+        'configuration': 'curl defaults; curlrc ignored; environment proxy inherited',
+        'limitation': 'The connected peer can be a proxy. A current sample does not identify a previous failed connection.',
+    }
+    try:
+        lookup = runner(['getent', 'ahosts', PUBLIC_HEALTH_HOST], capture_output=True,
+                        text=True, timeout=PUBLIC_PATH_LOOKUP_TIMEOUT_S, check=False)
+        if lookup.returncode == 0 and len(lookup.stdout) <= PUBLIC_PATH_MAX_METADATA:
+            addresses = {_public_path_address(line.split()[0]) for line in lookup.stdout.splitlines() if line.split()}
+            addresses.discard(None)
+            observed['resolver'] = {'status': 'observed' if addresses else 'unreadable',
+                                    'addresses': sorted(addresses)}
+        else:
+            observed['resolver']['status'] = 'unreadable'
+    except subprocess.TimeoutExpired:
+        observed['resolver']['status'] = 'timeout'
+    except (OSError, ValueError, TypeError):
+        observed['resolver']['status'] = 'unavailable'
+
+    # -q must be first: no curlrc can inject a header, URL, resolver pin or an
+    # insecure flag into this unauthenticated public diagnostic. Environment
+    # proxy behavior is retained and reported as unknown on older curl builds.
+    command = ['curl', '-q', '--silent', '--show-error', '--fail',
+               '--proto', '=https', '--no-insecure', '--no-proxy-insecure',
+               '--connect-timeout', '5', '--max-time', str(PUBLIC_PATH_CURL_TIMEOUT_S),
+               '--output', '/dev/null', '--write-out', '%{json}', PUBLIC_HEALTH_URL]
+    try:
+        result = runner(command, capture_output=True, text=True,
+                        timeout=PUBLIC_PATH_PROCESS_TIMEOUT_S, check=False)
+        request = observed['request']
+        request['curlExitCode'] = result.returncode
+        classes = {6: 'dns_error', 7: 'connect_error', 22: 'http_error',
+                   28: 'timeout', 35: 'tls_error', 60: 'certificate_error'}
+        request['status'] = 'request_completed' if result.returncode == 0 else classes.get(result.returncode, 'transport_error')
+        try:
+            if len(result.stdout) > PUBLIC_PATH_MAX_METADATA:
+                raise ValueError('metadata_too_large')
+            meta = json.loads(result.stdout)
+            if not isinstance(meta, dict):
+                raise ValueError('metadata_not_object')
+            request['metadataReadable'] = True
+            request['connectedPeerIp'] = _public_path_address(meta.get('remote_ip'))
+            port = _public_path_number(meta.get('remote_port'), integer=True)
+            request['connectedPeerPort'] = port if port is not None and 1 <= port <= 65535 else None
+            code = _public_path_number(meta.get('http_code'), integer=True)
+            request['httpStatus'] = code if code is not None and 100 <= code <= 599 else None
+            request['sslVerifyResult'] = _public_path_number(meta.get('ssl_verify_result'), integer=True)
+            request['proxyUsed'] = bool(meta['proxy_used']) if type(meta.get('proxy_used')) is int and meta['proxy_used'] in (0, 1) else None
+            request['timingsSeconds'] = {name: _public_path_number(meta.get(name)) for name in
+                                        ('time_namelookup', 'time_connect', 'time_appconnect', 'time_total')}
+            request['successfulVerifiedHttpsResponse'] = (result.returncode == 0
+                and request['httpStatus'] == 200 and request['sslVerifyResult'] == 0
+                and request['connectedPeerIp'] is not None)
+        except (ValueError, TypeError):
+            request['metadataReadable'] = False
+            request['successfulVerifiedHttpsResponse'] = False
+        # Do not export raw stdout, stderr, response bodies, headers, URLs from
+        # curl metadata, proxy configuration or any environment value.
+    except subprocess.TimeoutExpired:
+        observed['request'].update({'status': 'process_timeout', 'metadataReadable': False,
+                                    'successfulVerifiedHttpsResponse': False})
+    except (OSError, ValueError, TypeError):
+        observed['request'].update({'status': 'unavailable', 'metadataReadable': False,
+                                    'successfulVerifiedHttpsResponse': False})
+    observed['completedAt'] = clock()
+    return observed
 
 
 def mask(payload):
@@ -151,6 +277,9 @@ HOST_PRESSURE_QUERIES = {
     'procsBlocked': 'node_procs_blocked',
     'procsRunning': 'node_procs_running',
     'contextSwitchesPerSecond': 'rate(node_context_switches_total[1m])',
+    'tcpListenOverflowsPerSecond': 'rate(node_netstat_TcpExt_ListenOverflows[1m])',
+    'tcpListenDropsPerSecond': 'rate(node_netstat_TcpExt_ListenDrops[1m])',
+    'tcpRetransmitsPerSecond': 'rate(node_netstat_Tcp_RetransSegs[1m])',
 }
 
 
@@ -177,6 +306,84 @@ def read_host_pressure(start, end):
         except Exception:
             out[name] = 'unreadable'
     return out
+
+
+# The exporter calls the private engine /health and requires 2xx + valid JSON.
+# Prometheus 'up' instead measures the two independent /metrics scrapes.
+ORIGIN_SIGNALS = {
+    ('poker_health_exporter_scrape_ok', 'engine_health_exporter'): ('privateHealthJsonOk', 10),
+    ('up', 'engine_health_exporter'): ('healthExporterScrapeUp', 10),
+    ('up', 'engine_game_server'): ('engineMetricsScrapeUp', 15),
+}
+
+
+class NoOriginRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def origin_health(start, end, fetch=None):
+    # A range vector read at one instant returns the actual scrape timestamps.
+    # A range query over an instant selector could repeat an older reading.
+    duration = int((end - start).total_seconds())
+    selector = '{job=~"engine_health_exporter|engine_game_server",__name__=~"poker_health_exporter_scrape_ok|up"}'
+    params = urllib.parse.urlencode({'query': selector + f'[{duration + 1}s]', 'time': iso(end)})
+    url = 'http://127.0.0.1:9090/api/v1/query?' + params
+    report = {name: {'coverage': 'unavailable', 'intervalSeconds': cadence, 'samples': []}
+              for name, cadence in ORIGIN_SIGNALS.values()}
+    try:
+        if fetch is None:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoOriginRedirect())
+            with opener.open(url, timeout=5) as response:
+                raw = response.read(131073)
+        else:
+            raw = fetch(url)
+        if len(raw) > 131072:
+            return report
+        body = json.loads(raw)
+        data = body['data']
+        if body['status'] != 'success' or data['resultType'] != 'matrix':
+            return report
+        rows = data['result']
+        if not isinstance(rows, list) or len(rows) > 12 or body.get('warnings'):
+            return report
+        for identity, (name, cadence) in ORIGIN_SIGNALS.items():
+            matching = [row for row in rows if (row['metric'].get('__name__'), row['metric'].get('job')) == identity]
+            if not matching:
+                report[name]['coverage'] = 'no_samples'
+                continue
+            # An ambiguous or invalid series cannot substitute for this target.
+            if len(matching) != 1:
+                continue
+            values = matching[0].get('values')
+            if not isinstance(values, list) or len(values) > duration // 5 + 2:
+                continue
+            points = []
+            for pair in values:
+                if not isinstance(pair, list) or len(pair) != 2:
+                    break
+                stamp, value = pair
+                if (type(stamp) not in (float, int) or not start.timestamp() - 1 < stamp <= end.timestamp()
+                        or value not in ('0', '1') or (points and stamp <= points[-1][0])):
+                    break
+                if stamp >= start.timestamp():
+                    points.append([stamp, int(value)])
+            else:
+                if not points:
+                    report[name]['coverage'] = 'no_samples'
+                    continue
+                times = [start.timestamp(), *(p[0] for p in points), end.timestamp()]
+                max_gap = max(right - left for left, right in zip(times, times[1:]))
+                report[name].update({
+                    'coverage': 'gaps' if max_gap > 1.5 * cadence else 'sampled',
+                    'maxGapSeconds': round(max_gap, 3),
+                    'lastSampleAgeAtEndSeconds': round(times[-1] - times[-2], 3),
+                    'samples': [[datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(
+                        timespec='milliseconds').replace('+00:00', 'Z'), value] for t, value in points],
+                })
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, http.client.HTTPException):
+        pass
+    return report
 
 
 def parse_instant(text):
@@ -409,6 +616,82 @@ def read_journal(argv, keep):
     return {'linesScanned': scanned, 'templates': ordered(templates)}
 
 
+CADDY_ROW_LIMIT = 5000
+
+
+def caddy_event(row):
+    message = row.get('MESSAGE')
+    if not isinstance(message, str):
+        return None
+    if row.get('SYSLOG_IDENTIFIER') == 'systemd' and row.get('UNIT') == 'caddy.service':
+        for prefix, category in [('Started ', 'unit_started'), ('Stopped ', 'unit_stopped'),
+                                 ('Reloaded ', 'unit_reloaded'), ('Failed ', 'unit_failed')]:
+            if message.startswith(prefix):
+                return category
+        return None
+    if row.get('_SYSTEMD_UNIT') != 'caddy.service':
+        return None
+    try:
+        entry = json.loads(message)
+    except ValueError:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    logger, msg = entry.get('logger'), str(entry.get('msg') or '').lower()
+    if logger == 'http.stdlib' and 'tls handshake error' in msg:
+        return 'tls_handshake_timeout' if 'timeout' in msg else 'tls_handshake_error'
+    request = entry.get('request')
+    if not isinstance(request, dict) or request.get('host') not in ('engine.smarter.poker', 'engine.smarter.poker:443'):
+        return None
+    status = entry.get('status')
+    if not isinstance(status, int):
+        return None
+    if logger == 'http.log.error' and status in (502, 503, 504):
+        return 'gateway_http_' + str(status)
+    if not isinstance(logger, str) or not logger.startswith('http.log.access') or request.get('method') != 'GET':
+        return None
+    if request.get('uri') == '/health':
+        headers = request.get('headers')
+        if isinstance(headers, dict) and headers.get('User-Agent') == ['club-arena-engine-crash-watch']:
+            if 100 <= status <= 599:
+                return 'watch_health_' + str(status // 100) + 'xx'
+    if status == 101 and str(request.get('uri') or '').startswith('/ws/table/'):
+        return 'table_socket_101_logged'
+    return None
+
+
+def caddy_evidence(start, end):
+    result = {'readOk': False, 'rowsRead': 0, 'truncated': False, 'events': {}}
+    # journalctl caps JSON fields at 4096 bytes by default. The extra row
+    # distinguishes a complete window from one limited by the output budget.
+    try:
+        raw = run(['journalctl', '-u', 'caddy.service', '--since', start.strftime('%Y-%m-%d %H:%M:%S UTC'),
+                   '--until', end.strftime('%Y-%m-%d %H:%M:%S UTC'), '--no-pager', '-o', 'json',
+                   '--output-fields=MESSAGE,UNIT,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT',
+                   '-n', str(CADDY_ROW_LIMIT + 1)], timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return result
+    if raw.returncode:
+        return result
+    lines = raw.stdout.splitlines()
+    result.update(readOk=True, rowsRead=min(len(lines), CADDY_ROW_LIMIT), truncated=len(lines) > CADDY_ROW_LIMIT)
+    for line in lines[-CADDY_ROW_LIMIT:]:
+        try:
+            row = json.loads(line)
+            stamp = datetime.datetime.fromtimestamp(int(row['__REALTIME_TIMESTAMP']) / 1e6, datetime.timezone.utc)
+        except (ValueError, TypeError, KeyError, OverflowError, OSError):
+            continue
+        if not start <= stamp <= end:
+            continue
+        category = caddy_event(row)
+        if category:
+            when = stamp.isoformat(timespec='milliseconds')
+            event = result['events'].setdefault(category, {'count': 0, 'firstAt': when, 'lastAt': when})
+            event['count'] += 1
+            event['lastAt'] = when
+    return result
+
+
 def parse_focus(text):
     # '-' means none; otherwise one 8-character lowercase hex prefix (a
     # tournament or table id prefix, as the engine logs them).
@@ -456,10 +739,13 @@ def main(expected, start_text, minutes_text, focus_text='-'):
                                      '-o', 'short-iso', '-u', 'club-arena-engine*', '-u', 'docker.service'],
                                     lambda line: bool(UNIT.search(line))),
         'hostPressure': read_host_pressure(start, end),
+        'originHealth': origin_health(start, end),
+        'caddyIngress': caddy_evidence(start, end),
         'hostJournal': read_dockerd_failures(['journalctl', '--since', start.strftime('%Y-%m-%d %H:%M:%S UTC'),
                                               '--until', end.strftime('%Y-%m-%d %H:%M:%S UTC'), '--no-pager',
                                               '-o', 'short-iso']),
     }
+    report['publicPathNow'] = public_path_now()
     report['identityAfter'] = identity(expected)
     report['rawLogsExported'] = False
     report['readOnly'] = True
@@ -468,6 +754,13 @@ def main(expected, start_text, minutes_text, focus_text='-'):
 
 def cli(argv):
     try:
+        if len(argv) == 3 and argv[1] == '--public-path-only':
+            if not re.fullmatch(r'[0-9a-f]{40}', argv[2] or ''):
+                raise RuntimeError('expected_sha_refused')
+            print(json.dumps({'schemaVersion': 1, 'readOnly': True, 'rawLogsExported': False,
+                              'scope': 'backup_current_public_path', 'expectedEngineShaInput': argv[2],
+                              'publicPathNow': public_path_now()}, sort_keys=True))
+            return 0
         if len(argv) not in (4, 5):
             raise RuntimeError('argument_refused')
         main(*argv[1:])

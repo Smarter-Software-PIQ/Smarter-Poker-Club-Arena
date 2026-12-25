@@ -1,0 +1,7 @@
+scripts/ci/fixtures/cash-assert-empty-presence/guard_smoke.py
+scripts/ci/fixtures/hand-continuation/frozen_attestation_qualification.py
+scripts/ci/fixtures/mtt-unlimited/accounting-schema.sql
+scripts/ci/test-deleted-reserve-reuse-postgres.py
+scripts/verification-harness/horse-cash-play-contents.py
+supabase/migrations/20260916044342_cash_move_presence_reads_confirmed_arrivals.sql
+supabase/migrations/20260917054818_resolve_elimination_candidate_once.sql

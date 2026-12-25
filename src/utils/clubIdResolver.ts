@@ -12,6 +12,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { KINGS_CLUB_UUID } from '../lib/constants';
 import { reportError } from './errorReporter';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +36,7 @@ export function resolveClubIdFilter(clubIdParam: string): {
   value: string | number;
 } {
   if (clubIdParam.toLowerCase() === 'shark-club' || clubIdParam.toLowerCase() === 'kings-club') {
-    return { column: 'id', value: 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' };
+    return { column: 'id', value: KINGS_CLUB_UUID };
   }
   if (isUUID(clubIdParam)) {
     return { column: 'id', value: clubIdParam };
@@ -71,6 +72,7 @@ const IMMUTABLE_CLUB_KEY = /^\d+$/;
 const HISTORY_CLOSED_TO_THIS_CALLER = '42501';
 
 const uuidCache = new Map<string, string>();
+const inFlightResolves = new Map<string, Promise<string>>();
 let persistedLoaded = false;
 
 function loadPersistedMap(): void {
@@ -122,6 +124,19 @@ export function resolveClubUUIDSync(clubIdParam: string): string | null {
 }
 
 /**
+ * Synchronous canonical-or-cached UUID lookup for non-authorization lobby/RPC
+ * surfaces: returns `KINGS_CLUB_UUID` for the pinned `'kings-club'` /
+ * `'shark-club'` aliases (matching `resolveClubIdFilter`), any literal UUID, or
+ * a previously verified cache entry, without short-circuiting
+ * `resolveClubUUIDStrict`'s live `clubs` existence/permission check.
+ */
+export function resolveKnownClubUUIDSync(clubIdParam: string): string | null {
+  const filter = resolveClubIdFilter(clubIdParam);
+  if (filter.column === 'id' && typeof filter.value === 'string') return filter.value;
+  return resolveClubUUIDSync(clubIdParam);
+}
+
+/**
  * Resolves any club ID (UUID or integer) to its actual UUID.
  * If the provided ID is already a UUID, returns it immediately.
  * If it's an integer, queries the clubs table to find the UUID.
@@ -139,8 +154,12 @@ export function resolveClubUUIDSync(clubIdParam: string): string | null {
  * visited clubs straight back to localStorage and undid the purge.
  * walletCache exports `clearWalletMemoryCache` for exactly this reason.
  */
+let cacheGeneration = 0;
+
 export function clearClubUUIDCache(): void {
+  cacheGeneration += 1;
   uuidCache.clear();
+  inFlightResolves.clear();
   persistedLoaded = false;
 }
 
@@ -161,7 +180,9 @@ export async function readFormerSlugClubId(
   clubIdParam: string,
   signal?: AbortSignal
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   if ((await hasSignedInSession()) === false) return null;
+  if (signal?.aborted) return null;
   const former = supabase
     .from('club_slug_history')
     .select('club_id')
@@ -169,6 +190,7 @@ export async function readFormerSlugClubId(
   const { data: formerRow, error: formerError } = await (
     signal ? former.abortSignal(signal) : former
   ).maybeSingle();
+  if (signal?.aborted) return null;
   if (formerError) {
     if ((formerError as { code?: string }).code === HISTORY_CLOSED_TO_THIS_CALLER) return null;
     throw formerError;
@@ -221,54 +243,81 @@ export async function currentSlugForFormerClubSlug(clubIdParam: string): Promise
 }
 
 export async function resolveClubUUID(clubIdParam: string, signal?: AbortSignal): Promise<string> {
-  // Already a UUID — return as-is
+  // Already a UUID - return as-is
   if (isUUID(clubIdParam)) return clubIdParam;
 
   // Check cache (memory, hydrated from localStorage on first call)
   const cached = resolveClubUUIDSync(clubIdParam);
   if (cached) return cached;
 
-  const filter = resolveClubIdFilter(clubIdParam);
-
-  // Query clubs table to get the UUID
-  const query = supabase.from('clubs').select('id').eq(filter.column, filter.value);
-  const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
-
-  /* A FAILED READ IS NOT "NO SUCH CLUB". The error used to be dropped, so an
-     RLS refusal, a PostgREST 400 or a dropped connection was indistinguishable
-     from a club that does not exist - and the fallback below then handed a
-     6-digit integer string to callers that feed it into `.eq('club_id', uuid)`,
-     producing Postgres 22P02 "invalid input syntax for type uuid" on every
-     downstream query, a long way from the cause. Reporting it does not change
-     the return contract, but it makes the real failure findable. */
-  if (error) reportError(error, 'clubIdResolver.resolveClubUUID', { clubIdParam });
-
-  if (data?.id) {
-    uuidCache.set(clubIdParam, data.id);
-    persistMap();
-    return data.id;
+  if (!signal) {
+    const existing = inFlightResolves.get(clubIdParam);
+    if (existing) return existing;
   }
 
-  // A RENAMED CLUB KEEPS ITS OLD SLUG (2026-11-14). club-jaqk became
-  // the-felt-society and every /clubs/club-jaqk link stopped resolving. A slug
-  // no club holds now is looked up in the rename history (club_slug_history,
-  // 20261114235606), which the renaming statement itself writes. The answer is
-  // NOT cached: if a club later takes the freed slug, the next lookup must
-  // find that club in the query above. A table read, not an RPC: this
-  // resolver sits in front of 100+ callers and must not add a call to their
-  // own RPC sequences.
-  if (!error && filter.column === 'slug') {
-    try {
-      const formerClubId = await readFormerSlugClubId(clubIdParam, signal);
-      if (formerClubId) return formerClubId;
-    } catch (formerError) {
-      reportError(formerError, 'clubIdResolver.formerSlug', { clubIdParam });
+  const work = (async (): Promise<string> => {
+    const filter = resolveClubIdFilter(clubIdParam);
+    const startGen = cacheGeneration;
+
+    // Query clubs table to get the UUID
+    const query = supabase.from('clubs').select('id').eq(filter.column, filter.value);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
+
+    if (signal?.aborted) return clubIdParam;
+
+    /* A FAILED READ IS NOT "NO SUCH CLUB". The error used to be dropped, so an
+       RLS refusal, a PostgREST 400 or a dropped connection was indistinguishable
+       from a club that does not exist - and the fallback below then handed a
+       6-digit integer string to callers that feed it into `.eq('club_id', uuid)`,
+       producing Postgres 22P02 "invalid input syntax for type uuid" on every
+       downstream query, a long way from the cause. Reporting it does not change
+       the return contract, but it makes the real failure findable. */
+    if (error) reportError(error, 'clubIdResolver.resolveClubUUID', { clubIdParam });
+
+    if (data?.id) {
+      if (startGen === cacheGeneration) {
+        uuidCache.set(clubIdParam, data.id);
+        persistMap();
+      }
+      return data.id;
     }
+
+    // A RENAMED CLUB KEEPS ITS OLD SLUG (2026-11-14). club-jaqk became
+    // the-felt-society and every /clubs/club-jaqk link stopped resolving. A slug
+    // no club holds now is looked up in the rename history (club_slug_history,
+    // 20261114235606), which the renaming statement itself writes. The answer is
+    // NOT cached: if a club later takes the freed slug, the next lookup must
+    // find that club in the query above. A table read, not an RPC: this
+    // resolver sits in front of 100+ callers and must not add a call to their
+    // own RPC sequences.
+    if (!error && filter.column === 'slug') {
+      try {
+        const formerClubId = await readFormerSlugClubId(clubIdParam, signal);
+        if (formerClubId) return formerClubId;
+      } catch (formerError) {
+        if (signal?.aborted) return clubIdParam;
+        reportError(formerError, 'clubIdResolver.formerSlug', { clubIdParam });
+      }
+    }
+
+    if (signal?.aborted) return clubIdParam;
+
+    // Fallback: return as-is (will fail downstream, but that's the existing behavior)
+    console.warn(`[clubIdResolver] Could not resolve club UUID for: ${clubIdParam}`);
+    return clubIdParam;
+  })();
+
+  if (!signal) {
+    const tracked = work.finally(() => {
+      if (inFlightResolves.get(clubIdParam) === tracked) {
+        inFlightResolves.delete(clubIdParam);
+      }
+    });
+    inFlightResolves.set(clubIdParam, tracked);
+    return tracked;
   }
 
-  // Fallback: return as-is (will fail downstream, but that's the existing behavior)
-  console.warn(`[clubIdResolver] Could not resolve club UUID for: ${clubIdParam}`);
-  return clubIdParam;
+  return work;
 }
 
 /**
@@ -286,6 +335,9 @@ export async function resolveClubUUIDStrict(
   signal?: AbortSignal
 ): Promise<string> {
   const resolvedId = await resolveClubUUID(clubIdParam, signal);
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  }
   if (!isUUID(resolvedId)) {
     throw new Error(`Club identity could not be resolved for "${clubIdParam}".`);
   }

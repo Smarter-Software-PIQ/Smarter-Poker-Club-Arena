@@ -18,6 +18,7 @@ import {
   verifyGatewayArtifact,
   assessClientCoverage,
 } from '../../scripts/ci/private-record-gateway-artifact.mjs';
+import { pinned } from '../support/pinnedActions';
 const roots: string[] = [];
 function makeWritable(path: string) {
   const stat = lstatSync(path);
@@ -35,7 +36,13 @@ afterEach(() => {
 });
 function fixture() {
   const root = mkdtempSync(
-    join(process.env.RUNNER_TEMP ?? '/Volumes/SmarterWork/agent-work', 'private-record-hosting-')
+    join(
+      process.env.RUNNER_TEMP ??
+        process.env.TMPDIR ??
+        (mkdirSync(join(process.cwd(), 'node_modules/.cache'), { recursive: true }),
+        join(process.cwd(), 'node_modules/.cache')),
+      'private-record-hosting-'
+    )
   );
   roots.push(root);
   mkdirSync(join(root, 'dist'));
@@ -255,7 +262,7 @@ describe('hosting qualification remains enforced', () => {
     );
     expect(
       child.jobs['publish-record-gateway'].steps.find(
-        (step: any) => step.uses === 'actions/download-artifact@v4'
+        (step: any) => step.uses === pinned('actions/download-artifact@v7')
       ).with.name
     ).toBe('private-record-gateway-${{ inputs.target_sha }}');
   });

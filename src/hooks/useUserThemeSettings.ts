@@ -1,3 +1,4 @@
+import { DEFAULT_TABLE_SKIN_ID } from '../assets/tableAssets';
 import { pendingAppearancePatch, pendingAppearanceIntents } from '../lib/appearanceIntentJournal';
 import { resumePendingAppearance } from '../lib/applyTableAppearance';
 /**
@@ -103,7 +104,7 @@ const DEFAULT_THEME: UserThemeSelection = {
   // Must match the database default. A first partial upsert fills untouched
   // columns from schema defaults; disagreement here made a card-back-only
   // change swap the felt underneath a brand-new player on the database echo.
-  table_id: 'classic_green',
+  table_id: DEFAULT_TABLE_SKIN_ID,
   button_id: 'classic-white',
   background_id: 'midnight',
   cards_id: 'classic_red',
@@ -921,7 +922,7 @@ export function useUserThemeSettings(
         if (queryError) {
           // A failed read is NOT "no theme saved". Say so and keep the
           // defaults on screen rather than reporting them as a selection.
-          setError(queryError.message || 'Could not load theme settings');
+          setError(queryError.message || 'Could Not Load Theme Settings');
           setLoading(false);
           return;
         }
@@ -960,7 +961,7 @@ export function useUserThemeSettings(
       } catch (err) {
         if (!mounted) return;
         console.warn('[useUserThemeSettings] Failed:', err);
-        setError(err instanceof Error ? err.message : 'Could not load theme settings');
+        setError(err instanceof Error ? err.message : 'Could Not Load Theme Settings');
       }
       if (mounted) setLoading(false);
     };

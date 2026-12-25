@@ -1,0 +1,9 @@
+{
+  "id": "every-horse-is-assigned-the-hybrid",
+  "rule": "Every horse is assigned the hybrid",
+  "words": "YOU NEED TO HAVE CHANGED ALL 1000 HORSES TO THE NEW 'HYBRID' STYLE HORSE AND RETIRE ALL OTHER 'STYLES ASSIGNED TO THOSE HORSES' AND ACTIVATE THE NEW 'HYBRID' TO ALL OF THEM.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-05",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/EveryHorseIsAssignedTheHybrid.law.test.ts"
+}

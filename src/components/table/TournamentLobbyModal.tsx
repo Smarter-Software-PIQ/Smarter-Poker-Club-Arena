@@ -43,13 +43,13 @@
  * TournamentDetails still measures its height against the viewport, which is
  * exactly the box it now has.
  *
- * `.tlm-overlay` / `.tlm-panel` keep their 3/4 geometry in the stylesheet:
- * MustMoveLobbyModal borrows it. The full-screen shape is the `--full`
- * modifier on both.
+ * TournamentLobbyModal.css is this popup's alone (2026-12-23): no other
+ * component imports it or wears a `tlm-` class.
  */
 
 import { useEffect, useRef, type TouchEvent } from 'react';
 import TournamentDetails from '../../pages/tournament/TournamentDetails';
+import type { FollowTournamentPlayer } from '../../utils/followTournamentPlayer';
 import './TournamentLobbyModal.css';
 
 export interface TournamentLobbyModalProps {
@@ -57,6 +57,8 @@ export interface TournamentLobbyModalProps {
   tournamentId: string | undefined;
   /** The table this popup is open over. See TournamentDetails `currentTableId`. */
   currentTableId?: string;
+  /** Actively followed tournament player when opened from a spectated table. */
+  followedPlayer?: FollowTournamentPlayer;
   onClose: () => void;
   /** Open this tab (a new `seq` re-applies it). See TournamentDetails. */
   requestedTab?: { tab: string; seq: number };
@@ -68,6 +70,7 @@ export function TournamentLobbyModal({
   isOpen,
   tournamentId,
   currentTableId,
+  followedPlayer,
   onClose,
   requestedTab,
 }: TournamentLobbyModalProps) {
@@ -183,12 +186,13 @@ export function TournamentLobbyModal({
       onTouchStart={stopTouch}
       onTouchMove={stopTouch}
       onTouchEnd={stopTouch}
+      aria-hidden={!isOpen || undefined}
       style={isOpen ? undefined : { display: 'none' }}
     >
       <div
         className="tlm-panel tlm-panel--full"
         role="dialog"
-        aria-modal="true"
+        aria-modal={isOpen ? 'true' : undefined}
         aria-label="Tournament Lobby"
         tabIndex={-1}
         ref={panelRef}
@@ -207,8 +211,13 @@ export function TournamentLobbyModal({
           <TournamentDetails
             tournamentIdOverride={tournamentId}
             suppressAutoOpenTable
+            /* It stays mounted while closed: hidden, it must not keep polling,
+               and the table's own ?tab= and ?watch= are not this lobby's. */
+            isVisible={isOpen}
+            searchOverride=""
             onClose={onClose}
             currentTableId={currentTableId}
+            followedPlayer={followedPlayer}
             requestedTab={requestedTab}
           />
         </div>

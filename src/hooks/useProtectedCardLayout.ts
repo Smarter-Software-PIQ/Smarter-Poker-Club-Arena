@@ -1,3 +1,6 @@
+import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
+import { createLayoutPassBudget } from './layoutPassBudget';
+import { createFixedPoint, tablePicture } from './tablePicture';
 import {
   enlargeMobileAvatars,
   enlargeMobileFrames,
@@ -19,15 +22,14 @@ import {
 import { createOpponentAvatarLayout } from '../components/table/opponentAvatarLayout';
 import {
   sixSeatPhoneRail,
-  sixSeatTopCaptionDrop,
-  sixSeatTopRailShift,
   stationIsOnTheTopRail,
-} from '../components/table/sixSeatTopRail';
-import {
-  placeProtectedCardRow,
-  placeHiddenFans,
-  type CardBox,
-} from '../lib/protectedCardPlacement';
+  topChairCaptionDrop,
+  topChairRailShift,
+  topChairRailViewport,
+  topChairRest,
+} from '../components/table/topChairRail';
+import { placeProtectedCardRow, type CardBox } from '../lib/protectedCardPlacement';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
   capWagerSlot,
@@ -35,6 +37,7 @@ import {
   firstWagerOnFelt,
   insideClassicGreen,
   greedyProtectedWagers,
+  slideClearOfNoteMarker,
   wagerBoxesOverlap,
 } from '../lib/protectedWagerPlacement';
 import {
@@ -49,12 +52,16 @@ import {
   wagerAnchor,
   wagerRestPoint,
   retainedWagerCorrection,
+  restoringWagerWouldCoverNote,
   type WagerAnchor,
 } from '../lib/retainedWagerAnchor';
 
 type SettledCardRow = { translate: string; width: string; step: string };
 
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
+/** Clocks count down for a whole turn and move nothing else. */
+const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -94,7 +101,15 @@ export function useProtectedCardLayout(
     const page = scaler?.closest('.table-page');
     if (!scaler || !page) return;
     let active = true;
+    /** The next pass was asked for by something the table's picture cannot show. */
+    let mustPlace = false;
+    const fixedPoint = createFixedPoint();
     const observedCardAnimations = new WeakSet<Animation>();
+    const tournamentSideCaptions = new Set<HTMLElement>();
+    const clearTournamentSideCaptions = () => {
+      tournamentSideCaptions.forEach((caption) => caption.style.removeProperty('translate'));
+      tournamentSideCaptions.clear();
+    };
     const restoreRow = (row: HTMLElement, fixed: SettledCardRow) => {
       row.style.translate = fixed.translate;
       for (const [name, value] of [
@@ -105,12 +120,18 @@ export function useProtectedCardLayout(
         else row.style.removeProperty(name);
       }
     };
+    const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
     const refreshGeometry = () => {
       const box = scaler.getBoundingClientRect();
       const geometry = [
         Math.round(box.width),
         Math.round(box.height),
         Math.round(page.getBoundingClientRect().width),
+        Math.round(tableRenderScale(scaler) * 1000),
+        isDesktopStage() ? 'stage' : 'native',
+        page.classList.contains('table-page--desktop-landscape')
+          ? 'landscape-oval'
+          : 'portrait-oval',
         // Orientation, not the raw viewport height: a phone browser's toolbar
         // showing or hiding changes innerHeight without moving the felt. When
         // it does resize the table, the scaler box above changes and resets.
@@ -119,9 +140,11 @@ export function useProtectedCardLayout(
         scaler.style.getPropertyValue('--table-h'),
         scaler.style.getPropertyValue('--sp-board-card-w'),
         scaler.style.getPropertyValue('--sp-tabled-card-w'),
+        page.getAttribute('data-tournament-side-lanes') ?? '',
       ].join(':');
       const key = `${handKey}:${geometry}`;
       if (settled.current.key !== key) {
+        clearTournamentSideCaptions();
         const retainedPods =
           settled.current.podKey === geometry
             ? settled.current.pods
@@ -146,22 +169,32 @@ export function useProtectedCardLayout(
       return false;
     };
     refreshGeometry();
+    // Every top-cap chair, tournament or cash, belongs to the top lane wherever
+    // top chairs stand on their rail (topChairRail.ts): a tournament's top
+    // chairs carry no `--top` tag, and before 2026-11-22 they were left on the
+    // felt by CSS alone.
     const topPods = () =>
-      Array.from(
-        scaler.querySelectorAll<HTMLElement>(
-          (page.getAttribute('data-seats') === '6' && page.getBoundingClientRect().width > 480) ||
-            (page.getAttribute('data-seats') === '9' &&
-              matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
-                .matches)
-            ? '.seat-wrapper--cap, .seat-wrapper--top'
-            : '.seat-wrapper--top'
-        )
-      );
+      isDesktopStage() && page.getAttribute('data-seats') !== '6'
+        ? Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper--top'))
+        : Array.from(
+            scaler.querySelectorAll<HTMLElement>(
+              topChairRailViewport(window.innerWidth, window.innerHeight) ||
+                (page.getAttribute('data-seats') === '6' &&
+                  (isDesktopStage() || page.getBoundingClientRect().width > 480)) ||
+                (page.getAttribute('data-seats') === '9' &&
+                  matchMedia(
+                    '(min-width: 481px) and (max-width: 640px) and (orientation: portrait)'
+                  ).matches)
+                ? '.seat-wrapper--cap, .seat-wrapper--top'
+                : '.seat-wrapper--top'
+            )
+          );
     const wagers = () => Array.from(scaler.querySelectorAll<HTMLElement>('.seat__bet-chips'));
     // A new hand mounts its blind nodes before portraits decode and before
     // deal animations release the joint allocator. Give them a valid initial
     // rest point in that very commit, using their actual amount width.
     const fixedNinePhone = () =>
+      !isDesktopStage() &&
       page.getAttribute('data-seats') === '9' &&
       matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
     const classicGreenSkin = () =>
@@ -259,7 +292,7 @@ export function useProtectedCardLayout(
         const box = bet.getBoundingClientRect();
         const blockers = Array.from(
           scaler.querySelectorAll(
-            '.seat__avatar-img,.seat__info,.seat__hand-name,.seat__mucked-label,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards .seat__card,.seat__bet-chips,.table-brand,.community-area,.pot-display,.pot-display__pile,.dealer-button'
+            '.seat__avatar-img,.hud-box,.seat__info,.seat__hand-name,.seat__mucked-label,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.seat__cards .seat__card,.seat__bet-chips,.table-brand,.community-area,.pot-display,.pot-display__pile,.dealer-button'
           )
         )
           .filter((e) => e !== bet)
@@ -312,12 +345,62 @@ export function useProtectedCardLayout(
       bet.style.translate = `${(base[0] || 0) + shift[0]}px ${(base[1] || 0) + shift[1]}px`;
     };
     const resetWagers = () => {
+      resetSeatWagers(scaler);
       for (const bet of ownedTranslations.keys()) restoreTranslation(bet);
       ownedTranslations.clear();
       wagers().forEach((bet) => {
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
+    };
+    /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07). The box stands where
+       a portrait stood but is wider, and a desktop button resting beside a bottom chair can touch it. The
+       button slides clear the shortest straight way that touches no plate, tag, board or wager, from its own
+       rest point on every pass (so it never compounds); with no box near it, nothing moves. */
+    let dealerHudSlide: string | null = null;
+    const clearDealerOfHudBoxes = () => {
+      const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
+      if (!dealer) return;
+      if (dealerHudSlide !== null && dealer.style.translate === dealerHudSlide) {
+        dealer.style.removeProperty('translate');
+      }
+      dealerHudSlide = null;
+      const boxOf = (element: Element) => {
+        const r = element.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      };
+      const rest = boxOf(dealer);
+      if (!rest.width || !rest.height) return;
+      const boxes = Array.from(scaler.querySelectorAll('.hud-box')).map(boxOf);
+      const others = Array.from(
+        page.querySelectorAll(
+          '.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards .seat__card,.seat__bet-chips,.community-area,.pot-display,.pot-display__pile,.table-brand,.hud-box'
+        )
+      )
+        .map(boxOf)
+        .filter((box) => box.width > 0 && box.height > 0);
+      const slide = { dx: 0, dy: 0 };
+      for (const target of boxes) {
+        if (!target.width || !target.height) continue;
+        const step = slideClearOfNoteMarker(
+          { ...rest, left: rest.left + slide.dx, top: rest.top + slide.dy },
+          target,
+          others.filter(
+            (other) =>
+              !(
+                other.left === target.left &&
+                other.top === target.top &&
+                other.width === target.width
+              )
+          )
+        );
+        slide.dx += step.dx;
+        slide.dy += step.dy;
+      }
+      if (!slide.dx && !slide.dy) return;
+      const scale = tableRenderScale(scaler);
+      dealerHudSlide = `${(slide.dx / scale).toFixed(1)}px ${(slide.dy / scale).toFixed(1)}px`;
+      dealer.style.translate = dealerHudSlide;
     };
     const hasPendingCardMotion = (rows: HTMLElement[]) => {
       const entering = rows
@@ -337,12 +420,22 @@ export function useProtectedCardLayout(
         }
       return entering.length > 0;
     };
+    // A later run may arrive after the hands have permanent slots. Fit the
+    // actual stack in the remaining lane. Reserving a hypothetical stack at
+    // reveal displaces wide hands even when the players agree to a single run.
+    let fittedStack: HTMLElement | null = null;
+    const clearStackFit = () => {
+      fittedStack?.style.removeProperty('scale');
+      fittedStack?.style.removeProperty('translate');
+      fittedStack = null;
+    };
     /* The tabled hands. On a phone they are placed BEFORE the wagers and the
        dealer button (Dan 2026-10-22: a shown hand must be clearly displayed at
        its own player), which are then placed round them; elsewhere, after. */
     const placeRows = (withMarkers: boolean) => {
       // Decode the fixed outline before committing any new showdown slot.
       if (
+        !isDesktopStage() &&
         window.innerWidth > 480 &&
         window.innerWidth <= 768 &&
         window.innerHeight > window.innerWidth &&
@@ -374,10 +467,66 @@ export function useProtectedCardLayout(
             : element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 ? box : null;
       };
+      clearStackFit();
+      if (
+        !withMarkers &&
+        page.hasAttribute('data-boards') &&
+        page.getAttribute('data-hero') === 'false'
+      ) {
+        const board = scaler.querySelector<HTMLElement>('.community-area');
+        const felt = scaler.querySelector('.table-surface')?.getBoundingClientRect();
+        if (board && felt) {
+          const cards = rows
+            .filter((row) => settled.current.rows.has(row))
+            .flatMap((row) => Array.from(row.querySelectorAll('.seat__card')))
+            .map(visibleBox)
+            .filter((box): box is CardBox => box !== null);
+          const stack = board.getBoundingClientRect();
+          const inLane = (box: CardBox) =>
+            box.left < stack.right && box.left + box.width > stack.left;
+          if (
+            stack.height &&
+            cards.some(
+              (card) =>
+                inLane(card) && card.top < stack.bottom && card.top + card.height > stack.top
+            )
+          ) {
+            const obstacles = Array.from(
+              scaler.querySelectorAll(
+                '.seat__info,.pot-display,.pot-display__pile,.table-brand,.seat__bet-chips,.seat__cards--opponent:not(.seat__cards--revealed),.seat__action,.seat__bounty,.dealer-button,.hud-box'
+              )
+            )
+              .map(visibleBox)
+              .filter((box): box is CardBox => box !== null);
+            const centre = stack.top + stack.height / 2;
+            let top = felt.top;
+            let bottom = felt.bottom;
+            for (const box of cards.concat(obstacles).filter(inLane)) {
+              if (box.top + box.height / 2 < centre)
+                top = Math.max(top, box.top + box.height + scale);
+              else bottom = Math.min(bottom, box.top - scale);
+            }
+            if (bottom > top) {
+              fittedStack = board;
+              const ratio = Math.min(1, (bottom - top) / stack.height);
+              if (ratio < 1) board.style.scale = String(ratio);
+              // Individual scale also scales the board's percentage transform.
+              // Re-centre after measuring its actual footprint on the felt.
+              const drawn = board.getBoundingClientRect();
+              const y = Math.max(top, Math.min(drawn.top, bottom - drawn.height));
+              const dx = stack.left + stack.width / 2 - drawn.left - drawn.width / 2;
+              board.style.translate = `${dx / scale}px ${(y - drawn.top) / scale}px`;
+            }
+          }
+        }
+      }
       const protectedEntries = Array.from(
         page.querySelectorAll(
           (withMarkers ? '.seat__bet-chips, ' : '') +
-            '.community-area, .table-brand, .seat__avatar-img, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
+            // .hud-box: the Smarter HUD seat box stands where its portrait stood (2026-12-07); a wager or a
+            // shown hand keeps clear of it as of the portrait. Also keep clear of neighbor notes, hand labels,
+            // and closed opponent fans so revealed rows never obscure them.
+            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
         )
       ).flatMap((element) => {
         // Transparent canvas is not a foreign character. Retain the same
@@ -450,7 +599,9 @@ export function useProtectedCardLayout(
         // their entire horizontal band would push a centred hand to a neighbour.
         const mobileTop =
           pageBounds.top +
-          (row.closest('.seat-wrapper--cap') && window.innerWidth <= 768 ? 8 * scale : 0);
+          (row.closest('.seat-wrapper--cap') && !isDesktopStage() && window.innerWidth <= 768
+            ? 8 * scale
+            : 0);
         const bounds = {
           left: pageBounds.left,
           top: mobileTop,
@@ -506,7 +657,7 @@ export function useProtectedCardLayout(
               ({ element }) =>
                 seat?.contains(element) &&
                 element.matches(
-                  '.seat__avatar-img, .seat__action, .seat__bounty, .seat__position-badge'
+                  '.seat__avatar-img, .hud-box, .seat__action, .seat__bounty, .seat__position-badge'
                 )
             )
             .map(({ box }) => box)
@@ -565,7 +716,7 @@ export function useProtectedCardLayout(
           if (!inlineWidth) row.dataset.baseCardW = String(drawnW / scale);
           const base = parseFloat(row.dataset.baseStep ?? '') || 0.5;
           const fullW = (parseFloat(row.dataset.baseCardW ?? '') || drawnW / scale) * scale;
-          const anchor = row.closest('.seat-wrapper--top')
+          const anchor = row.closest('.seat-wrapper--top, .seat-wrapper--cap')
             ? 'centre'
             : seat.classList.contains('seat--cards-right')
               ? 'right'
@@ -655,9 +806,14 @@ export function useProtectedCardLayout(
       scaler,
       page as HTMLElement,
       opponentArt.current,
-      () => schedule()
+      () => {
+        // The portrait solver's own state moved on; the picture cannot show it.
+        mustPlace = true;
+        schedule();
+      }
     );
     let paintReady = false;
+    let ranToItsEnd = false;
     const placeBase = (
       remainingOwnerSpacingPasses = wagers().length,
       spacingOrigins?: Map<HTMLElement, { y: number; radius: number }>
@@ -683,14 +839,28 @@ export function useProtectedCardLayout(
           if (stored.translation) translateWager(bet, stored.translation);
           // A raise's label width or an all-in sibling can change the CSS rest
           // point. Keep this contribution's actual scaler-relative centre.
-          const correction = retainedWagerCorrection(
-            stored.anchor,
-            bet.getBoundingClientRect(),
-            scaler.getBoundingClientRect(),
-            tableRenderScale(scaler),
-            wagerRestPoint(bet)
-          );
+          const live = bet.getBoundingClientRect();
+          const canvas = scaler.getBoundingClientRect();
+          const ratio = tableRenderScale(scaler);
+          const point = wagerRestPoint(bet);
+          const correction = retainedWagerCorrection(stored.anchor, live, canvas, ratio, point);
           if (!correction.x && !correction.y) continue;
+          // On a wide table clearSeatWagers can move the entire all-in
+          // row for a newly visible note. Restoring the old child anchor
+          // on the next pass would put the chips back across the button.
+          // Adopt the cleared spot only if the old one is now obstructed.
+          if (
+            stored.translation &&
+            bet.closest<HTMLElement>('.seat__wager-group')?.style.getPropertyValue('--bet-offset-x')
+          ) {
+            const notes = Array.from(scaler.querySelectorAll('.seat__note-marker'), (node) =>
+              node.getBoundingClientRect()
+            );
+            if (restoringWagerWouldCoverNote(live, correction, ratio, notes)) {
+              stored.anchor = wagerAnchor(live, canvas, ratio, point);
+              continue;
+            }
+          }
           const values = stored.offsets.map((value) => parseFloat(value) || 0);
           if (stored.translation) {
             stored.translation = [
@@ -726,12 +896,14 @@ export function useProtectedCardLayout(
         if (fixed === undefined) row.style.removeProperty('translate');
         else restoreRow(row, fixed);
       });
-      // A closed-up spacing belongs to one tabled hand; the same element holds
-      // the next hand face down.
+      // React can reuse a showdown row for the next face-down deal. Release
+      // its inline displacement with its spacing so the CSS shoulder anchor
+      // owns the closed fan again, even if the hand key already changed.
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards:not(.seat__cards--revealed)')
         .forEach((cluster) => {
           settled.current.rows.delete(cluster);
+          cluster.style.removeProperty('translate');
           cluster.style.removeProperty('--vh-step-f');
           cluster.style.removeProperty('--vh-card-w');
           delete cluster.dataset.baseStep;
@@ -739,25 +911,51 @@ export function useProtectedCardLayout(
         });
       const scale = tableRenderScale(scaler);
       const pageBox = page.getBoundingClientRect();
-      // Only the phone reference layout moves hidden fans onto the felt.
-      // Compact compatibility layouts keep their established outboard fans;
-      // do not add those outside cards to their already dense marker search.
-      const inwardFans =
+      const desktopStage = isDesktopStage();
+      // Closed opponent fans ALWAYS stay on their canonical outboard PokerBros
+      // shoulder (left on left-side seats, right on right-side & top-center
+      // seats) and never drift inboard onto the table felt. Clear any stale
+      // fan-clear offsets. Keep `phoneRefSixNine` solely for 481–640px portrait
+      // 6/9-max action captions and felt-wager clearance.
+      const phoneRefSixNine =
+        !desktopStage &&
         window.innerWidth > 480 &&
         window.innerWidth <= 640 &&
         window.innerHeight > window.innerWidth &&
         (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
-      const railTopSeat = sixSeatPhoneRail(
+      const tournamentSideLanes =
+        phoneRefSixNine &&
+        page.matches(
+          ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
+        );
+      if (!tournamentSideLanes) clearTournamentSideCaptions();
+      scaler
+        .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
+        .forEach((fan) => {
+          fan.style.removeProperty('--sp-fan-clear-x');
+          fan.style.removeProperty('--sp-fan-clear-y');
+        });
+      // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
+      const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
+      const railRest = topChairRest(
         page.getAttribute('data-seats'),
         window.innerWidth,
         window.innerHeight
       );
-      const markerCards = inwardFans
-        ? '.seat__cards .seat__card'
-        : '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
+      // The six-max phone top chair's caption rides above its crown, so it is
+      // the one whose caption can be dropped clear of the tab bar.
+      const railTopSeat =
+        !desktopStage &&
+        sixSeatPhoneRail(page.getAttribute('data-seats'), window.innerWidth, window.innerHeight);
+      const markerCards = '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
       // Production uses the desktop-width viewport on phones. Preserve the
       // legacy <=480px fallback for browsers that ignore that viewport.
-      const sixMax = page.getAttribute('data-seats') === '6' && pageBox.width > 480;
+      // Opt-in 16:10 landscape oval places seat 3 on the horizontal rail — do
+      // not yank it upward toward the portrait top-cap bar.
+      const sixMax =
+        !page.classList.contains('table-page--desktop-landscape') &&
+        page.getAttribute('data-seats') === '6' &&
+        (desktopStage || pageBox.width > 480);
       for (const pod of scaler.querySelectorAll('.seat-wrapper--cap, .seat-wrapper--top')) {
         const seat = pod.querySelector<HTMLElement>('.seat');
         // The portrait top seat raises its plate and fan together. Other
@@ -768,7 +966,7 @@ export function useProtectedCardLayout(
       topPods().forEach((pod) => {
         if (sixMax) {
           const avatar = pod.querySelector<HTMLImageElement>('.seat__avatar-img');
-          const pose = `${avatar ? avatarRestPose(avatar) : ''}:${window.innerWidth <= 768}`;
+          const pose = `${avatar ? avatarRestPose(avatar) : ''}:${!desktopStage && window.innerWidth <= 768}`;
           // Folded/resting posture is a layout input. Gesture frames are not.
           if (settled.current.podPoses.get(pod) !== pose) settled.current.pods.delete(pod);
           settled.current.podPoses.set(pod, pose);
@@ -809,8 +1007,8 @@ export function useProtectedCardLayout(
         parseFloat(getComputedStyle(page).getPropertyValue('--sp-bbj-plate-h')) || 0;
       const chromeBottom = chrome.length
         ? Math.max(...chrome.map((box) => box.bottom))
-        : pageBox.top + plateHeight;
-      if (sixMax || pageBox.width <= 768) {
+        : pageBox.top + plateHeight * scale;
+      if (sixMax || (!desktopStage && pageBox.width <= 768)) {
         // Each top pod's own placement, computed exactly as before. A second
         // pass below levels chairs that share one rail line.
         const placed: {
@@ -820,7 +1018,21 @@ export function useProtectedCardLayout(
           plateTop: number;
         }[] = [];
         for (const pod of topPods()) {
-          if (settled.current.pods.has(pod)) continue;
+          const retained = settled.current.pods.get(pod);
+          if (retained !== undefined) {
+            // A chair can empty and refill without changing the ring or hand.
+            // Its first plate measurement can still be transient. Measure the
+            // unshifted box again on the existing rail pass, without moving
+            // the pod to measure it or applying its old translation twice.
+            if (!desktopStage && railRule && stationIsOnTheTopRail(parseFloat(pod.style.top))) {
+              const plate = pod.querySelector('.seat__info')?.getBoundingClientRect();
+              if (plate && plate.height > 0) {
+                const shift = Number(retained);
+                placed.push({ pod, shift, floor: shift, plateTop: plate.top - shift * scale });
+              }
+            }
+            continue;
+          }
           const avatar = pod.querySelector<HTMLImageElement>('.seat__avatar-img');
           const image = avatar ? restingAvatarBox(avatar, scale) : null;
           if (image && image.height > 0) {
@@ -857,7 +1069,7 @@ export function useProtectedCardLayout(
             const shiftFor = (top: number) => {
               const clearance =
                 largeHand && window.innerHeight > window.innerWidth
-                  ? Math.max(8, cardHeight + 9 - (plateTop - top))
+                  ? Math.max(8, cardHeight + 9 - (plateTop - top) / scale)
                   : 8;
               // Dan 2026-10-26: the six-max top-centre villain rises to the
               // tab/action bar, with only the crown clipped. Corner jackpot
@@ -871,7 +1083,7 @@ export function useProtectedCardLayout(
               // Lower the pod as one unit instead of forcing the cards sideways
               // into a neighbour when the compact crown anchor clips that lane.
               const target =
-                window.innerWidth <= 768
+                !desktopStage && window.innerWidth <= 768
                   ? Math.max(
                       naturalTarget,
                       Math.max(pageBox.top, chromeBottom) +
@@ -905,26 +1117,35 @@ export function useProtectedCardLayout(
         const plateNow = (pod: HTMLElement) =>
           pod.querySelector('.seat__info')?.getBoundingClientRect().top;
         for (const entry of placed) {
-          if (sixMax) {
-            // Dan 2026-11-22: on the phone the six-max top chair is placed
-            // from the rail up, never from the tab bar down. Its plate rests
-            // on its own rail station; the crown goes wherever that leaves it
-            // (under the bar, which paints above it). sixSeatTopRail.ts.
-            const station = parseFloat(railLine(entry.pod));
-            const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
-            if (railTopSeat && plate && stationIsOnTheTopRail(station)) {
-              const ring = scaler.getBoundingClientRect();
-              entry.shift = sixSeatTopRailShift({
-                ringTop: ring.top,
-                ringHeight: ring.height,
-                stationPct: station,
-                plateTop: entry.plateTop,
-                plateHeight: plate.height,
-                scale,
-              });
+          // Dan 2026-11-22: on a portrait phone or tablet every top chair is
+          // placed from the rail up, never from the tab bar or the jackpot
+          // plate down. Its plate rests on its own rail station; the crown
+          // goes wherever that leaves it (under the jackpot plaque and the tab
+          // bar, which paint above it). Two chairs on one rail line share the
+          // station, so they sit level. topChairRail.ts.
+          const station = parseFloat(railLine(entry.pod));
+          const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
+          if (!desktopStage && railRule && plate && stationIsOnTheTopRail(station)) {
+            const ring = scaler.getBoundingClientRect();
+            entry.shift = topChairRailShift({
+              ringTop: ring.top,
+              ringHeight: ring.height,
+              stationPct: station,
+              plateTop: entry.plateTop,
+              plateHeight: plate.height,
+              scale,
+              rest: railRest,
+            });
+            // A DOMRect round trip can change the last serialized digit of
+            // translate even on a stationary chair. Keep the exact placement
+            // below one Blink/WebKit layout unit (1/64 of a CSS pixel).
+            const previous = settled.current.pods.get(entry.pod);
+            if (previous !== undefined && Math.abs(entry.shift - Number(previous)) < 1 / 64) {
+              entry.shift = Number(previous);
             }
             continue;
           }
+          if (sixMax) continue;
           let level = entry.plateTop + entry.shift * scale;
           for (const other of placed)
             if (railLine(other.pod) === railLine(entry.pod))
@@ -935,19 +1156,9 @@ export function useProtectedCardLayout(
             if (railLine(pod) === railLine(entry.pod) && top !== undefined)
               level = Math.min(level, top);
           }
-          if (inwardFans && page.getAttribute('data-seats') === '9') {
-            // The cap stations are six percent down the chassis. Centre each
-            // nameplate on that rail even when the observer footer changes height.
-            const ring = scaler.getBoundingClientRect();
-            const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
-            if (plate)
-              entry.shift =
-                (ring.top +
-                  (ring.height * parseFloat(railLine(entry.pod))) / 100 -
-                  plate.height / 2 -
-                  entry.plateTop) /
-                scale;
-          } else entry.shift = Math.max(entry.floor, (level - entry.plateTop) / scale);
+          // Off the rail rule (a landscape or wide viewport whose table page is
+          // 768px or narrower): each pod's own placement, levelled with its line.
+          entry.shift = Math.max(entry.floor, (level - entry.plateTop) / scale);
         }
         for (const { pod, shift } of placed) {
           pod.style.translate = `0px ${shift}px`;
@@ -964,10 +1175,11 @@ export function useProtectedCardLayout(
       scaler
         .querySelectorAll('.seat')
         .forEach((seat) => seat.dispatchEvent(new Event('seatcaptionmeasure')));
-      // The rail-placed top chair keeps its action caption in the lane above
+      // The six-max phone top chair keeps its action caption in the lane above
       // its crown wherever that lane is on screen, and just under the tab bar
       // where the crown has gone behind it. Read every pass from the current
-      // crown rise; the chair never moves for it.
+      // crown rise; the chair never moves for it. Every other top chair's
+      // caption hangs below its plate (SeatSlot.css), so it needs no drop.
       for (const pod of scaler.querySelectorAll<HTMLElement>(
         '.seat-wrapper--cap, .seat-wrapper--top'
       )) {
@@ -981,7 +1193,7 @@ export function useProtectedCardLayout(
           .closest('.multi-table-page')
           ?.querySelector('.multi-table-page__tab-bar-wrapper');
         const seatStyle = getComputedStyle(seat);
-        const drop = sixSeatTopCaptionDrop({
+        const drop = topChairCaptionDrop({
           seatTop: seat.getBoundingClientRect().top,
           rise: parseFloat(seatStyle.getPropertyValue('--sp-art-rise')) || 0,
           tagHeight: parseFloat(seatStyle.getPropertyValue('--sp-tag-h')) || 20,
@@ -1163,6 +1375,7 @@ export function useProtectedCardLayout(
         }
       };
       const phoneMarkers =
+        !desktopStage &&
         window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
         window.innerHeight > window.innerWidth;
       if (phoneMarkers) {
@@ -1181,24 +1394,40 @@ export function useProtectedCardLayout(
         // it tables can fill the whole lane between its plate and the tab bar.
         // Its caption then takes the nine-seat rail's answer: beside the shown
         // cards, never through them and never behind the bar.
-        if (inwardFans && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
+        if (phoneRefSixNine && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
           const header = page
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
           const top = Math.max(pageBox.top, header?.getBoundingClientRect().bottom ?? 0);
-          const protectedBoxes = Array.from(
+          const protectedBoxes: CardBox[] = Array.from(
             page.querySelectorAll(
               '.seat__info,.seat__cards .seat__card,.community-area,.pot-display,.bbj-widget,.bbj-mini-plate,.spectator-footer-bar,.action-panel,.chat-collapsed,.mtp-lobby-btn'
             )
           )
-            .map((node) => node.getBoundingClientRect())
-            .filter((r) => r.width && r.height);
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0 && box.height > 0);
+          // Only the new six-seat side lanes reserve the permanent painted
+          // portraits and nearby HUD. The established cap/nine-seat owner
+          // retains its existing obstacle contract.
+          const sideDisplays = tournamentSideLanes
+            ? Array.from(
+                page.querySelectorAll(
+                  '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
+                )
+              )
+                .map(visibleBox)
+                .filter((box): box is CardBox => box !== null)
+            : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9'
+            page.getAttribute('data-seats') === '9' || tournamentSideLanes
               ? '.seat > .seat__action'
               : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
           )) {
             const seat = caption.closest('.seat')!;
+            const sideCaption =
+              tournamentSideLanes &&
+              !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
+            if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1231,14 +1460,19 @@ export function useProtectedCardLayout(
                 ) - left,
               height: plate.top - ceiling,
             };
-            const next = placeProtectedCardRow(natural, protectedBoxes, bounds, 1);
+            const next = placeProtectedCardRow(
+              natural,
+              sideCaption ? [...protectedBoxes, ...sideDisplays] : protectedBoxes,
+              bounds,
+              1
+            );
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
+              if (sideCaption) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }
         }
-        if (inwardFans) placeHiddenFans(scaler, page, pageBox, scale);
         const canvas = scaler.getBoundingClientRect();
         // The painted chassis is tapered on a portrait phone only (TablePage.css,
         // 480px); a wider portrait felt is drawn flat, and the marker grid must
@@ -1247,8 +1481,18 @@ export function useProtectedCardLayout(
           page.getAttribute('data-hero') === 'false' || window.innerWidth > 480 ? 0 : undefined;
         const size = { w: canvas.width, h: canvas.height, portraitTaper };
         const inset = (chipRadiusWidthPct(size) * canvas.width) / 100 + 3;
-        const radius = (FELT_WINDOW.width * canvas.width) / 200 - inset;
-        const cx = ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const isLandscapeStadium =
+          page.classList.contains('table-page--desktop-landscape') && canvas.width > canvas.height;
+        const radius = isLandscapeStadium
+          ? Math.max(24, (0.77 * canvas.height) / 2 - 14 - inset)
+          : (FELT_WINDOW.width * canvas.width) / 200 - inset;
+        const cx = isLandscapeStadium
+          ? canvas.width * 0.5
+          : ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const cy = canvas.height * 0.495;
+        const landscapeOuterR = Math.max(24, (0.77 * canvas.height) / 2 - 14);
+        const leftCapX = Math.min(cx, 0.08 * canvas.width + 14 + landscapeOuterR);
+        const rightCapX = Math.max(cx, 0.92 * canvas.width - 14 - landscapeOuterR);
         const upper =
           (FELT_WINDOW.top * canvas.height) / 100 + (FELT_WINDOW.width * canvas.width) / 200;
         const lower =
@@ -1276,16 +1520,29 @@ export function useProtectedCardLayout(
           for (const extra of [0, 10, 20, 28, 36, 44, 52, 64, 76, 88, 100]) {
             depth = extra;
             const band = radius - extra;
-            for (let angle = 0; angle < 360; angle += 2) {
-              const radians = (angle * Math.PI) / 180;
-              add(
-                cx + Math.cos(radians) * band,
-                (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
-              );
-            }
-            for (let y = upper; y <= lower; y += 3) {
-              add(cx - band, y);
-              add(cx + band, y);
+            if (band <= 0) continue;
+            if (isLandscapeStadium) {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                const cos = Math.cos(radians);
+                add((cos < 0 ? leftCapX : rightCapX) + cos * band, cy + Math.sin(radians) * band);
+              }
+              for (let x = leftCapX; x <= rightCapX; x += 4) {
+                add(x, cy - band);
+                add(x, cy + band);
+              }
+            } else {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                add(
+                  cx + Math.cos(radians) * band,
+                  (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
+                );
+              }
+              for (let y = upper; y <= lower; y += 3) {
+                add(cx - band, y);
+                add(cx + band, y);
+              }
             }
           }
           cachedPoints = pts;
@@ -1299,7 +1556,7 @@ export function useProtectedCardLayout(
            the stack on the rail. Candidates now walk further in, and one is
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
-        const ninePhoneFelt = inwardFans && page.getAttribute('data-seats') === '9';
+        const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
         const board = ninePhoneFelt
           ? scaler.querySelector('.community-area')?.getBoundingClientRect()
           : undefined;
@@ -1324,6 +1581,10 @@ export function useProtectedCardLayout(
             );
             const px = (flat.x * canvas.width) / 100;
             const py = (flat.y * canvas.height) / 100;
+            if (isLandscapeStadium) {
+              const spineX = Math.min(Math.max(px, leftCapX), rightCapX);
+              return Math.hypot(px - spineX, py - cy) <= radius + inset - margin;
+            }
             const spineY = Math.min(Math.max(py, upper), lower);
             return Math.hypot(px - cx, py - spineY) <= radius + inset - margin;
           });
@@ -1332,7 +1593,7 @@ export function useProtectedCardLayout(
           (!classicGreen || insideClassicGreen(box, canvas, 8 * scale));
         const obstacles = Array.from(
           page.querySelectorAll(
-            `.community-area, .table-brand, .pot-display, .pot-display__pile, .seat__avatar-img, .seat__info, .seat__action, .seat__bounty, .seat__position-badge, ${markerCards}, .bbj-widget, .bbj-mini-plate, .chat-collapsed, .mtp-lobby-btn`
+            `.community-area, .table-brand, .pot-display, .pot-display__pile, .seat__avatar-img, .hud-box, .seat__info, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, ${markerCards}, .bbj-widget, .bbj-mini-plate, .chat-collapsed, .mtp-lobby-btn`
           )
         )
           .map(visibleBox)
@@ -1476,7 +1737,7 @@ export function useProtectedCardLayout(
           ...(reservedDealer ? [reservedDealer] : []),
           ...Array.from(
             page.querySelectorAll(
-              `.community-area,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
+              `.community-area,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
             )
           )
             .map(visibleBox)
@@ -1497,7 +1758,7 @@ export function useProtectedCardLayout(
           const obstacles = trial
             ? Array.from(
                 page.querySelectorAll(
-                  `.community-area,.table-brand,.pot-display,.pot-display__pile,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
+                  `.community-area,.table-brand,.pot-display,.pot-display__pile,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
                 )
               )
                 .map(visibleBox)
@@ -1965,7 +2226,7 @@ export function useProtectedCardLayout(
                 (seat) => {
                   const parts = Array.from(
                     seat.querySelectorAll(
-                      '.seat__avatar-img,:scope > .seat__info,:scope > .seat__action,:scope > .seat__bounty,.seat__position-badge'
+                      '.seat__avatar-img,.hud-box,:scope > .seat__info,:scope > .seat__action,:scope > .seat__bounty,.seat__position-badge,.seat__note-marker'
                     )
                   )
                     .map(visibleBox)
@@ -2030,7 +2291,7 @@ export function useProtectedCardLayout(
               });
               const keepouts = Array.from(
                 page.querySelectorAll(
-                  `.community-area,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed`
+                  `.community-area,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed`
                 )
               )
                 .map(visibleBox)
@@ -2158,7 +2419,7 @@ export function useProtectedCardLayout(
             }
             const ownParts = Array.from(
               seat.querySelectorAll(
-                '.seat__avatar-img,:scope > .seat__info,:scope > .seat__action,:scope > .seat__bounty,.seat__position-badge'
+                '.seat__avatar-img,.hud-box,:scope > .seat__info,:scope > .seat__action,:scope > .seat__bounty,.seat__position-badge,.seat__note-marker'
               )
             )
               .map(visibleBox)
@@ -2170,7 +2431,7 @@ export function useProtectedCardLayout(
               : 0;
             const contacts = Array.from(
               page.querySelectorAll(
-                '.community-area,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge'
+                '.community-area,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker'
               )
             )
               .concat(artwork.anchorCards())
@@ -2389,7 +2650,7 @@ export function useProtectedCardLayout(
                 (seat) => {
                   const parts = Array.from(
                     seat.querySelectorAll(
-                      '.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge'
+                      '.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker'
                     )
                   )
                     .map(visibleBox)
@@ -2429,7 +2690,7 @@ export function useProtectedCardLayout(
             if (!retained.length) return [];
             const fixed = Array.from(
               page.querySelectorAll(
-                `.community-area,.table-brand,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
+                `.community-area,.table-brand,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
               )
             )
               .filter((element) => !compactNine || !element.matches('.table-brand'))
@@ -2619,7 +2880,7 @@ export function useProtectedCardLayout(
               >();
               const proposalObstacles = Array.from(
                 page.querySelectorAll(
-                  `.community-area,.table-brand,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
+                  `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
                 )
               )
                 .filter((element) => !compactNine || !element.matches('.table-brand'))
@@ -2731,7 +2992,7 @@ export function useProtectedCardLayout(
                     return false;
                   const keepouts = Array.from(
                     page.querySelectorAll(
-                      `.community-area,.table-brand,.seat__avatar-img,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
+                      `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
                     )
                   )
                     .filter((element) => !compactNine || !element.matches('.table-brand'))
@@ -2871,6 +3132,7 @@ export function useProtectedCardLayout(
           );
       }
       if (!phoneMarkers) placeRows(true);
+      if (!phoneMarkers) clearSeatWagers(scaler);
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -2898,17 +3160,48 @@ export function useProtectedCardLayout(
       }
       promoteWagers();
     };
+    const isHiddenByDisplayNone = () => {
+      let node: Element | null = scaler;
+      while (node) {
+        if (getComputedStyle(node).display === 'none') return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
     const place = (...args: Parameters<typeof placeBase>) => {
+      // Never measure or mutate cached layout state while a multi-table tab is
+      // hidden (`display: none` reports a 0x0 rect, which would otherwise poison
+      // settled caches and opponent shifts until a full reload).
+      if (isHiddenByDisplayNone()) return;
       const keepPaint = mobilePaint.current.key === mobilePaintKey(scaler, page as HTMLElement);
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
       paintReady = false;
+      ranToItsEnd = false;
       placeBase(...args);
       syncCollectionTargets();
+      /* Off the phone, the post-it is cleared on EVERY pass, not only one
+         that runs the base allocation to its end: a pass that leaves early
+         (cards still in motion, an owner gap, a retried spacing pass) must
+         not leave a wager resting over the post-it until something else
+         happens to move. Measured in WebKit (CSS Beat, 2026-12-03): the
+         desktop all-in pass returned early and the puck stayed on the note.
+         Idempotent: each run starts again from the inherited rest point. */
+      if (
+        isDesktopStage() ||
+        !(
+          window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+          window.innerHeight > window.innerWidth
+        )
+      ) {
+        clearSeatWagers(scaler);
+        clearDealerOfHudBoxes();
+      }
       if (
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
       ) {
+        ranToItsEnd = true;
         const painted = enlargeMobileAvatars(
           scaler,
           page as HTMLElement,
@@ -2932,7 +3225,15 @@ export function useProtectedCardLayout(
         // A carried-over portrait changes nothing an observer watches, so ask
         // for the refit pass ourselves: one frame at a time, bounded, until
         // the table has refitted at its new geometry.
-        if (!keepPaint && carryOverPasses++ < 240) requestAnimationFrame(() => schedule());
+        // Self-bounded (240 looks), and paused while a card is in the air.
+        if (!keepPaint && carryOverPasses++ < 240)
+          requestAnimationFrame(() => {
+            if (!active) return;
+            mustPlace = true;
+            const pause = pauseLeft();
+            if (pause > 0) runLater(pause);
+            else runFrame();
+          });
       } else {
         // The layout no longer takes the paint: drop the rest of it too.
         resetMobileAvatarPaint(scaler);
@@ -2975,19 +3276,86 @@ export function useProtectedCardLayout(
     };
     let carryOverPasses = 0;
     let frame: number | null = null;
-    const schedule = () => {
+    // A pass driven only by the table's own reactions runs at most
+    // LAYOUT_PASS_STREAK_LIMIT times in a row before it is held
+    // (layoutPassBudget.ts); outside events clear the hold at once.
+    const budget = createLayoutPassBudget();
+    let heldTimer: ReturnType<typeof setTimeout> | null = null;
+    const runFrame = () => {
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        const before = tablePicture(page);
+        // A pass from this very picture already ran and changed nothing.
+        if (!mustPlace && fixedPoint.known(before)) return;
+        mustPlace = false;
+        budget.ran(performance.now());
         place();
+        budget.finished(performance.now());
+        // A pass that stopped early (art, a slot or a landing card still
+        // missing) proves nothing.
+        fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
       });
     };
+    const runLater = (wait: number) => {
+      if (heldTimer !== null || frame !== null) return;
+      heldTimer = setTimeout(() => {
+        heldTimer = null;
+        if (active) runFrame();
+      }, wait);
+    };
+    /** What a pass waits for is still landing: the cards, and until the
+     *  portraits have their permanent slots, the seats and captions too. On a
+     *  device where one pass is costly, anything but a clock that still moves. */
+    const stillLanding = () => {
+      const costly = budget.costly;
+      const waitsFor = artwork.ready()
+        ? '.seat__cards'
+        : '.seat__cards, .seat__avatar-wrap, .seat__action';
+      return (scaler.getAnimations?.({ subtree: true }) ?? []).some((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        return (
+          animation.playState === 'running' &&
+          Boolean(target && (costly ? !target.closest(CLOCKS) : target.closest(waitsFor))) &&
+          Number.isFinite(animation.effect?.getComputedTiming().iterations)
+        );
+      });
+    };
+    /** How long an unfinished pass may wait before it is looked at again. */
+    const pauseLeft = () => {
+      const pause = ranToItsEnd && !budget.costly ? 0 : budget.pause(performance.now());
+      return pause > 0 && stillLanding() ? pause : 0;
+    };
+    const request = (external: boolean) => {
+      if (external) mustPlace = true;
+      // The last pass stopped because something had not landed, or cost more
+      // than this device can pay for every small event. While the table still
+      // moves the next look waits its turn; coming to rest asks again and runs.
+      else {
+        const pause = pauseLeft();
+        if (pause > 0) {
+          runLater(pause);
+          return;
+        }
+      }
+      const wait = budget.request(external, performance.now());
+      if (heldTimer !== null && wait === 0) {
+        clearTimeout(heldTimer);
+        heldTimer = null;
+      }
+      if (wait > 0) runLater(wait);
+      else runFrame();
+    };
+    /** The table's own reactions: observers, motion ends, metadata. */
+    const schedule = () => request(false);
+    /** Anything from outside the table: a revision, a resize, fonts, a load. */
+    const scheduleExternal = () => request(true);
     // prepare() can synchronously request another pass when retained portrait
     // metadata changes the ring. Initialize the scheduler before the first pass.
     place();
     // Revision commits share the observer frame instead of synchronously
     // repeating the expensive initial allocation during the same commit.
-    placeRef.current = schedule;
+    placeRef.current = scheduleExternal;
     const isDecorativeAnimation = (event: Event) =>
       event.target instanceof Element &&
       Boolean(
@@ -3005,11 +3373,13 @@ export function useProtectedCardLayout(
     // their actual final footprint when it changes, including a later pot node.
     const observedPots = new WeakSet<Element>();
     const observePots = () => {
-      scaler.querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips').forEach((pot) => {
-        if (observedPots.has(pot)) return;
-        observedPots.add(pot);
-        observer.observe(pot);
-      });
+      scaler
+        .querySelectorAll('.pot-display,.pot-display__pile,.seat__bet-chips,.seat__info')
+        .forEach((pot) => {
+          if (observedPots.has(pot)) return;
+          observedPots.add(pot);
+          observer.observe(pot);
+        });
     };
     observePots();
     // SeatSlot reveals on its own animation clock, after the parent's commit.
@@ -3027,28 +3397,54 @@ export function useProtectedCardLayout(
       attributes: true,
       attributeFilter: ['class'],
     });
-    document.fonts?.addEventListener('loadingdone', schedule);
+    document.fonts?.addEventListener('loadingdone', scheduleExternal);
+    document.addEventListener('fullscreenchange', scheduleExternal);
+    document.addEventListener('webkitfullscreenchange', scheduleExternal);
+    window.addEventListener('resize', scheduleExternal);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, scheduleExternal);
+    // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
+    // between displays with different devicePixelRatio (even if CSS dimensions match).
+    let unsubDpr: (() => void) | null = null;
+    const armDpr = () => {
+      if (!active || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        scheduleExternal();
+        armDpr();
+      });
+    };
+    armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
-    scaler.addEventListener('load', schedule, true);
-    scaler.addEventListener('error', schedule, true);
+    scaler.addEventListener('load', scheduleExternal, true);
+    scaler.addEventListener('error', scheduleExternal, true);
     return () => {
       active = false;
+      clearStackFit();
+      clearTournamentSideCaptions();
+      unsubDpr?.();
       placeRef.current = null;
       artwork.stop();
       page
         .querySelector<HTMLElement>('.hud-bl-row')
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
-      document.fonts?.removeEventListener('loadingdone', schedule);
+      document.fonts?.removeEventListener('loadingdone', scheduleExternal);
+      document.removeEventListener('fullscreenchange', scheduleExternal);
+      document.removeEventListener('webkitfullscreenchange', scheduleExternal);
+      window.removeEventListener('resize', scheduleExternal);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, scheduleExternal);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();
       scaler.removeEventListener('animationend', onMotionEnd);
       scaler.removeEventListener('transitionend', onMotionEnd);
       scaler.querySelector<HTMLElement>('.dealer-button')?.style.removeProperty('translate');
-      scaler.removeEventListener('load', schedule, true);
-      scaler.removeEventListener('error', schedule, true);
+      scaler.removeEventListener('load', scheduleExternal, true);
+      scaler.removeEventListener('error', scheduleExternal, true);
       if (frame !== null) cancelAnimationFrame(frame);
+      if (heldTimer !== null) clearTimeout(heldTimer);
       scaler
         .querySelectorAll<HTMLElement>('.seat-wrapper--cap .seat, .seat-wrapper--top .seat')
         .forEach((seat) => {

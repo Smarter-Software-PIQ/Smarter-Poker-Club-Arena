@@ -96,6 +96,11 @@ describe('UNMEASURABLE_MATCHUPS', () => {
         'plo4_vpip_floor_limp_only',
         'plo5_vpip_floor_limp_only',
         'plo6_vpip_floor_limp_only',
+        // 2026-11-27: vpipFloorLimpFoldsToARaise, the same reason.
+        'nlh_vpip_floor_limp_folds_to_a_raise',
+        'plo4_vpip_floor_limp_folds_to_a_raise',
+        'plo5_vpip_floor_limp_folds_to_a_raise',
+        'plo6_vpip_floor_limp_folds_to_a_raise',
         // 2026-11-19: vpipFloorLimpOnlyTenHandWindow, the same reason.
         'nlh_vpip_floor_limp_only_ten_hand_window',
         'plo4_vpip_floor_limp_only_ten_hand_window',
@@ -128,6 +133,11 @@ describe('UNMEASURABLE_MATCHUPS', () => {
         // 2026-11-21 (OPPONENT-HUD-9): the consumer reads the same absent history (omahaOpponentLifetimeHudDecides).
         'plo4_opponent_lifetime_hud_decides',
         'plo5_opponent_lifetime_hud_decides',
+        // 2026-12-01 (lead-12 INFRA): league opponents have no stored own record older than the boot window
+        // (omahaOwnRecordReadsLongWindow, holdemOwnRecordReadsLongWindow).
+        'plo4_omaha_own_record_reads_long_window',
+        'plo5_omaha_own_record_reads_long_window',
+        'nlh_holdem_own_record_reads_long_window',
         // 2026-11-21 (B4): priced 6-max preflop HUD reads the same absent history (omahaPreflopReadIsPricedFromLifetime).
         'plo4_omaha_preflop_read_is_priced_from_lifetime',
         'plo5_omaha_preflop_read_is_priced_from_lifetime',
@@ -140,6 +150,11 @@ describe('UNMEASURABLE_MATCHUPS', () => {
         // 2026-11-22 (HORSE DECISIONS lane): HorseLeague deals single-board hands only (boardCount: 1),
         // while multiBoardBluffTrimIsPriced acts strictly on multiBoard36 hands (nBoards36 >= 2).
         'multiboard_bluff_trim_is_priced',
+        // 2026-11-22 (HORSE DECISIONS lane): HorseLeague never runs ServerTableEngineRunout RIT offers,
+        // while horseRunItTwiceIsPriced acts strictly on main-thread all-in RIT choices.
+        'horse_run_it_twice_is_priced',
+        // 2026-12-03 lead-14 BOMBPOT: the league deals no bomb pots
+        'omaha_bomb_pot_facing_bet_is_priced',
       ].sort()
     );
     const card = new Set(LEAGUE_MATCHUPS.map((m) => m.name));

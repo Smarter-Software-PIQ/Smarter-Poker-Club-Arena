@@ -1,0 +1,15 @@
+scripts/ci/build-played-level-recovery-migration.py
+scripts/ci/fixtures/club-promo-journal-payment.sql
+scripts/ci/fixtures/mtt-fifteen-place-key-authority.sql
+scripts/ci/fixtures/undrawn-spin-cancellation/current-dependencies.json
+scripts/ci/fixtures/weekly-payout-owned-phase/financial-board.sql
+scripts/ci/fixtures/weekly-payout-owned-phase/owner-authority.json
+scripts/ci/probes/hand-index-writer-order/baseline.json
+scripts/ci/probes/satellite-qualifier-finish.spec
+scripts/qualification/fixtures/cash-pot-check-evidence/preimage.sql
+supabase/components/spin-expiry-lock-order.sql
+supabase/migrations/20260910173147_the_settlement_lane_is_per_tournament_for_rolling_authorities.sql
+supabase/migrations/20260918230314_the_profile_guard_admits_ledgered_diamond_wheel_spins.sql
+supabase/migrations/20261003141340_stats_financial_reports.sql
+supabase/tests/fixed_limit_buyin_policy.sql
+tests/fixtures/dual-eco/pure-dependencies-before.sql

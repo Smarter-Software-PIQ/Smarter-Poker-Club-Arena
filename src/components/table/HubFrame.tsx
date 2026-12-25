@@ -28,10 +28,11 @@
  *     exactly as a swipe over the felt does. Re-attached on every `load`,
  *     because a full navigation inside the frame is a new document.
  *
- *  2. KEYS. The strip's Alt+Arrow reorder is forwarded from the frame
- *     document through the same kind of ref. Tab and the digits are NOT: inside
- *     a web page Tab moves focus and a digit may answer a Trivia question, and
- *     a real browser tab does not steal those from the page.
+ *  2. KEYS. The strip's Alt+Shift+Arrow reorder is
+ *     forwarded from the frame document through the same kind of ref. Tab and
+ *     the digits are NOT: inside a web page Tab moves focus and a digit may
+ *     answer a Trivia question, and a real browser tab does not steal those
+ *     from the page.
  *
  *  3. LOCATION. Next.js moves between pages with pushState, which no parent
  *     can hear, so the frame's location is polled (HUB_FRAME_POLL_MS). A change
@@ -76,7 +77,8 @@ import { openInBrowser } from '../../lib/openExternal';
 export interface HubFrameSwipeHandlers {
   start: (e: TouchEvent) => void;
   move: (e: TouchEvent) => void;
-  end: () => void;
+  end: (e: TouchEvent) => void;
+  cancel: () => void;
 }
 
 export interface HubFrameProps {
@@ -88,12 +90,46 @@ export interface HubFrameProps {
   /** Is this tab the one on screen (and the container visible)? */
   active: boolean;
   swipe: RefObject<HubFrameSwipeHandlers>;
-  /** The strip's keyboard handler; only Alt+Arrow (reorder) is forwarded. Optional. */
+  /** The strip's keyboard handler; only the Alt-modified shortcut (Alt+Shift+Arrow reorder) is forwarded. Optional. */
   keys?: RefObject<((e: KeyboardEvent) => void) | null>;
   /** The frame is on a different World Hub page now (path + search). */
   onLocationChange: (tabId: string, path: string) => void;
   /** The frame is heading into Club Arena; `caPath` is relative to the SPA basename. */
   onClubArenaTarget: (tabId: string, caPath: string) => void;
+}
+
+/**
+ * MultiTablePage hoists the single GlobalHeader to viewport y = 0 above the
+ * ticker and action bar for every page tab (Lobby and Hub). Suppress the
+ * duplicate UniversalHeader inside the same-origin World Hub frame so a second
+ * global header never appears below the action bar, and zero --sp-header-height
+ * so the framed page's sticky sub-bars sit flush against the frame's top edge.
+ */
+const HUB_FRAME_HEADER_STYLE_ID = 'ca-hub-frame-suppress-header';
+const HUB_FRAME_HEADER_STYLE_CSS = [
+  'header[data-artwork="approved-global-header"],',
+  'header.approved-global-header,',
+  '.approved-global-header__clearance,',
+  '.universal-header {',
+  '  display: none !important;',
+  '}',
+  ':root {',
+  '  --sp-header-height: 0px !important;',
+  '}',
+].join('\n');
+
+function suppressFramedGlobalHeader(doc: Document): void {
+  try {
+    if (!doc.getElementById(HUB_FRAME_HEADER_STYLE_ID)) {
+      const style = doc.createElement('style');
+      style.id = HUB_FRAME_HEADER_STYLE_ID;
+      style.textContent = HUB_FRAME_HEADER_STYLE_CSS;
+      (doc.head ?? doc.documentElement)?.appendChild(style);
+    }
+    doc.documentElement?.style.setProperty('--sp-header-height', '0px');
+  } catch {
+    /* cross-origin or detached document; nothing to style */
+  }
 }
 
 /** Pause everything playing in a document. Exported for the unit test. */
@@ -124,11 +160,31 @@ export function HubFrame({
 }: HubFrameProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const initialSrc = useRef(src).current;
+  const lastPropSrcRef = useRef(src);
   /* Latest callbacks, so the one-time effect below never calls a stale one. */
   const cbRef = useRef({ onLocationChange, onClubArenaTarget });
   cbRef.current = { onLocationChange, onClubArenaTarget };
   /* The last same-origin page the frame was on: what an explicit Reload restores. */
   const lastPathRef = useRef(src);
+
+  // When an external caller (e.g. OPEN_HUB_TAB for a different ?hand=<id>) updates
+  // `src` on an already-open hub tab, navigate the existing same-origin iframe
+  // in place without remounting it.
+  useEffect(() => {
+    if (src === lastPropSrcRef.current) return;
+    lastPropSrcRef.current = src;
+    lastPathRef.current = src;
+    const iframe = ref.current;
+    if (!iframe) return;
+    try {
+      const current = iframe.contentWindow?.location;
+      if (current && `${current.pathname}${current.search}` !== src) {
+        current.assign(src);
+      }
+    } catch {
+      iframe.src = src;
+    }
+  }, [src]);
   /* A frame does not LOAD until its tab has been on screen once. Tabs restored
      after a reload arrive inactive, and three Next.js apps booting behind a
      live hand on a phone wastes resources before a page is requested.
@@ -181,12 +237,15 @@ export function HubFrame({
       }
       if (!doc) return;
 
+      suppressFramedGlobalHeader(doc);
+
       const onStart = (e: TouchEvent) => swipe.current?.start(e);
       const onMove = (e: TouchEvent) => swipe.current?.move(e);
-      const onEnd = () => swipe.current?.end();
-      /* Only the strip's MODIFIED shortcuts (Alt+Arrow reorder) cross the
-         frame boundary. Tab and the digits are ordinary keys inside a web
-         page - Tab moves focus, digits answer a Trivia question - and a real
+      const onEnd = (e: TouchEvent) => swipe.current?.end(e);
+      const onCancel = () => swipe.current?.cancel();
+      /* Only the strip's MODIFIED shortcut (Alt+Shift+Arrow reorder)
+         crosses the frame boundary. Tab and the digits are ordinary keys inside a
+         web page - Tab moves focus, digits answer a Trivia question - and a real
          browser tab does not steal them from the page (Dan 2026-09-05 audit). */
       const onKey = (e: KeyboardEvent) => {
         if (!e.altKey) return;
@@ -220,14 +279,14 @@ export function HubFrame({
       doc.addEventListener('touchstart', onStart, { passive: true });
       doc.addEventListener('touchmove', onMove, { passive: true });
       doc.addEventListener('touchend', onEnd, { passive: true });
-      doc.addEventListener('touchcancel', onEnd, { passive: true });
+      doc.addEventListener('touchcancel', onCancel, { passive: true });
       doc.addEventListener('keydown', onKey);
       doc.addEventListener('click', onClick, true);
       detachDoc = () => {
         doc!.removeEventListener('touchstart', onStart);
         doc!.removeEventListener('touchmove', onMove);
         doc!.removeEventListener('touchend', onEnd);
-        doc!.removeEventListener('touchcancel', onEnd);
+        doc!.removeEventListener('touchcancel', onCancel);
         doc!.removeEventListener('keydown', onKey);
         doc!.removeEventListener('click', onClick, true);
       };
@@ -244,6 +303,11 @@ export function HubFrame({
         return;
       }
       lastPathRef.current = pathAndSearch;
+      try {
+        if (iframe.contentDocument) suppressFramedGlobalHeader(iframe.contentDocument);
+      } catch {
+        /* cross-origin frame */
+      }
       cbRef.current.onLocationChange(tabId, pathAndSearch);
     };
 
@@ -320,6 +384,7 @@ export function HubFrame({
         src={armed ? initialSrc : undefined}
         title={title}
         data-hub-active={active ? 'true' : 'false'}
+        data-ca-hub-frame="true"
         /* Same-origin, no sandbox: the World Hub is our own app and needs its
            storage, its scripts and its forms exactly as it has them standalone.
            Sandboxing would also make it a foreign origin and take away the

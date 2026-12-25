@@ -24,6 +24,8 @@
  * - Decisions are synchronous and single-threaded; a plain Map is safe.
  */
 
+import type { HorseDecisionBranch, HorseDecisionStep } from './HorseDecisionBranch.js';
+
 const fires = new Map<string, number>();
 let enabled = false;
 /** The open per-decision fire scope, or null (withDecisionFireScope below). */
@@ -32,6 +34,82 @@ let decisionScope: Set<string> | null = null;
 let secondLookCapture: Set<string> | null = null;
 /** The open per-decision rule receipts, or null (noteDecisionRuleReceipt below). */
 let decisionRuleReceipts: DecisionRuleReceipt[] | null = null;
+/**
+ * THE TOURNAMENT DECISION RECORD (PLO-OWNER lead-14 MTTBET 2026-12-04). What a tournament audit could not read from a
+ * Horse decision: which roll, rule or option decided it (sources, in order) and the bubble factor an engine reader
+ * used in it. Opened and closed with the rule receipts (the same scope, the same isolation for a second look),
+ * written onto the decision journal record of a tournament decision (workerRuntime). Measurement only: recording
+ * copies a name or a number; nothing reads it to decide.
+ */
+export interface DecisionTournamentNote {
+  sources: string[];
+  bubbleFactor: number | null;
+  bubbleRiskChips: number | null;
+}
+let decisionTournamentNote: DecisionTournamentNote | null = null;
+/**
+ * THE DECISION'S PRICED SITES (2026-12-13, lead-20 worker evidence20; HorseDecisionRecord.ts). Each EV site the open
+ * decision priced (HorseEvEngine evaluateSpot / riverCallVerdict): every candidate action with the EV the engine
+ * computed for it, in chips, in the order the sites ran. Opened and closed with the rule receipts (the same scope and
+ * the same isolation for a second look). Measurement only: recording copies numbers the site already returned; nothing
+ * reads the list to decide. A suspended evaluation (a shadow re-decision) and a process with telemetry off record none.
+ */
+export interface DecisionEvCandidate {
+  action: string;
+  amount: number | null;
+  ev: number;
+}
+export interface DecisionEvSite {
+  site: string;
+  candidates: DecisionEvCandidate[];
+}
+let decisionEvSites: DecisionEvSite[] | null = null;
+/**
+ * THE BRANCH THAT DECIDED AND WHAT IT PRICED (2026-12-22, HorseDecisionBranch.ts). The last reference exit the open
+ * decision took and the numbers it compared: the equity estimate and where its opponents' hands came from, the equity
+ * the call was judged on, the raw price and the bar. Opened and closed with the rule receipts (same scope, same
+ * isolation for a second look, silent while suspended). Measurement only: nothing reads it to decide.
+ */
+export type DecisionEquitySource =
+  | 'mc_random'
+  | 'mc_range'
+  | 'mc_reads'
+  | 'mc_boards'
+  | 'mc_preflop';
+export interface DecisionBranchNote {
+  code: string | null;
+  /** the action word of that exit (an intent's word preflop) */
+  action: string | null;
+  equity: number | null;
+  source: DecisionEquitySource | null;
+  /** the equity the call or fold was judged on, after every cap and shade */
+  judged: number | null;
+  /** the price of the call, rake included, as a share of the final pot */
+  price: number | null;
+  /** the equity the call needed */
+  bar: number | null;
+  /** the rules after that exit that replaced the action or its size, in order */
+  steps: Array<{ step: string; before: string; after: string }>;
+}
+/** Bounds one decision's steps. */
+export const DECISION_STEPS_MAX = 8;
+const emptyBranchNote = (): DecisionBranchNote => ({
+  code: null,
+  action: null,
+  equity: null,
+  source: null,
+  judged: null,
+  price: null,
+  bar: null,
+  steps: [],
+});
+let decisionBranch: DecisionBranchNote | null = null;
+/** Bounds one decision's list (the latest are kept: the last priced site is the one nearest the action). */
+export const DECISION_EV_SITES_MAX = 8;
+/** Bounds one site's candidates. */
+export const DECISION_EV_CANDIDATES_MAX = 8;
+/** Bounds one decision's source list. */
+export const DECISION_SOURCES_MAX = 16;
 
 /** Armed once by the flush service at engine boot. */
 export function enableBrainTelemetry(): void {
@@ -169,18 +247,39 @@ export function withDecisionFireScope<T>(fn: () => T): {
   value: T;
   fired: ReadonlySet<string>;
   ruleReceipts: readonly DecisionRuleReceipt[];
+  tournamentNote: DecisionTournamentNote;
 } {
   const outer = decisionScope;
   const outerReceipts = decisionRuleReceipts;
+  const outerNote = decisionTournamentNote;
+  const outerEvSites = decisionEvSites;
+  decisionEvSites = [];
+  const outerBranch = decisionBranch;
+  decisionBranch = emptyBranchNote();
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
+  const tournamentNote: DecisionTournamentNote = {
+    sources: [],
+    bubbleFactor: null,
+    bubbleRiskChips: null,
+  };
   decisionScope = fired;
   decisionRuleReceipts = ruleReceipts;
+  decisionTournamentNote = tournamentNote;
   try {
-    return { value: fn(), fired, ruleReceipts };
+    return { value: fn(), fired, ruleReceipts, tournamentNote };
   } finally {
+    const innerEvSites = decisionEvSites;
+    const innerBranch = decisionBranch;
+    decisionBranch = outerBranch;
+    if (outerBranch && innerBranch && innerBranch.code !== null)
+      Object.assign(outerBranch, innerBranch);
     decisionScope = outer;
     decisionRuleReceipts = outerReceipts;
+    decisionTournamentNote = outerNote;
+    decisionEvSites = outerEvSites;
+    if (outerEvSites && innerEvSites)
+      for (const site of innerEvSites) pushEvSite(outerEvSites, site);
     if (outer) for (const feature of fired) outer.add(feature);
     if (outerReceipts)
       for (const receipt of ruleReceipts)
@@ -211,18 +310,42 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   value: T;
   fired: ReadonlySet<string>;
   ruleReceipts: readonly DecisionRuleReceipt[];
+  /** The second look's own tournament record (its sources and bubble factor), for its own journal record only
+   * (lead-15 HARDEN15): never merged into the FAST decision's note, never read to decide. */
+  tournamentNote: DecisionTournamentNote;
+  /** The second look's own priced sites (HorseDecisionRecord), never merged into the FAST decision's list. */
+  evSites: readonly DecisionEvSite[];
+  /** The second look's own deciding branch, never merged into the FAST decision's. */
+  branch: DecisionBranchNote;
 } {
   const outer = secondLookCapture;
   const outerReceipts = decisionRuleReceipts;
+  const outerNote = decisionTournamentNote;
+  const outerEvSites = decisionEvSites;
+  const evSites: DecisionEvSite[] = [];
+  decisionEvSites = evSites;
+  const outerBranch = decisionBranch;
+  const branch = emptyBranchNote();
+  decisionBranch = branch;
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
   secondLookCapture = fired;
   decisionRuleReceipts = ruleReceipts;
+  // the second look's sources are its own (the FAST record names the FAST decision only)
+  const tournamentNote: DecisionTournamentNote = {
+    sources: [],
+    bubbleFactor: null,
+    bubbleRiskChips: null,
+  };
+  decisionTournamentNote = tournamentNote;
   try {
-    return { value: fn(), fired, ruleReceipts };
+    return { value: fn(), fired, ruleReceipts, tournamentNote, evSites, branch };
   } finally {
     secondLookCapture = outer;
     decisionRuleReceipts = outerReceipts;
+    decisionTournamentNote = outerNote;
+    decisionEvSites = outerEvSites;
+    decisionBranch = outerBranch;
     if (outer) {
       for (const feature of fired) outer.add(feature);
       if (outerReceipts)
@@ -241,13 +364,22 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
 export function outsideSecondLookCapture<T>(fn: () => T): T {
   const held = secondLookCapture;
   const heldReceipts = decisionRuleReceipts;
+  const heldNote = decisionTournamentNote;
+  const heldEvSites = decisionEvSites;
+  const heldBranch = decisionBranch;
   secondLookCapture = null;
   decisionRuleReceipts = null;
+  decisionTournamentNote = null;
+  decisionEvSites = null;
+  decisionBranch = null;
   try {
     return fn();
   } finally {
     secondLookCapture = held;
     decisionRuleReceipts = heldReceipts;
+    decisionTournamentNote = heldNote;
+    decisionEvSites = heldEvSites;
+    decisionBranch = heldBranch;
   }
 }
 
@@ -342,6 +474,45 @@ export function noteDecisionRuleReceipt(
   });
 }
 
+/** The tournament record: a roll, rule or option that decided (or kept) the open decision's action, by name, in order.
+ * Same gate as a rule receipt (armed telemetry and an open decision scope); bounded at DECISION_SOURCES_MAX. */
+export function noteDecisionSource(source: string): void {
+  if (!enabled || !decisionTournamentNote) return;
+  if (decisionTournamentNote.sources.length >= DECISION_SOURCES_MAX) return;
+  decisionTournamentNote.sources.push(source);
+}
+
+/**
+ * The same note for a READ that one decision may ask many times (the shared opponent read: once per range read of every
+ * live opponent). A label already on the open decision's trail is not written again, so a repeated read cannot fill the
+ * trail's DECISION_SOURCES_MAX places and push the decision's later sources out of the record (memread28, 2026-12-24).
+ */
+export function noteDecisionSourceOnce(source: string): void {
+  if (!enabled || !decisionTournamentNote) return;
+  if (decisionTournamentNote.sources.includes(source)) return;
+  noteDecisionSource(source);
+}
+
+/** The tournament record: the bubble factor an engine reader computed in the open decision (the last one read) and
+ * the risk it was read at. Same gate as a rule receipt. A number copied, never computed here. */
+export function noteDecisionBubbleFactor(bubbleFactor: number, riskChips: number | null): void {
+  if (!enabled || !decisionTournamentNote) return;
+  if (!Number.isFinite(bubbleFactor)) return;
+  decisionTournamentNote.bubbleFactor = bubbleFactor;
+  decisionTournamentNote.bubbleRiskChips =
+    riskChips !== null && Number.isFinite(riskChips) ? riskChips : null;
+}
+
+/** The open decision's tournament record so far, as a copy, or undefined when no scope is open. */
+export function decisionTournamentNoteSoFar(): DecisionTournamentNote | undefined {
+  if (!decisionTournamentNote) return undefined;
+  return {
+    sources: decisionTournamentNote.sources.slice(),
+    bubbleFactor: decisionTournamentNote.bubbleFactor,
+    bubbleRiskChips: decisionTournamentNote.bubbleRiskChips,
+  };
+}
+
 /** The rule receipts the open decision has recorded so far, as a copy, or undefined when no scope is
  * open or no receipted rule changed this decision (the journal then omits the field). */
 export function decisionRuleReceiptsSoFar(): DecisionRuleReceipt[] | undefined {
@@ -350,6 +521,121 @@ export function decisionRuleReceiptsSoFar(): DecisionRuleReceipt[] | undefined {
     receipt: r.receipt,
     before: r.before === null ? null : { ...r.before },
     after: { ...r.after },
+  }));
+}
+
+/**
+ * Name the reference exit just taken (a code of HORSE_DECISION_BRANCHES) and return the decision, or the preflop intent,
+ * it was given: the same object, never changed. The last one stands. Same gate as a rule receipt.
+ */
+export function decidedAt<T extends { action: string } | { a: string }>(
+  code: HorseDecisionBranch,
+  decision: T
+): T {
+  if (enabled && decisionBranch !== null) {
+    decisionBranch.code = code;
+    decisionBranch.action = 'action' in decision ? decision.action : decision.a;
+  }
+  return decision;
+}
+
+const actionWord = (d: { action: string } | { a: string }): string =>
+  'action' in d ? d.action : d.a;
+const amountOf = (d: object): number | null => {
+  const n = (d as { amount?: unknown; to?: unknown }).amount ?? (d as { to?: unknown }).to;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Run a rule that may replace the open decision's action or size, and name it when it did (a name of
+ * HORSE_DECISION_STEPS). Returns exactly what the rule returned; the action is read before the rule runs, so a rule that
+ * writes on its input is seen too. Same gate as a rule receipt.
+ */
+export function namedStep<
+  B extends { action: string } | { a: string },
+  T extends { action: string } | { a: string },
+>(step: HorseDecisionStep, before: B, run: (before: B) => T): T {
+  const note = decisionBranch;
+  if (!enabled || note === null) return run(before);
+  const word = actionWord(before);
+  const amount = amountOf(before);
+  const after = run(before);
+  if (
+    note.steps.length < DECISION_STEPS_MAX &&
+    (actionWord(after) !== word || amountOf(after) !== amount)
+  )
+    note.steps.push({ step, before: word, after: actionWord(after) });
+  return after;
+}
+
+/** The equity estimate the open decision works from and where it came from; it clears the later numbers. */
+export function noteDecisionEquity(equity: number, source: DecisionEquitySource): void {
+  if (!enabled || decisionBranch === null) return;
+  decisionBranch.equity = equity;
+  decisionBranch.source = source;
+  decisionBranch.judged = null;
+  decisionBranch.price = null;
+  decisionBranch.bar = null;
+}
+
+/** The price the open decision faces and, where a branch compared them, the judged equity and the bar. */
+export function noteDecisionPrice(price: number, judged?: number, bar?: number): void {
+  if (!enabled || decisionBranch === null) return;
+  decisionBranch.price = price;
+  if (judged !== undefined) decisionBranch.judged = judged;
+  if (bar !== undefined) decisionBranch.bar = bar;
+}
+
+/** The open decision's branch so far, as a copy, or undefined when no scope is open. */
+export function decisionBranchSoFar(): DecisionBranchNote | undefined {
+  return decisionBranch === null
+    ? undefined
+    : { ...decisionBranch, steps: decisionBranch.steps.map((s) => ({ ...s })) };
+}
+
+/** True while a decision scope with armed telemetry can record a priced site (a cheap check before building one). */
+export function decisionEvSiteOpen(): boolean {
+  return enabled && decisionEvSites !== null;
+}
+
+function pushEvSite(list: DecisionEvSite[], site: DecisionEvSite): void {
+  if (list.length >= DECISION_EV_SITES_MAX) list.shift();
+  list.push(site);
+}
+
+/**
+ * Record one priced site of the open decision: its name and each candidate action with the EV the site computed for
+ * it (chips). Same gate as a rule receipt (armed telemetry and an open decision scope). Copies finite numbers only;
+ * never throws and never touches what it reads.
+ */
+export function noteDecisionEvSite(
+  site: string,
+  candidates: ReadonlyArray<{ action: string; amount?: number | null; ev: number }>
+): void {
+  if (!enabled || !decisionEvSites) return;
+  try {
+    const out: DecisionEvCandidate[] = [];
+    for (const c of candidates) {
+      if (out.length >= DECISION_EV_CANDIDATES_MAX) break;
+      if (!c || typeof c.action !== 'string' || !Number.isFinite(c.ev)) continue;
+      out.push({
+        action: c.action,
+        amount: typeof c.amount === 'number' && Number.isFinite(c.amount) ? c.amount : null,
+        ev: c.ev,
+      });
+    }
+    if (out.length > 0) pushEvSite(decisionEvSites, { site, candidates: out });
+  } catch {
+    /* evidence only */
+  }
+}
+
+/** The open decision's priced sites so far, as a copy, or undefined when no scope is open or none was priced. */
+export function decisionEvSitesSoFar(): DecisionEvSite[] | undefined {
+  if (!decisionEvSites || decisionEvSites.length === 0) return undefined;
+  return decisionEvSites.map((s) => ({
+    site: s.site,
+    candidates: s.candidates.map((c) => ({ ...c })),
   }));
 }
 
@@ -575,6 +861,7 @@ export const HORSE_ACTION_CLAMPED_REASONS = [
   'holdem_no_four_bet_bluff',
   'holdem_four_bettor_continues',
   'holdem_premium_flat_deep_three_bet',
+  'holdem_premium_four_bet_one_size',
   'holdem_premium_postflop_bet',
   'default',
   'other',

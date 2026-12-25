@@ -62,6 +62,53 @@ const RETAINED: Record<string, string> = {
   'src/components/agent/index.ts': 'read by path: tests/the-last-wrong-account-path.law.test.ts',
   'src/components/club/TableOperationsPanel.tsx':
     'read by path: tests/unit/managedGameLifecycleAuthority.test.ts',
+  'src/components/common/Badge.css':
+    'imported only by another retained file (src/components/common/Badge.tsx)',
+  'src/components/common/Badge.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Card.css':
+    'imported only by another retained file (src/components/common/Card.tsx)',
+  'src/components/common/Card.tsx':
+    'read by path: tests/unit/consoleInventoryIsHonest.test.ts and .claude/skills/club-arena-console/scripts/find-generic-surfaces.mjs',
+  'src/components/common/Dropdown.css':
+    'imported only by another retained file (src/components/common/Dropdown.tsx)',
+  'src/components/common/Dropdown.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Input.css':
+    'imported only by another retained file (src/components/common/Input.tsx)',
+  'src/components/common/Input.tsx': 'imported by tests/components/Input.test.tsx',
+  'src/components/common/Notification.css':
+    'imported only by another retained file (src/components/common/Notification.tsx)',
+  'src/components/common/Notification.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/OnlineIndicator.css':
+    'imported only by another retained file (src/components/common/OnlineIndicator.tsx)',
+  'src/components/common/OnlineIndicator.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Progress.css':
+    'imported only by another retained file (src/components/common/Progress.tsx)',
+  'src/components/common/Progress.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Search.css':
+    'read by path: tests/community-search-owns-its-classes.law.test.ts',
+  'src/components/common/Search.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Skeleton.css':
+    'imported only by another retained file (src/components/common/Skeleton.tsx)',
+  'src/components/common/Skeleton.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Table.css': 'read by path: tests/unit/dataTableStyleIsolation.test.tsx',
+  'src/components/common/Table.tsx': 'imported by tests/unit/dataTableStyleIsolation.test.tsx',
+  'src/components/common/Tabs.css':
+    'imported only by another retained file (src/components/common/Tabs.tsx)',
+  'src/components/common/Tabs.tsx':
+    'imported only by another retained file (src/components/common/index.ts)',
+  'src/components/common/Tooltip.css':
+    'imported only by another retained file (src/components/common/Tooltip.tsx)',
+  'src/components/common/Tooltip.tsx':
+    'read by path: tests/unit/touchCanReachHoverOnlyData.test.ts',
+  'src/components/common/index.ts':
+    'read by path: tests/unit/consoleInventoryIsHonest.test.ts (decoupled from src/main.tsx so framer-motion and unused common CSS stay out of first paint)',
   'src/components/customization/index.ts':
     'read by path: tests/config/cardBackIdsAreReal.test.ts tests/unit/noUnreachableSettingsUi.test.ts',
   'src/components/counters/AnimatedCounter.css': 'imported only by another retained file',
@@ -70,13 +117,6 @@ const RETAINED: Record<string, string> = {
   'src/components/emoji/EmojiPicker.css': 'read by path: scripts/ci/check-no-emoji.mjs',
   'src/components/emoji/EmojiPicker.tsx':
     'read by path: scripts/ci/check-no-emoji.mjs tests/no-emoji-gate.test.ts',
-  'src/components/feedback/RatingModal.css': 'imported only by another retained file',
-  'src/components/feedback/RatingModal.tsx': 'imported only by another retained file',
-  'src/components/feedback/index.ts': 'read by path: tests/tip-dealer-guards.test.tsx',
-  'src/components/gamification/LuckyDrawWheel.css':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
-  'src/components/gamification/LuckyDrawWheel.tsx':
-    'dead wheel; on the Math.random allowlist of a-player-is-never-shown-an-invented-number, delete both together',
   'src/components/moderation/ReportPlayerModal.css': 'imported only by another retained file',
   'src/components/moderation/ReportPlayerModal.tsx':
     'read by path: scripts/ci/check-nav-title-case.mjs scripts/ci/check-title-case.mjs',
@@ -140,11 +180,8 @@ const RETAINED: Record<string, string> = {
   'src/components/waitlist/WaitlistManager.tsx':
     'read by path: tests/unit/discardedErrorReadRatchet.test.ts tests/unit/waitlistWritePaths.test.ts',
   'src/components/wallet/index.ts': 'read by path: tests/wallet-display-ledger.test.ts',
-  'src/config/headsUpSpec.ts':
-    'read by path: server/src/config/headsUpSpec.ts server/src/services/TournamentRecurringService.ts supabase/migrations/20260831164500_heads_up_rake_is_five_percent_not_a_convention.sql',
   'src/constants/index.ts': 'read by path: tests/unit/theAppDoesNotLieToPlayers.test.ts',
   'src/constants/timing.ts': 'imported only by another retained file',
-  'src/core/AntiGravityBoot.tsx': 'read by path: tests/unit/AntiGravityBoot.test.ts',
   'src/core/SupabaseIntegration.ts': 'read by path: tests/unit/SupabaseIntegration.test.ts',
   'src/i18n/index.ts': 'read by path: scripts/ci/check-title-case.mjs',
   'src/lib/diamondArenaIdentity.ts': 'read by path: tests/poker-arena-access.test.ts',
@@ -153,6 +190,16 @@ const RETAINED: Record<string, string> = {
     'read by path: tests/promotion-assigns-the-rate.law.test.ts tests/theArenaIsAlwaysTheAlias.law.test.ts tests/unit/CompleteSetReadsDoNotTruncate.test.ts',
   'src/services/ChipFlowService.ts':
     'read by path: supabase/migrations/20260902130000_the_dead_pool_stops_taking_deposits.sql tests/cashier-ui-role-scoping.test.ts tests/config/roleScopedCashier.test.ts',
+  'src/services/index.ts':
+    'read by path: tests/the-promo-slice-names-its-purse.law.test.ts; imported by the retained src/components/agent/AgentHierarchyTree.tsx',
+  'src/services/POYService.ts':
+    'imported by tests/unit/POYService.test.ts tests/unit/finalSweep20260908.test.tsx',
+  'src/services/PermissionService.ts':
+    'imported by tests/unit/PermissionService.test.ts tests/components/agent-management-authority-revocation.test.tsx',
+  'src/services/PresenceService.ts':
+    'imported by tests/unit/PresenceService.test.ts and the retained src/pages/ClubDetailPage.tsx',
+  'src/services/PushNotificationService.ts':
+    'imported or mocked by tests/unit/PushNotificationService.test.ts tests/cashout-escrow-flow.test.ts and four other tests',
   'src/services/SettlementCronService.ts':
     'tested retired browser API: tests/unit/SettlementCronService.test.ts tests/unit/ServiceBootstrap.test.ts',
   'src/services/ClubMessagingPermissions.ts':
@@ -239,9 +286,12 @@ function roots(): Set<string> {
       if (r) out.add(r);
     }
   }
+  // A path vite.config.ts names is an entry only when it is a file. An alias
+  // target such as './src/lib' is a directory, and resolving it would root
+  // the directory's index barrel, which nothing imports.
   for (const m of vite.matchAll(/['"]\.?\/?src\/([^'"]+)['"]/g)) {
-    const r = resolveSpec(ROOT, '/src/' + m[1]);
-    if (r) out.add(r);
+    const named = normalize(join(SRC, m[1]));
+    if (ALL.has(named)) out.add(named);
   }
   return out;
 }
@@ -271,6 +321,26 @@ describe('every file under src/ is reachable from the entry, or it is listed', (
   it('the walk starts from the real entry', () => {
     expect([...roots()].map((r) => relative(ROOT, r))).toContain('src/main.tsx');
     expect([...roots()].map((r) => relative(ROOT, r))).toContain('src/diamond-test.tsx');
+  });
+
+  it('an alias directory named in vite.config.ts is not an entry', () => {
+    // vite.config.ts names './src/lib', './src/stores', './src/types' and
+    // './src/services' as alias targets. Taken as entries, each resolved to
+    // its directory's index barrel, which rooted the barrel and everything it
+    // re-exported: until 2026-11-27 four barrels, and src/lib/api.ts and
+    // src/lib/validation.ts behind one of them, counted as reachable though
+    // nothing imported them.
+    const vite = readFileSync(join(ROOT, 'vite.config.ts'), 'utf8');
+    const dirs = [...vite.matchAll(/['"]\.?\/?(src\/[^'"]+)['"]/g)]
+      .map((m) => m[1].replace(/\/$/, ''))
+      .filter((p) => existsSync(join(ROOT, p)) && statSync(join(ROOT, p)).isDirectory());
+    expect(dirs).toContain('src/services');
+    const rooted = roots();
+    const barrels = dirs
+      .map((d) => resolveSpec(ROOT, '/' + d))
+      .filter((b): b is string => b !== null && rooted.has(b))
+      .map((b) => relative(ROOT, b).replace(/\\/g, '/'));
+    expect(barrels, 'a directory alias rooted its barrel').toEqual([]);
   });
 
   it('no unlisted file under src/ is unreachable', () => {

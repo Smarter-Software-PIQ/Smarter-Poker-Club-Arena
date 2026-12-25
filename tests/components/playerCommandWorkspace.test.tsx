@@ -117,8 +117,6 @@ const tree = (entry = '/clubs/club-a/members') => (
   </MemoryRouter>
 );
 async function settle() {
-  const advanced = screen.queryByRole('button', { name: 'Advanced' });
-  if (advanced) fireEvent.click(advanced);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(300);
   });
@@ -136,6 +134,17 @@ async function preferences() {
   });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Wallets', exact: true }));
   await settle();
+}
+function expectRestoredPreferences() {
+  expect(search()).toHaveValue('');
+  expect(screen.getByRole('combobox', { name: 'Filter Players' })).toHaveValue('agents');
+  expect(sort()).toHaveValue('name');
+  expect(sort()).not.toBeDisabled();
+  expect(f.page).toHaveBeenLastCalledWith(
+    clubA,
+    expect.objectContaining({ search: '', filter: 'agents', sort: 'name' })
+  );
+  expect(screen.getByRole('checkbox', { name: 'Wallets', exact: true })).toBeChecked();
 }
 function expectPreferences() {
   expect(search()).toHaveValue('Player');
@@ -173,17 +182,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('restores the same account and club preferences after an actual page remount', async () => {
+it('restores account and club filter, sort and columns after remount while resetting typed search to empty', async () => {
   const view = render(tree());
   await settle();
   await preferences();
   view.unmount();
   render(tree());
   await settle();
-  expectPreferences();
+  expectRestoredPreferences();
   expect(screen.getByTestId('location').textContent).not.toContain('q=');
 });
-it('isolates club preferences and restores the original club on return', async () => {
+it('isolates club preferences and restores the original club on return with an empty search box', async () => {
   render(tree());
   await settle();
   await preferences();
@@ -194,9 +203,9 @@ it('isolates club preferences and restores the original club on return', async (
   expect(screen.getByRole('checkbox', { name: 'Wallets', exact: true })).not.toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Club A' }));
   await settle();
-  expectPreferences();
+  expectRestoredPreferences();
 });
-it('isolates an account switch on a mounted route without overwriting the original workspace', async () => {
+it('isolates an account switch on a mounted route and resets typed search on return', async () => {
   const view = render(tree());
   await settle();
   await preferences();
@@ -209,22 +218,22 @@ it('isolates an account switch on a mounted route without overwriting the origin
   f.actor.user = { id: 'viewer-a' };
   view.rerender(tree());
   await settle();
-  expectPreferences();
+  expectRestoredPreferences();
 });
-it('gives an explicit deep-linked view and sort precedence over saved preferences', async () => {
+it('gives an explicit deep-linked view and sort precedence over saved preferences with search reset', async () => {
   const view = render(tree());
   await settle();
   await preferences();
   view.unmount();
   render(tree('/clubs/club-a/members?view=online&sort=hierarchy'));
   await settle();
-  expect(search()).toHaveValue('Player');
+  expect(search()).toHaveValue('');
   expect(screen.getByRole('combobox', { name: 'Filter Players' })).toHaveValue('online');
-  expect(sort()).toHaveValue('search');
-  expect(f.page).toHaveBeenLastCalledWith(clubA, expect.objectContaining({ sort: 'hierarchy' }));
-  fireEvent.change(search(), { target: { value: '' } });
-  await settle();
   expect(sort()).toHaveValue('hierarchy');
+  expect(f.page).toHaveBeenLastCalledWith(
+    clubA,
+    expect.objectContaining({ search: '', sort: 'hierarchy' })
+  );
 });
 it('restores the virtual roster position after opening a real roster row and returning', async () => {
   const view = render(tree());
@@ -405,14 +414,14 @@ it('restores a legal near-end position in a shorter roster viewport', async () =
     9200
   );
 });
-it('never restores selected members or export actions after leaving the roster', async () => {
+it('never exposes or restores selected members or export actions on the player roster', async () => {
   render(tree());
   await settle();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Player 0' }));
+  expect(screen.queryByRole('checkbox', { name: 'Select Player 0' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /^Open Player 0,/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Back To Roster' }));
   await settle();
-  expect(screen.getByRole('checkbox', { name: 'Select Player 0' })).not.toBeChecked();
+  expect(screen.queryByRole('checkbox', { name: 'Select Player 0' })).not.toBeInTheDocument();
   expect(f.export).not.toHaveBeenCalled();
   expect(f.csv).not.toHaveBeenCalled();
   const values = [localStorage, sessionStorage]
@@ -582,15 +591,16 @@ it('rejects an old return-page answer after the operator changes the query', asy
   expect(f.page).toHaveBeenCalledTimes(4);
 });
 
-it('adopts the existing tab-only search on upgrade without an obsolete blank read', async () => {
+it('purges legacy tab-only search storage on load and starts with an empty search box', async () => {
   sessionStorage.setItem(rosterSearchKey('viewer-a', clubA), JSON.stringify('Legacy Player'));
   render(tree());
   await settle();
-  expect(search()).toHaveValue('Legacy Player');
+  expect(search()).toHaveValue('');
+  expect(sessionStorage.getItem(rosterSearchKey('viewer-a', clubA))).toBeNull();
   expect(f.page).toHaveBeenCalledTimes(1);
   expect(f.page).toHaveBeenCalledWith(
     clubA,
-    expect.objectContaining({ search: 'Legacy Player', filter: 'all', sort: 'activity' })
+    expect.objectContaining({ search: '', filter: 'all', sort: 'activity' })
   );
   expect(screen.getByRole('button', { name: /^Open Player 0,/ })).toBeInTheDocument();
 });
@@ -615,7 +625,6 @@ it('defaults to this week and Active Now and retains an oldest choice', async ()
   expect(screen.getByRole('option', { name: 'Active Now' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Newest Players First' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Oldest Players First' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Simple', exact: true }));
   expect(screen.getByRole('combobox', { name: 'Win And Loss Period' })).toHaveValue('week');
   fireEvent.change(sort(), { target: { value: 'oldest' } });
   await settle();
@@ -626,7 +635,7 @@ it('defaults to this week and Active Now and retains an oldest choice', async ()
   expect(sort()).toHaveValue('oldest');
 });
 
-it('adopts Active Now on upgrade while retaining the old workspace search and columns', async () => {
+it('adopts Active Now on upgrade while retaining filter and columns and resetting old stored search', async () => {
   sessionStorage.setItem(
     `roster_workspace_v1_viewer-a_${clubA}`,
     JSON.stringify({
@@ -639,22 +648,24 @@ it('adopts Active Now on upgrade while retaining the old workspace search and co
   );
   render(tree());
   await settle();
-  expect(sort()).toHaveValue('search');
-  expect(f.page).toHaveBeenLastCalledWith(clubA, expect.objectContaining({ sort: 'activity' }));
-  expect(search()).toHaveValue('Player');
+  expect(sort()).toHaveValue('activity');
+  expect(f.page).toHaveBeenLastCalledWith(
+    clubA,
+    expect.objectContaining({ search: '', sort: 'activity' })
+  );
+  expect(search()).toHaveValue('');
   expect(screen.getByRole('combobox', { name: 'Filter Players' })).toHaveValue('agents');
   expect(screen.getByRole('checkbox', { name: 'Wallets', exact: true })).toBeChecked();
 });
 
-it('opens a single club transaction history from the simple and advanced player directory', async () => {
+it('opens and closes a single club transaction history from the player directory', async () => {
   render(tree());
   await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Simple' }));
+  expect(screen.queryByRole('button', { name: /^(Simple|Advanced)$/ })).toBeNull();
   const toggle = screen.getByRole('button', { name: 'Club Transaction History' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(toggle);
   expect(screen.getByRole('region', { name: 'Transaction History' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
   fireEvent.click(screen.getByRole('button', { name: 'Club Transaction History' }));
   expect(screen.queryByRole('region', { name: 'Transaction History' })).toBeNull();
 });

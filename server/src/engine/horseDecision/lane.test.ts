@@ -21,7 +21,14 @@ import {
   horseDecisionWorkerCount,
   startLiveHorseDecisionWorker,
   stopLiveHorseDecisionWorker,
+  sufficientJournalShards,
 } from './lane.js';
+import { detachPlain } from '../../lib/detachPlain.js';
+
+vi.mock('../../lib/detachPlain.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/detachPlain.js')>();
+  return { ...actual, detachPlain: vi.fn(actual.detachPlain) };
+});
 
 /**
  * The lane is N clients and one routing rule. client.test.ts owns every FIFO,
@@ -531,6 +538,46 @@ describe('ONE FLOOR, ONE READ: every shard learns every completed hand (2026-10-
     expect(status.workers[1 - owner]!.queueDepth).toBe(HORSE_MIND_MIRROR_MAX_PENDING);
     void pool.stop().catch(() => undefined);
   });
+
+  it('validates and clones the shared mirror observation once across all non-owner shards (1e532243)', async () => {
+    const { pool, workers } = poolOf(4);
+    for (const worker of workers) worker.emit(ready());
+    await pool.ready();
+    expect(workers.length).toBe(4);
+    const hand = {
+      ...observation(TABLE, 1_000_099),
+      acceptedActorRoster: [{ userId: 'u1', seat: 1 }],
+      horseTurnClocks: { u1: 1234 },
+    };
+    const owner = horseDecisionShard(hand.fence, workers.length);
+    const cloneSpy = vi.mocked(detachPlain);
+    cloneSpy.mockClear();
+    let clones = 0;
+    try {
+      const ack = pool.observeCompletedHand(hand as any);
+      clones = cloneSpy.mock.calls.length;
+      for (const worker of workers) worker.ackAll();
+      await expect(ack).resolves.toMatchObject({ type: 'ACK' });
+    } finally {
+      const stopping = pool.stop();
+      await Promise.resolve();
+      for (const worker of workers) worker.emit({ type: 'STOPPED' } as never);
+      await stopping;
+    }
+    // 1 clone for the owner shard + 1 shared mirror clone for all 3 non-owner shards (never 4).
+    expect(clones).toBe(2);
+    for (const worker of workers) {
+      const jobs = worker.sent.filter((m) => m.type === 'OBSERVE_COMPLETED_HAND');
+      expect(jobs).toHaveLength(1);
+      if (worker.index === owner) {
+        expect(jobs[0]).toHaveProperty('acceptedActorRoster');
+        expect(jobs[0]).toHaveProperty('horseTurnClocks');
+      } else {
+        expect(jobs[0]).not.toHaveProperty('acceptedActorRoster');
+        expect(jobs[0]).not.toHaveProperty('horseTurnClocks');
+      }
+    }
+  });
 });
 
 it('keeps distinct isolate ownership and main-cache totals in the existing pool status', async () => {
@@ -556,7 +603,7 @@ it('keeps distinct isolate ownership and main-cache totals in the existing pool 
         source: 'node_v8_heap_statistics',
         threadId: 10 + i,
         shardIndex: i,
-        sampledAtMs: Date.now(),
+        sampledAtMs: Date.UTC(2026, 11, 11, 18, 0, 0),
         heapUsedBytes: 100 + i,
         heapTotalBytes: 200,
         heapLimitBytes: 1000,
@@ -693,5 +740,99 @@ describe('HA-10878-1 lifecycle: a starting lane resolves the switch state before
     } finally {
       await stop(t.workers);
     }
+  });
+
+  it('reads oldestQueuedAgeMs across shards without invoking status() cloning (1e532243 Phase 6)', async () => {
+    const { liveHorseDecisionOldestQueuedAgeMs } = await import('./lane.js');
+    expect(liveHorseDecisionOldestQueuedAgeMs()).toBeNull();
+    const t = booting(() => Promise.resolve(null));
+    try {
+      for (const worker of t.workers) worker.emit(ready());
+      const lane = await t.lane;
+      const statusSpy = vi.spyOn(lane, 'status');
+      expect(liveHorseDecisionOldestQueuedAgeMs()).toBeNull();
+      expect(statusSpy).not.toHaveBeenCalled();
+    } finally {
+      await stop(t.workers);
+    }
+  });
+
+  it('refuses to return a stopped pool when stopLiveHorseDecisionWorker races startup', async () => {
+    const { getLiveHorseDecisionWorker } = await import('./lane.js');
+    const t = booting(() => Promise.resolve(null));
+    await settle();
+    const stopping = stopLiveHorseDecisionWorker();
+    await settle();
+    for (const worker of t.workers) worker.emit({ type: 'STOPPED' } as never);
+    await stopping;
+    await expect(t.lane).rejects.toThrow();
+    expect(() => getLiveHorseDecisionWorker()).toThrow('has not been started');
+  });
+
+  it('cleans up failed pool and stops runtimeSettings on startup readiness failure', async () => {
+    const { getLiveHorseDecisionWorker } = await import('./lane.js');
+    const workers: FakeWorker[] = [];
+    const startup = startLiveHorseDecisionWorker({
+      workers: 2,
+      journalCapacity: { shards: undefined },
+      styleSwitchRead: () => Promise.resolve(null),
+      workerFactory: () => {
+        const worker = new FakeWorker(workers.length);
+        workers.push(worker);
+        return worker;
+      },
+    });
+    void startup.catch(() => undefined);
+    await settle();
+    // Divergent solver stores cause ready() to reject and trigger pool stop
+    workers[0]!.emit(ready());
+    workers[1]!.emit(
+      ready({
+        solverStores: { charts: 99, postflop: 2, postflopV31: 3, postflopV31Dataset: V31_DATASET },
+      })
+    );
+    await settle();
+    for (const worker of workers) {
+      expect(worker.sent.some((m) => m.type === 'SHUTDOWN')).toBe(true);
+      worker.emit({ type: 'STOPPED' } as never);
+    }
+    await expect(startup).rejects.toThrow('different solver corpus');
+    expect(() => getLiveHorseDecisionWorker()).toThrow('has not been started');
+  });
+});
+
+/**
+ * THE JOURNAL WALK RETURNED TO THE BOOT PATH (2026-12-23): the skip of 2026-10-24 asked the disk to admit 8 shards,
+ * the count of the 16-thread host it was measured on. The host became 8 threads and 33 GiB free, where 8 can never be
+ * proved, and every boot walked millions of files again before the first decision worker existed.
+ */
+describe('sufficientJournalShards: the capacity past which the walk cannot change the worker count', () => {
+  it('is the count this host runs, not the maximum of a larger host', () => {
+    expect(sufficientJournalShards({ cores: 8, canYield: true })).toBe(4);
+    expect(sufficientJournalShards({ cores: 16, canYield: true })).toBe(8);
+    expect(sufficientJournalShards({ requested: '4', cores: 8, canYield: true })).toBe(1);
+  });
+
+  it('gives the measured answer for every capacity at or above it, on every host', () => {
+    for (const cores of [1, 2, 4, 6, 8, 12, 16, 32])
+      for (const canYield of [true, false])
+        for (const requested of [undefined, '1', '4', '8', 'nonsense']) {
+          const host = { cores, canYield, requested };
+          const enough = sufficientJournalShards(host);
+          const bounded = horseDecisionWorkerCount({ ...host, journalShards: enough });
+          for (let journalShards = enough; journalShards <= 25; journalShards++)
+            expect(horseDecisionWorkerCount({ ...host, journalShards })).toBe(bounded);
+          if (enough > 1)
+            expect(horseDecisionWorkerCount({ ...host, journalShards: enough - 1 })).toBe(
+              enough - 1
+            );
+        }
+  });
+
+  it('the lane start asks for that count, never the fixed maximum', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('./lane.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(/sufficientShards: sufficientJournalShards\(\{/);
+    expect(source).not.toMatch(/sufficientShards: MAX_HORSE_DECISION_WORKERS/);
   });
 });

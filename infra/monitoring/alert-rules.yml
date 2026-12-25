@@ -116,12 +116,33 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
+          # A BIG EVENT THAT ENDED IS NOT A LOST SHARD (2026-12-23). The 2026-09-07
+          # threshold was measured on a fleet of hundreds of cash tables. The
+          # floor is now tens of tables and one large tournament is most of them,
+          # so the count fell under 0.4 every time one finished: 59 alert rows in the
+          # six days to 2026-12-23, at the same hours each day, every one but the
+          # last already cleared by itself. The schedule repeats daily, so a count
+          # that is at least 0.6 of the low end of the same two hours yesterday is
+          # the schedule. quantile 0.2, not min, so a cutover's few empty minutes
+          # cannot silence the next day. Replayed on 5-minute dealing-table counts
+          # from hand_history, 2026-12-20 to 12-23: 14 firings became 1. A
+          # simulated hour with no tables was still caught at 21 of 21 start
+          # hours, and one with a fifth of them at 18 of 21 (16 before). No series
+          # from yesterday silences nothing.
+          unless poker_active_tables >= 0.6 * quantile_over_time(0.2, poker_active_tables[2h] offset 23h)
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Active table count dropped >60% vs 1h baseline'
+          summary: 'Active table count dropped >60% vs 1h baseline and is well below this time yesterday'
           description: |
             {{ $labels.instance }} reports {{ $value }} tables. Baseline was
             much higher. Investigate lobby.promote failures.
@@ -282,6 +303,35 @@ groups:
             release is failing, and engine /health maintenance.unparkedReasons.
             A recovery window is not a fix (CLAUDE.md 10.12): find the failing
             release step and fix that.
+          runbook: docs/runbooks/maintenance-break-fire-drill.md
+
+      # ONE BREAK RAN LONG (2026-12-24).
+      #
+      # The flag is on from the 2-minute announcement to the 5-minute release:
+      # 7 minutes. PlatformFrozenTooOften above reads a 3-hour share, so one
+      # ten-minute freeze (12.6 minutes of flag, share 0.07) is invisible to
+      # it. engine_maintenance_thaws, 2026-12-10 to 12-24: every break froze
+      # 300 s except four, at 488, 606, 617 and 632 s, and none of the four
+      # said anything. Nine minutes without a zero sample is none of the
+      # ordinary breaks and all four of those. A replaced engine leaves a gap,
+      # not a zero, so a cutover does not hide it. No break guard: it is about
+      # the break.
+      - alert: PlatformFreezeRanLong
+        expr: max(min_over_time(poker_maintenance_break_active[9m])) == 1
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The maintenance break has held every table for more than two minutes past its end'
+          description: |
+            A break is announced 2 minutes ahead and lasts 5. This one is still
+            on 9 minutes after its announcement, so nobody can play. Read the
+            newest row of engine_maintenance_thaws: release_target_at is when
+            play resumes, and shifted->'_target_counts' names the deadline
+            family with the most rows to credit. The thaw may start 90 seconds
+            before the end and needs one engine call per batch of the largest
+            family; if they do not all finish by 04:52 of the break, the
+            release is planned late (migration 20261224221502).
           runbook: docs/runbooks/maintenance-break-fire-drill.md
 
       # THE DEPLOY-ROUTE WATCHDOG CAN BE BLIND, AND ON 2026-09-21 IT WAS.
@@ -619,6 +669,168 @@ groups:
             that hand. More tables usually follow while the link is bad.
           runbook: 'docs/runbooks/database-replies-lost.md'
 
+      # ── EVENT DATABASE BULKHEAD ───────────────────────────────────────
+      # Per-tournament database concurrency bulkhead (eventDatabaseBulkhead.ts).
+      # Early-warning coverage before tournament DB contention cascades into
+      # lost replies or stalled tables: park timeouts or full-queue refusals
+      # mean an event lane is actively shedding work; sustained open == 1 means
+      # the bulkhead was left bypassed outside shutdown.
+      - alert: EventDbBulkheadSaturated
+        expr: |
+          increase(poker_event_db_bulkhead_park_timeouts_total[5m]) > 0
+          or increase(poker_event_db_bulkhead_refused_full_total[5m]) > 0
+        for: 1m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'Event database bulkhead is dropping tournament DB calls (park timeouts or full queue)'
+          description: |
+            One or more event-scoped database calls either timed out while
+            parked in EventDatabaseBulkhead or were refused because the wait
+            queue was full. Check poker_event_db_bulkhead_throttled_events,
+            poker_event_db_bulkhead_parked_current, poker_event_db_bulkhead_in_flight,
+            and /health eventDbBulkhead.events to identify the congested tournament.
+          runbook: 'docs/runbooks/event-db-bulkhead.md'
+
+      - alert: EventDbBulkheadOpen
+        expr: poker_event_db_bulkhead_open == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'Event database bulkhead has been open (bypassed) for over 5 minutes'
+          description: |
+            EventDatabaseBulkhead.openForShutdown() is only expected during a
+            short graceful shutdown. A running engine reporting
+            poker_event_db_bulkhead_open == 1 for over 5 minutes is operating
+            without per-event database concurrency bounds.
+          runbook: 'docs/runbooks/event-db-bulkhead.md'
+
+      # Leading indicator for the hand-gap watch (2026-12-17). The watch grades
+      # hands after 15 minutes and names the hands, not the cause; on
+      # 2026-12-16 the event bulkhead made about 18 between-hands calls a
+      # minute wait over 250 ms with a healthy database. This counts parked
+      # high-priority calls that waited past 250 ms (the histogram only holds
+      # parked calls; an admitted call waits 0). Healthy after the fix: about
+      # 0.4 a minute.
+      - alert: EventDbBetweenHandsCallsWaiting
+        expr: |
+          (
+            sum(increase(poker_event_db_bulkhead_queue_wait_ms_count{priority="high"}[5m]))
+            - sum(increase(poker_event_db_bulkhead_queue_wait_ms_bucket{priority="high",le="250"}[5m]))
+          ) > 50
+        for: 5m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'Between-hands database calls are waiting over 250 ms in the engine event bulkhead'
+          description: |
+            More than 50 high-priority (between-hands) event database calls in
+            5 minutes waited over 250 ms for an EventDatabaseBulkhead slot, for
+            5 minutes. Hands will start late. Check /health eventDbBulkhead
+            (transitFloorMs, inTransit, events) and the [EventDbBulkhead]
+            engine log lines before suspecting the database.
+          runbook: 'docs/runbooks/event-db-bulkhead.md'
+
+      # Seat operations: buy-in, horse funding, cash-out (2026-12-17).
+      # From 2026-12-13 a buy-in averaged 2.2 s and some took almost 30 s, and
+      # nothing alerted; it surfaced only because a slow cash-out held a deal.
+      # poker_seat_operation_duration_ms (server/src/observability/
+      # engineInstruments.ts) times every engine attempt of atomic_table_buyin
+      # (buy_in), fn_horse_fund_from_treasury (horse_funding) and
+      # fn_cashout_*_seat_occupancy / atomic_table_cashout (cash_out). The
+      # bound, 3000 ms on a 5-minute p95, sits above every healthy window on
+      # Dec 10-12 (99th percentile of 5-minute p95: 2,165 ms buy-in, 2,524 ms
+      # cash-out; max 2,955 ms) and must hold 5 minutes. The rule is written
+      # twice so the alert carries its cause: when the between-hands calls
+      # (f06_lifecycle, hand_commit; healthy p95 under 340 ms, 697 ms on the
+      # worst Dec 16 window) are slow too, the database or the path to it is
+      # slow for every call; when they are not, the time is spent inside the
+      # seat functions (their own locks and writes). Constants and the law:
+      # server/src/observability/aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts.
+      - alert: SeatOperationSlowP95
+        expr: |
+          (
+            histogram_quantile(0.95, sum by (operation, le) (rate(poker_seat_operation_duration_ms_bucket[5m]))) > 3000
+            and on (operation)
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[5m])) >= 3
+          )
+          unless on ()
+          (
+            histogram_quantile(0.95, sum by (le) (rate(poker_db_rpc_duration_ms_bucket{rpc_group=~"f06_lifecycle|hand_commit"}[5m]))) > 1000
+          )
+        for: 5m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: seat_function
+        annotations:
+          summary: 'Seat operation {{ $labels.operation }} p95 is {{ $value | humanize }} ms (bound 3000 ms); the time is inside the seat function'
+          description: |
+            The 5-minute p95 of {{ $labels.operation }} attempts is over 3000 ms
+            for 5 minutes while the between-hands database calls answer at
+            their usual speed, so the database is not slow for everyone: the
+            seat function itself is (its own row locks, wallet and seat writes,
+            or a statement inside it reading from disk). Players wait that long
+            to sit down or cash out, and a slow cash-out holds the next deal.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
+      - alert: SeatOperationSlowP95
+        expr: |
+          (
+            histogram_quantile(0.95, sum by (operation, le) (rate(poker_seat_operation_duration_ms_bucket[5m]))) > 3000
+            and on (operation)
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[5m])) >= 3
+          )
+          and on ()
+          (
+            histogram_quantile(0.95, sum by (le) (rate(poker_db_rpc_duration_ms_bucket{rpc_group=~"f06_lifecycle|hand_commit"}[5m]))) > 1000
+          )
+        for: 5m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: database_wide
+        annotations:
+          summary: 'Seat operation {{ $labels.operation }} p95 is {{ $value | humanize }} ms (bound 3000 ms); every database call is slow'
+          description: |
+            The 5-minute p95 of {{ $labels.operation }} attempts is over 3000 ms
+            for 5 minutes and the between-hands database calls are over 1000 ms
+            at p95 as well, so the database or the path to it is slow for every
+            call, not only for seats. Read the database disk-wait and lost-reply
+            alerts first.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
+      # One attempt past 10 s is never healthy (no call on Dec 10-12 took 5 s)
+      # and is what a 30 s buy-in looks like before any p95 moves.
+      - alert: SeatOperationNearTimeout
+        expr: |
+          (
+            sum by (operation) (increase(poker_seat_operation_duration_ms_count[10m]))
+            - sum by (operation) (increase(poker_seat_operation_duration_ms_bucket{le="10000"}[10m]))
+          ) > 0.5
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+          cause: seat_function_tail
+        annotations:
+          summary: 'A {{ $labels.operation }} attempt took over 10 s in the last 10 minutes'
+          description: |
+            At least one {{ $labels.operation }} attempt took longer than
+            10000 ms in the last 10 minutes. A healthy seat operation never
+            took 5 s on Dec 10-12; a call this long is a lock wait or a
+            statement timeout, and the player or the table waited for it.
+          runbook: 'docs/runbooks/seat-operation-latency.md'
+
   # ── vercel-health: DELETED 2026-09-04, deliberately ───────────────────
   # This group existed with no rules in it. Filling it honestly is not
   # possible from this stack: every rule it would want reads
@@ -665,6 +877,36 @@ groups:
           component: infra
         annotations:
           summary: 'Disk <10% free on {{ $labels.host }}'
+
+      - alert: ClusterHostDiskCritical
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 < 5
+        for: 5m
+        labels:
+          severity: critical
+          component: infra
+        annotations:
+          summary: 'Disk <5% free on {{ $labels.host }}'
+          description: |
+            Root filesystem free capacity fell below 5% on {{ $labels.host }}.
+            Inspect Docker image/BuildKit cache, journald logs, and engine
+            artifacts immediately before writes or container restarts fail.
+          runbook: docs/runbooks/engine-memory.md
+
+      - alert: ClusterHostInodeNearlyFull
+        expr: |
+          (node_filesystem_files_free{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_files{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 < 10
+        for: 15m
+        labels:
+          severity: warning
+          component: infra
+        annotations:
+          summary: 'Inodes <10% free on {{ $labels.host }}'
+          description: |
+            Root filesystem free inodes fell below 10% on {{ $labels.host }}.
+            Even with free bytes remaining, inode exhaustion breaks container
+            builds, lock files, and log rotation.
+          runbook: docs/runbooks/engine-memory.md
 
       - alert: HostCPUSaturated
         expr: |
@@ -926,6 +1168,13 @@ groups:
           poker_settlement_window_hands == 0
           and poker_settlement_metrics_stale_seconds < 300
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 10m
         labels:
           severity: critical
@@ -1410,6 +1659,8 @@ groups:
           (
             poker_event_loop_delay_p50_ms > 40
             or poker_main_event_loop_governor_sampler_late_ms > 40
+            or poker_event_loop_delay_p99_ms > 150
+            or poker_main_event_loop_governor_scale < 1
           )
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 10m
@@ -1417,14 +1668,17 @@ groups:
           severity: warning
           component: engine
         annotations:
-          summary: 'Engine event loop delay {{ $value | printf "%.0f" }} ms - the core is out of headroom'
+          summary: 'Engine main event loop out of headroom (p50/p99 lag, sampler late, or governor scale < 1)'
           description: |
             The main realtime event loop has been delayed past its first
-            capacity threshold for ten minutes. Human actions, timers, state
-            broadcasts, the cluster controller and discovery share this loop.
-            Check poker_main_event_loop_governor_scale beside it. Horse compute
-            runs on another core; poker_equity_governor_scale reports that
-            worker independently.
+            capacity threshold (p50 > 40 ms, sampler late > 40 ms, p99 > 150 ms,
+            or main-thread governor scale < 1) for ten minutes. Human actions,
+            timers, state broadcasts, the cluster controller and discovery share
+            this loop; tail lag or governor throttling warns before GC or
+            synchronous serialization cascades into fn_ca_hand_gap_watch. Check
+            /health eventLoopDelay, mainEventLoopGovernor, and gcPauseMonitor.
+            Horse compute runs on another core; poker_equity_governor_scale
+            reports that worker independently.
           runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
 
       # Both gauges have the same scrape-target labels and no intrinsic
@@ -1843,6 +2097,35 @@ groups:
             pass reaches this in under a minute of passes; check that game's
             cash_cluster_events for the last thing it did.
 
+      # THE FIRST PASS AFTER A BREAK WAS THROWN AWAY (2026-12-25).
+      #
+      # Every rule in this group is muted for six minutes after a break, and
+      # one lost pass is far below ClusterPassErrors' ten. So nothing said
+      # that the first pass after nearly every engine break was cancelled at
+      # the 8 s statement limit: nine times in the 7 breaks from 2026-12-24
+      # 04:10Z to 2026-12-25 01:10Z that show one. A single game's failure is
+      # counted here too, and there were none in the 30 hours measured, so one
+      # is enough. No break guard: it is about the break. A pass inside a
+      # break skips as frozen and counts no error.
+      - alert: ClusterPassLostAfterBreak
+        expr: |
+          sum(increase(poker_cluster_pass_errors_total[5m])) > 0
+          and on() max_over_time(poker_maintenance_break_active[10m]) == 1
+        labels:
+          severity: warning
+          component: cluster
+        annotations:
+          summary: 'A cash table pass failed just after a maintenance break'
+          description: |
+            The controller's pass is one transaction, so when it is cancelled
+            all of its work is lost and no feeder opens and no move is planned
+            until a later pass finishes. Read postgres_logs for sqlstate 57014
+            with fn_cash_clusters_tick_all_uncapped in the context: the first
+            line of the context names the function that was slow. On
+            2026-12-24 it was fn_cash_hourly_feeder_admissible reading every
+            fleet heartbeat because none was recent (migration 20261225011619).
+          runbook: 'docs/runbooks/cash-pass-after-a-break.md'
+
       # Nothing ticks at all while there is work. Distinct from the stall:
       # passes complete, on time, and every one of them fails.
       - alert: ClusterTickingNothing
@@ -2049,6 +2332,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2291,6 +2581,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 30m
         labels:
           severity: critical
@@ -2345,6 +2642,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2386,6 +2690,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2421,14 +2732,21 @@ groups:
         # Classic cash dealt at 1.3 actions/s across 5 tables), poker_horses_seated
         # sat at 35 and paged critical.
         #
-        # Derived floor: NIGHT_MIN_OPEN_TABLES (3) * NIGHT_MIN_PLAYERS (4) = 12.
-        # Strictly below the healthy overnight band (min 20 bodies, ceiling 44),
-        # so normal overnight operation or a single-table fault never false-pages
-        # a fleet-wide seating collapse, while a genuine fleet-wide failure still
-        # pages critical. Pinned by
-        # tests/horse-fleet-not-seated-honours-the-night-curve.law.test.ts.
+        # Dynamic floor: compares `poker_horses_seated` against the active
+        # America/Chicago hour's `poker_fleet_floor_target_tables * 4`
+        # (sourced from `public.fn_cash_hourly_table_range.target_min`,
+        # fail-closed fallback 2), with an `or` fallback to `< 8`
+        # (NIGHT_MIN_OPEN_TABLES (2) * NIGHT_MIN_PLAYERS (4)) whenever the
+        # target gauge is absent during rollout.
+        # Pinned by
+        # tests/horse-fleet-not-seated-honours-the-night-curve.law.test.ts and
+        # tests/fleet-floor-honours-designed-cash-cap.law.test.ts.
         expr: |
-          poker_horses_seated < 12
+          (
+            (poker_horses_seated < (poker_fleet_floor_target_tables * 4))
+            or
+            (poker_horses_seated < 8 unless on() poker_fleet_floor_target_tables >= 0)
+          )
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
           # An owner floor park holding half the cash floor or more is a stop
           # somebody scheduled (2026-10-15: park 3d9c1ba1, share 1.0, paged
@@ -2436,6 +2754,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 20m
         labels:
           severity: critical
@@ -2444,10 +2769,10 @@ groups:
         annotations:
           summary: 'Only {{ $value }} horses are seated anywhere on the platform'
           description: |
-            Fewer than 12 horses (below the designed overnight minimum of 3
-            four-handed tables) hold a seat across every cash table and
-            tournament for 20 minutes outside a break or owner park, against a
-            stable of 1,000. The floor is empty whatever the lobby says.
+            Seated horses dropped below the active hourly fleet floor target
+            (poker_fleet_floor_target_tables * 4, fallback 8) across every cash
+            table and tournament for 20 minutes outside a break or owner park,
+            against a stable of 1,000. The floor is empty whatever the lobby says.
           runbook: docs/changelog/2026-09-11-the-horse-audit.md
 
       - alert: HorseFleetHeartbeatStale
@@ -2768,15 +3093,30 @@ groups:
   #
   # Baseline on engine-01 when this was written: 14 webhook notifications
   # delivered, `reason="serverError"` 0, `reason="clientError"` 1 (a single 4xx
-  # from before the bearer was in place). So the threshold is "any failure in
-  # fifteen minutes", which is quiet today and cannot be quiet if the pager
-  # stops working.
+  # from before the bearer was in place).
+  #
+  # SUSTAINED FAILURE REQUIRED (2026-12-13, incident 0f8762c7):
+  # Previously `increase(...[15m]) > 0` with `for: 5m` was mathematically
+  # defeated by any single transient failure (e.g., 1 HTTP 503 during a brief
+  # Postgres restart that Alertmanager's own retry healed 25 seconds later):
+  # because `[15m] > 5m`, one isolated failure kept the expression true for
+  # 15 straight minutes, paging the owner 5 minutes AFTER recovery and staying
+  # stuck firing for 10 more minutes. Requiring `>= 2` in `[15m]` AND an active
+  # failure inside a recent window strictly shorter than `for:` (`[4m] < 5m`
+  # for webhook, whose routes flush every `1m`; `[6m] < 7m` for email, whose
+  # `email-critical` route flushes every `5m`) guarantees that transient blips
+  # stay quiet while sustained delivery loss still fires reliably and resolves
+  # promptly after recovery. Pinned by
+  # tests/pager-delivery-requires-sustained-failure.law.test.ts and
+  # tests/monitoring/pager-delivery-failing.test.yml.
   - name: pager-health
     interval: 30s
     rules:
       - alert: PagerDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) > 0
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[4m])) > 0
         for: 5m
         labels:
           severity: critical
@@ -2795,15 +3135,29 @@ groups:
             and GET /v1/projects/kuklfnapbkmacvwxktbh/health?services=db
             first. While the database is down the critical emails are the
             only channel that reaches a person, and they do not depend on
-            the database. A `clientError` is a 4xx, usually the bearer
-            secret (/opt/smarter-poker-monitoring/cron_secret against World
-            Hub CRON_SECRET). This alert goes to email for the same reason.
+            the database. A `clientError` is a 4xx: check FIRST for HTTP 402
+            (`x-vercel-error: DEPLOYMENT_DISABLED` / Vercel billing pause on
+            team `smarter-poker`, https://vercel.com/smarter-poker/~/settings/invoices
+            - 2026-12-02 incident e00ab6af), then 401/403 bearer secret drift
+            (/opt/smarter-poker-monitoring/cron_secret against World Hub
+            CRON_SECRET). A failure with NO HTTP status (reason `other`: DNS,
+            connect, TLS handshake, timeout) means the request never reached
+            Vercel: check WorldHubUnreachableFromMonitoring and
+            smarter_poker_web_probe_failure{kind=...} FIRST. On 2026-12-09
+            09:58-12:06 Chicago (incident 567fc8dd) the smarter.poker
+            registration had lapsed and the registrar parked the name, so
+            every POST died in the TLS handshake while Vercel and the database
+            were healthy; check https://rdap.namecheap.com/domain/smarter.poker
+            (expiration) and that NS is ns1/ns2.vercel-dns.com.
+            This alert goes to email for the same reason.
           runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/changelog/2026-09-11-the-pager-is-watched.md'
 
       - alert: CriticalEmailDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) > 0
-        for: 5m
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[6m])) > 0
+        for: 7m
         labels:
           severity: warning
           component: monitoring
@@ -2814,6 +3168,148 @@ groups:
             it is worth knowing separately when it breaks. If BOTH legs are
             failing, the only remaining signal is MonitoringCanary going absent
             from the dashboard.
+
+      - alert: VercelDeploymentFailed
+        expr: |
+          smarter_poker_web_deployment_paused == 1
+        for: 2m
+        labels:
+          severity: critical
+          component: web
+          reason: deployment_paused
+        annotations:
+          summary: 'smarter.poker deployment is paused (Vercel HTTP 402 / DEPLOYMENT_DISABLED)'
+          description: |
+            The independent Hetzner health probe of https://smarter.poker/api/health
+            observed HTTP 402 or x-vercel-error DEPLOYMENT_DISABLED / DEPLOYMENT_PAUSED
+            for at least 2 minutes (incident e00ab6af, 2026-12-02). This alert routes
+            directly to email-critical via Resend SMTP from engine-01 so the owner is
+            notified even while the World Hub alertmanager-page webhook is paused.
+            Check Vercel team billing and open invoices at
+            https://vercel.com/smarter-poker/~/settings/invoices.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # THE PAGER'S OWN ROAD IS WATCHED BY NAME (2026-12-09, incident 567fc8dd).
+      # Alertmanager reaches the operational inbox only through
+      # https://smarter.poker. When that name stops answering with an HTTP
+      # status at all (lapsed registration, parked or wrong NS, bad
+      # certificate, no route), PagerDeliveryFailing can say only that
+      # deliveries fail. This says why, from the same host, using the probe
+      # collect-monitoring-health.sh already runs every minute.
+      #
+      # THREE RULES, ONE NAME (2026-12-18, incidents e2e05fc7 and e3a900aa). The
+      # probe has two ends. When the hosting provider cut engine-01 off for an
+      # unpaid invoice, this alert told the owner smarter.poker was down while
+      # it was serving players. The first rule covers a host that still reaches
+      # and resolves the rest of the internet; the second a host that reaches
+      # nothing; the third a host whose name lookups are broken. They cannot
+      # fire together, and a missing control reading keeps the first rule, so
+      # an unknown never silences the alarm. The shared name keeps one route,
+      # one owner and one incident class.
+      #
+      # THE FIVE MINUTES ARE COUNTED ON EACH READING, NOT ON THE COMBINATION.
+      # With `for: 5m` on the combination, a connection that came back for one
+      # minute in five moved the alarm between rules and restarted both holds,
+      # so a smarter.poker that never answered raised nothing at all.
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: world_hub_unreachable
+        annotations:
+          summary: 'smarter.poker has not answered the monitoring host for 5 minutes; the operational inbox webhook cannot deliver'
+          description: |
+            The independent probe of https://smarter.poker/api/health from
+            engine-01 got no HTTP status for at least 5 minutes, so every
+            Alertmanager delivery to /api/internal/alertmanager-page is failing
+            the same way (PagerDeliveryFailing follows). The failure kind is in
+            smarter_poker_web_probe_failure{kind="dns|connect|tls|timeout|other"}
+            and smarter_poker_web_probe_curl_exit_code. `tls` or `dns` with a
+            healthy Vercel deployment means the NAME is wrong: on 2026-12-09
+            (incident 567fc8dd) the registration lapsed at 09:58:59 Chicago and
+            the registrar parked smarter.poker. Check
+            https://rdap.namecheap.com/domain/smarter.poker for the expiration
+            date and that the nameservers are ns1/ns2.vercel-dns.com. `connect`
+            or `timeout` here is the path to Vercel: engine-01 reached another
+            outside host in the same run. Alerts are held by Alertmanager and delivered on recovery;
+            nothing needs replaying unless the inbox shows gaps afterwards.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_isolated
+        annotations:
+          summary: 'The game server (engine-01), which also runs the monitoring, lost its internet connection for at least 5 minutes. Games cannot run and no alert can leave it. This does not mean smarter.poker is down. If every Hetzner server is dark, check the Hetzner account for an unpaid invoice.'
+          description: |
+            In the same run engine-01 got no answer from smarter.poker or from
+            two control hosts on unrelated networks
+            (smarter_poker_monitoring_host_egress_ok 0), so the fault is on
+            engine-01's side and not at Vercel, the domain or the inbox. The
+            engine cannot reach its database either. This notice can only be
+            delivered once the connection is back. Read the outside view first:
+            EngineUnreachable is written by the database, not by this host. If
+            the Backup host and ca-static.smarter.poker are dark too, it is the
+            provider account: on 2026-12-18 (04:50:53 to about 10:18 Chicago)
+            Hetzner had suspended it for an overdue invoice and restored it
+            automatically within 30 minutes of payment. Do not reboot, rebuild
+            or change the address of a server for that. If only engine-01 is
+            dark, it is that server's network or firewall.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          max_over_time(smarter_poker_web_health_collect_ok[5m]) == 0
+          and max_over_time(smarter_poker_monitoring_host_dns_ok[5m]) == 0
+          unless max_over_time(smarter_poker_monitoring_host_egress_ok[5m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: web
+          reason: monitoring_host_dns
+        annotations:
+          summary: 'The game server (engine-01) has internet but cannot look up any website name, so no alert can reach the inbox. This does not mean smarter.poker is down.'
+          description: |
+            For at least 5 minutes engine-01 resolved neither smarter.poker nor
+            dns.google (smarter_poker_monitoring_host_dns_ok 0) while the
+            address 1.1.1.1 still answered it. The fault is engine-01's name
+            server configuration or its provider's resolvers, not Vercel and
+            not the smarter.poker registration. The engine reaches its database
+            by name too, so check /health next. Read the resolver state on the
+            host with `resolvectl status` (read-only).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # A PROBE THAT STOPS IS NOT A PROBE THAT PASSES (2026-12-18). Every rule
+      # above reads the last value written. If the collector stops writing it,
+      # that value stays on the board and all of them go quiet or stay lit.
+      - alert: RoadProbeMetricsStale
+        expr: |
+          time() - smarter_poker_web_health_collected_timestamp_seconds > 600
+          or absent(smarter_poker_web_health_collected_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: 'The check that tells whether alerts can reach the inbox has not reported for over ten minutes'
+          description: |
+            collect-monitoring-health.sh writes
+            smarter_poker_web_health.prom every minute on engine-01, before it
+            reads anything else. While it is stale, VercelDeploymentFailed and
+            WorldHubUnreachableFromMonitoring are judging an old reading. Check
+            club-arena-money-health.timer, free space under
+            /var/lib/node-exporter-textfile, and that service's journal.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
 
   - name: monitoring-canary
     interval: 30s
@@ -2895,37 +3391,35 @@ groups:
       # 8 GiB line that replaced it did the same once the eight horse decision
       # workers' bounded observer memory was in the process.
       #
-      # RE-SET 2026-11-05 to the owner ceiling. Dan (2026-11-05 14:44 Chicago,
-      # scripts/ci/verify-engine-release-bundle.mjs): the Phase 1 RSS ceiling
-      # is 12288 MB and RSS must level off. The measured steady state on the
-      # current engine is 8.85-10.3 GB whole-process RSS. That figure already
-      # includes the eight horse decision workers, the equity workers and the
-      # journal writers: they are worker_threads inside the one engine
-      # process, so poker_engine_process_rss_bytes counts them and the
-      # ceiling is per process, not per isolate. 12 GiB sits about 1.7 GiB
-      # above the measured band, so a firing means growth again, and it is
-      # the same line the engine's memory governor falls back to
-      # (server/src/observability/memoryGovernor.ts), so the live alarm and
-      # the release gate agree. Re-measure whenever the host, the horse
-      # decision worker count or poker_equity_worker_pool_configured_workers
-      # changes.
+      # RE-SET 2026-12-13 for ccx33 (32 GB / 30.6 GiB usable RAM, 8 cores).
+      # The previous 36 GiB (38654705664 B) line exceeded ccx33 physical RAM
+      # and could never fire before an OOM kill. 24 GiB (25769803776 B /
+      # 24576 MiB) leaves ~6.6 GiB headroom on 30.6 GiB ccx33 for OS,
+      # monitoring and the 2.3 GiB on-host build gate while sitting well
+      # above the 8.85-10.3 GB whole-process steady state (horse decision
+      # workers, equity workers and journal writers are worker_threads inside
+      # this one process and are already counted in poker_engine_process_rss_bytes).
+      # Aligned with server/src/observability/memoryGovernor.ts host-RAM-scaled
+      # fallback and scripts/ci/verify-engine-release-bundle.mjs (24576 MB).
+      # Re-measure whenever the host, the horse decision worker count or
+      # poker_equity_worker_pool_configured_workers changes.
       - alert: EngineProcessMemoryHigh
         expr: |
-          poker_engine_process_rss_bytes > 38654705664
+          poker_engine_process_rss_bytes > 25769803776
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Engine process RSS {{ $value | humanize1024 }}B - above the 36 GiB owner ceiling (36864 MB, 3x the 2026-11-05 worst case)'
+          summary: 'Engine process RSS {{ $value | humanize1024 }}B - above the 24 GiB ccx33 ceiling (24576 MiB on 30.6 GiB host)'
           description: |
-            Engine process RSS has exceeded 36 GiB for fifteen minutes - three
-            times the 12 GB worst case measured on 71087373 on 2026-11-05, the
-            headroom the owner ordered that day ("2-3x more memory than it will
-            ever need"), and well above the 8.85-10.3 GB whole-process steady
-            state (the horse decision workers, equity workers and journal
-            writers are worker_threads inside this process and are already
-            counted in that figure).
+            Engine process RSS has exceeded 24 GiB for fifteen minutes - above
+            the ccx33 ceiling leaving ~6.6 GiB headroom on the 30.6 GiB host
+            for OS, monitoring and the 2.3 GiB on-host build gate, and well
+            above the 8.85-10.3 GB whole-process steady state (the horse
+            decision workers, equity workers and journal writers are
+            worker_threads inside this process and are already counted in that
+            figure).
             Compare whole-process RSS, main-isolate V8 usage, worker activity,
             external memory and threads. poker_engine_native_main_arena_bytes
             is current [heap] virtual extent, not RSS or allocation ownership.
@@ -3048,6 +3542,77 @@ groups:
             public.engine_maintenance_thaws (announced_at, release_target_at).
           runbook: 'docs/runbooks/client-errors.md'
 
+      # A PLAYER WHO COULD NOT ENTER IS HEARD (2026-12-24). The Sign Up card
+      # opened with Confirm pushed off a laptop screen. No error was raised, so
+      # it was known only because the player said so. One player with a hidden
+      # Confirm is a fault whatever the count. A quick reopen can be a change of
+      # mind, so it takes three players in ten minutes. The value is how many.
+      - alert: PlayersCouldNotEnterTournament
+        expr: |
+          poker_entry_confirm_hidden_users_10m >= 1
+          or
+          poker_entry_card_reopened_users_10m >= 3
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: '{{ $value }} players may not have been able to enter a tournament in the last 10 minutes'
+          description: |
+            ENTRY_CONFIRM_HIDDEN: the Sign Up card was open with its Confirm
+            button out of view. ENTRY_CARD_REOPENED: the card was closed and
+            opened again within 15 seconds. Read them, with the event and the
+            screen size, with SELECT received_at, user_id, code, app_version,
+            user_agent, context FROM public.client_error_events WHERE code IN
+            ('ENTRY_CONFIRM_HIDDEN','ENTRY_CARD_REOPENED') ORDER BY received_at
+            DESC LIMIT 50; then open that card at that screen size.
+          runbook: 'docs/runbooks/client-errors.md'
+
+      # THE TERMS KEEP NOBODY OUT (2026-12-24). 21 players were refused over
+      # four hours, a few an hour, and no alert fired. A player refused here
+      # cannot enter Club Arena at all, so this one is critical.
+      - alert: PlayersLockedOutByTerms
+        expr: |
+          poker_terms_refused_users_60m >= 3
+        for: 0m
+        labels:
+          severity: critical
+          component: client
+        annotations:
+          summary: '{{ $value }} players could not accept the terms in the last hour, and cannot enter Club Arena'
+          description: |
+            The database refuses the terms revision the published client sends.
+            It must accept both the revision being replaced and the new one:
+            compare TERMS_REVISION in src/components/legal/legalDates.ts, at the
+            commit in /hub/club-arena/build-info.json, with the revisions named
+            in public.fn_ca_accept_terms_revision. Fix the function by a
+            migration that names both. Do not roll the client back alone.
+          runbook: 'docs/runbooks/client-errors.md'
+
+      # ONE PLAYER SHUT OUT IS ENOUGH (2026-12-24). A page that cannot read a
+      # wheel receipt keeps the spin and sends it again on every visit, so
+      # that player cannot spin until it is fixed. One was for four days, and
+      # ClientErrorSpike above needs ten.
+      - alert: WheelReceiptUnreadable
+        expr: |
+          poker_wheel_receipt_unread_users_60m >= 1
+        for: 0m
+        labels:
+          severity: warning
+          component: client
+        annotations:
+          summary: "{{ $value }} players' Diamond Spins pages could not read a wheel receipt in the last hour, and those players may not be able to spin"
+          description: |
+            The server answered a spin, or a past spin in the history, and the
+            page refused it. Find who with SELECT received_at, user_id, source,
+            app_version, message FROM public.client_error_events WHERE code =
+            'WheelReceiptUnverified' ORDER BY received_at DESC LIMIT 20; pass
+            that player's newest wheel_spins receipts through
+            parseWheelSpinReceipt (src/services/DiamondWheelService.ts) to see
+            which one is refused, and fix the rule that refuses it. Money is
+            already settled at the server.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
@@ -3075,6 +3640,97 @@ groups:
   - name: horse-brain-phase15
     interval: 60s
     rules:
+      - alert: HorseBrainDecisionRecordsLost
+        # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
+        # Until that date a lost record was only a field of /health, which
+        # nothing scrapes: on December 16 the 100-a-minute ceiling shed about
+        # 4,470 hands between 8 and 10 PM Chicago and nobody was told.
+        # SINCE 2026-12-18 (writer23) the record writer
+        # (server/src/services/HorseDecisionRecords.ts) HOLDS a hand it cannot
+        # send (a ceiling, or the rest after a failed write) and writes it
+        # late; the causes per_minute, in_flight and resting no longer exist.
+        # A record is lost only by `write_failed` (the database answered and
+        # refused that row), `overflow` (the memory hold and the disk spill are
+        # both full) or `spill_failed` (a paged-out segment could not be read
+        # back). The correct count is 0. MEASURED BASELINE: engine 3dff2fe5
+        # (2026-12-18 04:05 to 04:50 CST) 182 of 182 hands, 0 lost. THRESHOLD:
+        # 10 hands in 15 minutes for any cause, about 3 s of the busiest
+        # measured minute. Named HorseBrain* so it is classified
+        # horse_policy_domain (warning, opens an incident): a lost record loses
+        # grade evidence, not a decision or a chip.
+        # Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
+        expr: sum by (cause) (increase(poker_horse_decision_records_lost_total[15m])) >= 10
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | printf "%.0f" }} Horse decision records lost in 15 minutes (cause {{ $labels.cause }})'
+          description: |
+            Hands are being saved without their Horse decision record, so the
+            option grades and audits that read ca_horse_decision_records lose
+            those hands. Read the cause label: write_failed means the database
+            answered and refused the row (read /health
+            horseDecisionRecords.lastError); overflow means the writer's hold
+            (memory and disk spill) is full because the database has not taken
+            rows for a long time; spill_failed means a paged-out segment could
+            not be read back (read horseDecisionRecords.spillError). No
+            decision, action or chip is affected. This alert reports; it starts
+            no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainDecisionRecordsDropped
+        # A HELD RECORD WAS DROPPED (2026-12-18, writer23). The writer holds
+        # 36,864 hands (2,048 in memory, 32,768 on local disk, 2,048 more in
+        # memory) before it lets one go, which is more than two hours of the
+        # busiest measured minute (219 hands, 2026-12-17 8:30 PM), so ONE
+        # dropped hand means the database took no record for hours or the
+        # engine host's disk refused the spill. MEASURED BASELINE: 0 (the
+        # causes did not exist before this date; the December 17 episodes, 4
+        # minutes and 1 minute long, peak at 876 held hands). THRESHOLD: any
+        # increase in 15 minutes, held 1 minute. The writer publishes each
+        # cause at 0 from its first scrape, so the first dropped hand is an
+        # increase. Fixtures: tests/monitoring/horse-decision-records-lost.test.yml.
+        expr: sum by (cause) (increase(poker_horse_decision_records_lost_total{cause=~"overflow|spill_failed"}[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | printf "%.0f" }} held Horse decision records dropped in 15 minutes (cause {{ $labels.cause }})'
+          description: |
+            The record writer holds a hand it cannot write and drops one only
+            when its memory hold and its disk spill are both full (overflow:
+            the arriving hand is the one dropped, whoever sat in it) or when a
+            paged-out segment cannot be read back (spill_failed). Read /health
+            horseDecisionRecords: held, heldOnDisk, oldestHeldPlayedAt,
+            lastError and spillError. No decision, action or chip is affected.
+            This alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainJournalStopped
+        # A STOPPED JOURNAL RAISES AN ALARM (2026-12-24). From the 22:00Z engine
+        # release all four Horse decision journal writers refused every new record
+        # and nothing said so: the state was only in /health. A stopped writer is
+        # restarted every minute and reads ready for a few seconds each time, so
+        # an instant reading flaps; the 15 minute average does not. MEASURED
+        # BASELINE: 0 with every shard capturing (a start takes seconds).
+        # MEASURED FAULT: 3 to 4 stopped in every reading. THRESHOLD: half a
+        # writer over 15 minutes, so one shard alone is enough.
+        # Fixtures: tests/monitoring/horse-journal-stopped.test.yml.
+        expr: avg_over_time(poker_horse_journal_writers_stopped[15m]) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The Horse decision journal is not being written'
+          description: |
+            At least one Horse decision journal writer has not captured for most
+            of the last 15 minutes, so those hands are missing from the archive
+            the hand audits and replays read. Read /health horseJournal: capture
+            says which reason (paused with pausedReason, or failed with
+            lastFailureReason). No decision, action or chip is affected. This
+            alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play
@@ -3301,3 +3957,372 @@ groups:
             are counted and not read by this rule.
             This alert reports a producer defect; it starts no repair.
           runbook: docs/runbooks/hand-memory-domain-missing.md
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # WAVE D-G PLAYER EXPERIENCE & ENGINE BOOT TELEMETRY (2026-12-02)
+  # ═══════════════════════════════════════════════════════════════════════
+  # Bridged from Club Arena engine `/health` (`playerExperience` +
+  # `bootPhases.dealerReadyMs`) by infra/monitoring/engine-health-exporter.mjs.
+  # Unobserved fields emit `-1` (never fabricated `0`), so `> threshold` rules
+  # remain quiet until real observations breach SLO bounds.
+  - name: player-experience-and-boot
+    interval: 30s
+    rules:
+      - alert: ClubArenaFleetReconnectP95High
+        expr: |
+          poker_player_experience_reconnect_p95_ms > 5000
+          and poker_player_experience_reconnect_samples >= 5
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Player WS reconnect p95 latency > 5000ms ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Rolling 5m p95 WebSocket reconnect handshake latency exceeded 5s for
+            10 minutes with at least 5 reconnect samples. Inspect engine
+            event-loop lag, auth latency, and WS upgrade contention via /health
+            playerExperience and engine logs.
+          runbook: docs/runbooks/tables-say-reconnecting.md
+
+      - alert: ClubArenaFleetWsDisconnectRateHigh
+        expr: |
+          poker_player_experience_ws_disconnect_rate_pct > 15
+          and poker_player_experience_ws_closed_samples >= 20
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Abnormal WebSocket disconnect rate > 15% ({{ $value | printf "%.1f" }}%)'
+          description: |
+            Rolling 5m abnormal WebSocket close rate exceeded 15% for 10 minutes
+            with at least 20 WS close samples (normal closes
+            1000/1001/1012/4401/4403/4404/4426 excluded). Inspect backpressure
+            evictions, Caddy proxy health, and client reconnect churn.
+          runbook: docs/runbooks/tables-say-reconnecting.md
+
+      - alert: EngineReleaseFirstHandAfterThawSlow
+        expr: |
+          poker_player_experience_first_hand_after_thaw_ms > 30000
+          and on() max_over_time(poker_maintenance_break_active[30m]) == 1
+          unless on() poker_maintenance_break_active == 1
+        for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'First hand dealt after maintenance thaw took > 30s ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Elapsed time from maintenance resume-wave start to the first hand
+            dealt exceeded 30 seconds within 30 minutes of a completed
+            maintenance break. Check post-thaw hydration, DB pool saturation,
+            and resume wave pacing.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+      - alert: EngineReleaseBootDealerReadySlow
+        expr: |
+          poker_boot_dealer_ready_ms > 45000
+          and poker_engine_uptime_seconds >= 0
+          and poker_engine_uptime_seconds < 1800
+        for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine boot dealerReadyMs exceeded 45s ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Cold boot time until dealerPrerequisitesReady opened exceeded 45s
+            during the first 30 minutes of engine uptime. Inspect /health
+            bootPhases breakdown to identify which startup phase regressed
+            against the cutover readiness budget.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+      - alert: EngineHealthExporterMetricsBlind
+        expr: |
+          up{job="engine_health_exporter"} == 0
+          or absent(up{job="engine_health_exporter"})
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: 'Engine health exporter target is down or absent from Prometheus'
+          description: |
+            Prometheus cannot scrape engine-health-exporter:9108
+            (up{job="engine_health_exporter"} == 0 or absent). Wave D-H
+            playerExperience, bootPhases, and /health telemetry alerts are
+            blind until sp-engine-health-exporter recovers.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+      - alert: EngineHealthExporterMetricsStale
+        expr: |
+          poker_health_exporter_scrape_ok == 0
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: 'Engine health exporter cannot scrape engine /health'
+          description: |
+            sp-engine-health-exporter is running, but its scrape of engine
+            /health returned poker_health_exporter_scrape_ok == 0 for 5 minutes
+            outside a maintenance break. Inspect sp-engine-health-exporter logs
+            and engine /health reachability.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+  # ── DOMAIN REGISTRATIONS (2026-12-10, incident 567fc8dd) ─────────────
+  # The smarter.poker registration lapsed at 09:58:59 Chicago on 2026-12-09
+  # and the registrar (NameCheap) parked the name: the site, every API call
+  # and every Alertmanager delivery failed until it was renewed. The date had
+  # been public for a year. server/scripts/collect-monitoring-health.sh now
+  # reads every production domain's expiration from RDAP at most every six
+  # hours (smarter_poker_domain_expiry.prom). Routing (alertmanager.yml): all
+  # three reach the operational inbox; the 30-day notice and the unreadable
+  # warning send no email; the 7-day alert also emails the owner once a day
+  # (email-delivery-loss), because only a renewal payment ends it and the
+  # lapse itself takes the pager down.
+  - name: domain-registration
+    interval: 5m
+    rules:
+      - alert: DomainRegistrationExpiresWithin30Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}'
+          description: |
+            Public RDAP says the registration of {{ $labels.domain }} expires
+            in under 30 days. When it lapses the registrar parks the name and
+            everything served from it stops, the pager included (2026-12-09,
+            incident 567fc8dd). Confirm the expiration at
+            https://client.rdap.org/?type=domain&object={{ $labels.domain }} and
+            whether the registrar's auto-renew is on and its payment method
+            current. smarter.poker, pepnationlab(s).com and pepnationrx.com are
+            registered at NameCheap; bekavactrading.com at Network Solutions.
+            Vercel only hosts the smarter.poker DNS zone, so Vercel's renew
+            flag does not renew it.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # 2026-12-17: the renewal is a payment only the owner can make, so from
+      # 21 days out he hears it himself: a phone alert through the owner page
+      # route (kind domain_renewal) and a daily email on another domain.
+      - alert: DomainRegistrationExpiresWithin21Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 21 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}; renew it at the registrar'
+          description: |
+            The registration of {{ $labels.domain }} expires in under 21 days.
+            A lapse parks the name and takes everything served from it down,
+            the pager included (2026-12-09, incident 567fc8dd). Renewal is a
+            payment at the registrar (NameCheap for smarter.poker and the
+            PepNationLab names, Network Solutions for bekavactrading.com), so
+            the owner is told from here: a phone alert once, and an email
+            once a day until the date moves.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: DomainRegistrationExpiresWithin7Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 7 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}; renew it at the registrar'
+          description: |
+            The registration of {{ $labels.domain }} expires in under 7 days
+            and has not been renewed. A lapse parks the name and takes the
+            site, the API and the pager down with it (2026-12-09, incident
+            567fc8dd). Renewal is a payment at the registrar (NameCheap for
+            smarter.poker and the PepNationLab names, Network Solutions for
+            bekavactrading.com). This alert also emails the owner once a day.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: DomainRegistrationExpiryUnreadable
+        expr: |
+          max_over_time(smarter_poker_domain_expiry_check_ok[2d]) == 0
+          or (time() - smarter_poker_domain_expiry_collected_timestamp_seconds) > 2 * 86400
+          or absent(smarter_poker_domain_expiry_collected_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          component: domain
+        annotations:
+          summary: 'A production domain expiration has not been readable for two days'
+          description: |
+            collect-monitoring-health.sh could not read an RDAP expiration for
+            {{ if $labels.domain }}{{ $labels.domain }}{{ else }}any domain{{ end }}
+            for two days, or the domain textfile stopped updating, so
+            DomainRegistrationExpiresWithin30Days cannot fire for it. Check
+            /var/lib/node-exporter-textfile/smarter_poker_domain_expiry.prom on
+            engine-01 and the RDAP server named for the TLD in
+            https://data.iana.org/rdap/dns.json (a 429 is a rate limit and
+            clears on its own).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+  # ── TLS CERTIFICATE EXPIRY (2026-12-17) ─────────────────────────────
+  # A lapsed certificate fails every browser, API call and Alertmanager
+  # delivery the way the lapsed registration did on 2026-12-09. The collector
+  # reads the leaf each production host serves (smarter_poker_tls_cert_expiry
+  # textfile). Certificates renew themselves (Vercel, Let's Encrypt on the
+  # engine and static hosts, Supabase for auth), so 21 days out is the fleet's
+  # (inbox) and 7 days out means renewal has failed: the owner hears it then.
+  - name: tls-certificate-expiry
+    interval: 5m
+    rules:
+      - alert: TlsCertificateExpiresWithin21Days
+        expr: |
+          smarter_poker_tls_cert_expiry_timestamp_seconds - time() < 21 * 86400
+        for: 1h
+        labels:
+          severity: warning
+          component: tls
+        annotations:
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }} and has not renewed'
+          description: |
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 21
+            days. Every certificate here renews itself about 30 days before
+            its end, so this one did not: Vercel (smarter.poker, commander,
+            bus), certbot on engine-01 (engine) and on estate-ci-1
+            (ca-static), Supabase custom domain (auth). Check the renewal for
+            that host; the CAA record allows letsencrypt.org, pki.goog and
+            sectigo.com only.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: TlsCertificateExpiresWithin7Days
+        expr: |
+          smarter_poker_tls_cert_expiry_timestamp_seconds - time() < 7 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: tls
+        annotations:
+          summary: 'The {{ $labels.cert_host }} certificate expires in {{ $value | humanizeDuration }}; renewal has failed'
+          description: |
+            The TLS certificate {{ $labels.cert_host }} serves ends in under 7
+            days and two weeks of automatic renewal have not replaced it.
+            When it ends, browsers, the apps and Alertmanager deliveries to
+            that host fail. This alert also reaches the owner (phone alert
+            and a daily email).
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: TlsCertificateExpiryUnreadable
+        expr: |
+          max_over_time(smarter_poker_tls_cert_expiry_check_ok[2d]) == 0
+          or (time() - smarter_poker_tls_cert_expiry_collected_timestamp_seconds) > 2 * 86400
+          or absent(smarter_poker_tls_cert_expiry_collected_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          component: tls
+        annotations:
+          summary: 'A production certificate has not been readable for two days'
+          description: |
+            collect-monitoring-health.sh could not read the certificate of
+            {{ if $labels.cert_host }}{{ $labels.cert_host }}{{ else }}any host{{ end }}
+            for two days, or the certificate textfile stopped updating, so
+            TlsCertificateExpiresWithin21Days cannot fire for it. Check
+            /var/lib/node-exporter-textfile/smarter_poker_tls_cert_expiry.prom
+            on engine-01 and whether the host answers on 443.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+  # ── NEXT-HAND GAP & SETTLEMENT STEP LATENCY (Wave 7B, 2026-12-16) ────
+  # Early-warning coverage on live between-hand gaps, individual loop phases,
+  # and settlement steps. Strictly `severity: warning` — critical owner SMS
+  # paging for hand-gap stalls remains exclusively owned by fn_ca_hand_gap_watch.
+  - name: next-hand-gap
+    interval: 15s
+    rules:
+      - alert: ClubArenaFleetNextHandGapP95Elevated
+        expr: |
+          (
+            (poker_next_hand_gap_p95_ms{mode="cash"} >= 0 and poker_next_hand_gap_p95_ms{mode="cash"} > 2000)
+            or
+            (poker_next_hand_gap_p95_ms{mode="tournament"} >= 0 and poker_next_hand_gap_p95_ms{mode="tournament"} > 2500)
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine {{ $labels.mode }} between-hand gap p95 is elevated ({{ $value | printf "%.0f" }} ms)'
+          description: |
+            Rolling 10-minute p95 live between-hand gap exceeded 2000 ms (cash) or
+            2500 ms (tournament) for 5 minutes outside a maintenance break. Inspect
+            poker_next_hand_gap_phase_ms, poker_settlement_step_duration_ms, and
+            /health nextHandGap.slowest to isolate the slow phase.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+      - alert: ClubArenaFleetNextHandGapPhaseSlow
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (mode, phase, le) (
+                rate(poker_next_hand_gap_phase_ms_bucket{phase!~"next_hand_rest|post_hand_hold|waiting_for_players|idle_not_enough_players|parked_for_pause|rebuy_pause|tournament_move_pause|terminal_closeout_pause|mystery_bounty_hold|spin_reveal_hold|seat_move_planned_under_rest"}[5m])
+              )
+            ) > 1500
+            and
+            sum by (mode, phase) (
+              increase(poker_next_hand_gap_phase_ms_bucket{le="+Inf",phase!~"next_hand_rest|post_hand_hold|waiting_for_players|idle_not_enough_players|parked_for_pause|rebuy_pause|tournament_move_pause|terminal_closeout_pause|mystery_bounty_hold|spin_reveal_hold|seat_move_planned_under_rest"}[5m])
+            ) >= 10
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine {{ $labels.mode }} loop phase {{ $labels.phase }} p95 exceeded 1500 ms'
+          description: |
+            Between-hand loop phase {{ $labels.phase }} (mode={{ $labels.mode }})
+            exceeded 1500 ms at p95 across at least 10 samples in 5 minutes outside
+            a maintenance break. Intentional rest/wait/pause phases are excluded.
+            Inspect /health nextHandGap.slowest and DB/event-loop telemetry.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+      - alert: ClubArenaFleetSettlementStepSlowP95
+        expr: |
+          (
+            (
+              histogram_quantile(
+                0.95,
+                sum by (mode, step, le) (
+                  rate(poker_settlement_step_duration_ms_bucket[5m])
+                )
+              ) > 1500
+              and
+              sum by (mode, step) (
+                increase(poker_settlement_step_duration_ms_bucket{le="+Inf"}[5m])
+              ) >= 10
+            )
+            or
+            (poker_next_hand_gap_p95_ms > 2500 unless on() poker_settlement_step_duration_ms_bucket >= 0)
+          )
+          unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine settlement step p95 exceeded 1500 ms ({{ $labels.mode }} / {{ $labels.step }})'
+          description: |
+            Settlement step {{ $labels.step }} (mode={{ $labels.mode }}) exceeded
+            1500 ms at p95 across at least 10 samples in 5 minutes outside a
+            maintenance break. Check poker_db_rpc_duration_ms, PostgREST pool
+            saturation, and /health backgroundDbBulkhead / eventDbBulkhead.
+          runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'

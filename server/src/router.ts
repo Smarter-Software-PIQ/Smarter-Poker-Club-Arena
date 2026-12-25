@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { handleTournamentOriginalRecoveryPrepare } from './handlers/tournamentOriginalRecovery.js';
 import { handleGtoV31Reload } from './handlers/gtoV31Reload.js';
 import { handlePlatformControl } from './handlers/platformControl.js';
@@ -28,17 +29,19 @@ import { handleAdminKickOccupancy } from './handlers/admin.js';
 
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { GameServer } from './GameServer.js';
-import { sendJSON, CORS_HEADERS } from './http/respond.js';
+import { sendJSON, corsHeaders } from './http/respond.js';
 import { arrivedThroughThePublicProxy } from './http/publicStranger.js';
+import { createSharedPublicAnswer } from './http/sharedPublicAnswer.js';
 import { reportError } from './services/errorReporter.js';
 import { handleHealth, handleWsMetrics, handleMetrics } from './handlers/health.js';
 import { handleStableHand } from './handlers/stableHand.js';
 import { handleAction } from './handlers/action.js';
 import { handleTimebank } from './handlers/timebank.js';
 import { handleRabbitHunt } from './handlers/rabbithunt.js';
+import { routePlayerHud } from './handlers/playerHud.js';
 import { handleHeartbeat } from './handlers/heartbeat.js';
 import { handleClientEvent } from './handlers/clientEvent.js';
-import { handleAway } from './handlers/away.js';
+import { handleAway, type AwayLightningRegistry } from './handlers/away.js';
 import { handleSeatArrival } from './handlers/seatArrival.js';
 import { handlePreaction } from './handlers/preaction.js';
 import { handleAddchips } from './handlers/addchips.js';
@@ -57,6 +60,8 @@ import { handleInjectFault } from './handlers/faultInjection.js';
 import { handleGetActions, handleGetState } from './handlers/state.js';
 import { handleVoiceIce } from './handlers/voice.js';
 import type { ChannelHub } from './hub/ChannelHub.js';
+import type { TableStateHubMemoryStats } from './transport/TableStateHub.js';
+import { noteRefusedCredential, requestAddress } from './security/decoyCredentials.js';
 
 // ─── Internal API key (set in Hetzner env, same secret used by World Hub) ─────
 
@@ -102,6 +107,9 @@ type AnyGameServer = Parameters<typeof handleAction>[2]['gameServer'] &
     endOperatorMaintenance?: GameServer['endOperatorMaintenance'];
     /** Rolling handoff: null unless ENGINE_ROLLING_HANDOFF=on (then its routes exist). */
     getRollingHandoff?: GameServer['getRollingHandoff'];
+    /** The Smarter HUD (handlers/playerHud.ts): 404 while the runtime setting playerHud.rollout is 0 (1 beta
+     *  list, 2 every entitled seated player) or the env PLAYER_VIP_HUD=off (a hard off). */
+    playerHudTable?: GameServer['playerHudTable'];
     /** Rolling handoff client relay: null unless the flag is on and a peer port is set. */
     getHandoffRelay?: GameServer['getHandoffRelay'];
     /** Lightning Phase 6: a pool_session_id resolves to its seat proxy. */
@@ -111,9 +119,14 @@ type AnyGameServer = Parameters<typeof handleAction>[2]['gameServer'] &
 
 export interface RouterDeps {
   gameServer: AnyGameServer;
-  tableStateHub: { totalSubscribers(): number };
+  tableStateHub: {
+    totalSubscribers(): number;
+    backpressureStats?(): { softDropped: number; hardDropped: number };
+    memoryStats?(): TableStateHubMemoryStats;
+  };
   engineWs: { connectionCount(): number };
   channelHub: ChannelHub;
+  lightningRegistry?: AwayLightningRegistry;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -165,7 +178,33 @@ function verifyInternalKey(req: IncomingMessage): boolean {
   if (typeof auth !== 'string') return false;
   const parts = auth.split(' ');
   if (parts.length !== 2 || parts[0]?.toLowerCase() !== 'bearer') return false;
-  return parts[1] === INTERNAL_API_KEY;
+  // Constant time (review F4.12): compare digests, so neither the length nor
+  // the first differing byte of the key shows in how long a refusal takes.
+  const offered = createHash('sha256')
+    .update(parts[1] ?? '')
+    .digest();
+  const expected = createHash('sha256').update(INTERNAL_API_KEY).digest();
+  const ok = timingSafeEqual(offered, expected);
+  // A refused key may be a planted decoy: record it (one alert per source per
+  // hour, security/decoyCredentials.ts). The refusal itself is unchanged.
+  if (!ok) {
+    noteRefusedCredential(parts[1], {
+      route: req.url || 'unknown',
+      address: requestAddress(req),
+      userAgent: req.headers['user-agent'],
+    });
+  }
+  return ok;
+}
+
+/**
+ * A caller who arrived through the public proxy and did not prove the internal
+ * key. Such a caller is never told how the seats divide between people and
+ * horses (review F4.10; the same rule /metrics has followed since 2026-10-05).
+ */
+function isPublicStranger(req: IncomingMessage): boolean {
+  if (!arrivedThroughThePublicProxy(req)) return false;
+  return typeof req.headers['authorization'] !== 'string' || !verifyInternalKey(req);
 }
 
 const DIAGNOSTIC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -377,6 +416,10 @@ export function createRouter(
   deps: RouterDeps
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { gameServer, tableStateHub, engineWs, channelHub } = deps;
+  const PUBLIC_HEALTH_CACHE_TTL_MS = 1_000;
+  let publicHealthCache: { statusCode: number; body: string; expiresAt: number } | null = null;
+  const publicMetrics = createSharedPublicAnswer();
+  const publicWsMetrics = createSharedPublicAnswer();
 
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     /* ROLLING HANDOFF RELAY (2026-11-19, handoff/handoffRelay.ts). Null with
@@ -399,7 +442,7 @@ export function createRouter(
 
     // Handle CORS preflight
     if (method === 'OPTIONS') {
-      res.writeHead(204, CORS_HEADERS);
+      res.writeHead(204, corsHeaders(req));
       res.end();
       return;
     }
@@ -573,12 +616,66 @@ export function createRouter(
     // ─────────────────────────────────────────────────────────────────────────
     // Telemetry routes — handlers/health.ts (Phase U3.1).
     // ─────────────────────────────────────────────────────────────────────────
-    if (url === '/health' || url === '/')
-      return handleHealth(
-        res,
-        { gameServer },
-        new URLSearchParams((req.url || '').split('?')[1] || '')
-      );
+    if (url === '/health' || url === '/') {
+      const target = req.url || '/';
+      const queryIndex = target.indexOf('?');
+      const rawQuery = queryIndex >= 0 ? target.slice(queryIndex + 1) : '';
+      // 2026-11-24 (incident b87d2b52 / 7bf7a01f): coalesce bursts of unparameterized
+      // public proxy GET /health requests for 1,000 ms so a client storm cannot
+      // saturate the single authoritative event loop. Internal/loopback probes and
+      // any parameterized request (?cb=, ?nocache, ?liveness_table_ids=) always read fresh.
+      const stranger = isPublicStranger(req);
+      if (method === 'GET' && rawQuery.length === 0 && stranger) {
+        const now = Date.now();
+        if (publicHealthCache && now < publicHealthCache.expiresAt) {
+          res.writeHead(publicHealthCache.statusCode, {
+            'Content-Type': 'application/json',
+            ...corsHeaders(req),
+          });
+          res.end(publicHealthCache.body);
+          return;
+        }
+        let capturedCode = 200;
+        let capturedHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          ...corsHeaders(req),
+        };
+        let capturedBody = '';
+        const captureRes = {
+          writeHead(code: number, headers?: Record<string, string>) {
+            capturedCode = code;
+            if (headers) capturedHeaders = headers;
+            return captureRes;
+          },
+          setHeader() {
+            return captureRes;
+          },
+          end(chunk?: string | Buffer) {
+            if (chunk !== undefined) {
+              capturedBody += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+            }
+          },
+        } as unknown as ServerResponse;
+        handleHealth(captureRes, { gameServer }, new URLSearchParams(), {
+          withoutSeatMix: true,
+        });
+        if (capturedCode === 200 || capturedCode === 503) {
+          publicHealthCache = {
+            statusCode: capturedCode,
+            body: capturedBody,
+            expiresAt: now + PUBLIC_HEALTH_CACHE_TTL_MS,
+          };
+        }
+        // The capture answered a double with no request on it, so the CORS
+        // answer is this request's, not whatever the capture wrote.
+        res.writeHead(capturedCode, { ...capturedHeaders, ...corsHeaders(req) });
+        res.end(capturedBody);
+        return;
+      }
+      return handleHealth(res, { gameServer }, new URLSearchParams(rawQuery), {
+        withoutSeatMix: stranger,
+      });
+    }
     // Operation Stable Hand Section 15. Read-only: it plans and reports, and
     // deliberately never executes what it plans.
     /* It names the fleet's size, its plan and house wallet ids, and runs
@@ -591,17 +688,28 @@ export function createRouter(
       }
       return handleStableHand(res);
     }
-    if (url === '/ws-metrics' && method === 'GET')
+    if (url === '/ws-metrics' && method === 'GET') {
       // 2026-08-24: channelHub added — the wallet/tournament/club/lobby
       // transport had zero metrics visibility before this.
+      // 2026-12-21: a stranger shares one answer a second (http/sharedPublicAnswer.ts); the box reads fresh.
+      if (isPublicStranger(req))
+        return publicWsMetrics.answer(
+          res,
+          (capture) => handleWsMetrics(capture, { tableStateHub, engineWs, channelHub }),
+          // The capture has no request on it, so the CORS answer is this request's.
+          corsHeaders(req)
+        );
       return handleWsMetrics(res, { tableStateHub, engineWs, channelHub });
-    if (url === '/metrics' && method === 'GET')
-      return handleMetrics(
-        res,
-        { gameServer },
-        // A stranger is not told how the seats divide between humans and horses.
-        { withoutSeatMix: arrivedThroughThePublicProxy(req) && !verifyInternalKey(req) }
-      );
+    }
+    if (url === '/metrics' && method === 'GET') {
+      // A stranger is not told how the seats divide between humans and horses, and (2026-12-21) shares one
+      // answer a second with every other stranger. The on-box scrape reads every family, fresh, as before.
+      if (isPublicStranger(req))
+        return publicMetrics.answer(res, (capture) =>
+          handleMetrics(capture, { gameServer }, { withoutSeatMix: true })
+        );
+      return handleMetrics(res, { gameServer }, { withoutSeatMix: false });
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // State-mutating routes — handlers/*.ts (Phase U3.2 + U3.3).
@@ -635,16 +743,33 @@ export function createRouter(
     if (method === 'POST' && url === '/rabbit-hunt')
       return handleRabbitHunt(req, res, { gameServer });
     if (method === 'POST' && url === '/heartbeat') return handleHeartbeat(req, res, { gameServer });
+    // The Smarter HUD (2026-12-03): /hud/table, /hud/player, /hud/me. Default OFF: the runtime setting
+    // playerHud.rollout (0 off, 1 beta list, 2 every entitled seated player); the env PLAYER_VIP_HUD=off is a
+    // hard off.
+    if (
+      method === 'POST' &&
+      url.startsWith('/hud/') &&
+      (await routePlayerHud(url, req, res, gameServer))
+    )
+      return;
 
     // Realtime programme Phase 2 (2026-09-05): what the player's browser saw.
     // Authenticated, in-memory, 204. See handlers/clientEvent.ts.
     if (method === 'POST' && url === '/client-event') {
       const body = await readBody(req);
-      return handleClientEvent(req, res, body);
+      return handleClientEvent(req, res, body, {
+        resolveTableContext: (userId, tableId) =>
+          gameServer.getTableEngine(tableId)?.rtaHumanSeatContext?.(userId) ?? null,
+      });
     }
     // Dan 2026-08-23: pagehide/app-freeze beacon. Marks the player AWAY (blind
-    // cap armed) without removing them — see handlers/away.ts.
-    if (method === 'POST' && url === '/away') return handleAway(req, res, { gameServer });
+    // cap armed) without removing them — see handlers/away.ts. For a Lightning
+    // room (`pool_session_id`), routes absence into LightningPresenceReporter.
+    if (method === 'POST' && url === '/away')
+      return handleAway(req, res, {
+        gameServer,
+        lightningRegistry: deps.lightningRegistry ?? gameServer.lightningRooms,
+      });
     // Dan 2026-11-17: a chair is shown the moment it is taken - see handlers/seatArrival.ts.
     if (method === 'POST' && url === '/seat_arrival')
       return handleSeatArrival(req, res, { gameServer });

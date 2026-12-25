@@ -104,8 +104,14 @@ export function useRailSilence(): RailSilence {
     reason: null,
   });
   const userRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const read = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const { signal } = controller;
+
     let uid: string | null = null;
     try {
       const auth = await import('../../lib/authUtils').then((m) => m.readLocalSession());
@@ -113,6 +119,7 @@ export function useRailSilence(): RailSilence {
     } catch {
       uid = null;
     }
+    if (signal.aborted) return;
     userRef.current = uid;
 
     /* Signed out is not excluded. The rail is only mounted behind a session
@@ -129,9 +136,15 @@ export function useRailSilence(): RailSilence {
     }
 
     try {
-      const { data, error } = await supabase.rpc('fn_rg_require_not_excluded', {
+      const rpcCall = supabase.rpc('fn_rg_require_not_excluded', {
         p_user_id: uid,
       });
+      const { data, error } = await (typeof (
+        rpcCall as { abortSignal?: (s: AbortSignal) => typeof rpcCall }
+      ).abortSignal === 'function'
+        ? (rpcCall as { abortSignal: (s: AbortSignal) => typeof rpcCall }).abortSignal(signal)
+        : rpcCall);
+      if (signal.aborted) return;
       if (error) throw error;
       const answer = (data || {}) as RequireNotExcluded;
       const next =
@@ -146,6 +159,7 @@ export function useRailSilence(): RailSilence {
       cache.set(uid, next);
       setGaming(next);
     } catch (e) {
+      if (signal.aborted) return;
       reportError(e, 'useRailSilence.requireNotExcluded');
       /* NOT cached: an unknown answer must be asked again, not remembered. */
       setGaming({ ok: SPEAK_WHEN_UNKNOWN, reason: null });
@@ -154,6 +168,9 @@ export function useRailSilence(): RailSilence {
 
   useEffect(() => {
     void read();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [read]);
 
   /* A different person is a different answer. */

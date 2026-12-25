@@ -6,7 +6,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LiveSeat } from '../../src/lib/clubLiveSeats';
 
@@ -25,7 +25,9 @@ vi.mock('../../src/services/ClubRosterService', () => ({
   default: { getRosterPage: f.page, getSummary: f.summary, getMembersWinLoss: f.period },
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => f.actor }));
-vi.mock('../../src/hooks/useMasterBusSubscription', () => ({ useMasterBusSubscriptions: () => {} }));
+vi.mock('../../src/hooks/useMasterBusSubscription', () => ({
+  useMasterBusSubscriptions: () => {},
+}));
 vi.mock('../../src/hooks/useMasterBusChannel', () => ({ useMasterBusChannel: () => {} }));
 vi.mock('../../src/hooks/useMasterBusBroadcastChannel', () => ({
   useMasterBusBroadcastChannel: () => {},
@@ -176,13 +178,44 @@ it('re-ranks the loaded roster when a player sits down or comes online, with no 
   expect(f.page).toHaveBeenCalledTimes(1);
 
   const strip = screen.getByRole('region', { name: 'Live Now' });
-  expect(within(strip).getByRole('listitem')).toHaveAccessibleName(
+  const toggle = within(strip).getByRole('button', { name: /Live Now/ });
+  expect(strip).toHaveAttribute('data-expanded', 'true');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(within(within(strip).getByRole('list')).getByRole('button')).toHaveAccessibleName(
     'Watch Bob At Table, Midnight Cash'
   );
+  fireEvent.click(toggle);
+  expect(strip).toHaveAttribute('data-expanded', 'false');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    within(strip).getByRole('button', { name: 'Watch Bob At Table, Midnight Cash' })
+  ).toBeEnabled();
+  fireEvent.click(toggle);
+  expect(strip).toHaveAttribute('data-expanded', 'true');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Open Bob, Player, At A Table' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Watch At Table, Midnight Cash' })).toHaveTextContent(
     'Midnight Cash · 1/2'
   );
+});
+
+it('keeps the Live Now strip and seat updates when a roster search matches nobody', async () => {
+  await open();
+  const bob = seat('u-bob', 'Bob', 'Midnight Cash');
+  act(() => f.seatListener?.(new Map([[bob.user_id, [bob]]]), [bob]));
+  expect(screen.getByRole('region', { name: 'Live Now' })).toBeVisible();
+
+  f.page.mockResolvedValue({ items: [], next_cursor: null, has_more: false, filtered_total: 0 });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Nobody Matches' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(screen.getByText('No Results Found')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Live Now' })).toBeVisible();
+
+  const amy = seat('u-amy', 'Amy', 'Morning Cash');
+  act(() => f.seatListener?.(new Map([[amy.user_id, [amy]]]), [amy]));
+  expect(screen.getByRole('button', { name: 'Watch Amy At Table, Morning Cash' })).toBeVisible();
 });
 
 it('opens the observer view from the row chip after revalidating access, and reports a seat that is gone', async () => {
@@ -202,8 +235,83 @@ it('opens the observer view from the row chip after revalidating access, and rep
 
   f.watchAccess.mockResolvedValueOnce({ can_watch: false, found: false });
   await act(async () => {
-    fireEvent.click(screen.getByRole('listitem', { name: 'Watch Bob At Table, Midnight Cash' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Watch Bob At Table, Midnight Cash' }));
   });
   expect(f.toast.error).toHaveBeenCalledWith('This Player Has Left The Table.');
   expect(f.navigate).toHaveBeenCalledTimes(1);
+});
+
+it('resets Live Now to expanded when everyone leaves or when switching clubs', async () => {
+  render(
+    <MemoryRouter initialEntries={['/clubs/kings-club/members']}>
+      <Link to="/clubs/sharks-club/members">Switch Club</Link>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+
+  const bobSeat = seat('u-bob', 'Bob', 'Midnight Cash');
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  const firstToggle = within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+    name: /Live Now/,
+  });
+  expect(firstToggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(firstToggle);
+  expect(firstToggle).toHaveAttribute('aria-expanded', 'false');
+
+  // While mounted on the same club, a periodic live-seats update preserves user collapse.
+  const amySeat = seat('u-amy', 'Amy', 'High Noon');
+  act(() => {
+    f.seatListener?.(
+      new Map([
+        ['u-bob', [bobSeat]],
+        ['u-amy', [amySeat]],
+      ]),
+      [bobSeat, amySeat]
+    );
+  });
+  expect(
+    within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+      name: /Live Now/,
+    })
+  ).toHaveAttribute('aria-expanded', 'false');
+
+  // Navigating to a different club scope resets Live Now to expanded by default.
+  fireEvent.click(screen.getByRole('link', { name: 'Switch Club' }));
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  const secondClubToggle = within(screen.getByRole('region', { name: 'Live Now' })).getByRole(
+    'button',
+    { name: /Live Now/ }
+  );
+  expect(secondClubToggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Collapsing again, then everyone leaving and returning, also re-opens expanded by default.
+  fireEvent.click(secondClubToggle);
+  expect(secondClubToggle).toHaveAttribute('aria-expanded', 'false');
+  act(() => {
+    f.seatListener?.(new Map(), []);
+  });
+  expect(screen.queryByRole('region', { name: 'Live Now' })).not.toBeInTheDocument();
+
+  act(() => {
+    f.seatListener?.(new Map([['u-bob', [bobSeat]]]), [bobSeat]);
+  });
+  expect(
+    within(screen.getByRole('region', { name: 'Live Now' })).getByRole('button', {
+      name: /Live Now/,
+    })
+  ).toHaveAttribute('aria-expanded', 'true');
 });

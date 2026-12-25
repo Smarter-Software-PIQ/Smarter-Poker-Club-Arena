@@ -10,9 +10,10 @@
  * - System messages (joins, wins, etc.)
  */
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { subscribeMediaQuery } from '../../lib/desktopTableFit';
 import './TableChat.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import QuickChatPresets from './QuickChatPresets';
 /**
@@ -103,7 +104,12 @@ export interface TableChatProps {
   isDisabled?: boolean;
   placeholder?: string;
   isMuted?: boolean;
+  onUnmute?: () => void;
   unreadCount?: number;
+  /** Suppresses widescreen right-wing docking (e.g. inside tiled multi-table grid panes). */
+  disableDesktopDock?: boolean;
+  /** Optional 1-click right-wing switcher to Hand History when docked on desktop. */
+  onSwitchToHands?: () => void;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -163,19 +169,18 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
     >
       {!isOwnMessage && (
         <div className="chat-message__avatar">
-          {message.playerAvatar ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={message.playerAvatar}
-              alt="Player Avatar"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{message.playerName?.[0]?.toUpperCase() || '?'}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(
+              message.playerAvatar,
+              message.playerId || message.playerName || 'player',
+              message.playerName || '?',
+              32
+            )}
+            alt="Player Avatar"
+            onError={handleAvatarImageError}
+          />
         </div>
       )}
       <div className="chat-message__bubble">
@@ -199,7 +204,7 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function TableChat({
+function TableChatImpl({
   messages,
   onSendMessage,
   myPlayerId,
@@ -208,15 +213,17 @@ export function TableChat({
   onToggleCollapse,
   maxMessages = 100,
   isDisabled = false,
-  placeholder = 'Type a message...',
+  placeholder = 'Type A Message...',
   isMuted = false,
+  onUnmute,
   unreadCount = 0,
+  disableDesktopDock = false,
+  onSwitchToHands,
 }: TableChatProps) {
   const [inputValue, setInputValue] = useState('');
   const [newMessageIds, setNewMessageIds] = useState<Set<string>>(new Set());
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [isCoolingDown, setIsCoolingDown] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   /* `inputRef` used to live here, attached to the compose box and read by
      nothing. Removed rather than given a job: the only job on offer was
@@ -228,7 +235,7 @@ export function TableChat({
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSentRef = useRef<number>(0);
 
-  // Auto-scroll to bottom on new messages and track which are new
+  // Track newly added rows for the entrance animation.
   useEffect(() => {
     if (messages.length > previousMessagesLengthRef.current) {
       const newIds = new Set<string>();
@@ -246,27 +253,19 @@ export function TableChat({
       }, 600);
     }
     previousMessagesLengthRef.current = messages.length;
-    // Only auto-scroll if user hasn't scrolled up
-    if (!isScrolledUp) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-    /* AUDIT 2026-08-25 — the cleanup that used to live here ran on EVERY re-run
-       of this effect, not just on unmount, and `isScrolledUp` is one of its
-       dependencies. So: a message arrives, the 600ms "new" timer starts, the
-       player scrolls the panel a pixel, `isScrolledUp` flips, the cleanup kills
-       the timer, and the effect body does not start another one because
-       `messages.length` has not moved. `newMessageIds` is then never emptied and
-       those messages keep their slide-in class for the rest of the session.
-
-       The unmount cleanup that the return was really for is its own effect
-       below, where it cannot be re-run by anything. */
-  }, [messages.length, isScrolledUp]);
+    // Only cancel the animation timer on replacement or unmount. Scrolling
+    // must not strand the new-message animation class on a row.
+  }, [messages]);
 
   useEffect(
     () => () => {
       if (animationTimerRef.current) {
         clearTimeout(animationTimerRef.current);
         animationTimerRef.current = null;
+      }
+      if (cooldownTimerRef.current) {
+        clearTimeout(cooldownTimerRef.current);
+        cooldownTimerRef.current = null;
       }
     },
     []
@@ -281,7 +280,8 @@ export function TableChat({
   }, []);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const log = messagesContainerRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
     setIsScrolledUp(false);
   }, []);
 
@@ -318,7 +318,10 @@ export function TableChat({
       lastSentRef.current = now;
       setIsCoolingDown(true);
       if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
-      cooldownTimerRef.current = setTimeout(() => setIsCoolingDown(false), SEND_COOLDOWN_MS);
+      cooldownTimerRef.current = setTimeout(() => {
+        cooldownTimerRef.current = null;
+        setIsCoolingDown(false);
+      }, SEND_COOLDOWN_MS);
       onSendMessage(text);
       return true;
     },
@@ -330,11 +333,66 @@ export function TableChat({
     if (sendText(inputValue)) setInputValue('');
   }, [inputValue, sendText]);
 
+  // Widescreen desktop (>=1280px x >=600px, matching TableChat.css) docks chat
+  // in a non-blocking right wing unless suppressed inside tiled multi-table
+  // panes: outside clicks on the live felt must not dismiss it, aria-modal is
+  // omitted so table hotkeys stay live, and Escape inside the input blurs back.
+  const [viewportDocked, setViewportDocked] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDock = () =>
+      setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    const syncDockSettled = () => {
+      syncDock();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDock();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDockSettled();
+    };
+    window.addEventListener('resize', syncDock);
+    window.addEventListener('pageshow', syncDockSettled);
+    document.addEventListener('fullscreenchange', syncDockSettled);
+    document.addEventListener('webkitfullscreenchange', syncDockSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const unsubFsMql = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDockSettled
+    );
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDock);
+      window.removeEventListener('pageshow', syncDockSettled);
+      document.removeEventListener('fullscreenchange', syncDockSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDockSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubFsMql();
+    };
+  }, []);
+  const isDockedDesktop = !disableDesktopDock && viewportDocked;
+
   // Handle key press
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.currentTarget as HTMLElement).blur?.();
     }
   };
 
@@ -381,6 +439,18 @@ export function TableChat({
 
   const isOpen = !isCollapsed && !isMuted;
 
+  // useTableChat replaces the oldest row at 50. Opening an existing history
+  // and receiving a notice at capacity both leave messages.length unchanged.
+  // Scroll only this log, never the table or its horizontal swipe container.
+  const latestId = displayMessages[displayMessages.length - 1]?.id;
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setIsScrolledUp(false);
+    } else if (!isScrolledUp) {
+      scrollToBottom();
+    }
+  }, [isOpen, isScrolledUp, latestId, displayMessages.length, scrollToBottom]);
+
   useEffect(() => {
     closingRef.current = false;
   }, [isOpen]);
@@ -410,7 +480,7 @@ export function TableChat({
     (e: React.PointerEvent) => {
       if (!dragging) return;
       const dy = e.clientY - dragStartY.current;
-      if (dy > 0) setDragY(dy);
+      setDragY(Math.max(0, dy));
     },
     [dragging]
   );
@@ -422,7 +492,7 @@ export function TableChat({
   }, [dragY, handleClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDockedDesktop) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         handleClose();
@@ -430,25 +500,37 @@ export function TableChat({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
+      if (e.key !== 'Escape') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && panelRef.current?.contains(active) && active.tagName === 'INPUT') {
+        // Inside chat input: blur returns focus to the live table without closing docked chat.
+        e.preventDefault();
+        active.blur();
+        return;
+      }
+      if (!isDockedDesktop) {
+        handleClose();
+      }
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
-  // When muted, don't render the chat at all — just a silent icon
+  // When muted, clicking unmutes if an unmute handler is provided rather than
+  // toggling isCollapsed on a sheet that stays locked behind !isMuted.
   if (isMuted) {
     return (
       <button
+        type="button"
         className="chat-collapsed chat-collapsed--muted"
-        onClick={onToggleCollapse}
-        title="Chat Is Muted"
-        aria-label="Chat Is Muted"
+        onClick={onUnmute ?? onToggleCollapse}
+        title={onUnmute ? 'Unmute Table Chat' : 'Chat Is Muted'}
+        aria-label={onUnmute ? 'Unmute Table Chat' : 'Chat Is Muted'}
       >
         <span className="chat-collapsed__icon" style={{ opacity: 0.4 }}>
           <ChatBubbleIcon />
@@ -499,13 +581,17 @@ export function TableChat({
           allowed above the action panel (see TableChat.css, THE Z-INDEX
           DECISION). `mousedown`, not `click`, to match the document listener
           below and the rest of the table's dismissal convention. */}
-      <div className="table-chat-backdrop" onMouseDown={handleClose} aria-hidden="true" />
+      <div
+        className={`table-chat-backdrop${disableDesktopDock ? ' table-chat-backdrop--undocked' : ''}`}
+        onMouseDown={isDockedDesktop ? undefined : handleClose}
+        aria-hidden="true"
+      />
 
       <div
-        className="table-chat"
+        className={`table-chat${disableDesktopDock ? ' table-chat--undocked' : ''}`}
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDockedDesktop ? undefined : 'true'}
         aria-label="Table Chat"
         style={sheetStyle}
       >
@@ -532,6 +618,16 @@ export function TableChat({
             <VoiceControls tableId={tableId} userId={myPlayerId ?? ''} />
           </div>
           <span className="table-chat__title">Table Chat</span>
+          {isDockedDesktop && onSwitchToHands && (
+            <button
+              type="button"
+              className="table-chat__wing-switch"
+              onClick={onSwitchToHands}
+              aria-label="Switch To Hand History"
+            >
+              Hands
+            </button>
+          )}
           {/* The "▾" that used to live here read as MINIMIZE, and Dan's report is
               that there was no way to turn chat off. Same callback, but now it
               says what it does and is a 32px target instead of a 22px chevron.
@@ -565,7 +661,6 @@ export function TableChat({
               />
             ))
           )}
-          <div ref={messagesEndRef} />
 
           {/* Scroll-to-bottom FAB */}
           {isScrolledUp && (
@@ -615,4 +710,5 @@ export function TableChat({
   );
 }
 
+export const TableChat = React.memo(TableChatImpl);
 export default TableChat;

@@ -8,9 +8,11 @@
  * STYLE_SWITCH_STATE message to receiveHorseRunItTwiceSwitchMessage as well as to the workers), with
  * the same inbox, staleness and parse rules as a worker. It is read only by horseRitRuns.
  *
- * Fails safe to OFF: nothing delivered, unreadable, invalid or stale configuration, or a name the
+ * Reads OFF when nothing was delivered, the configuration is invalid, or the name is one the
  * registry does not list (until the option is registered through list-once, a row for it is skipped
- * by the parser, so it reads OFF). Receipts for switch changes are already noted by every worker; the
+ * by the parser, so it reads OFF). An unreadable or stale configuration holds the last good read for
+ * at most 30 minutes exactly as a worker does (2026-12-13, HorseStyleSwitch.ts
+ * SWITCH_HOLD_LAST_GOOD_MS), so the main thread and the workers never disagree during an outage. Receipts for switch changes are already noted by every worker; the
  * main-thread holder notes none, so nothing is counted twice.
  */
 import { OptionSwitchHolder, optionSwitchDecisionOpts } from './HorseOptionSwitch.js';
@@ -22,7 +24,7 @@ function makeHolder(clock: () => number, wallClock: () => number = () => Date.no
   const inbox = createStyleSwitchWorkerInbox(clock, wallClock);
   // pollMs = 0: horseRitRuns runs only on all-in RIT offers on the main thread, so reading the
   // latest delivered inbox message on every call avoids up to STYLE_SWITCH_POLL_MS (60s) of lag on
-  // activation or emergency rollback while keeping STYLE_SWITCH_STALE_MS (120s) staleness intact.
+  // activation or emergency rollback; the holder's stale and hold rules are unchanged by it.
   const holder = new OptionSwitchHolder(inbox.optionSource, () => undefined, 0);
   return { inbox, holder };
 }
@@ -34,18 +36,15 @@ export function receiveHorseRunItTwiceSwitchMessage(message: unknown): void {
   try {
     mainThread.inbox.receive(message);
   } catch {
-    /* an unreadable message leaves the last state; the holder's staleness rule turns it off */
+    /* a message that could not be taken leaves the last state; the holder's stale and hold rules bound it */
   }
 }
 
-/** True only when the delivered, fresh, valid configuration switches the option on. */
+/** True only when the valid configuration in force (fresh, or held inside the hold bound) switches the option on. */
 export function horseRunItTwiceIsPricedOn(nowMs: number = performance.now()): boolean {
   try {
-    return (
-      optionSwitchDecisionOpts(mainThread.holder.refresh(nowMs))[
-        HORSE_RUN_IT_TWICE_PRICED_OPTION
-      ] === true
-    );
+    const opts = optionSwitchDecisionOpts(mainThread.holder.refresh(nowMs));
+    return opts.horseRunItTwiceIsPriced === true;
   } catch {
     return false;
   }

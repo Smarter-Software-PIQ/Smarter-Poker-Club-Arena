@@ -14,11 +14,18 @@ import { createPortal } from 'react-dom';
 import {
   VIP_MONTHLY_ALLOWANCES,
   FEATURE_PRICING,
-  isPurchasable,
-  loadFeaturePricing,
+  featureCost,
+  type VIPFeature,
 } from '../../services/VIPService';
+import { isPurchasable, loadFeaturePricing } from '../../services/featurePricingLoader';
 import type { VipStatus } from '../../utils/vipStatus';
 import { SpadeConsole, type ConsoleInk } from '../console/SpadeConsole';
+import { appNavigate } from '../../lib/routerBridge';
+import {
+  VIP_MEMBERSHIP_PURCHASE_PATH,
+  useVipIntroEligibility,
+  vipMembershipPurchaseHref,
+} from '../../hooks/useVipIntroEligibility';
 import './VIPCardsModal.css';
 
 interface VIPInfoModalProps {
@@ -48,28 +55,44 @@ const FEATURES = [
     vipValue: `${VIP_MONTHLY_ALLOWANCES.rabbitHunts} / Mo`,
     lifetimeValue: 'Unlimited',
   },
+  /* The Smarter HUD (2026-12-03): the engine decides who sees it (active VIP), and it is not sold per
+     use, so it has no Diamond price row. */
+  {
+    key: 'smarter_hud',
+    label: 'Smarter HUD',
+    vipFree: true,
+    lifetimeValue: 'Included',
+  },
+  /* Included for VIP; sold by the session without it. */
+  {
+    key: 'all_in_squeeze',
+    label: 'All In Squeeze',
+    vipFree: true,
+    lifetimeValue: 'Included',
+  },
+  /* Every player has these three. They are not a VIP perk and nothing sells them. */
   {
     key: 'show_stack_bb',
     label: 'Show Stack In BBs',
-    vipFree: true,
+    everyone: true,
     lifetimeValue: 'Included',
   },
   {
     key: 'offline_protection',
     label: 'Offline Protection',
-    vipFree: true,
+    everyone: true,
     lifetimeValue: 'Included',
   },
   {
     key: 'auto_time_bank',
     label: 'Auto Time Bank',
-    vipFree: true,
+    everyone: true,
     lifetimeValue: 'Included',
   },
   {
     key: 'time_bank_seconds',
-    label: 'Free Time Bank',
-    vipValue: `${VIP_MONTHLY_ALLOWANCES.timeBankSeconds}s / Mo`,
+    label: 'Free Time Banks',
+    vipValue: `${VIP_MONTHLY_ALLOWANCES.timeBanks} / Mo`,
     lifetimeValue: 'Unlimited Standard 20-Second Activations',
   },
   {
@@ -95,6 +118,9 @@ const FEATURES = [
 export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps) {
   const isVIP = vipStatus !== 'none';
   const isLifetime = vipStatus === 'lifetime';
+  /* The first-month price a non-member is deciding on, from the server. No
+     answer prints no price (src/hooks/useVipIntroEligibility.ts). */
+  const vipIntro = useVipIntroEligibility(isOpen && !isVIP);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -240,6 +266,14 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
             <div className="vipc__status">
               <p className="vipc__status-line sc-ink--silver">Pay Per Feature</p>
               <p className="sc-copy sc-copy--center">Or Join Club Arena For A Membership</p>
+              {/* The price a non-member decides on is its own line, never run
+                  on from the sentence above. */}
+              {vipIntro.priceLine && (
+                <p className="sc-copy sc-copy--center sc-ink--gold">{vipIntro.priceLine}</p>
+              )}
+              {vipIntro.reasonLine && (
+                <p className="sc-copy sc-copy--center">{vipIntro.reasonLine}</p>
+              )}
             </div>
           )}
 
@@ -253,22 +287,23 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
                 VIP
               </span>
               <span className="sc-label sc-ink--blue vipc__cell--end" role="columnheader">
-                Diamond Cost
+                Diamonds
               </span>
             </div>
             {FEATURES.map((feature, i) => {
               const pricing = FEATURE_PRICING[feature.key as keyof typeof FEATURE_PRICING];
               const vipFree = 'vipFree' in feature && feature.vipFree;
+              const everyone = 'everyone' in feature && feature.everyone;
               const vipValue = 'vipValue' in feature ? feature.vipValue : null;
               const lifetimeValue = feature.lifetimeValue;
               /**
                * A price is a promise. Print one only for something the server
-               * has a price row for; otherwise say so. `auto_time_bank` was
-               * advertised at 5 diamonds while fn_purchase_feature answered
-               * "unknown feature" for it, so the row quoted a charge that
-               * could never be made.
+               * has a price row for; otherwise say so.
                */
               const sellable = isPurchasable(feature.key);
+              /* What THIS viewer is charged: a VIP past the allowance pays the
+                 member price, everyone else the price without VIP. */
+              const cost = pricing ? featureCost(feature.key as VIPFeature, isVIP) : 0;
               return (
                 <div
                   key={feature.key}
@@ -287,21 +322,31 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
                     className={`vipc__value vipc__cell--end ${isLifetime ? 'sc-ink--gold' : 'sc-ink--blue'}`}
                     role="cell"
                   >
-                    {isLifetime ? lifetimeValue : vipFree ? 'Free' : vipValue || ''}
+                    {everyone
+                      ? 'Included'
+                      : isLifetime
+                        ? lifetimeValue
+                        : vipFree
+                          ? 'Free'
+                          : vipValue || ''}
                   </span>
                   <span
                     className="vipc__value vipc__cell--end sc-ink--muted"
                     role="cell"
                     data-pricing-revision={pricingRevision}
                   >
-                    {!pricing
-                      ? '-'
-                      : !sellable
-                        ? 'Not For Sale'
-                        : `${pricing.cost.toLocaleString()} / ${pricing.usageType
-                            .split('_')
-                            .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                            .join(' ')}`}
+                    {everyone
+                      ? 'Included'
+                      : !pricing
+                        ? '-'
+                        : !sellable
+                          ? 'Not For Sale'
+                          : cost === 0
+                            ? 'Free'
+                            : `${cost.toLocaleString()} / ${pricing.usageType
+                                .split('_')
+                                .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+                                .join(' ')}`}
                   </span>
                 </div>
               );
@@ -327,8 +372,18 @@ export function VIPCardsModal({ isOpen, onClose, vipStatus }: VIPInfoModalProps)
               Close
             </button>
             {!isVIP && (
-              <a href="/hub/vip-membership" className="vipc-word sc-ink--white">
-                Join Club Arena For A Membership
+              <a
+                href={vipMembershipPurchaseHref()}
+                className="vipc-word sc-ink--white"
+                onClick={(event) => {
+                  /* One tap to the membership tab with Monthly in view, routed
+                     in-app so the native build keeps its own storefront. */
+                  event.preventDefault();
+                  onClose();
+                  appNavigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+                }}
+              >
+                Get VIP Membership
               </a>
             )}
           </div>

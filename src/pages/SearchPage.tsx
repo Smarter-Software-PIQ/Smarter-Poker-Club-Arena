@@ -1,9 +1,13 @@
+import { SHARK_CLUB_ID } from '../lib/constants';
+import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
+import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   getTournamentEntryCapacity,
   tournamentStartsWhenFull,
 } from '../utils/tournamentPresentation';
+import { tournamentInPlay } from '../utils/tournamentEntryWindow';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  COMMUNITY SEARCH — /search
@@ -37,14 +41,21 @@ import {
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import CommunitySurfaceHeader from '../components/community/CommunitySurfaceHeader';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import PageBar from '../components/help/PageBar';
+import '../components/ops/ArenaOps.css';
 import { useToast } from '../components/common/Toast';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useDebounce } from '../hooks/useDebounce';
 import { supabase } from '../lib/supabase';
 import { PlayerSearchService, type PlayerSearchResult } from '../services/PlayerSearchService';
-import { generateAvatarSvg, sizedStorageUrl } from '../utils/avatarGenerator';
+import {
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  sizedStorageUrl,
+} from '../utils/avatarGenerator';
 import { formatBuyInShort } from '../utils/buyIn';
 import { reportError } from '../utils/errorReporter';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
@@ -79,6 +90,11 @@ export interface ClubHit {
   requires_approval: boolean;
   viewer_status: string | null;
   match_score: number;
+}
+
+function KingsClubSearchMemberCount() {
+  const totals = useKingsClubDisplayTotals(true);
+  return totals?.member_total?.toLocaleString() ?? '…';
 }
 
 export interface TableHit {
@@ -362,6 +378,7 @@ export function asPayload(data: unknown): CommunitySearchPayload {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function SearchPage() {
+  useReturnToPlace();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuthUser();
@@ -375,18 +392,7 @@ export default function SearchPage() {
     searchParams.has('type') || searchParams.has('tab')
       ? getSearchCategory(searchParams.get('type') || searchParams.get('tab'))
       : savedCategory;
-  const [savedQuery, saveQuery] = usePlayerPreference('SearchPage:query', '');
-  const [urlQuery, setUrlQuery] = useState<string | null>(() =>
-    searchParams.has('q') ? queryFromUrl : null
-  );
-  const query = urlQuery ?? savedQuery;
-  const setQuery = useCallback(
-    (value: string) => {
-      setUrlQuery(value);
-      saveQuery(value);
-    },
-    [saveQuery]
-  );
+  const [query, setQuery] = useState(() => (searchParams.has('q') ? queryFromUrl : ''));
   const [snapshot, setSnapshot] = useState<SearchSnapshot>(EMPTY_SNAPSHOT);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -406,13 +412,18 @@ export default function SearchPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const searchRequestIdRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lastOwnUrlQueryRef = useRef(queryFromUrl.trim());
 
   useEffect(() => {
     document.title = 'Community Search | Smarter Poker';
   }, []);
 
   useEffect(() => {
-    if (searchParams.has('q')) setUrlQuery(queryFromUrl);
+    const normalizedUrlQuery = queryFromUrl.trim();
+    if (normalizedUrlQuery !== lastOwnUrlQueryRef.current) {
+      lastOwnUrlQueryRef.current = normalizedUrlQuery;
+      setQuery(queryFromUrl);
+    }
   }, [queryFromUrl, searchParams]);
 
   useEffect(() => {
@@ -444,6 +455,7 @@ export default function SearchPage() {
 
   const updateLocation = useCallback(
     (nextQuery: string, nextCategory = category, replace = true) => {
+      lastOwnUrlQueryRef.current = nextQuery.trim();
       const next = new URLSearchParams(searchParams);
       next.delete('tab');
       if (nextCategory === 'all') next.delete('type');
@@ -577,14 +589,14 @@ export default function SearchPage() {
         setSearchFreshness(cached ? 'cached' : 'partial');
         setSearchError(
           cached
-            ? 'The live index is temporarily unavailable. A recent local snapshot is shown below.'
-            : 'The community index is temporarily unavailable. Your query is safe to retry.'
+            ? 'The Live Index Is Temporarily Unavailable. A Recent Local Snapshot Is Shown Below.'
+            : 'The Community Index Is Temporarily Unavailable. Your Query Is Safe To Retry.'
         );
       } else if (failedCount > 0) {
         setSnapshot(next);
         setSearchFreshness('partial');
         setSearchError(
-          `The ${failures.join(' and ')} index could not be reached. The results below are partial.`
+          `The ${failures.join(' and ')} Index Could Not Be Reached. The Results Below Are Partial.`
         );
         writeSearchCache(normalized, category, next);
       } else {
@@ -651,6 +663,32 @@ export default function SearchPage() {
     }
   };
 
+  const stripQueryFromCurrentHistoryEntry = useCallback(() => {
+    lastOwnUrlQueryRef.current = '';
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('q')) return;
+      url.searchParams.delete('q');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    } catch {
+      /* non-standard location */
+    }
+  }, []);
+
+  const leaveSearchTo = useCallback(
+    (destination: string, shouldRemember = true) => {
+      if (shouldRemember) rememberSearch(query);
+      stripQueryFromCurrentHistoryEntry();
+      navigate(destination);
+    },
+    [navigate, query, rememberSearch, stripQueryFromCurrentHistoryEntry]
+  );
+
   const openTable = async (table: TableHit) => {
     setBusyId(table.id);
     try {
@@ -658,6 +696,7 @@ export default function SearchPage() {
          between the search and the tap, and stale access must not route. */
       const access = await PlayerSearchService.getTableWatchAccess(table.id);
       if (access.can_watch) {
+        stripQueryFromCurrentHistoryEntry();
         navigate(`/table/${table.id}?observer=1`);
         return;
       }
@@ -667,6 +706,7 @@ export default function SearchPage() {
             ? 'Your membership request is still pending'
             : 'Join the club to sit at this table'
         );
+        stripQueryFromCurrentHistoryEntry();
         navigate(clubDestination({ id: table.club_id || '', slug: table.club_slug }));
         return;
       }
@@ -695,10 +735,26 @@ export default function SearchPage() {
     updateLocation(query, scope, false);
   };
 
-  const clearQuery = () => {
+  const clearQuery = useCallback(() => {
+    lastOwnUrlQueryRef.current = '';
     setQuery('');
+    updateLocation('', category, true);
+    void search('');
     inputRef.current?.focus();
-  };
+  }, [category, search, updateLocation]);
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        lastOwnUrlQueryRef.current = '';
+        setQuery('');
+        updateLocation('', category, true);
+        void search('');
+      }
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [category, search, updateLocation]);
 
   const clearHistory = () => {
     setRecentSearches([]);
@@ -738,11 +794,27 @@ export default function SearchPage() {
 
   // ── Render ─────────────────────────────────────────────────────────────
 
+  /* #SmarterDesign (player pages batch P6, 2026-11-28): Dan's order "THE SAME
+     #SMARTERDESIGN UPGRADE TO EVERY SINGLE PAGE" moves Community Search off the
+     Community page bar onto the arena workspace: the chrome mast with the live
+     Results figure on a chrome meter under it, the scanner one arena case with
+     the query in a dark well, the index health and the categories on chrome
+     switches (lit by aria-pressed / aria-selected), and every hit a chrome
+     ledger row with its keys (the primary lit). The dress stays in this page's
+     own CSS module (tests/community-search-owns-its-classes.law.test.ts);
+     every word, figure and key is unchanged
+     (tests/components/searchPageIsPinned.test.tsx). */
   return (
-    <main className={styles.page}>
-      <CommunitySurfaceHeader
+    <main className={`${styles.page} arena-workspace`}>
+      <ArenaWorkspaceHeader
+        area="members"
         title="Find Your Next Game"
-        description="Scan Live Players, Clubs, Open Tables, And Active Tournaments From One Precise Community Index."
+        summary="Scan Live Players, Clubs, Open Tables, And Active Tournaments From One Precise Community Index."
+      />
+      <PageBar
+        titleAs={false}
+        showHelp={false}
+        title="Find Your Next Game"
         metrics={[
           {
             label: 'Results',
@@ -751,18 +823,21 @@ export default function SearchPage() {
         ]}
       />
 
-      <section className={styles.console} aria-labelledby="search-console-title">
-        <div className={styles.consoleHeading}>
+      <section
+        className={`${styles.console} arena-case arena-ops-case`}
+        aria-labelledby="search-console-title"
+      >
+        <div className={`${styles.consoleHeading} arena-section-title`}>
           <div>
             <p className={styles.kicker}>Network Scanner</p>
             <h2 id="search-console-title">Community Search</h2>
           </div>
           <span className={styles.indexStatus} data-state={searchFreshness}>
             {searchFreshness === 'cached'
-              ? 'RECENT SNAPSHOT'
+              ? 'Recent Snapshot'
               : searchFreshness === 'partial'
-                ? 'PARTIAL INDEX'
-                : 'LIVE DATA'}
+                ? 'Partial Index'
+                : 'Live Data'}
           </span>
         </div>
 
@@ -777,11 +852,19 @@ export default function SearchPage() {
               id="community-search"
               type="search"
               autoComplete="off"
+              spellCheck={false}
               enterKeyHint="search"
               maxLength={64}
               placeholder="Player, Club, Club Number, Table, Or Tournament"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearQuery();
+                }
+              }}
               autoFocus
             />
             {query && (
@@ -800,7 +883,10 @@ export default function SearchPage() {
           </div>
         </form>
 
-        <div className={styles.indexStrip} aria-label="Live Index Health">
+        <div
+          className={`${styles.indexStrip} arena-switch arena-ops-keys`}
+          aria-label="Live Index Health"
+        >
           {INDEXES.map((index) => {
             const health = indexHealth ? indexHealth[index.id] : null;
             const state = hasSearched ? indexStatus[index.id] : indexHealth ? 'live' : 'idle';
@@ -827,7 +913,11 @@ export default function SearchPage() {
           })}
         </div>
 
-        <div className={styles.categoryRail} role="tablist" aria-label="Search Categories">
+        <div
+          className={`${styles.categoryRail} arena-switch`}
+          role="tablist"
+          aria-label="Search Categories"
+        >
           {CATEGORIES.map((item) => (
             <button
               key={item.id}
@@ -900,7 +990,7 @@ export default function SearchPage() {
                   <p>Your Submitted Searches Will Appear Here.</p>
                 </div>
               ) : (
-                <div className={styles.historyList}>
+                <div className={`${styles.historyList} arena-switch arena-ops-keys`}>
                   {recentSearches.map((recent) => (
                     <button key={recent} type="button" onClick={() => setQuery(recent)}>
                       <span aria-hidden="true">↗</span>
@@ -966,14 +1056,15 @@ export default function SearchPage() {
                       const membership = clubMembershipLabel(club);
                       const kind = club.is_union ? 'union' : 'club';
                       return (
-                        <article className={styles.card} key={`club-${club.id}`} data-kind={kind}>
+                        <article
+                          className={`${styles.card} arena-ledger-row`}
+                          key={`club-${club.id}`}
+                          data-kind={kind}
+                        >
                           <button
                             className={styles.cardPrimary}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(clubDestination(club));
-                            }}
+                            onClick={() => leaveSearchTo(clubDestination(club))}
                             aria-label={`Open ${club.name}`}
                           >
                             <span className={styles.avatar} data-shape="square">
@@ -1000,7 +1091,14 @@ export default function SearchPage() {
                               </span>
                               <span className={styles.metaRow}>
                                 <span>
-                                  <strong>{formatCount(club.member_count)}</strong> Members
+                                  <strong>
+                                    {Number(club.club_number) === SHARK_CLUB_ID ? (
+                                      <KingsClubSearchMemberCount />
+                                    ) : (
+                                      formatCount(club.member_count)
+                                    )}
+                                  </strong>{' '}
+                                  Members
                                 </span>
                                 <span>
                                   <strong>{formatCount(club.table_count)}</strong> Tables
@@ -1024,19 +1122,19 @@ export default function SearchPage() {
                               {membership.label}
                             </span>
                           </button>
-                          <div className={styles.actions}>
+                          <div className={`${styles.actions} arena-switch`}>
                             {club.is_union && (
-                              <button type="button" onClick={() => navigate(`/unions/${club.id}`)}>
+                              <button
+                                type="button"
+                                onClick={() => leaveSearchTo(`/unions/${club.id}`, false)}
+                              >
                                 Union Hub
                               </button>
                             )}
                             <button
                               className={styles.primaryAction}
                               type="button"
-                              onClick={() => {
-                                rememberSearch(query);
-                                navigate(clubDestination(club));
-                              }}
+                              onClick={() => leaveSearchTo(clubDestination(club))}
                             >
                               Open Lobby
                             </button>
@@ -1051,29 +1149,23 @@ export default function SearchPage() {
                       const name = player.display_name || player.username;
                       return (
                         <article
-                          className={styles.card}
+                          className={`${styles.card} arena-ledger-row`}
                           key={`player-${player.id}`}
                           data-kind="player"
                         >
                           <button
                             className={styles.cardPrimary}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(`/profile/${player.id}`);
-                            }}
+                            onClick={() => leaveSearchTo(`/profile/${player.id}`)}
                             aria-label={`Open ${name}`}
                           >
                             <span className={styles.avatar}>
                               <img
-                                src={
-                                  player.avatar_url
-                                    ? sizedStorageUrl(player.avatar_url, 56)
-                                    : generateAvatarSvg(player.id, name, 112)
-                                }
+                                src={getAvatarWithFallback(player.avatar_url, player.id, name, 56)}
                                 alt=""
                                 loading="lazy"
                                 decoding="async"
+                                onError={handleAvatarImageError}
                               />
                               <i
                                 className={styles.presence}
@@ -1083,7 +1175,10 @@ export default function SearchPage() {
                             </span>
                             <span className={styles.copy}>
                               <span className={styles.titleRow}>
-                                <strong>{name}</strong>
+                                <strong>
+                                  {!isSelf && <NotedPlayerMark playerId={player.id} />}
+                                  {name}
+                                </strong>
                                 {player.relationship !== 'public' && (
                                   <span className={styles.kindPill} data-kind={player.relationship}>
                                     {isSelf ? 'You' : player.relationship}
@@ -1103,7 +1198,7 @@ export default function SearchPage() {
                             </span>
                           </button>
                           {!isSelf && (
-                            <div className={styles.actions}>
+                            <div className={`${styles.actions} arena-switch`}>
                               {player.relationship === 'friend' || friendAdded.has(player.id) ? (
                                 <span className={styles.sentPill}>
                                   {player.relationship === 'friend' ? 'Friends' : 'Request Sent'}
@@ -1120,7 +1215,9 @@ export default function SearchPage() {
                               <button
                                 className={styles.primaryAction}
                                 type="button"
-                                onClick={() => navigate(`/messages?compose=${player.id}`)}
+                                onClick={() =>
+                                  leaveSearchTo(`/messages?compose=${player.id}`, false)
+                                }
                               >
                                 Message
                               </button>
@@ -1132,7 +1229,11 @@ export default function SearchPage() {
 
                   {section.key === 'tables' &&
                     snapshot.tables.map((table) => (
-                      <article className={styles.card} key={`table-${table.id}`} data-kind="table">
+                      <article
+                        className={`${styles.card} arena-ledger-row`}
+                        key={`table-${table.id}`}
+                        data-kind="table"
+                      >
                         <button
                           className={styles.cardPrimary}
                           type="button"
@@ -1194,16 +1295,17 @@ export default function SearchPage() {
                             />
                           </span>
                         </button>
-                        <div className={styles.actions}>
+                        <div className={`${styles.actions} arena-switch`}>
                           {table.club_id && (
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(
+                                leaveSearchTo(
                                   clubDestination({
                                     id: table.club_id || '',
                                     slug: table.club_slug,
-                                  })
+                                  }),
+                                  false
                                 )
                               }
                             >
@@ -1228,17 +1330,14 @@ export default function SearchPage() {
                   {section.key === 'tournaments' &&
                     snapshot.tournaments.map((tournament) => (
                       <article
-                        className={styles.card}
+                        className={`${styles.card} arena-ledger-row`}
                         key={`tournament-${tournament.id}`}
                         data-kind="tournament"
                       >
                         <button
                           className={styles.cardPrimary}
                           type="button"
-                          onClick={() => {
-                            rememberSearch(query);
-                            navigate(`/tournaments/${tournament.id}`);
-                          }}
+                          onClick={() => leaveSearchTo(`/tournaments/${tournament.id}`)}
                           aria-label={`Open ${formatTournamentTitle(tournament.name)}`}
                         >
                           <span className={styles.avatar} data-shape="square">
@@ -1318,16 +1417,17 @@ export default function SearchPage() {
                             </span>
                           </span>
                         </button>
-                        <div className={styles.actions}>
+                        <div className={`${styles.actions} arena-switch`}>
                           {tournament.club_id && (
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(
+                                leaveSearchTo(
                                   clubDestination({
                                     id: tournament.club_id || '',
                                     slug: tournament.club_slug,
-                                  })
+                                  }),
+                                  false
                                 )
                               }
                             >
@@ -1337,18 +1437,19 @@ export default function SearchPage() {
                           <button
                             className={styles.primaryAction}
                             type="button"
-                            onClick={() => {
-                              rememberSearch(query);
-                              navigate(`/tournaments/${tournament.id}`);
-                            }}
+                            onClick={() => leaveSearchTo(`/tournaments/${tournament.id}`)}
                           >
                             {tournament.is_registered
                               ? 'Open Lobby'
-                              : tournament.status === 'RUNNING'
-                                ? 'Watch'
-                                : isBaggedStatus(tournament.status)
-                                  ? 'View Schedule'
-                                  : 'Register'}
+                              : ['LATE_REG', 'LATE_REGISTRATION'].includes(
+                                    String(tournament.status || '').toUpperCase()
+                                  )
+                                ? 'Late Register'
+                                : tournamentInPlay(tournament.status)
+                                  ? 'Open Lobby'
+                                  : isBaggedStatus(tournament.status)
+                                    ? 'View Schedule'
+                                    : 'Register'}
                           </button>
                         </div>
                       </article>

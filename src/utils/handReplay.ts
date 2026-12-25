@@ -71,6 +71,7 @@
  */
 
 import { toDeckCards, type StoredCard, type DeckCard } from './deckCards';
+import { sortCardsByRank } from '../lib/tableCardDisplay';
 import { bestFive, bestLow, cardKey, isEightOrBetterVariant } from './handEvaluator';
 import { derivePositions, smallBlindSeat, bigBlindSeat } from './pokerPositions';
 import {
@@ -113,6 +114,17 @@ export interface ReplayActionInput {
    * level, so it must not be differenced against a raise-TO level.
    */
   dead?: boolean;
+  /**
+   * WHO MADE THIS DECISION (2026-12-06). The engine writes `origin` on every
+   * action: `player`, `pre_action`, `horse_policy`, or `forced` when the
+   * engine acted for the seat (blinds, and a fold or check when the clock ran
+   * out or the seat was sitting out). `autoReason` says which of those it was
+   * and `lateByMs` how late a refused tap arrived, when the engine records
+   * them. Absent on older hands; every reader degrades to the generic note.
+   */
+  origin?: string | null;
+  autoReason?: string | null;
+  lateByMs?: number | null;
 }
 
 export interface ReplayWinnerInput {
@@ -143,6 +155,11 @@ export interface ReplayInput {
   rakeAmount?: number | null;
   bbjAmount?: number | null;
   buttonSeat?: number | null;
+  /**
+   * The server withheld the action log of an old hand (migration 20261223152459) and
+   * sent each seat's settled money in its place, keyed by user id. Null when the log is here.
+   */
+  settled?: Record<string, { invested: number; net: number }> | null;
   /** Board one. Either stored shape. */
   board: StoredCard[] | null | undefined;
   /** Run-it-twice boards 2..N, and/or a double-board bomb pot's second board. */
@@ -294,6 +311,11 @@ export interface ReplayRow {
   verb: ReplayVerb;
   /** Title Cased, per the house popup rule. */
   label: string;
+  /**
+   * Why the ENGINE made this decision for the seat, in plain words, or null
+   * when the player made it. See `autoActionNote`.
+   */
+  autoNote: string | null;
   /** Incremental chips for this action. Negative on a returned uncalled bet. */
   amount: number;
   /** The player's stack the moment after this action. Null when unrecoverable. */
@@ -447,6 +469,12 @@ export interface ReplayModel {
   tournamentId?: string | null;
   /** Read from the owning table arena; never inferred from a route or amount. */
   arenaAsset?: 'chips' | 'diamonds';
+  /**
+   * The hand was dealt at an anonymous table. Set by the producer that
+   * scrubbed the names (HandHistoryService); every surface that draws this
+   * model keeps note markers and avatar lookups off when it is true.
+   */
+  anonymousTable?: boolean;
   handNumber: number | string | null;
   playedAt: string | null;
   gameVariant: string | null;
@@ -465,6 +493,8 @@ export interface ReplayModel {
   bbjFee: number;
   /** True when the rebuilt pot lands on the stored pot_size. */
   reconciles: boolean;
+  /** The server withheld the action log: results only, nothing to replay or export. */
+  logLocked?: boolean;
   /** Rebuilt total, whether or not it reconciles. Useful in diagnostics. */
   rebuiltPot: number;
   /** Per-player resolved figures, seat-ordered. */
@@ -677,6 +707,40 @@ function ritBoardsFromActions(actions: ReplayActionInput[]): StoredCard[][] {
 const isSystemAction = (a: ReplayActionInput) =>
   String(a.userId || '') === 'system' || /^rit_board_/.test(String(a.action || ''));
 
+/**
+ * WHY THE TABLE ACTED FOR A SEAT, IN WORDS (2026-12-06).
+ *
+ * Coachtim68, 2026-12-06: his kings were checked twice and then folded on
+ * the turn by the engine, and his hand history drew three ordinary rows -
+ * "Check", "Check", "Fold" - exactly as if he had chosen them. A player who
+ * sees his kings fold with no explanation concludes the game is rigged; a
+ * player told "Your Clock Ran Out" knows what happened and what to do.
+ *
+ * Only a fold or check the engine made counts (`origin: 'forced'`); forced
+ * blinds and antes are ordinary forced money and say nothing. `autoReason`
+ * and `lateByMs` come from newer engines; without them the note is the
+ * honest generic one.
+ */
+export function autoActionNote(input: {
+  verb: ReplayVerb;
+  origin?: string | null;
+  autoReason?: string | null;
+  lateByMs?: number | null;
+}): string | null {
+  if (input.origin !== 'forced') return null;
+  if (input.verb !== 'fold' && input.verb !== 'check') return null;
+  const reason = String(input.autoReason ?? '').toLowerCase();
+  const late = Number(input.lateByMs);
+  if (Number.isFinite(late) && late > 0) {
+    const seconds = Math.max(0.1, Math.round(late / 100) / 10);
+    return `Clock Ran Out, Action Arrived ${seconds.toFixed(1)} Seconds Late`;
+  }
+  if (reason === 'sat_out' || reason === 'sitting_out') return 'Sitting Out';
+  if (reason === 'disconnected') return 'Disconnected';
+  if (reason === 'timeout' || reason === 'timebank_expired') return 'Clock Ran Out';
+  return 'Acted By The Table';
+}
+
 /** Title Case, per Dan's popup rule. Applied to every label this produces. */
 export function titleCase(text: string): string {
   return String(text || '')
@@ -806,6 +870,7 @@ export function buildReplay(input: ReplayInput): ReplayModel {
         stackAfter: null,
         showsMuck: false,
         shownCards: null,
+        autoNote: null,
         discardedCard: null,
         privateCards: null,
         // Synthesised because the log had no blinds at all: a live blind.
@@ -875,6 +940,7 @@ export function buildReplay(input: ReplayInput): ReplayModel {
       stackAfter: null,
       showsMuck: false,
       shownCards: null,
+      autoNote: null,
       discardedCard: null,
       privateCards: null,
       dead: false,
@@ -951,6 +1017,12 @@ export function buildReplay(input: ReplayInput): ReplayModel {
       // CSS has something to hang off; the LABEL is what the player reads.
       verb: verb ?? 'unknown',
       label: labelFor(a.action, verb),
+      autoNote: autoActionNote({
+        verb: verb ?? 'unknown',
+        origin: a.origin,
+        autoReason: a.autoReason,
+        lateByMs: a.lateByMs,
+      }),
       amount: increment,
       stackAfter: null,
       dead: isDead,
@@ -990,6 +1062,14 @@ export function buildReplay(input: ReplayInput): ReplayModel {
     const dropped = new Set(inferredReturns.map((r) => r.key));
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       if (dropped.has(rows[i].key)) rows.splice(i, 1);
+    }
+  }
+
+  /* NO LOG, NO REBUILD: what each seat put in is the settlement record's figure. */
+  if (input.settled) {
+    for (const p of players) {
+      const s = input.settled[p.userId];
+      if (s) invested.set(Number(p.seat), money(s.invested));
     }
   }
 
@@ -1034,9 +1114,13 @@ export function buildReplay(input: ReplayInput): ReplayModel {
   }
 
   // ── hole cards, showdown ruling ───────────────────────────────────────────
+  // Pre-sort every player's hole cards high-to-low (A -> 2) at the canonical
+  // model boundary using the live table's sortCardsByRank helper so Hero and
+  // Villain hands always display pre-sorted across table, rundown, and clip
+  // surfaces. Community boards stay strictly in deal order (Flop -> Turn -> River).
   const holeByUser = new Map<string, DeckCard[]>();
   for (const [uid, cards] of Object.entries(input.holeCards || {})) {
-    const deck = toDeckCards(cards);
+    const deck = sortCardsByRank(toDeckCards(cards)) as DeckCard[];
     if (deck.length > 0) holeByUser.set(uid, deck);
   }
   /* The viewer's own unrevealed cards. Kept apart from `holeByUser` on
@@ -1045,7 +1129,7 @@ export function buildReplay(input: ReplayInput): ReplayModel {
   const privateByUser = new Map<string, DeckCard[]>();
   for (const [uid, cards] of Object.entries(input.privateHoleCards || {})) {
     if (holeByUser.has(uid)) continue;
-    const deck = toDeckCards(cards);
+    const deck = sortCardsByRank(toDeckCards(cards)) as DeckCard[];
     if (deck.length > 0) privateByUser.set(uid, deck);
   }
   // The viewer's own fold draws their own cards; nobody else's does.
@@ -1088,6 +1172,7 @@ export function buildReplay(input: ReplayInput): ReplayModel {
       stackAfter: null,
       showsMuck: false,
       shownCards: hole,
+      autoNote: null,
       discardedCard: null,
       privateCards: null,
       dead: false,
@@ -1398,17 +1483,19 @@ export function buildReplay(input: ReplayInput): ReplayModel {
     rake: money(Number(input.rakeAmount) || 0),
     bbjFee: money(Number(input.bbjAmount) || 0),
     reconciles,
+    ...(input.settled ? { logLocked: true } : {}),
     rebuiltPot,
     players: players.map((p) => {
       const inv = invested.get(Number(p.seat)) || 0;
       const won = wonByUser.get(p.userId) || 0;
+      const settled = input.settled?.[p.userId];
       return {
         ...p,
         position: positions[Number(p.seat)] || '',
         startStack: startStack.get(Number(p.seat)) ?? null,
         invested: inv,
         won,
-        net: money(won - inv),
+        net: settled ? money(settled.net) : money(won - inv),
         hole: holeByUser.get(p.userId) || null,
         mucked: muckedByUser.get(p.userId) ?? !holeByUser.has(p.userId),
         privateHole: privateByUser.get(p.userId) || null,
@@ -1520,6 +1607,18 @@ export interface HandHistoryRowLike {
  * the viewer's own unrevealed cards, both read through RLS-scoped tables by
  * the caller and keyed by user id.
  */
+/** The receipt the server sends in place of a withheld action log, or null. */
+function settledFromActions(actions: unknown): ReplayInput['settled'] {
+  if (!actions || typeof actions !== 'object' || Array.isArray(actions)) return null;
+  const receipt = actions as { locked?: unknown; settled?: unknown };
+  if (receipt.locked !== 'full_hand_history' || !receipt.settled) return null;
+  return Object.fromEntries(
+    Object.entries(receipt.settled as Record<string, { invested?: unknown; net?: unknown }>).map(
+      ([userId, s]) => [userId, { invested: Number(s?.invested) || 0, net: Number(s?.net) || 0 }]
+    )
+  );
+}
+
 export function replayInputFromRow(
   row: HandHistoryRowLike,
   extras: {
@@ -1563,6 +1662,14 @@ export function replayInputFromRow(
          be the literal string `ante` hit the fallback and a bomb pot's
          `bomb_ante` was read as live money in front of the seat. */
       dead: r.dead === true,
+      origin: typeof r.origin === 'string' ? r.origin : null,
+      autoReason:
+        typeof r.autoReason === 'string'
+          ? r.autoReason
+          : typeof r.reason === 'string'
+            ? r.reason
+            : null,
+      lateByMs: typeof r.lateByMs === 'number' && Number.isFinite(r.lateByMs) ? r.lateByMs : null,
     };
   });
   const winners = arr(row.winners).map((w) => {
@@ -1602,6 +1709,7 @@ export function replayInputFromRow(
     rakeAmount: Number(row.rake_amount) || 0,
     bbjAmount: Number(row.bbj_amount) || 0,
     buttonSeat: Number.isFinite(buttonRaw) && buttonRaw > 0 ? buttonRaw : null,
+    settled: settledFromActions(row.actions),
     board: cards(row.community_cards),
     // rit_boards is boards 2..N of a run-it-twice; community_cards2/3 are the
     // second and third boards of a bomb pot. Different features, both extra

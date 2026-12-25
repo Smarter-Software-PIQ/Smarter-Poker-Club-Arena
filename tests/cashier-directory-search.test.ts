@@ -38,3 +38,22 @@ describe('Cashier directory search', () => {
     expect(rows[0].isSelf).toBe(true);
   });
 });
+
+it('keeps ticket recipients selectable without requesting blocked Facebook profile photos', () => {
+  const photo = 'https://lh3.googleusercontent.com/photo';
+  const recipients = mapCashierRoster(
+    [
+      {
+        user_id: 'recipient',
+        role_rank: 5,
+        name: 'River',
+        avatar_url: 'https://platform-lookaside.fbsbx.com/platform/profilepic/?asid=123',
+      },
+      { user_id: 'second', role_rank: 5, avatar_url: photo },
+    ],
+    'owner'
+  );
+  expect(recipients[0]).toMatchObject({ userId: 'recipient', isSelf: false, avatarUrl: null });
+  expect(rosterRowMatches(recipients[0], 'river')).toBe(true);
+  expect(recipients[1].avatarUrl).toBe(photo);
+});

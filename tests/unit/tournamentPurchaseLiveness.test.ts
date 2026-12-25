@@ -87,6 +87,20 @@ function tournament(kind: string, id: string) {
 }
 
 describe('tournament financial requests preserve their identity after a hung response', () => {
+  it.each(['rebuy', 'addon'] as const)(
+    'does not submit a changed automatic %s quote',
+    async (kind) => {
+      const id = 'auto-price-changed-' + kind;
+      vi.spyOn(tournamentService, 'getTournament').mockResolvedValue(tournament(kind, id));
+      const action =
+        kind === 'rebuy'
+          ? tournamentService.processRebuy(id, 'player', 'automatic-offer', 9)
+          : tournamentService.processAddOn(id, 'player', 9);
+      await expect(action).rejects.toThrow(/price changed|not submitted/i);
+      expect(rpc).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(['rebuy', 'reentry', 'addon', 'unregister', 'seat'])(
     '%s releases the control, retains uncertainty, and ignores its late reply',
     async (kind) => {
@@ -126,10 +140,11 @@ describe('tournament financial requests preserve their identity after a hung res
         expect(
           rpc.mock.calls.every((args) => JSON.stringify(args[1]) === JSON.stringify(original))
         ).toBe(true);
-        expect(emit).toHaveBeenCalledTimes(1);
+        const expectedEmits = kind === 'unregister' ? 2 : 1;
+        expect(emit).toHaveBeenCalledTimes(expectedEmits);
         late.forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(0);
-        expect(emit).toHaveBeenCalledTimes(1);
+        expect(emit).toHaveBeenCalledTimes(expectedEmits);
       } finally {
         late.forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(0);

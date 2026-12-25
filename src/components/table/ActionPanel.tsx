@@ -6,7 +6,7 @@ import { useFitText } from '../lobby/game-cards/useFitText';
  * PokerBros specs: 70-80px buttons, 16px radius, premium polish with glows and gradients
  */
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { haptic } from '../../services/SoundService';
 import { TapHaptic } from '../haptics/TapHaptic';
 import '../../styles/table-design-tokens.css';
@@ -17,6 +17,7 @@ import {
   normalizeActionController,
   type ActionControllerSettings,
 } from '../../lib/actionController';
+import { isTurnFocusGuardActive } from '../../lib/desktopMultiTable';
 import './ActionController.css';
 
 interface ActionPanelProps {
@@ -199,6 +200,47 @@ interface ActionPanelProps {
    * reference.
    */
   onRaiseModeChange?: (open: boolean) => void;
+  /** Whether this table pane is the focused/active table (gates global Enter/Esc/digit capture). */
+  isActive?: boolean;
+  /** Desktop multi-tabling anti-misclick guard (250ms absorption after turn
+   *  arrival or pane focus switch so rapid clicks never hit the wrong table). */
+  focusGuardEnabled?: boolean;
+  /** Monotonic counter bumped when this table pane receives focus. */
+  focusActivationKey?: number;
+  /** Optional parent-owned timestamp when the focus/turn guard was armed (covers conditional mount on turn arrival). */
+  focusGuardArmedAtMs?: number | null;
+  /** Optional custom desktop hotkey badge labels (defaults F / C / R / A). */
+  hotkeyLabels?: Partial<{ fold: string; call: string; raise: string; allIn: string }>;
+  /** Hero's remaining stack for desktop SPR readout when showPotOdds is enabled. */
+  heroStack?: number;
+  /** Desktop table-fit eligibility (true on >= 769px desktop and 481..768px split-screen). */
+  isDesktopEligible?: boolean;
+  /** Wave 2 Lightning guard: when true and Check is free, Fold prompts a 1-tap inline guard first. */
+  confirmFreeCheckFold?: boolean;
+  /** Wave 3: keyboard Fold nonce so desktop F key obeys confirmFreeCheckFold just like the button. */
+  foldIntent?: number;
+  /** Wave 3: hand/street key that resets any stale free-check fold guard on hand or street transitions. */
+  actionTurnKey?: string;
+}
+
+export const WHEEL_STEP_THRESHOLD_PX = 24;
+
+/**
+ * Normalize mouse-wheel & trackpad deltas across Chrome/Safari (pixels),
+ * Firefox (DOM_DELTA_LINE = 1), page scrolling (DOM_DELTA_PAGE = 2), and
+ * OS Shift+wheel horizontal deltaX translation.
+ */
+export function normalizeWheelDeltaPx(
+  deltaY: number,
+  deltaX: number,
+  deltaMode: number,
+  shiftKey: boolean
+): number {
+  const raw = deltaY !== 0 ? deltaY : shiftKey ? deltaX : 0;
+  if (!Number.isFinite(raw) || raw === 0) return 0;
+  if (deltaMode === 1) return raw * 16; // DOM_DELTA_LINE (Firefox default)
+  if (deltaMode === 2) return raw * 400; // DOM_DELTA_PAGE
+  return raw;
 }
 
 function ControllerLabel({ text }: { text: string }) {
@@ -311,7 +353,10 @@ export function betSliderStep(minRaise: number, maxRaise: number, smallestChip: 
  * Comma is accepted and normalised to a point (EU keypads emit it). At most
  * two decimals, because the engine's chips are whole cents.
  */
-export function sanitizeAmountDraft(raw: string): string {
+export function sanitizeAmountDraft(raw: string, allowDecimal = true): string {
+  if (!allowDecimal) {
+    return raw.replace(/[^0-9]/g, '');
+  }
   const stripped = raw.replace(/[^0-9.,]/g, '').replace(/,/g, '.');
   const firstDot = stripped.indexOf('.');
   if (firstDot === -1) return stripped;
@@ -542,7 +587,7 @@ export function computeRaisePresets(input: RaisePresetInput): RaisePreset[] {
   ];
 }
 
-export default function ActionPanel({
+function ActionPanelImpl({
   controllerSettings,
   maxPlayers = 6,
   canFold,
@@ -578,7 +623,45 @@ export default function ActionPanel({
   showStackInBB = false,
   displayBigBlind,
   onRaiseModeChange,
+  isActive = true,
+  focusGuardEnabled = false,
+  focusActivationKey,
+  focusGuardArmedAtMs = null,
+  hotkeyLabels,
+  heroStack,
+  isDesktopEligible,
+  confirmFreeCheckFold = false,
+  foldIntent,
+  actionTurnKey,
 }: ActionPanelProps) {
+  // Multi-table turn-switch anti-misclick guard (2026-12-11): arm only on
+  // post-mount turn arrival or table focus transitions so single-table play
+  // and static initial mounts respond immediately.
+  const turnGuardArmedAtRef = useRef<number | null>(null);
+  const prevTurnForGuardRef = useRef(isMyTurn);
+  const prevFocusKeyRef = useRef(focusActivationKey);
+  if (focusGuardEnabled) {
+    const turnArrived = Boolean(isMyTurn && !prevTurnForGuardRef.current);
+    const focusSwitched = Boolean(
+      isMyTurn &&
+      focusActivationKey !== undefined &&
+      prevFocusKeyRef.current !== undefined &&
+      focusActivationKey !== prevFocusKeyRef.current
+    );
+    if (turnArrived || focusSwitched) {
+      turnGuardArmedAtRef.current = Date.now();
+    }
+  }
+  prevTurnForGuardRef.current = isMyTurn;
+  prevFocusKeyRef.current = focusActivationKey;
+
+  const isFocusGuarded = useCallback(
+    () =>
+      focusGuardEnabled &&
+      (isTurnFocusGuardActive(turnGuardArmedAtRef.current) ||
+        isTurnFocusGuardActive(focusGuardArmedAtMs)),
+    [focusGuardEnabled, focusGuardArmedAtMs]
+  );
   /* An amount in big blinds when the player reads the table in BB and the
      felt knows its big blind; null otherwise, and the caller prints chips. */
   const asBB = (n: number): string | null =>
@@ -646,8 +729,15 @@ export default function ActionPanel({
    * and a typed 13.37 that commits 13 is the same defect on the keypad.
    */
   const clampAmount = useCallback(
-    (n: number) => cleanChips(Math.min(Math.max(n, minRaise), maxRaise)),
-    [cleanChips, minRaise, maxRaise]
+    (n: number) => {
+      const bounded = Math.min(Math.max(n, minRaise), maxRaise);
+      if (unit >= 1) {
+        const snapped = Math.round(bounded / unit) * unit;
+        return cleanChips(Math.min(Math.max(snapped, minRaise), maxRaise));
+      }
+      return cleanChips(bounded);
+    },
+    [cleanChips, minRaise, maxRaise, unit]
   );
 
   /**
@@ -690,6 +780,27 @@ export default function ActionPanel({
      The only path to an `allin` dispatch is a control that is already armed or
      a confirm button whose amount is already at the top. */
   const [allInArmed, setAllInArmed] = useState(false);
+  const [freeFoldPromptOpen, setFreeFoldPromptOpen] = useState(false);
+  useEffect(() => {
+    setFreeFoldPromptOpen(false);
+  }, [actionTurnKey]);
+  useEffect(() => {
+    if (!isMyTurn || !canCheck || !confirmFreeCheckFold) {
+      setFreeFoldPromptOpen(false);
+    }
+  }, [isMyTurn, canCheck, confirmFreeCheckFold]);
+  const foldIntentRef = useRef(foldIntent);
+  useEffect(() => {
+    if (foldIntent === undefined || foldIntent === foldIntentRef.current) return;
+    foldIntentRef.current = foldIntent;
+    if (!isMyTurn || !canFold) return;
+    if (confirmFreeCheckFold && canCheck && !freeFoldPromptOpen) {
+      setFreeFoldPromptOpen(true);
+      return;
+    }
+    setFreeFoldPromptOpen(false);
+    onAction('fold');
+  }, [foldIntent, isMyTurn, canFold, confirmFreeCheckFold, canCheck, freeFoldPromptOpen, onAction]);
   const allInArmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disarmAllIn = useCallback(() => {
     if (allInArmTimerRef.current) {
@@ -833,16 +944,23 @@ export default function ActionPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (amountTypingRef.current) return; // the input owns Escape while it is open
+      if (document.querySelector('[aria-modal="true"]')) return; // a modal dialog owns Escape
+      e.preventDefault();
+      e.stopImmediatePropagation();
       setIsRaiseMode(false);
     };
 
     host.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKey);
+    if (isActive) {
+      document.addEventListener('keydown', onKey, true);
+    }
     return () => {
       host.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKey);
+      if (isActive) {
+        document.removeEventListener('keydown', onKey, true);
+      }
     };
-  }, [isRaiseMode]);
+  }, [isRaiseMode, isActive]);
   // Phase 2 T1-03: spec §5.2 — tapping the amount opens a numeric keyboard.
   // amountTyping toggles the inline input; amountDraft holds the raw text
   // while the user types so we don't fight their cursor mid-edit. Commit on
@@ -856,6 +974,16 @@ export default function ActionPanel({
   }, [amountTyping]);
   const [amountDraft, setAmountDraft] = useState<string>('');
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const clearAmountTyping = useCallback(() => {
+    amountTypingRef.current = false;
+    setAmountTyping(false);
+    setAmountDraft('');
+  }, []);
+  useEffect(() => {
+    if (!isRaiseMode || !isMyTurn) {
+      clearAmountTyping();
+    }
+  }, [isRaiseMode, isMyTurn, clearAmountTyping]);
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -902,7 +1030,10 @@ export default function ActionPanel({
     const el = railEl;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
+      // clientHeight/offsetHeight stay in unscaled layout px inside a CSS
+      // transform: scale(...) desktop stage (avoiding scale^2 track collapse);
+      // fallback to getBoundingClientRect().height in JSDOM/zero-layout tests.
+      const h = Math.round(el.clientHeight || el.offsetHeight || el.getBoundingClientRect().height);
       if (h > 0) setRailLength(h);
     };
     measure();
@@ -966,6 +1097,7 @@ export default function ActionPanel({
         ? minRaise
         : Math.min(Math.max(intendedAmount, minRaise), maxRaise);
     haptic.light();
+    clearAmountTyping();
     setIsRaiseMode(true);
     setRaiseAmount(clampAmount(target));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -997,7 +1129,7 @@ export default function ActionPanel({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const isDesktop = windowWidth >= 1024;
+  const isDesktop = isDesktopEligible ?? windowWidth >= 1024;
 
   // Preset sizing lives in `computeRaisePresets` above - a pure function so the
   // rules Dan set (multiples of the bet being faced; whole numbers; never past
@@ -1105,6 +1237,7 @@ export default function ActionPanel({
         armOrConfirmAllIn();
         return;
       }
+      if (isFocusGuarded()) return;
       haptic.medium();
       onAction('raise', minRaise);
       return;
@@ -1121,12 +1254,14 @@ export default function ActionPanel({
     minRaise,
     isFixedLimit,
     allInThreshold,
+    isFocusGuarded,
     onAction,
     isRaiseMode,
     allInArmed,
   ]);
 
   const handleConfirmRaise = useCallback(() => {
+    if (isFocusGuarded()) return;
     haptic.medium(); // FIX 196: Bible V8 §5.4 — raise = medium haptic (was strong/heavy, reserved for all_in)
     // Dan 2026-08-18: compare against the REAL all-in threshold, not maxRaise.
     // In PLO maxRaise is the pot cap, so this branch used to fire on every
@@ -1137,7 +1272,7 @@ export default function ActionPanel({
       onAction('raise', raiseAmount);
     }
     setIsRaiseMode(false);
-  }, [raiseAmount, allInThreshold, onAction]);
+  }, [raiseAmount, allInThreshold, isFocusGuarded, onAction]);
 
   /**
    * The main-row ALL IN button (and the fixed-limit all-in wager). First tap
@@ -1148,6 +1283,7 @@ export default function ActionPanel({
    * which in POT-LIMIT is the pot cap, not the stack.
    */
   function armOrConfirmAllIn() {
+    if (isFocusGuarded()) return;
     if (!allInArmed) {
       haptic.light();
       setAllInArmed(true);
@@ -1180,6 +1316,7 @@ export default function ActionPanel({
     }
     haptic.light();
     disarmAllIn();
+    clearAmountTyping();
     const top = cleanChips(maxRaise);
     setRaiseAmount(top);
     lastSnapRef.current = top;
@@ -1205,6 +1342,7 @@ export default function ActionPanel({
     if (!canAllIn) return;
     // First press: open the sizing panel with the slider all the way up.
     disarmAllIn();
+    clearAmountTyping();
     setIsRaiseMode(true);
     const top = cleanChips(maxRaise);
     setRaiseAmount(top);
@@ -1225,26 +1363,174 @@ export default function ActionPanel({
   const adjustRaise = useCallback(
     (delta: number) => {
       haptic.light();
+      clearAmountTyping();
       setRaiseAmount((prev) => snapToSliderGrid(prev + delta));
     },
-    [snapToSliderGrid]
+    [snapToSliderGrid, clearAmountTyping]
   );
+
+  // Desktop mouse-wheel bet sizing on the expanded raise panel (2026-12-11):
+  // normalizes Chrome pixels, Firefox DOM_DELTA_LINE, macOS trackpad inertia
+  // (via a 24px accumulator), and Shift+wheel horizontal deltaX translation.
+  // Attached via a native `{ passive: false }` DOM listener rather than React's
+  // passive synthetic `onWheel` so `e.preventDefault()` reliably blocks page
+  // scrolling across Chrome, Edge, Firefox, and Safari without console warnings.
+  const raiseLayoutRef = useRef<HTMLDivElement | null>(null);
+  const wheelAccumRef = useRef<{ px: number; lastAt: number }>({ px: 0, lastAt: 0 });
+  const handleRaiseWheel = useCallback(
+    (e: WheelEvent) => {
+      if (!isRaiseMode || amountTyping) return;
+      const deltaPx = normalizeWheelDeltaPx(e.deltaY, e.deltaX, e.deltaMode, e.shiftKey);
+      if (deltaPx === 0) return;
+      if (e.cancelable) e.preventDefault();
+      const now = Date.now();
+      const prev = wheelAccumRef.current;
+      // Reset accumulator on idle pause or direction reversal.
+      const basePx =
+        now - prev.lastAt > 250 || (prev.px !== 0 && Math.sign(prev.px) !== Math.sign(deltaPx))
+          ? 0
+          : prev.px;
+      const nextPx = basePx + deltaPx;
+      if (Math.abs(nextPx) < WHEEL_STEP_THRESHOLD_PX) {
+        wheelAccumRef.current = { px: nextPx, lastAt: now };
+        return;
+      }
+      wheelAccumRef.current = { px: 0, lastAt: now };
+      const direction = nextPx < 0 ? 1 : -1;
+      const stepDelta = e.shiftKey && bigBlind > 0 ? bigBlind : sliderStep;
+      adjustRaise(direction * stepDelta);
+    },
+    [isRaiseMode, amountTyping, bigBlind, sliderStep, adjustRaise]
+  );
+
+  useEffect(() => {
+    if (!isRaiseMode) return;
+    const el = raiseLayoutRef.current;
+    if (!el) return;
+    el.addEventListener('wheel', handleRaiseWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleRaiseWheel);
+    };
+  }, [isRaiseMode, handleRaiseWheel]);
+
+  // Reset transient wheel inertia and armed all-in confirmation if the window
+  // loses focus (Alt+Tab, OS dialog, pop-out switch) so returning never fires
+  // stale gestures or surprise one-click shoves.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onWindowBlur = () => {
+      wheelAccumRef.current = { px: 0, lastAt: 0 };
+      setAllInArmed(false);
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, []);
+
+  // Desktop direct keyboard bet typing when the raise panel is open:
+  // Numpad digits (0-9), top-row 0/5-9/decimal, or '=' jump straight into
+  // the exact amount editor without clicking (keeping top-row 1-4 free for
+  // the 4 bet presets in useTableKeyboard). Enter confirms a non-all-in raise.
+  useEffect(() => {
+    if (!isRaiseMode || !isMyTurn || !isActive) return;
+    const ENTER_INTERACTIVE_SELECTOR =
+      'button, a[href], summary, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"]';
+    const isInteractiveEnterTarget = (el: HTMLElement | null): boolean =>
+      Boolean(
+        el && (el.matches?.(ENTER_INTERACTIVE_SELECTOR) || el.closest?.(ENTER_INTERACTIVE_SELECTOR))
+      );
+    const onDirectKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        ((target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range') ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const allowDecimal = unit < 1;
+      const isDecimalChar = e.key === '.' || e.key === ',';
+      const isNumpadDigit =
+        typeof e.code === 'string' &&
+        e.code.startsWith('Numpad') &&
+        /^[0-9.,]$/.test(e.key) &&
+        (allowDecimal || !isDecimalChar);
+      const isDirectDigit =
+        !e.shiftKey && /^[05-9.,]$/.test(e.key) && (allowDecimal || !isDecimalChar);
+      if (amountTypingRef.current) {
+        // Fast typists can hit a second digit before the rAF focuses the input;
+        // append it synchronously so no keystroke is ever dropped.
+        if (document.activeElement !== amountInputRef.current && (isNumpadDigit || isDirectDigit)) {
+          e.preventDefault();
+          e.stopPropagation();
+          setAmountDraft((prev) => sanitizeAmountDraft(prev + e.key, allowDecimal));
+        }
+        return;
+      }
+      if (isNumpadDigit || isDirectDigit || e.key === '=') {
+        e.preventDefault();
+        e.stopPropagation();
+        const seed =
+          e.key === '='
+            ? String(Math.round(raiseAmount * 100) / 100)
+            : sanitizeAmountDraft(e.key, allowDecimal);
+        amountTypingRef.current = true;
+        setAmountDraft(seed);
+        setAmountTyping(true);
+        requestAnimationFrame(() => {
+          const input = amountInputRef.current;
+          if (!input) return;
+          input.focus();
+          if (e.key === '=') {
+            input.select();
+          } else {
+            const end = input.value.length;
+            input.setSelectionRange?.(end, end);
+          }
+        });
+        return;
+      }
+      // Enter confirms a standard (non-all-in) raise while sizing panel is open;
+      // shoves still require explicit click or second 'A' press (two-action law),
+      // and focused buttons/links/tabs keep their native WCAG Enter activation.
+      if (e.key === 'Enter' && raiseAmount < allInThreshold) {
+        if (
+          isInteractiveEnterTarget(target) ||
+          isInteractiveEnterTarget(document.activeElement as HTMLElement | null)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        handleConfirmRaise();
+      }
+    };
+    document.addEventListener('keydown', onDirectKey);
+    return () => document.removeEventListener('keydown', onDirectKey);
+  }, [isRaiseMode, isMyTurn, isActive, raiseAmount, allInThreshold, unit, handleConfirmRaise]);
 
   const setPreset = useCallback(
     (value: number) => {
       haptic.medium();
+      clearAmountTyping();
       // Clamp only. A preset value is already exact by construction (2.5X of
       // the bet faced, or a pot fraction already snapped to the chip grid in
       // computeRaisePresets); re-snapping it here to the chip unit is what made
       // an exact 2.5X of 15 commit 40 instead of 37.50 on a 5/10 table.
       setRaiseAmount(clampAmount(value));
     },
-    [clampAmount]
+    [clampAmount, clearAmountTyping]
   );
 
   // Phase 2 T1-03: tap-the-amount → numeric keyboard.
   const beginEditAmount = useCallback(() => {
     haptic.light();
+    amountTypingRef.current = true;
     setAmountDraft(String(Math.round(raiseAmount * 100) / 100));
     setAmountTyping(true);
     // Focus on next paint so the inputMode="numeric" keyboard pops on iOS/Android.
@@ -1252,9 +1538,10 @@ export default function ActionPanel({
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
     });
-  }, [raiseAmount, cleanChips]);
+  }, [raiseAmount]);
 
   const commitAmountEdit = useCallback(() => {
+    amountTypingRef.current = false;
     setAmountTyping(false);
     if (!amountDraft) return; // empty input — keep prior amount
     // The draft is already filtered to digits and one separator by
@@ -1277,14 +1564,14 @@ export default function ActionPanel({
   }, [amountDraft, clampAmount]);
 
   const cancelAmountEdit = useCallback(() => {
-    setAmountTyping(false);
-    setAmountDraft('');
-  }, []);
+    clearAmountTyping();
+  }, [clearAmountTyping]);
 
   // Slider change with snap-to-preset haptic feedback
   const lastSliderHapticTimeRef = useRef<number>(0);
   const handleSliderChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      clearAmountTyping();
       const raw = Number(e.target.value);
       // Top of the grid means "all the way" — see sliderGridMax above.
       // Below that, `raw` is already on the grid when the drag produced it;
@@ -1325,7 +1612,7 @@ export default function ActionPanel({
     // maxRaise / sliderGridMax / snapToSliderGrid are all read above; they were
     // missing here once and only stayed correct by accident, because `presets`
     // happens to change whenever they do.
-    [bigBlind, presets, maxRaise, sliderGridMax, snapToSliderGrid]
+    [bigBlind, presets, maxRaise, sliderGridMax, snapToSliderGrid, clearAmountTyping]
   );
 
   const sliderProgress =
@@ -1417,7 +1704,26 @@ export default function ActionPanel({
         step={sliderStep}
         value={raiseAmount}
         onChange={handleSliderChange}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          } catch {
+            // Safari / jsdom may refuse pointer capture on synthetic or inactive pointers.
+          }
+        }}
+        onPointerUp={(event) => {
+          try {
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+              event.currentTarget.releasePointerCapture?.(event.pointerId);
+            }
+          } catch {
+            // Ignore release failures when capture was already lost.
+          }
+        }}
+        onLostPointerCapture={() => {
+          wheelAccumRef.current = { px: 0, lastAt: 0 };
+        }}
         onTouchStart={(event) => event.stopPropagation()}
         onTouchMove={(event) => event.stopPropagation()}
         style={{ '--slider-progress': `${sliderProgress}%` } as React.CSSProperties}
@@ -1432,7 +1738,7 @@ export default function ActionPanel({
     /* The main column on the left holds amount + presets + confirm; the rail
        sits in the reserved right-hand gutter (spec §5.2). */
     return (
-      <div className="raise-layout">
+      <div ref={raiseLayoutRef} className="raise-layout">
         <div className={`raise-main${showBetSizePresets ? '' : ' raise-main--no-presets'}`}>
           <div className="action-controller-paint" aria-hidden="true" />
           {!showBetSizePresets && (
@@ -1459,19 +1765,27 @@ export default function ActionPanel({
                        numeric keyboard with the spec-required decimal point. */
                   inputMode="decimal"
                   pattern="[0-9]*[.,]?[0-9]*"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore=""
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-gramm="false"
                   className="raise-value__input"
                   value={amountDraft}
                   /* Filter as they type. A raw text field accepts "12e5",
                        and Number("12e5") is 1,200,000 - a silent shove on a
                        control the player thinks is a bet box. */
-                  onChange={(e) => setAmountDraft(sanitizeAmountDraft(e.target.value))}
+                  onChange={(e) => setAmountDraft(sanitizeAmountDraft(e.target.value, unit < 1))}
                   onBlur={commitAmountEdit}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
+                      e.stopPropagation();
                       commitAmountEdit();
                     } else if (e.key === 'Escape') {
                       e.preventDefault();
+                      e.stopPropagation();
                       cancelAmountEdit();
                     }
                   }}
@@ -1490,6 +1804,62 @@ export default function ActionPanel({
                   <ControllerLabel text={formatChips(raiseAmount)} />
                 </button>
               )}
+              {/* Live Pot-% + BB preview and Min/Max clamp feedback while typing exact bet (PR 4C) */}
+              {amountTyping &&
+                (() => {
+                  const parsed = amountDraft ? Number(amountDraft) : NaN;
+                  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+                  const clamped = clampAmount(parsed);
+                  const potBase = pot + callAmount;
+                  const potPct =
+                    potBase > 0
+                      ? Math.round((Math.max(0, clamped - currentBet) / potBase) * 100)
+                      : null;
+                  const effectiveBB = displayBigBlind ?? bigBlind;
+                  const bbVal = effectiveBB > 0 ? clamped / effectiveBB : 0;
+                  const bbFormatted =
+                    bbVal >= 0.005
+                      ? bbVal >= 1000
+                        ? bbVal.toLocaleString('en-US', { maximumFractionDigits: 1 })
+                        : bbVal >= 10
+                          ? bbVal.toFixed(1).replace(/\.0$/, '')
+                          : bbVal.toFixed(2).replace(/\.?0+$/, '')
+                      : '';
+                  const bbText = bbFormatted ? `${bbFormatted} BB` : '';
+                  const metricParts = [
+                    potPct !== null ? `${potPct}% Pot` : null,
+                    bbText || null,
+                  ].filter(Boolean);
+                  const clampKind = parsed < minRaise ? 'min' : parsed > maxRaise ? 'max' : null;
+                  if (metricParts.length === 0 && !clampKind) return null;
+                  return (
+                    <div
+                      className="raise-value__live-preview"
+                      aria-live="polite"
+                      data-testid="raise-typing-preview"
+                    >
+                      {metricParts.length > 0 && (
+                        <span className="raise-value__live-metrics">{metricParts.join(' · ')}</span>
+                      )}
+                      {clampKind === 'min' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--min"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Min {formatChips(minRaise)}
+                        </span>
+                      )}
+                      {clampKind === 'max' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--max"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Max {formatChips(maxRaise)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               {/* Big blinds only when the player asked for them — chips are
                   the default everywhere (Dan 2026-08-25). */}
               {!amountTyping && asBB(raiseAmount) && (
@@ -1642,13 +2012,23 @@ export default function ActionPanel({
     );
   })();
 
+  const foldKeyLabel = (hotkeyLabels?.fold || 'F').toUpperCase();
+  const callKeyLabel = (hotkeyLabels?.call || 'C').toUpperCase();
+  const raiseKeyLabel = (hotkeyLabels?.raise || 'R').toUpperCase();
+  const allInKeyLabel = (hotkeyLabels?.allIn || 'A').toUpperCase();
+  const desktopSprLabel =
+    isDesktop && showPotOdds && pot > 0 && heroStack != null && heroStack > 0
+      ? `SPR ${(heroStack / pot).toFixed(1)}`
+      : null;
+
   // ─── PINNED 3-BUTTON ROW ─────────────────────────────────────
   // Always rendered, in every state, flush with the bottom of the viewport.
   // The sizing overlay above it is a sibling, not a replacement.
   return (
     <div
       ref={panelRootRef}
-      className={`action-panel${isMyTurn ? ' action-panel--active' : ''}${
+      translate="no"
+      className={`action-panel notranslate${isMyTurn ? ' action-panel--active' : ''}${
         turnPulse ? ' action-panel--attention' : ''
       }${isRaiseMode ? ' action-panel--raise action-panel--raise-vertical' : ''}${
         connectionStale ? ' action-panel--stale' : ''
@@ -1668,6 +2048,42 @@ export default function ActionPanel({
       {connectionStale && (
         <div className="action-panel__stale-note" role="status" aria-live="polite">
           Reconnecting To The Table, These Buttons May Be A Moment Behind
+        </div>
+      )}
+      {freeFoldPromptOpen && canCheck && confirmFreeCheckFold && (
+        <div
+          className="action-panel__free-fold-guard"
+          role="status"
+          aria-live="polite"
+          data-testid="free-check-fold-guard"
+        >
+          <span className="action-panel__free-fold-text">Check Is Free. Fold Anyway?</span>
+          <div className="action-panel__free-fold-actions">
+            <button
+              type="button"
+              className="action-panel__free-fold-btn action-panel__free-fold-btn--check"
+              data-testid="free-check-fold-check"
+              onClick={() => {
+                setFreeFoldPromptOpen(false);
+                haptic.light();
+                onAction('check');
+              }}
+            >
+              Check Free
+            </button>
+            <button
+              type="button"
+              className="action-panel__free-fold-btn action-panel__free-fold-btn--fold"
+              data-testid="free-check-fold-confirm"
+              onClick={() => {
+                setFreeFoldPromptOpen(false);
+                haptic.light();
+                onAction('fold');
+              }}
+            >
+              Fold Anyway
+            </button>
+          </div>
         </div>
       )}
       {/* ═══ THE ROW IS NOT CONDITIONAL. ═══════════════════════════════════
@@ -1699,15 +2115,21 @@ export default function ActionPanel({
         <button
           className="action-btn action-btn--fold"
           onClick={() => {
+            if (isFocusGuarded()) return;
             haptic.light(); // FIX 183: Bible V8 §5.4 — fold = light haptic (was medium)
+            if (confirmFreeCheckFold && canCheck && !freeFoldPromptOpen) {
+              setFreeFoldPromptOpen(true);
+              return;
+            }
+            setFreeFoldPromptOpen(false);
             onAction('fold');
           }}
           disabled={!canFold}
-          title={isDesktop ? 'Fold (F Or Q)' : undefined}
+          title={isDesktop ? `Fold (${foldKeyLabel})` : undefined}
+          aria-keyshortcuts={isDesktop ? foldKeyLabel : undefined}
           aria-label="Fold"
         >
           <span className="action-btn__label">Fold</span>
-          {isDesktop && <span className="action-btn__shortcut">F</span>}
           <TapHaptic disabled={!canFold} radius="10px" />
         </button>
 
@@ -1716,24 +2138,37 @@ export default function ActionPanel({
           <button
             className="action-btn action-btn--check"
             onClick={() => {
+              if (isFocusGuarded()) return;
+              setFreeFoldPromptOpen(false);
               haptic.light(); // FIX 183: Bible V8 §5.4 — check = light haptic (was medium)
               onAction('check');
             }}
-            title={isDesktop ? 'Check/Call (C Or W)' : undefined}
+            title={isDesktop ? `Check/Call (${callKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? callKeyLabel : undefined}
             aria-label="Check"
           >
             <span className="action-btn__label">Check</span>
-            {isDesktop && <span className="action-btn__shortcut">C</span>}
+            {desktopSprLabel && (
+              <span
+                className="action-btn__odds"
+                style={{ fontSize: '10px', opacity: 0.72, marginTop: '1px' }}
+              >
+                {desktopSprLabel}
+              </span>
+            )}
             <TapHaptic radius="10px" />
           </button>
         ) : canCall || shoveOrFold ? (
           <button
             className="action-btn action-btn--call"
             onClick={() => {
+              if (isFocusGuarded()) return;
+              setFreeFoldPromptOpen(false);
               haptic.light(); // FIX 183: Bible V8 §5.4 — call = light haptic (was medium)
               onAction('call');
             }}
-            title={isDesktop ? 'Check/Call (C Or W)' : undefined}
+            title={isDesktop ? `Check/Call (${callKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? callKeyLabel : undefined}
             aria-label={`Call ${asBB(callAmount) ?? formatChips(callAmount)}`}
           >
             <span className="action-btn__label">Call</span>
@@ -1743,12 +2178,12 @@ export default function ActionPanel({
             {showPotOdds && pot > 0 && callAmount > 0 && (
               <span
                 className="action-btn__odds"
-                style={{ fontSize: '11px', opacity: 0.7, marginTop: '2px' }}
+                style={{ fontSize: '11px', opacity: 0.78, marginTop: '1px' }}
               >
                 {Math.round((callAmount / (pot + callAmount)) * 100)}%
+                {desktopSprLabel ? ` | ${desktopSprLabel}` : ''}
               </span>
             )}
-            {isDesktop && <span className="action-btn__shortcut">C</span>}
             <TapHaptic radius="10px" />
           </button>
         ) : (
@@ -1765,8 +2200,12 @@ export default function ActionPanel({
             className={`action-btn action-btn--allin${
               allInArmed ? ' action-btn--allin-armed' : ''
             }`}
-            onClick={handleAllIn}
-            title={isDesktop ? 'All In (A), Press Again To Confirm' : undefined}
+            onClick={() => {
+              setFreeFoldPromptOpen(false);
+              handleAllIn();
+            }}
+            title={isDesktop ? `All In (${allInKeyLabel}), Press Again To Confirm` : undefined}
+            aria-keyshortcuts={isDesktop ? allInKeyLabel : undefined}
             aria-label={allInArmed ? 'Confirm All In' : 'All In'}
             aria-pressed={allInArmed}
           >
@@ -1778,7 +2217,6 @@ export default function ActionPanel({
                 an amount that contradicts the action is a trap"; the LABEL
                 kept the trap, and the label is the part the player reads. */}
             <span className="action-btn__amount">{wagerAmount(allInThreshold)}</span>
-            {isDesktop && <span className="action-btn__shortcut">A</span>}
             <TapHaptic radius="10px" />
           </button>
         ) : (
@@ -1786,9 +2224,13 @@ export default function ActionPanel({
             className={`action-btn action-btn--raise${isRaiseMode ? ' action-btn--on' : ''}${
               allInArmed ? ' action-btn--allin-armed' : ''
             }`}
-            onClick={handleRaiseClick}
+            onClick={() => {
+              setFreeFoldPromptOpen(false);
+              handleRaiseClick();
+            }}
             disabled={!canRaise}
-            title={isDesktop ? 'Raise/Bet (R Or E)' : undefined}
+            title={isDesktop ? `Raise/Bet (${raiseKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? raiseKeyLabel : undefined}
             /* The button survives the overlay opening now (Dan 2026-08-25,
                item 5), so it is a disclosure control rather than a one-way
                door: say which way the next tap goes. */
@@ -1819,7 +2261,6 @@ export default function ActionPanel({
                 on this street. Hiding it (correct for no-limit, per the spec
                 note above) would mean tapping blind, so print it. */}
             {isFixedLimit && <span className="action-btn__amount">{wagerAmount(minRaise)}</span>}
-            {isDesktop && <span className="action-btn__shortcut">R</span>}
             <TapHaptic disabled={!canRaise} radius="10px" />
           </button>
         )}
@@ -1828,4 +2269,6 @@ export default function ActionPanel({
   );
 }
 
+const ActionPanel = memo(ActionPanelImpl);
 export { ActionPanel };
+export default ActionPanel;

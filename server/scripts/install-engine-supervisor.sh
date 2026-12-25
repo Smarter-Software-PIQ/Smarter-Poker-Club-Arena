@@ -305,6 +305,8 @@ NEXT_COLLECTOR=''
 NEXT_LINK=''
 NEXT_UNIT=''
 NEXT_RELEASE_UNIT=''
+NEXT_DROPIN=''
+NEXT_HYGIENE_DROPIN=''
 cleanup_stages() {
   for path in "$ARCHIVE_STAGE" "$UNIT_STAGE" "${GENERATION_STAGE:-}"; do
     [ -n "$path" ] || continue
@@ -315,13 +317,14 @@ cleanup_stages() {
       *) echo "[install-engine-supervisor] refusing unsafe stage cleanup: $path" >&2 ;;
     esac
   done
-  for path in "$NEXT_WRAPPER" "$NEXT_COLLECTOR" "$NEXT_LINK" "$NEXT_UNIT" "$NEXT_RELEASE_UNIT"; do
+  for path in "$NEXT_WRAPPER" "$NEXT_COLLECTOR" "$NEXT_LINK" "$NEXT_UNIT" "$NEXT_RELEASE_UNIT" "$NEXT_DROPIN" "$NEXT_HYGIENE_DROPIN"; do
     [ -n "$path" ] || continue
     case "$path" in
       "$CONTROL_PARENT"/.engine-release-unit-wrapper-v1.next.*|\
       "$CONTROL_PARENT"/.collect-monitoring-health.next.*|\
       "$CONTROL_PARENT"/.engine-control.next.*|\
-      /etc/systemd/system/.*.next.*)
+      /etc/systemd/system/.*.next.*|\
+      /etc/systemd/system/club-arena-engine-release-v1@.service.d/.*.next.*)
         rm -f -- "$path"
         ;;
       *) echo "[install-engine-supervisor] refusing unsafe temporary-file cleanup: $path" >&2 ;;
@@ -459,6 +462,14 @@ Type=oneshot
 # the required control script is unavailable after installation.
 ExecStart=/bin/bash $CONTROL_DIR/verify-recovery-stack.sh
 Environment=ENGINE_CONTROL_DIR=$CONTROL_DIR
+# A failed audit asks again every ten minutes until it passes (2026-12-18,
+# incident 7a5ee5ab). Four of its assertions read live state (engine health,
+# scrape targets). The daily run landed inside the Hetzner outage, published 4
+# failures, and nothing measured again for a day, so a critical alarm stayed lit
+# for hours after the engine was healthy. The audit is read-only: this re-reads,
+# it repairs nothing. Ten minutes is inside RecoveryStackDegraded's 15.
+Restart=on-failure
+RestartSec=600
 UNIT
 
 # The audit runs after the daily 04:00-04:05 America/Chicago release window
@@ -594,6 +605,275 @@ DROPIN
 chmod 0644 "$NEXT_DROPIN"
 fsync_paths "$NEXT_DROPIN"
 mv -T "$NEXT_DROPIN" "$RELEASE_UNIT_V1_DROPIN"
+NEXT_DROPIN=''
+
+# Ensure /etc/systemd/journald.conf.d exists and install the mutable hygiene
+# write-paths drop-in beside the frozen v1 release template. Because the frozen
+# template sets ProtectSystem=full with ReadWritePaths limited to
+# /etc/systemd/system/multi-user.target.wants, retain-engine-images.sh needs
+# this drop-in to retire completed per-run unit files/masks under
+# /etc/systemd/system and maintain the bounded journald retention drop-in.
+#
+# THE INSTALLER NEVER NEEDS A PATH ITS OWN SANDBOX FORBIDS (2026-12-03).
+# This script runs inside club-arena-engine-intake-v1@, whose frozen unit is
+# ProtectSystem=full with ReadWritePaths limited to /var/lib/club-arena,
+# /var/lock, /usr/local/lib/club-arena, /etc/systemd/system and /run
+# (install-engine-intake.sh), so /etc/systemd is read-only here. #12620 created
+# this directory unconditionally; it did not exist on the production host, the
+# sandbox refused the mkdir ("install: cannot change permissions of
+# '/etc/systemd/journald.conf.d': No such file or directory"), the control
+# generation "failed permanently" and the 13:00 Chicago cycle of 2026-12-03
+# was refused before anything reached the engine (receiver 47174687783-1).
+# The directory is a convenience for retain-engine-images.sh, which already
+# skips its journald drop-in with a warning when it cannot write there. So: a
+# directory that exists is left alone (no chmod on a read-only mount), one that
+# can be created is created, and one that cannot is reported and skipped.
+JOURNALD_CONF_DIR="${ENGINE_JOURNALD_CONF_DIR:-/etc/systemd/journald.conf.d}"
+ensure_journald_conf_dir() {
+  if [ -d "$JOURNALD_CONF_DIR" ] && [ ! -L "$JOURNALD_CONF_DIR" ]; then
+    return 0
+  fi
+  if install -d -m 0755 "$JOURNALD_CONF_DIR" 2>/dev/null \
+    && [ -d "$JOURNALD_CONF_DIR" ] && [ ! -L "$JOURNALD_CONF_DIR" ]; then
+    fsync_paths "$JOURNALD_CONF_DIR" "$(dirname "$JOURNALD_CONF_DIR")" || true
+    return 0
+  fi
+  echo "[install-engine-supervisor] WARN: $JOURNALD_CONF_DIR is absent and this unit's sandbox cannot create it; the control generation installs without it and retain-engine-images.sh skips the journald retention drop-in until the host has the directory" >&2
+  return 0
+}
+ensure_journald_conf_dir
+RELEASE_UNIT_V1_HYGIENE_DROPIN="$RELEASE_UNIT_V1_DROPIN_DIR/hygiene-write-paths.conf"
+NEXT_HYGIENE_DROPIN="$RELEASE_UNIT_V1_DROPIN_DIR/.hygiene-write-paths.conf.next.$$"
+cat > "$NEXT_HYGIENE_DROPIN" <<'DROPIN'
+# Club Arena release v1 hygiene write paths. The frozen v1 template keeps
+# ProtectSystem=full; this mutable drop-in appends write paths so
+# retain-engine-images.sh can retire stale per-run unit files/masks under
+# /etc/systemd/system and maintain /etc/systemd/journald.conf.d.
+[Service]
+ReadWritePaths=/etc/systemd/system -/etc/systemd/journald.conf.d
+DROPIN
+chmod 0644 "$NEXT_HYGIENE_DROPIN"
+fsync_paths "$NEXT_HYGIENE_DROPIN"
+mv -T "$NEXT_HYGIENE_DROPIN" "$RELEASE_UNIT_V1_HYGIENE_DROPIN"
+NEXT_HYGIENE_DROPIN=''
+# PACKAGE UPGRADES STAY OUT OF THE RELEASE WINDOWS (2026-12-10). At 06:34:41
+# CST unattended-upgrades re-executed systemd inside the 07:00 cutover and the
+# release transaction read the old requests' unit states as unreadable
+# ("foreign runtime ownership is unreadable"). Ubuntu's timers run at 06:00
+# with up to 60 minutes of random delay, which lands in the 07:00 cycle's
+# preparation on any day. They now run at fixed times between the 01:00 cycle
+# and the 03:30 preparation, never randomized and never caught up. A file is
+# written only when its bytes differ: rewriting a timer's calendar makes systemd
+# fire it at the next reload, which must never happen inside a release.
+install_apt_window_dropin() {
+  local timer="$1" at="$2" dir="/etc/systemd/system/$1.timer.d" want next
+  want="# Club Arena (2026-12-10): unattended-upgrades re-executed systemd at 06:34:41
+# CST inside the 07:00 engine cutover and the release transaction read every
+# unit state as unreadable. Package work runs only at a fixed time between the
+# 01:00 cycle and the 03:30 preparation for 04:00, never randomized or caught up.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* $at America/Chicago
+RandomizedDelaySec=0
+Persistent=false"
+  if [ -f "$dir/club-arena-release-windows.conf" ] \
+     && [ "$(cat "$dir/club-arena-release-windows.conf")" = "$want" ]; then
+    return 0
+  fi
+  mkdir -p "$dir" || { echo "[install-engine-supervisor] WARN: cannot create $dir; $timer keeps its schedule" >&2; return 0; }
+  next="$dir/.club-arena-release-windows.conf.next.$$"
+  printf '%s\n' "$want" > "$next" && chmod 0644 "$next" && fsync_paths "$next" \
+    && mv -T "$next" "$dir/club-arena-release-windows.conf" && fsync_paths "$dir" \
+    || { rm -f -- "$next"; echo "[install-engine-supervisor] WARN: could not write $dir; $timer keeps its schedule" >&2; }
+}
+install_apt_window_dropin apt-daily 02:05
+install_apt_window_dropin apt-daily-upgrade 02:15
+
+# A BOOT NEVER STARTS A UNIT FOR A RUN THAT ENDED (2026-12-11). At 04:41 CST the
+# host rebooted for a kernel update and systemd started 20 units for runs that
+# ended between September and November: 8 release units that each failed five
+# times in three minutes ("announcement-only owner retained") and 12 intake
+# units whose staged script was gone (status=203/EXEC every 60 seconds until an
+# operator stopped them). Both families are enabled so a run cut off by a
+# reboot is resumed by the next boot, and only two endings took that boot edge
+# away again: the release unit's attested terminal cleanup and an intake that
+# handed off. A release unit parked by its start limit with its owner retained,
+# and an intake that failed permanently, kept theirs for good, and the parked
+# verdict lives only in systemd's memory, which a reboot erases.
+#
+# The wrapper, both unit templates and the intake unit's empty drop-in list are
+# frozen protocol, so the edge is retired here, where every release passes
+# before its daemon-reload. A boot edge is removed only when ALL of this is
+# proved; anything unreadable leaves it exactly as it was:
+#   - the run is not the one this install belongs to;
+#   - the edge is the symlink systemd made for the frozen v1 template;
+#   - the run's own not-after deadline has passed, read from its request and
+#     intent (they must agree), or no record of the run is left at all;
+#   - systemd holds nothing for it: inactive or failed, dead or failed, no
+#     job, no main and no control process. A unit that is activating, waiting
+#     out RestartSec or queued by a boot is a run in flight and is never
+#     touched.
+# Only the symlink goes. The request, intent, generation pin and every other
+# record stay for diagnosis, nothing is stopped, started or reloaded, and the
+# same run key can still be started by hand or enabled again by its launcher.
+retire_ended_run_boot_edges() {
+  python3 -B - "${ENGINE_SYSTEMD_UNIT_DIR:-/etc/systemd/system}" \
+    "${ENGINE_RELEASE_REQUEST_ROOT:-/var/lib/club-arena/engine-release-requests}" \
+    "${ENGINE_RELEASE_PIN_ROOT:-/var/lib/club-arena/engine-release-generation-pins}" \
+    "${ENGINE_RELEASE_INTAKE_ROOT:-/var/lib/club-arena/engine-intake-requests}" \
+    "${RUN_ID:-}" <<'PY' || echo '[install-engine-supervisor] WARN: ended-run boot edge retirement did not finish; every boot edge it had not reached is left as it was' >&2
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+
+unit_dir, request_root, pin_root, intake_root, active_run = sys.argv[1:6]
+TAG = '[install-engine-supervisor] ended-run boot edges:'
+KEY = r'[1-9][0-9]*(?:-[1-9][0-9]*)?'
+EDGE = re.compile(r'club-arena-engine-(release|intake)-v1@(' + KEY + r')\.(service|path)')
+PROPERTIES = ['LoadState', 'ActiveState', 'SubState', 'Job', 'MainPID', 'ControlPID']
+wants = os.path.join(unit_dir, 'multi-user.target.wants')
+stop_at = time.monotonic() + 30
+
+
+class Unreadable(Exception):
+    pass
+
+
+def say(text):
+    print(TAG + ' ' + text, file=sys.stderr)
+
+
+def deadline_of(path, fields):
+    """The not-after epoch of one durable record, or None when it is absent."""
+    try:
+        found = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Unreadable(os.path.basename(path) + ' cannot be read') from error
+    if not stat.S_ISREG(found.st_mode) or found.st_size > 8192:
+        raise Unreadable(os.path.basename(path) + ' is not a small regular file')
+    try:
+        with open(path, 'rb') as handle:
+            lines = handle.read(8193).decode('utf-8').splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise Unreadable(os.path.basename(path) + ' cannot be read') from error
+    if len(lines) != fields or re.fullmatch(r'[1-9][0-9]{0,9}', lines[-1]) is None:
+        raise Unreadable(os.path.basename(path) + ' is malformed')
+    return int(lines[-1])
+
+
+def ended_because(family, key):
+    """Why the run's own records say it ended, or None while its deadline holds."""
+    if family == 'release':
+        root, fields = request_root, 6
+    else:
+        root, fields = intake_root, 5
+    known = [value for value in (deadline_of(os.path.join(root, key + '.request'), fields),
+                                 deadline_of(os.path.join(root, key + '.intent'), fields))
+             if value is not None]
+    if not known:
+        if family == 'release' and os.path.lexists(os.path.join(pin_root, key + '.generation')):
+            raise Unreadable('a generation pin is left without its request')
+        return 'no request or intent is left'
+    if len(set(known)) != 1:
+        raise Unreadable('its request and intent disagree')
+    if time.time() <= known[0]:
+        return None
+    return 'its not-after deadline ' + str(known[0]) + ' has passed'
+
+
+def systemd_holds_nothing(unit):
+    try:
+        shown = subprocess.run(
+            ['systemctl', 'show', unit, '--no-pager', '--all', '--property=' + ','.join(PROPERTIES)],
+            capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Unreadable('systemd did not answer for ' + unit) from error
+    rows = [line.split('=', 1) for line in shown.stdout.splitlines()]
+    if shown.returncode != 0 or len(rows) != len(PROPERTIES) or any(len(row) != 2 for row in rows):
+        raise Unreadable('systemd did not answer for ' + unit)
+    state = dict(rows)
+    if set(state) != set(PROPERTIES) or state['LoadState'] != 'loaded' or not state['ActiveState']:
+        raise Unreadable('systemd did not answer for ' + unit)
+    return (state['ActiveState'] in ('inactive', 'failed') and state['SubState'] in ('dead', 'failed')
+            and state['Job'] in ('', '0') and state['MainPID'] == '0' and state['ControlPID'] == '0')
+
+
+def is_template_edge(name, family, extension):
+    path = os.path.join(wants, name)
+    template = os.path.join(unit_dir, 'club-arena-engine-' + family + '-v1@.' + extension)
+    try:
+        if not stat.S_ISLNK(os.lstat(path).st_mode):
+            return False
+        return os.path.normpath(os.path.join(wants, os.readlink(path))) == os.path.normpath(template)
+    except OSError:
+        return False
+
+
+if re.fullmatch(KEY, active_run) is None:
+    say('this install names no run key, so the run in flight cannot be told apart and nothing is touched')
+    raise SystemExit(0)
+try:
+    if not stat.S_ISDIR(os.lstat(wants).st_mode):
+        raise OSError('not a directory')
+    names = sorted(os.listdir(wants))
+except FileNotFoundError:
+    raise SystemExit(0)
+except OSError:
+    say(wants + ' cannot be read, nothing is touched')
+    raise SystemExit(0)
+
+runs = {}
+for name in names:
+    match = EDGE.fullmatch(name)
+    if match is None or (match.group(1) == 'release' and match.group(3) == 'path'):
+        continue
+    runs.setdefault((match.group(1), match.group(2)), []).append((name, match.group(3)))
+
+retired = kept = 0
+for (family, key), edges in sorted(runs.items()):
+    unit = 'club-arena-engine-' + family + '-v1@' + key + '.service'
+    if key == active_run:
+        continue
+    if time.monotonic() > stop_at:
+        say('out of time, the remaining boot edges are left as they were')
+        break
+    try:
+        if not all(is_template_edge(name, family, extension) for name, extension in edges):
+            raise Unreadable('its boot edge is not the frozen v1 template symlink')
+        reason = ended_because(family, key)
+        if reason is None:
+            continue
+        if not systemd_holds_nothing(unit):
+            kept += 1
+            say('kept ' + unit + ': ' + reason + ', but systemd still holds a process, a job or a pending restart for it')
+            continue
+        for name, extension in edges:
+            if is_template_edge(name, family, extension):
+                os.unlink(os.path.join(wants, name))
+                retired += 1
+                say('retired ' + name + ': ' + reason + ' and systemd holds nothing for it; its request, intent and pin are kept')
+    except Unreadable as refusal:
+        kept += 1
+        say('kept ' + unit + ': ' + str(refusal))
+    except OSError as error:
+        kept += 1
+        say('kept ' + unit + ': ' + str(error))
+if retired:
+    descriptor = os.open(wants, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+say('retired ' + str(retired) + ', kept ' + str(kept) + ' for a reason given above')
+PY
+  return 0
+}
+retire_ended_run_boot_edges
 fsync_paths "$RELEASE_UNIT_V1_DROPIN_DIR"
 fsync_paths /etc/systemd/system
 systemctl daemon-reload || retry 'systemd daemon-reload failed'

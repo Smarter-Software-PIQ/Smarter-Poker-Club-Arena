@@ -2549,6 +2549,17 @@
     background: #000;
   }
 
+  .multi-table-page__lobby-tab .club-home {
+    grid-template-rows: minmax(
+      0,
+      calc(
+        100dvh - var(--ca-global-header-height, 0px) - var(--mtt-ticker-h, 0px) -
+          var(--ca-notice-bar-height, var(--sp-tabbar-band, 76px)) -
+          var(--bottom-nav-clearance, 86px) - 20px
+      )
+    );
+  }
+
   .lobby-top {
     grid-column: 1;
     grid-row: 1;
@@ -3396,6 +3407,46 @@
 
   .club-home--unified-mobile .club-lobby-frame > .club-mobile-welcome {
     padding-top: 13px;
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+
+  /* Section 1 (Welcome + Club Name + Identity + BBJ) shares one unified top area
+     with a single horizontal divider below the identity and BBJ frames. */
+  .club-home--unified-mobile .club-lobby-frame > .lobby-top {
+    padding-block-end: 12px;
     border-bottom: 1px solid #25313a;
   }
+}
+
+.lobby-player-wallet {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: clamp(6px, 1.6vw, 12px);
+  min-height: 44px;
+  padding: 5px clamp(8px, 2vw, 16px);
+  box-sizing: border-box;
+  border: 1px solid #89939b;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #14212c, #05090d);
+  box-shadow: inset 0 0 0 1px #39424a;
+  color: #f3f6f8;
+  font-size: clamp(14px, 2.8vw, 18px);
+  line-height: 1.2;
+  text-decoration: none;
+}
+.lobby-player-wallet svg {
+  color: #87d9ff;
+}
+.lobby-player-wallet strong {
+  font-variant-numeric: tabular-nums;
+}
+.lobby-player-wallet__chevron {
+  font-size: 1.45em;
+}
+.lobby-player-wallet:focus-visible {
+  outline: 2px solid #87d9ff;
+  outline-offset: 2px;
 }

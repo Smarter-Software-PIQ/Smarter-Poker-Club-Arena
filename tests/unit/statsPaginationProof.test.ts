@@ -289,11 +289,11 @@ describe('closed exact published Stats pagination proof', () => {
       "always() && !cancelled() && needs.certification-cleanup-safety.result == 'success' && github.event_name == 'repository_dispatch' && github.event.action == 'run-stats-pagination-proof' && (!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
     );
     expect(workflow.jobs['publication-gate'].if).toBe(
-      "(github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))"
+      "(github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))"
     );
     expect(workflow.jobs['production-e2e'].concurrency).toEqual({
       group:
-        "${{ needs.publication-gate.outputs.cash_observation == 'true' && 'post-deploy-e2e-cash-observation' || 'post-deploy-e2e-production' }}",
+        "${{ needs.publication-gate.outputs.club_data == 'true' && 'post-deploy-e2e-club-data' || needs.publication-gate.outputs.cash_observation == 'true' && 'post-deploy-e2e-cash-observation' || 'post-deploy-e2e-production' }}",
       'cancel-in-progress': false,
     });
     expect(job.concurrency).toEqual({
@@ -375,6 +375,17 @@ describe('published Stats pagination clock boundary', () => {
     source.indexOf("test('published downline pagination"),
     source.indexOf("test('traverses every owner")
   );
+  it('isolates both parent calendar reads while still rejecting unknown writes', () => {
+    const calendar = proof.slice(
+      proof.indexOf("rpc === 'ca_player_rake_stats_calendar'"),
+      proof.indexOf("rpc === 'fn_agent_downline_rake'")
+    );
+    expect(calendar).toContain("rpc === 'ca_player_rake_stats_calendar_by_club'");
+    expect(calendar).toContain('expect(request.postDataJSON().p_user).toBeNull()');
+    expect(calendar).toContain('await route.fulfill(');
+    expect(calendar).not.toMatch(/route\.(?:continue|fallback|fetch)\(/);
+    expect(proof).toContain("await route.abort('blockedbyclient')");
+  });
   it('warms real assets, records warmup reads, unmounts and settles before freezing a fresh mount', () => {
     const points = [
       'await page.clock.install(',

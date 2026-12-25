@@ -135,3 +135,50 @@ export function withTournamentPurchaseIntent<T>(
   void work.then(cleanup, cleanup);
   return work;
 }
+
+/**
+ * Read a verified locally persisted resolved Add-On receipt for this player and
+ * tournament so a hard refresh mid-break immediately hydrates "Add-On Confirmed"
+ * before server standings finish loading. Callers must still reconcile against
+ * authoritative `tournament_players.add_on` once loaded.
+ */
+export function readResolvedAddOnReceipt(
+  tournamentId: string,
+  userId: string
+): { chips: number } | null {
+  if (!tournamentId || !userId) return null;
+  const scope: Scope = { tournamentId, userId, kind: 'addon' };
+  const key = prefix + userId + ':' + tournamentId + ':addon';
+  for (const store of [() => globalThis.sessionStorage, () => globalThis.localStorage]) {
+    try {
+      const storage = store();
+      if (!storage) continue;
+      const parsed = read(storage.getItem(key), scope);
+      if (parsed?.state === 'resolved' && parsed.request.p_chips > 0) {
+        return { chips: parsed.request.p_chips };
+      }
+    } catch {
+      /* Corrupt or unavailable storage falls back cleanly to server state. */
+    }
+  }
+  return null;
+}
+
+/** Clear a stale local resolved Add-On receipt once the server contradicts it. */
+export function clearResolvedAddOnReceipt(tournamentId: string, userId: string): void {
+  if (!tournamentId || !userId) return;
+  const scope: Scope = { tournamentId, userId, kind: 'addon' };
+  const key = prefix + userId + ':' + tournamentId + ':addon';
+  for (const store of [() => globalThis.sessionStorage, () => globalThis.localStorage]) {
+    try {
+      const storage = store();
+      if (!storage) continue;
+      const parsed = read(storage.getItem(key), scope);
+      if (parsed?.state === 'resolved') {
+        storage.removeItem(key);
+      }
+    } catch {
+      /* Ignore storage removal errors. */
+    }
+  }
+}

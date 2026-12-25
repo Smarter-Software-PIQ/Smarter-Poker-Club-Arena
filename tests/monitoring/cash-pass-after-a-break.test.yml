@@ -1,0 +1,65 @@
+# ClusterPassLostAfterBreak (2026-12-25).
+# Proves: one pass lost right after a break fires although the engine was
+# replaced and its counter restarted, a clean break stays quiet, and one lost
+# pass far from any break is left to ClusterPassErrors.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 15s
+tests:
+  - name: the first pass after a break is lost, then the alert clears
+    interval: 15s
+    # Break 10m to 17m; the replaced engine's counter restarts at 0; the pass
+    # is lost at 17m15s.
+    input_series:
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x39 1x28 0x100'
+      - series: 'poker_cluster_pass_errors_total{job="engine_game_server"}'
+        values: '3x43 _x7 0x16 1x100'
+    alert_rule_test:
+      - alertname: ClusterPassLostAfterBreak
+        eval_time: 16m45s
+        exp_alerts: []
+      - alertname: ClusterPassLostAfterBreak
+        eval_time: 18m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: cluster
+            exp_annotations:
+              summary: 'A cash table pass failed just after a maintenance break'
+              description: |
+                The controller's pass is one transaction, so when it is cancelled
+                all of its work is lost and no feeder opens and no move is planned
+                until a later pass finishes. Read postgres_logs for sqlstate 57014
+                with fn_cash_clusters_tick_all_uncapped in the context: the first
+                line of the context names the function that was slow. On
+                2026-12-24 it was fn_cash_hourly_feeder_admissible reading every
+                fleet heartbeat because none was recent (migration 20261225011619).
+              runbook: 'docs/runbooks/cash-pass-after-a-break.md'
+      - alertname: ClusterPassLostAfterBreak
+        eval_time: 24m
+        exp_alerts: []
+
+  - name: a break with no lost pass is quiet
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x39 1x28 0x100'
+      - series: 'poker_cluster_pass_errors_total{job="engine_game_server"}'
+        values: '3x43 _x7 0x117'
+    alert_rule_test:
+      - alertname: ClusterPassLostAfterBreak
+        eval_time: 18m
+        exp_alerts: []
+
+  - name: one lost pass far from a break is not this alert
+    interval: 15s
+    input_series:
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x160'
+      - series: 'poker_cluster_pass_errors_total{job="engine_game_server"}'
+        values: '0x79 1x80'
+    alert_rule_test:
+      - alertname: ClusterPassLostAfterBreak
+        eval_time: 21m
+        exp_alerts: []

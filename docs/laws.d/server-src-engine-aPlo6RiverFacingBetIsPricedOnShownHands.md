@@ -1,0 +1,3 @@
+# server/src/engine/aPlo6RiverFacingBetIsPricedOnShownHands.law.test.ts
+
+With `plo6RiverFacingBetIsPricedOnShownHands` on (default OFF; PLO6 cash river facing a wager), at five real Horse-only nodes a heads-up fold becomes the priced call, a heads-up call the priced fold, a multiway fold the priced call, a call of a raise of the Horse's own bet the priced fold, and a node inside the error band stands; every change is at least 2 errors from the price and admitted by the response validator on the request alone; off is identical to absent; the verdict is one function of the node (Math.random replaced, cloned state); the turn, PLO5 and tournaments are outside; on costs under 3x off at the multiway node.

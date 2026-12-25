@@ -31,6 +31,7 @@ const deferred = <T,>(): Deferred<T> => {
 const recovery = cashierRecoveryRpc();
 const fx = vi.hoisted(() => ({
   rpc: vi.fn(),
+  mintScope: vi.fn(),
   tables: vi.fn(),
   balances: vi.fn(),
   downloads: [] as Array<{ name: string; blob: Blob }>,
@@ -80,7 +81,9 @@ vi.mock('../../src/components/arena/DiamondCustodyBalance', () => ({
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     rpc: (name: string, args: Record<string, unknown> = {}) =>
-      recovery.answer(name, args) ?? fx.rpc(name, args),
+      name === 'fn_cashier_mint_scope'
+        ? fx.mintScope(args)
+        : (recovery.answer(name, args) ?? fx.rpc(name, args)),
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
       const q: Record<string, unknown> = {
@@ -104,6 +107,7 @@ vi.mock('../../src/lib/supabase', () => ({
 }));
 
 import WalletCashierModal from '../../src/components/wallet/WalletCashierModal';
+import CashierBalanceLedger from '../../src/components/wallet/CashierBalanceLedger';
 import PlayerWalletModal from '../../src/components/wallet/PlayerWalletModal';
 import ChipMintModal from '../../src/components/wallet/ChipMintModal';
 import DiamondWalletModal from '../../src/components/wallet/DiamondWalletModal';
@@ -165,6 +169,7 @@ beforeEach(() => {
   recovery.clear();
   fx.downloads.length = 0;
   fx.rpc.mockReset();
+  fx.mintScope.mockReset().mockResolvedValue({ data: 'club', error: null });
   fx.tables.mockReset();
   fx.balances.mockReset();
   fx.balances.mockResolvedValue(snapshot());
@@ -232,7 +237,16 @@ describe('D-01: Escape belongs to the top sheet', () => {
     fx.rpc.mockImplementation(async (name: string) => {
       if (name === 'fn_club_cashier_members') return { data: [member(PLAYER, 1000)], error: null };
       if (name === 'fn_club_money_panel')
-        return { data: { authorized: true, scope: 'club', club_name: 'Test Club' }, error: null };
+        return {
+          data: {
+            authorized: true,
+            scope: 'club',
+            club_name: 'Test Club',
+            in_union: false,
+            union_id: null,
+          },
+          error: null,
+        };
       if (name === 'fn_mint_chips_from_diamonds') return mint.promise;
       return { data: null, error: null };
     });
@@ -250,7 +264,10 @@ describe('D-01: Escape belongs to the top sheet', () => {
     expect(screen.getByLabelText('Diamonds To Convert')).toBeTruthy();
 
     await act(async () => {
-      mint.resolve({ data: { success: true, chips: 100, diamonds_after: 4900 }, error: null });
+      mint.resolve({
+        data: { success: true, scope: 'club', chips: 100, diamonds_after: 4900 },
+        error: null,
+      });
       await settle();
     });
   });
@@ -465,15 +482,20 @@ it('starts an admin personal claim on its eligible agent wallet', async () => {
   expect(screen.getByRole('button', { name: 'Claim Chips', exact: true })).toBeDisabled();
 });
 
-describe('D-04: the holder figure follows the roster after a claim', () => {
-  it('re-reads the chosen player from the refreshed members', async () => {
+describe('D-04: the holder figure follows the wallet after a claim', () => {
+  it('re-reads the chosen wallet even when the roster balance is stale', async () => {
     let claimed = false;
     fx.rpc.mockImplementation(async (name: string) => {
       if (name === 'fn_club_cashier_members')
-        return { data: [member(PLAYER, claimed ? 500 : 1000, 'player')], error: null };
-      if (name === 'fn_club_wallet_claim_back') {
+        return { data: [member(PLAYER, 1000, 'player')], error: null };
+      if (name === 'fn_cashier_recipient_wallet_balances')
+        return { data: [{ user_id: PLAYER, player_wallet: claimed ? 500 : 1000 }], error: null };
+      if (name === 'fn_owner_wallet_claim_back') {
         claimed = true;
-        return { data: { success: true }, error: null };
+        return {
+          data: { success: true, collected_amount: 500, outstanding_amount: 0 },
+          error: null,
+        };
       }
       return { data: null, error: null };
     });
@@ -573,7 +595,9 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
     view.rerender(<PlayerWalletModal isOpen={false} onClose={() => {}} clubId={CLUB} />);
     view.rerender(<PlayerWalletModal isOpen onClose={() => {}} clubId={PLAYER} />);
     await waitFor(() =>
-      expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42')
+      expect(
+        screen.getByRole('dialog', { name: 'Player Wallet' }).querySelector('.cbc-bank strong')
+      ).toHaveTextContent('42')
     );
     await act(async () => {
       slow.resolve({
@@ -588,12 +612,26 @@ describe('D-05: the player wallet paints the club that was asked for last', () =
       });
       await settle();
     });
-    expect(view.container.querySelector('.cbc-bank strong')).toHaveTextContent('42');
-    expect(view.container.textContent).not.toContain('999,999');
+    const wallet = screen.getByRole('dialog', { name: 'Player Wallet' });
+    expect(wallet.querySelector('.cbc-bank strong')).toHaveTextContent('42');
+    expect(wallet).not.toHaveTextContent('999,999');
   });
 });
 
 describe('D-11: focus is moved in, kept in and returned', () => {
+  it('focuses the Cashier balance row before opening a wallet on pointer activation', () => {
+    const onOpen = vi.fn(() => {
+      expect(screen.getByRole('button', { name: 'Open Player Wallet' })).toHaveFocus();
+    });
+    render(
+      <CashierBalanceLedger
+        balances={[{ key: 'player_wallet', label: 'Player Wallet', amount: '42.00', onOpen }]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Player Wallet' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
   const trigger = () => {
     const button = document.createElement('button');
     button.textContent = 'Open';
@@ -615,7 +653,9 @@ describe('D-11: focus is moved in, kept in and returned', () => {
     });
     const opener = trigger();
     const view = render(<PlayerWalletModal isOpen onClose={() => {}} clubId={CLUB} />);
-    const panel = view.container.querySelector('.cbc-panel')!;
+    const panel = screen
+      .getByRole('dialog', { name: 'Player Wallet' })
+      .querySelector('.cbc-panel')!;
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     expect(document.activeElement?.classList.contains('sc__close')).toBe(false);
 
@@ -717,7 +757,7 @@ describe('G-05: the cashier keeps its trap under the stacked mint', () => {
 describe('S-07: the mint pre-flight is the role-checked panel', () => {
   const mint = () => render(<ChipMintModal isOpen onClose={() => {}} clubId={CLUB} />);
 
-  it('asks fn_club_money_panel, never the clubs table, and mints for club staff', async () => {
+  it('checks the mint authority and money panel without reading club treasury tables', async () => {
     fx.tables.mockImplementation(async (table: string) =>
       table === 'club_members'
         ? { data: { role: 'admin' }, error: null }
@@ -758,39 +798,73 @@ describe('S-07: the mint pre-flight is the role-checked panel', () => {
     expect(screen.queryByText('Mint Chips')).toBeNull();
   });
 
-  it('union staff mint into the union bank; a club member in a union is revoked', async () => {
-    fx.rpc.mockImplementation(async (name: string) =>
-      name === 'fn_club_money_panel'
-        ? {
-            data: { authorized: true, scope: 'union', in_union: true, union_id: 'u-1' },
-            error: null,
-          }
-        : { data: null, error: null }
-    );
-    fx.tables.mockImplementation(async (table: string) =>
-      table === 'unions'
-        ? { data: { name: 'Midway Union' }, error: null }
-        : { data: null, error: null }
-    );
-    const first = mint();
-    await waitFor(() => expect(screen.getByText(/Midway Union Bank/)).toBeTruthy());
-    first.unmount();
+  it.each(['club', 'union'] as const)(
+    'refuses member-club mint even through a %s-scoped form',
+    async (scope) => {
+      fx.mintScope.mockResolvedValue({ data: null, error: null });
+      fx.rpc.mockResolvedValue({
+        data: { authorized: true, scope: 'union', in_union: true, union_id: 'different-union' },
+        error: null,
+      });
+      fx.tables.mockResolvedValue({ data: { name: 'Midway Union' }, error: null });
+      render(<ChipMintModal isOpen onClose={() => {}} clubId={CLUB} scope={scope} />);
+      await screen.findByText(/Midway Union/);
+      expect(screen.queryByLabelText('Diamonds To Convert')).toBeNull();
+      expect(fx.rpc.mock.calls.some(([name]) => name === 'fn_mint_chips_from_diamonds')).toBe(
+        false
+      );
+    }
+  );
 
-    fx.rpc.mockImplementation(async (name: string) =>
+  it('withdraws a previously open club Mint when its authority changes before confirmation', async () => {
+    fx.mintScope
+      .mockResolvedValueOnce({ data: 'club', error: null })
+      .mockResolvedValue({ data: null, error: null });
+    mint();
+    const input = await screen.findByLabelText('Diamonds To Convert');
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Mint Chips/ }));
+    expect(await screen.findByText('Mint Rights Could Not Be Verified')).toBeVisible();
+    expect(fx.rpc.mock.calls.some(([method]) => method === 'fn_mint_chips_from_diamonds')).toBe(
+      false
+    );
+  });
+
+  it('mints from the explicit union bank id and accepts only its matching receipt', async () => {
+    const onMinted = vi.fn();
+    const onClose = vi.fn();
+    fx.mintScope.mockResolvedValue({ data: 'union', error: null });
+    let receiptScope = 'club';
+    fx.rpc.mockImplementation(async (name) =>
       name === 'fn_club_money_panel'
         ? {
-            data: { authorized: true, scope: 'club', in_union: true, union_id: 'u-1' },
+            data: { authorized: true, scope: 'union', in_union: true, union_id: CLUB },
             error: null,
           }
-        : { data: null, error: null }
+        : {
+            data: { success: true, scope: receiptScope, chips: 2, diamonds_after: 4998 },
+            error: null,
+          }
     );
-    mint();
-    // Wait for the revoked state itself: it renders only after both the panel
-    // and the union-name read resolve. 'Mint Chips' is already absent while
-    // the dialog is still loading, so waiting on its absence passed at once
-    // and the union name was asserted before it had arrived (CI, 2026-10-19).
-    await waitFor(() => expect(screen.getByText(/Midway Union/)).toBeTruthy());
-    expect(screen.queryByText('Mint Chips')).toBeNull();
+    fx.tables.mockResolvedValue({ data: { name: 'Midway Union' }, error: null });
+    render(
+      <ChipMintModal isOpen onClose={onClose} onMinted={onMinted} clubId={CLUB} scope="union" />
+    );
+    fireEvent.change(await screen.findByLabelText('Diamonds To Convert'), {
+      target: { value: '2' },
+    });
+    const button = screen.getByRole('button', { name: /Mint Chips/ });
+    fireEvent.click(button);
+    await settle();
+    expect(onMinted).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    receiptScope = 'union';
+    fireEvent.click(button);
+    await waitFor(() => expect(onMinted).toHaveBeenCalledOnce());
+    const writes = fx.rpc.mock.calls.filter(([name]) => name === 'fn_mint_chips_from_diamonds');
+    expect(writes).toHaveLength(2);
+    expect(writes[0][1]).toEqual({ p_club_id: CLUB, p_diamonds: 2, p_op_id: expect.any(String) });
+    expect(writes[1][1]).toEqual(writes[0][1]);
   });
 
   it('refuses "1e3" diamonds while accepting 1000', async () => {

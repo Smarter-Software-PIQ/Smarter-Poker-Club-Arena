@@ -4,7 +4,7 @@ import { HorseMind } from './HorseMind.js';
 
 describe('HorseMind speculative decision effects', () => {
   it('rejects an entire malformed batch before any plan becomes visible', () => {
-    const handKey = `atomic-effects-${Date.now()}`;
+    const handKey = 'atomic-effects-1';
     HorseMind.runInSandbox(HorseMind.createSandbox(), () => {
       expect(() =>
         HorseMind.applyDecisionEffects([
@@ -23,7 +23,7 @@ describe('HorseMind speculative decision effects', () => {
     });
   });
   it('keeps plan writes invisible until the authoritative action commits them', () => {
-    const handKey = `effects-${Date.now()}-${Math.random()}`;
+    const handKey = 'effects-2';
     const captured = HorseMind.captureDecisionEffects(() => {
       HorseMind.notePlan(handKey, 'horse-effects', true);
       HorseMind.noteOutlook(handKey, 'horse-effects', 'flop', ['Ah'], ['Ks']);
@@ -45,7 +45,7 @@ describe('HorseMind speculative decision effects', () => {
   });
 
   it('always closes a failed capture and never applies partial effects', () => {
-    const handKey = `failed-effects-${Date.now()}-${Math.random()}`;
+    const handKey = 'failed-effects-3';
     expect(() =>
       HorseMind.captureDecisionEffects(() => {
         HorseMind.notePlan(handKey, 'horse-effects', true);

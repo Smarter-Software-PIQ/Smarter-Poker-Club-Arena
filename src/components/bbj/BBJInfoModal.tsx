@@ -30,6 +30,7 @@ import { DiamondJackpotWinners, DiamondJackpotBasic } from './DiamondJackpotPane
  * follows it: the main pool, or the flat mini for this table's stakes.
  */
 
+import { mediaUrl } from '../../utils/mediaBase';
 import { titleCase } from '../../utils/titleCase';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -66,7 +67,10 @@ export interface BBJInfoModalProps {
   diamondUnavailable?: boolean;
   onClose: () => void;
   poolId: string | null;
-  poolAmount: number;
+  /** Null while the pool has not been read; the header says so instead of 0. */
+  poolAmount: number | null;
+  /** The pool was asked for and could not be read. Only used while poolAmount is null. */
+  poolUnread?: boolean;
   /** Table's game variant (key or display name). Omit when opened from a lobby. */
   gameType?: string | null;
   /** Table's big blind, for the "what this table pays" figure. Omit in a lobby. */
@@ -107,7 +111,8 @@ export function BBJInfoModal({
   diamondUnavailable = false,
   onClose,
   poolId,
-  poolAmount,
+  poolAmount: readAmount,
+  poolUnread = false,
   gameType,
   bigBlind = 0,
   currentUserName,
@@ -116,8 +121,11 @@ export function BBJInfoModal({
 }: BBJInfoModalProps) {
   const [tab, setTab] = useState<Tab>('winner');
   const [tier, setTier] = useState<Tier>('main');
+  /** The rules paragraphs, shown only while the mast "?" is open. */
+  const [helpOpen, setHelpOpen] = useState(false);
   /** Non-null while the winners tab is drilled into one hand. */
   const [openHandPayoutId, setOpenHandPayoutId] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
@@ -152,7 +160,7 @@ export function BBJInfoModal({
     if (!node) return;
     const focusable = Array.from(
       node.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]):not([tabindex="-1"]), [href], input:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
       )
     ).filter((el) => el.offsetParent !== null || el === document.activeElement);
     if (focusable.length === 0) return;
@@ -180,9 +188,17 @@ export function BBJInfoModal({
    * listener and forcing a layout. Keeping the behaviour current in a ref lets
    * the effect depend only on whether the popup is open.
    */
+  const openHand = (payoutId: string | null) => {
+    setOpenHandPayoutId(payoutId);
+    if (panelRef.current) {
+      panelRef.current.scrollTop = 0;
+      panelRef.current.focus({ preventScroll: true });
+    }
+  };
+
   const escapeRef = useRef<() => void>(() => {});
   escapeRef.current = () => {
-    if (openHandPayoutId) setOpenHandPayoutId(null);
+    if (openHandPayoutId) openHand(null);
     else onClose();
   };
 
@@ -228,11 +244,15 @@ export function BBJInfoModal({
     if (!isOpen) {
       setTab('winner');
       setTier('main');
+      setHelpOpen(false);
       setOpenHandPayoutId(null);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const poolKnown = readAmount !== null;
+  const poolAmount = readAmount ?? 0;
 
   // A lobby opens this with no table context — then we show the full tables
   // only, with nothing marked "yours", instead of inventing a stake.
@@ -277,10 +297,12 @@ export function BBJInfoModal({
   const switchTab = (next: Tab) => {
     setOpenHandPayoutId(null);
     setTab(next);
+    if (panelRef.current) panelRef.current.scrollTop = 0;
   };
   const switchTier = (next: Tier) => {
     setOpenHandPayoutId(null);
     setTier(next);
+    if (panelRef.current) panelRef.current.scrollTop = 0;
   };
 
   // Left/right move between tabs, Home/End jump to the ends - the ARIA tabs
@@ -297,6 +319,7 @@ export function BBJInfoModal({
     else return;
     e.preventDefault();
     switchTab(TABS[next].key);
+    e.currentTarget.querySelectorAll('button')[next]?.focus();
   };
 
   /* THE HEADER FOLLOWS THE ROW: the main pool, or the flat mini for this
@@ -347,7 +370,11 @@ export function BBJInfoModal({
                   miniPause === 'reserve_at_floor'
                   ? 'Paused'
                   : 'Off'
-        : jackpotChips(poolAmount);
+        : !poolKnown
+          ? poolUnread
+            ? 'Unavailable'
+            : 'Reading'
+          : jackpotChips(poolAmount);
   const sublabel =
     isMini && (miniTier || miniPause)
       ? miniPause
@@ -355,23 +382,11 @@ export function BBJInfoModal({
         : `Flat, At ${miniTier?.label} Stakes`
       : undefined;
 
-  /* PORTALLED TO THE BODY, like every other overlay here (Modal, Dropdown,
-   * AdvancedFilters, TournamentRankingCard). This was the only one rendered
-   * inline in the page tree, which means a single `transform`, `filter` or
-   * `contain` on any ancestor turns it into that ancestor's containing block -
-   * and a "fixed" backdrop that is really positioned against a card in the
-   * lobby is exactly the kind of thing that looks like the page tearing.
-   *
-   * ONE CONSOLE (#ClubArenaConsole): the spade master. The pool is the
-   * engraved title, the tier the word in the painted pill slot, the stakes
-   * line the subtitle; the three pages and the Bad Beat Jackpot | Mini pair
-   * are lit words on the glass, and CLOSE is the lit word at the foot. The
-   * `bbj-modal__amount--mini` modifier on the dialog is what makes a flat
-   * mini read as a smaller figure than the pool. */
+  // The portal keeps the overlay fixed to the viewport from both entry points.
   return createPortal(
     <div className="bbj-modal__backdrop" onClick={onClose} role="presentation">
       <div
-        className={isMini ? 'bbjc bbj-modal__amount--mini' : 'bbjc'}
+        className={`bbjc${isMini ? ' bbj-modal__amount--mini' : ''}${helpOpen ? ' is-help' : ''}`}
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
@@ -382,9 +397,9 @@ export function BBJInfoModal({
       >
         <SpadeConsole
           onClose={onClose}
-          eyebrow={isMini ? 'MINI BAD BEAT JACKPOT' : 'BAD BEAT JACKPOT'}
+          eyebrow={isMini ? 'Mini Bad Beat Jackpot' : 'Bad Beat Jackpot'}
           title={headline}
-          subtitle={asset === 'diamonds' ? 'Whole Diamonds' : sublabel}
+          subtitle={asset === 'diamonds' ? 'Whole Diamonds' : (sublabel ?? 'Chips')}
           foot="foot"
           className="bbjc__console"
         >
@@ -437,17 +452,21 @@ export function BBJInfoModal({
 
           <div
             className="bbj-modal__body"
+            ref={panelRef}
             id="bbj-tabpanel"
             role="tabpanel"
             aria-labelledby={`bbj-tab-${tab}`}
             tabIndex={0}
           >
+            {tab === 'winner' && !openHandPayoutId && (
+              <h3 className="bbj-modal__section-title">Recent Jackpot Winners</h3>
+            )}
             {tab === 'winner' &&
               (openHandPayoutId ? (
                 <BBJHandDetail
                   payoutId={openHandPayoutId}
                   asset={asset}
-                  onBack={() => setOpenHandPayoutId(null)}
+                  onBack={() => openHand(null)}
                   currentUserName={currentUserName}
                   currentUserId={currentUserId}
                 />
@@ -456,8 +475,16 @@ export function BBJInfoModal({
                   snapshot={diamond}
                   unavailable={diamondUnavailable}
                   kind={tier}
-                  onOpenHand={setOpenHandPayoutId}
+                  onOpenHand={openHand}
                 />
+              ) : !poolKnown ? (
+                <div className="bbj-hits" data-initial-layout={poolUnread ? 'settled' : 'pending'}>
+                  <div className="bbj-hits__empty" role="status">
+                    {poolUnread
+                      ? 'Could Not Load Recent Jackpots. Try Again Shortly.'
+                      : 'Loading Recent Jackpots'}
+                  </div>
+                </div>
               ) : (
                 <BBJRecentHits
                   key={tier}
@@ -466,7 +493,7 @@ export function BBJInfoModal({
                   recentOnly
                   currentUserName={currentUserName}
                   currentUserId={currentUserId}
-                  onOpenHand={setOpenHandPayoutId}
+                  onOpenHand={openHand}
                   poolAmount={poolAmount}
                   kind={tier}
                 />
@@ -624,6 +651,23 @@ export function BBJInfoModal({
             </button>
           </div>
         </SpadeConsole>
+        <button
+          type="button"
+          className="bbj-modal__help"
+          aria-label="How The Bad Beat Jackpot Works"
+          aria-expanded={helpOpen}
+          onClick={() => {
+            if (helpOpen && tab === 'basic') {
+              setHelpOpen(false);
+              return;
+            }
+            setHelpOpen(true);
+            switchTab('basic');
+            panelRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <img src={mediaUrl('images/header-help-v4.png')} width={34} height={34} alt="" />
+        </button>
       </div>
     </div>,
     document.body

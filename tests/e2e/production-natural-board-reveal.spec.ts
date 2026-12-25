@@ -11,6 +11,10 @@ import {
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { missingFixtureError, proveClassicCashSourceAbsence } from './support/productionFixture';
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import {
+  isEngineDoorThatIsNotParticipation,
+  isEngineHudRead,
+} from './support/engineDoorsThatAreNotParticipation';
 import { EngineSocketJournal } from './support/liveTableRealtime';
 import {
   installNaturalBoardReveal,
@@ -27,6 +31,7 @@ import {
   type CardArtworkRasterCapture,
 } from './support/cardArtworkRaster';
 import { isReadOnlySpectatorSocketType } from './support/spectatorSocketRead';
+import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
 
 const CLUB = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const SHA = /^[0-9a-f]{40}$/;
@@ -176,7 +181,8 @@ test('one natural cash hand owes the full turn and river reveal', async ({
           rpc
         );
       const forbidden =
-        (url.hostname === 'engine.smarter.poker' && !url.pathname.endsWith('/heartbeat')) ||
+        (url.hostname === 'engine.smarter.poker' &&
+          !isEngineDoorThatIsNotParticipation(url.pathname)) ||
         /\/rest\/v1\/(?:table_seats|tournament_players|wallets|wallet_transactions|chip_ledger|chip_transactions)\/?$/.test(
           url.pathname
         ) ||
@@ -192,6 +198,11 @@ test('one natural cash hand owes the full turn and river reveal', async ({
           ));
       if (forbidden) {
         writes.push('http-participation-refused');
+        await route.abort('blockedbyclient');
+        return;
+      }
+      // A HUD read is not participation, and a controlled browser still sends the engine nothing.
+      if (url.hostname === 'engine.smarter.poker' && isEngineHudRead(url.pathname)) {
         await route.abort('blockedbyclient');
         return;
       }
@@ -223,7 +234,7 @@ test('one natural cash hand owes the full turn and river reveal', async ({
           } catch {
             /* refused below */
           }
-          if (!isReadOnlySpectatorSocketType(type)) {
+          if (!isReadOnlySpectatorSocketType(type, message)) {
             writes.push('socket-participation-refused');
             return;
           }
@@ -278,13 +289,10 @@ test('one natural cash hand owes the full turn and river reveal', async ({
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 20_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const all = page.getByRole('tab', { name: 'ALL', exact: true });
+    const all = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await all.click();
     await expect(all).toHaveAttribute('aria-selected', 'true');
-    const statuses = page
-      .getByLabel('Game Status', { exact: true })
-      .getByRole('button', { name: 'All', exact: true });
-    await statuses.click();
+    const statuses = await selectLobbyAllStatuses(page, 'ALL');
     await expect(statuses).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(CASH_TABLE_CARD_SELECTOR).first()).toBeVisible({ timeout: 10_000 });
     const candidates = await page

@@ -18,10 +18,17 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { haptic } from '../../services/SoundService';
 import { SpadeConsole } from '../console/SpadeConsole';
+import {
+  formatWaitlistTableSpawnCallout,
+  getAutoBuyInOnWaitlistSeat,
+  setAutoBuyInOnWaitlistSeat,
+} from '../../lib/waitlistUx';
 import './WaitListModal.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -99,26 +106,40 @@ export function WaitListModal({
   avgWaitTimeMinutes,
 }: WaitListModalProps) {
   const joiningRef = useRef(false);
+  const isMounted = useIsMounted();
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen);
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const join = async () => {
     if (!onJoinWaitList || joiningRef.current) return;
     joiningRef.current = true;
     setJoining(true);
+    setJoinError(null);
     try {
       await onJoinWaitList();
+    } catch {
+      if (isMounted.current) {
+        setJoinError('Could Not Join The Wait List. Please Try Again.');
+      }
     } finally {
       joiningRef.current = false;
-      setJoining(false);
+      if (isMounted.current) setJoining(false);
     }
   };
   const [showConfirmLeave, setShowConfirmLeave] = useState(false);
   const [visiblePlayers, setVisiblePlayers] = useState<Set<number>>(new Set());
+  const [autoBuyInOnSeat, setAutoBuyInOnSeat] = useState<boolean>(() =>
+    getAutoBuyInOnWaitlistSeat()
+  );
 
   // Same stale-confirm trap as SitOutModal: the confirm step survived a close,
   // so reopening the wait list dropped the destructive "Leave" button exactly
   // where the player's thumb had last been.
   useEffect(() => {
-    if (!isOpen) setShowConfirmLeave(false);
+    if (!isOpen) {
+      setShowConfirmLeave(false);
+      setJoinError(null);
+    }
   }, [isOpen]);
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -131,9 +152,11 @@ export function WaitListModal({
 
   useEffect(() => {
     staggerTimersRef.current.forEach((t) => clearTimeout(t));
-    staggerTimersRef.current = players.map((_, i) =>
+    const timers = players.map((_, i) =>
       setTimeout(() => setVisiblePlayers((prev) => new Set(prev).add(i)), i * 50)
     );
+    staggerTimersRef.current = timers;
+    return () => timers.forEach((t) => clearTimeout(t));
   }, [players.length]);
 
   // Find my position
@@ -148,12 +171,32 @@ export function WaitListModal({
     return (myPosition - 1) * avgWaitTimeMinutes;
   }, [myPosition, avgWaitTimeMinutes]);
 
-  // Update wait times every minute
+  // Update wait times every minute - only while the list is on screen.
   const [, setTick] = useState(0);
   useEffect(() => {
+    if (!isOpen) return;
     const interval = setInterval(() => setTick((t) => t + 1), 60000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isOpen]);
+
+  /* Every dismiss path (backdrop, X, Close, Escape) waits while a join is in
+     flight, so the player sees whether they made the list. */
+  const dismiss = () => {
+    if (joiningRef.current) return;
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || joiningRef.current) return;
+      // Escape steps back out of the destructive confirm before it closes.
+      if (showConfirmLeave) setShowConfirmLeave(false);
+      else onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, showConfirmLeave, onClose]);
 
   // Handle leave
   const handleLeave = () => {
@@ -179,7 +222,7 @@ export function WaitListModal({
           disabled: joining,
           onClick: () => void join(),
         }
-      : { label: 'Close', ink: 'silver' as const, onClick: onClose }
+      : { label: 'Close', ink: 'silver' as const, onClick: dismiss }
     : showConfirmLeave
       ? {
           label: 'Leave',
@@ -196,8 +239,9 @@ export function WaitListModal({
         };
 
   return (
-    <div className="wl-overlay" onClick={onClose}>
+    <div className="wl-overlay" onClick={dismiss}>
       <div
+        ref={dialogRef}
         className="wl-dialog"
         role="dialog"
         aria-modal="true"
@@ -205,7 +249,8 @@ export function WaitListModal({
         onClick={(e) => e.stopPropagation()}
       >
         <SpadeConsole
-          onClose={onClose}
+          onClose={dismiss}
+          closeDisabled={joining}
           as="section"
           family="shark"
           eyebrow={tableName}
@@ -215,6 +260,11 @@ export function WaitListModal({
           pillInk={inLine ? 'gold' : 'blue'}
           plates={{ primary: plate }}
         >
+          {joinError && (
+            <p className="sc-copy sc-copy--center sc-ink--red" role="alert" aria-live="polite">
+              {joinError}
+            </p>
+          )}
           <div className="wl-rows">
             {inLine && (
               <div className="wl-row">
@@ -234,6 +284,31 @@ export function WaitListModal({
               <span className="sc-label sc-ink--blue">Blinds</span>
               <span className="wl-row__value sc-ink--silver">{blinds}</span>
             </div>
+            {formatWaitlistTableSpawnCallout(players.length) && (
+              <div className="wl-row" data-testid="wl-spawn-callout">
+                <span className="sc-label sc-ink--blue">Next Table</span>
+                <span className="wl-row__value sc-ink--silver">
+                  {formatWaitlistTableSpawnCallout(players.length)}
+                </span>
+              </div>
+            )}
+            <label
+              className="wl-row"
+              style={{ cursor: 'pointer', userSelect: 'none' }}
+              data-testid="wl-auto-buyin-toggle-row"
+            >
+              <span className="sc-label sc-ink--blue">Auto-Buy-In On Waitlist Seat</span>
+              <input
+                type="checkbox"
+                checked={autoBuyInOnSeat}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoBuyInOnSeat(next);
+                  setAutoBuyInOnWaitlistSeat(next);
+                }}
+                aria-label="Auto-Buy-In On Waitlist Seat"
+              />
+            </label>
           </div>
 
           {showConfirmLeave ? (
@@ -275,19 +350,18 @@ export function WaitListModal({
                     <span className="wl-player__position sc-ink--blue">#{player.position}</span>
                     <span className="wl-player__who">
                       <span className="wl-player__avatar" aria-hidden="true">
-                        {player.avatar ? (
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            src={player.avatar}
-                            alt=""
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                            }}
-                          />
-                        ) : (
-                          <span>{player.playerName[0]?.toUpperCase()}</span>
-                        )}
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={getAvatarWithFallback(
+                            player.avatar,
+                            player.playerId,
+                            player.playerName,
+                            36
+                          )}
+                          alt=""
+                          onError={handleAvatarImageError}
+                        />
                       </span>
                       <span className="wl-player__name sc-ink--silver">
                         {player.playerName}
@@ -304,7 +378,7 @@ export function WaitListModal({
           )}
 
           {inLine && !showConfirmLeave && (
-            <button type="button" className="wl-word sc-ink--muted wl-close" onClick={onClose}>
+            <button type="button" className="wl-word sc-ink--muted wl-close" onClick={dismiss}>
               Close
             </button>
           )}

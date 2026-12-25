@@ -1,6 +1,14 @@
 import { captureHorseHandJournalContext } from '../HorseDecisionHandBinding.js';
 import { EventEmitter } from 'node:events';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 vi.mock('node:os', async (load) => ({
   ...(await load<typeof import('node:os')>()),
   availableParallelism: () => 8,

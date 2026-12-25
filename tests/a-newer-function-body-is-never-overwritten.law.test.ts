@@ -26,6 +26,7 @@ import {
   redefinitionOrderProblems,
 } from '../scripts/ci/check-new-migration-version-collisions.mjs';
 import { replacesMd5Pins, stalePinGuardSQL } from '../scripts/ci/migration-stale-pins.mjs';
+import { classifyMigration } from '../scripts/ci/recording-only.mjs';
 import {
   extractLatestFunctionBody,
   normalizeSqlBody,
@@ -76,6 +77,40 @@ describe('a newer function body is never overwritten by an older version', () =>
         base(v)
       )
     ).toEqual([]);
+  });
+
+  it('a verified recording is exempt: it is never installed, so it cannot overwrite', () => {
+    const gate = readFileSync(
+      join(ROOT, 'scripts/ci/check-new-migration-version-collisions.mjs'),
+      'utf8'
+    );
+    const loop = gate.slice(gate.indexOf('const overwrites = [];'));
+    // The exemption sits before the overwrite checks, and only a "recorded" answer earns it.
+    expect(
+      loop.indexOf("if (classifyMigration(path).state === 'recorded') continue;")
+    ).toBeGreaterThan(0);
+    expect(
+      loop.indexOf("if (classifyMigration(path).state === 'recorded') continue;")
+    ).toBeLessThan(loop.indexOf('redefinitionOrderProblems(file, sql, baseFiles)'));
+    // The two Midway recordings are what it was written for: recorded, and
+    // still older than the Nightly 35K migration that redefines the catalog.
+    for (const f of [
+      '20261210160620_midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack.sql',
+      '20261210163403_the_sunday_200_satellites_run_again.sql',
+    ]) {
+      expect(classifyMigration(`supabase/migrations/${f}`).state).toBe('recorded');
+      // A newer file redefines the catalog after each recording (first
+      // 20261212225327, then every later catalog change), so the bare gate
+      // names one; which one moves each time the catalog changes again.
+      const problems = redefinitionOrderProblems(f, read(f), base(f)).join('\n');
+      const newer = [...problems.matchAll(/newer-versioned (\d{14})_\S+\.sql/g)].map((m) => m[1]);
+      expect(newer.length).toBeGreaterThan(0);
+      for (const v of newer) expect(v >= '20261212225327' && v > f.slice(0, 14)).toBe(true);
+    }
+    // New work keeps the rule: an unrecorded file with the same body is not exempt.
+    expect(
+      classifyMigration('supabase/migrations/99999999999999_not_a_recording.sql').state
+    ).not.toBe('recorded');
   });
 
   it('the merge gate runs the check and fails on it', () => {

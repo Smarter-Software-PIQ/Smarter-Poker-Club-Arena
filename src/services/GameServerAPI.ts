@@ -13,10 +13,14 @@
  */
 
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import { AUTH_STORAGE_KEY, parseJwtPayload, readLocalSession } from '../lib/authUtils';
+import { invalidateCashGameLobbyInFlight } from './cashGameLobby';
 import { captureClientError, isClientErrorSinkEnabled, reportError } from '../utils/errorReporter';
 import { HEARTBEAT_NOT_DELIVERED, HEARTBEAT_TABLE_NOT_RUNNING } from './heartbeatCodes';
+import { noteRoundTrip, typicalRoundTripMs } from '../utils/serverClock';
 import { PRE_ACTION_REFUSED, PRE_ACTION_TABLE_NOT_RUNNING } from '../lib/preActionSync';
+import type { HandGapRumReport } from '../utils/handGapRum';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -32,6 +36,8 @@ const GAME_SERVER_URL =
 
 /** An outage must not leave an HTTP action waiting forever before fetch starts. */
 const ENGINE_AUTH_WAIT_MS = 15_000;
+/** Validity a stored token must have left to go straight on a request (as lib/supabase). */
+const STORED_TOKEN_MARGIN_MS = 90_000;
 async function waitForEngineAuth<T>(work: (stillWaiting: () => boolean) => Promise<T>): Promise<T> {
   let waiting = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,6 +90,22 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     }
   };
   assertOwner();
+  /* A VALID SIGN-IN NEVER WAITS (2026-12-18, hand 62825620). The path below
+     crosses a dynamic import, and a browser delivers even a loaded module on
+     its own task. On a phone whose main thread was saturated that task queued
+     behind the table's rendering until the 15 s deadline won, so fourteen
+     taps, time banks, pre-actions and heartbeats from a seated player were
+     abandoned before any request was sent, and the engine folded him as
+     disconnected. A stored token with real validity left is all a request
+     needs; only a missing or nearly expired one takes the refreshing path. */
+  const stored = readLocalSession();
+  if (stored?.expiresAt && stored.expiresAt - Date.now() > STORED_TOKEN_MARGIN_MS) {
+    assertOwner(stored.accessToken);
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${stored.accessToken}`,
+    };
+  }
   return waitForEngineAuth<Record<string, string>>(
     async (stillWaiting): Promise<Record<string, string>> => {
       try {
@@ -112,6 +134,9 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
         assertOwner(token);
         if (!token) {
           const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.error) {
+            reportError(refreshed.error, 'GameServerAPI.refreshSession');
+          }
           token = refreshed.data.session?.access_token ?? null;
           if (!stillWaiting()) return { 'Content-Type': 'application/json' };
           assertOwner(token);
@@ -199,9 +224,72 @@ export function isTimeBankTurnGone(error: unknown): boolean {
  * Scoped to /timebank (400 turn race) and /heartbeat (404 table not yet spun
  * up or just closed — callers already classify HEARTBEAT_TABLE_NOT_RUNNING).
  */
-function isExpectedEngineRefusal(path: string, status: number, error: unknown): boolean {
+/**
+ * THE ENGINE ANSWERING "ALIVE, NOT TAKING TABLES THIS MOMENT" IS NOT A CLIENT
+ * ERROR (2026-12-22).
+ *
+ * `/health` sends ONE body for 200 and 503 (server/src/handlers/health.ts).
+ * The HTTP code is a routing verdict for the proxy ("is this process a
+ * dealer-ready leader right now"); the body is the engine's own status either
+ * way, with `liveness` as the process-survival verdict. When a scheduled
+ * maintenance break begins, every open page asks `/health` what the break is
+ * (useMaintenanceBreak), in the same seconds the engine has stepped out of
+ * dealer-ready for that break. The engine answers, alive, with a 503.
+ *
+ * Production, 2026-12-12 to 12-22: 248 "Engine refused /health (503)" rows,
+ * 220 of them inside the first four minutes of the three-hourly break (1, 4,
+ * 7, 10 o'clock Chicago), from every device alike, 5 to 6 players at once.
+ * It scaled with who was online (7 to 19 a day, then 66 and 56 on the two
+ * days the audience tripled) and was the one cluster in the December 21
+ * spike that hit several players in the same minute.
+ *
+ * So a 503 from `/health` whose body is the engine saying it is alive is not
+ * filed. Everything that IS a failure still is: an engine that says `dead`, a
+ * 503 with no engine body at all (the proxy had no engine to ask), any other
+ * status, and the same 503 from any other path.
+ */
+export function isLiveEngineHealthAnswer(path: string, status: number, body: unknown): boolean {
+  if (status !== 503 || !path.endsWith('/health')) return false;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const liveness = (body as { liveness?: unknown }).liveness;
+  return liveness === 'ok' || liveness === 'standby';
+}
+
+function isExpectedEngineRefusal(
+  path: string,
+  status: number,
+  error: unknown,
+  code?: unknown
+): boolean {
   if (path.endsWith('/heartbeat') && status === 404) return true;
+  // A Sit Out / I'm Back from a view that still shows a chair the player no
+  // longer holds (busted, moved on): a true answer about the table, which
+  // the page refreshes from, not a client error (2026-12-10).
+  if (path.endsWith('/sitout') && status === 400 && code === 'NOT_SEATED') return true;
   return path.endsWith('/timebank') && status === 400 && isTimeBankRaceRefusal(error);
+}
+
+/**
+ * ONE LATE TAP IS ONE ROW (2026-12-22).
+ *
+ * STALE_ACTION is the engine saying "the turn moved before this reached me".
+ * It has exactly one source, the engine, and every engine answer walks through
+ * noteEngineRefusal below, which files it once under that code. The table then
+ * shows the sentence to the player, and both doors that show it (the action
+ * toast and the pre-action notice) filed it again. Production, 2026-12-21: 124
+ * refusals, plus 82 rows for what was shown, 66 of them within three seconds
+ * of the refusal they repeated.
+ *
+ * A page asks this before filing what it is about to show. Only a code that
+ * can come from nowhere but the engine belongs here: a code the client can
+ * also raise on its own (ACTION_NOT_DELIVERED, CLIENT_DECISION_REFRESHED) was
+ * never filed by this door and must still be filed where it is shown.
+ */
+const ENGINE_ONLY_REFUSAL_CODES: ReadonlySet<string> = new Set(['STALE_ACTION']);
+
+/** True when noteEngineRefusal has already filed this refusal under its own code. */
+export function isAlreadyFiledEngineRefusal(code: unknown): boolean {
+  return typeof code === 'string' && ENGINE_ONLY_REFUSAL_CODES.has(code);
 }
 
 function noteEngineRefusal(url: string, resp: Response): void {
@@ -217,7 +305,8 @@ function noteEngineRefusal(url: string, resp: Response): void {
     const status = resp.status;
     const record = (body?: unknown) => {
       const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-      if (isExpectedEngineRefusal(path, status, b.error)) return;
+      if (isExpectedEngineRefusal(path, status, b.error, b.code)) return;
+      if (isLiveEngineHealthAnswer(path, status, body)) return;
       const code = typeof b.code === 'string' && b.code ? b.code : `HTTP_${status}`;
       const message =
         typeof b.error === 'string' && b.error ? b.error : `Engine refused ${path} (${status})`;
@@ -329,6 +418,27 @@ async function engineFetch(url: string, init: RequestInit = {}): Promise<Respons
  * idempotency key - is retried on it.
  */
 export const ENGINE_CLOCKED_CALL_TIMEOUT_MS = 4_000;
+
+/**
+ * HOW LONG ONE ACTION SEND MAY WAIT, ON THIS LINK (2026-12-06).
+ *
+ * A fixed four seconds is right on a normal connection and wrong on a slow
+ * one: Coachtim68's phone took 6 to 14 seconds there and back, so every send
+ * was abandoned while it was still in flight and he was shown "Your Action
+ * Could Not Be Confirmed" for taps the engine may well have been about to
+ * receive. The deadline now stretches to half again the typical recent round
+ * trip, never below the old four seconds and never past nine, and is still
+ * bounded by the action's own delivery budget. The re-send carries the same
+ * key, so a longer wait never risks a double action.
+ */
+export const ENGINE_ACTION_CALL_MAX_TIMEOUT_MS = 9_000;
+export function actionCallTimeoutMs(now: number = Date.now()): number {
+  const typical = typicalRoundTripMs(now);
+  return Math.min(
+    ENGINE_ACTION_CALL_MAX_TIMEOUT_MS,
+    Math.max(ENGINE_CLOCKED_CALL_TIMEOUT_MS, Math.round(typical * 1.5))
+  );
+}
 async function engineFetchWithin<T = Response>(
   url: string,
   init: RequestInit,
@@ -369,11 +479,13 @@ async function engineFetchWithin<T = Response>(
   }
 }
 
-/** True for the rejection engineFetchWithin produces when its deadline passes. */
+/** True for the rejection engineFetchWithin / AbortSignal.timeout produces when aborted or timed out. */
 function isDeadlineAbort(err: unknown): boolean {
-  return (
-    typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError'
-  );
+  if (typeof err !== 'object' || err === null) return false;
+  const name = (err as { name?: unknown }).name;
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  const msg = String((err as { message?: unknown }).message ?? '');
+  return msg.includes('Fetch is aborted') || msg.includes('The user aborted a request');
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -685,8 +797,10 @@ export async function submitAction(
       let response: Response;
       let receipt: ActionResult | undefined;
       let observedRefusal = false;
+      let attemptSentAt = Date.now();
       try {
         const budgetLeft = ACTION_DELIVERY_BUDGET_MS - (Date.now() - startedAt);
+        attemptSentAt = Date.now();
         const answered = await engineFetchWithin(
           `${GAME_SERVER_URL}/action`,
           {
@@ -694,7 +808,7 @@ export async function submitAction(
             headers,
             body: JSON.stringify({ tableId, action, amount, idempotencyKey, actionContext }),
           },
-          Math.min(ENGINE_CLOCKED_CALL_TIMEOUT_MS, Math.max(500, budgetLeft)),
+          Math.min(actionCallTimeoutMs(), Math.max(500, budgetLeft)),
           async (answer) => {
             observedRefusal = answer.status === 400;
             const payload = answer.ok || answer.status === 400 ? await answer.json() : undefined;
@@ -712,7 +826,10 @@ export async function submitAction(
         );
         response = answered.response;
         receipt = answered.receipt;
+        noteRoundTrip(Date.now() - attemptSentAt);
       } catch (err) {
+        // Abandoned at its deadline: the trip took at least this long.
+        if (isDeadlineAbort(err)) noteRoundTrip(Date.now() - attemptSentAt);
         // A changed login is a refusal by this client, never a lost request.
         if (err instanceof Error && err.message === 'Engine request login changed') throw err;
         // A complete refusal status is authoritative even if its explanatory
@@ -792,7 +909,15 @@ export async function submitAction(
  * answered for an engine it could not reach.
  */
 export const ACTION_DELIVERY_BUDGET_MS = 10_000;
-const UNDELIVERED_BACKOFFS_MS = [400, 900];
+/* The FIRST re-send goes at once (2026-12-06). A request that died has
+   already cost the player its whole wait (up to ENGINE_CLOCKED_CALL_TIMEOUT_MS
+   on a link that went quiet); a further pause before trying again spends the
+   player's own decision clock on nothing. Coachtim68's tap on 2026-12-06
+   reached the engine 7.5 seconds late. The key makes an instant repeat as
+   safe as a delayed one: the engine answers a key it has run with its first
+   answer. The second re-send still backs off, so a link that is truly down
+   is not hammered. */
+const UNDELIVERED_BACKOFFS_MS = [0, 400];
 
 /** True when the same action should be sent again; waits out the backoff. */
 async function waitToResendUndelivered(undelivered: number, startedAt: number): Promise<boolean> {
@@ -932,18 +1057,33 @@ export async function getAvailableActions(
   }
 }
 
+let serverStatusInFlight: Promise<ServerStatus | null> | null = null;
+
 /**
- * Get game server health/status.
+ * Get game server health/status. Coalesces concurrent in-flight requests so
+ * simultaneous mounts share a single GET /health round-trip.
  */
 export async function getServerStatus(): Promise<ServerStatus | null> {
-  try {
-    const response = await engineFetch(`${GAME_SERVER_URL}/health`, { cache: 'no-store' });
-    if (!response.ok) return null;
-    return (await response.json()) as ServerStatus;
-  } catch (err) {
-    reportError(err, 'GameServerAPI.getStatus');
-    return null;
-  }
+  if (serverStatusInFlight) return serverStatusInFlight;
+  const pending = (async (): Promise<ServerStatus | null> => {
+    try {
+      const response = await engineFetch(`${GAME_SERVER_URL}/health`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return null;
+      return (await response.json()) as ServerStatus;
+    } catch (err) {
+      if (!isDeadlineAbort(err)) {
+        reportError(err, 'GameServerAPI.getStatus');
+      }
+      return null;
+    }
+  })().finally(() => {
+    if (serverStatusInFlight === pending) serverStatusInFlight = null;
+  });
+  serverStatusInFlight = pending;
+  return pending;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -978,16 +1118,20 @@ export async function sendHeartbeat(
      *  waits for a player who is at the cashier (2026-09-04). */
     rebuyPromptOpen?: boolean;
     autoTimeBank?: boolean;
+    /** Privacy-safe aggregated between-hand latency RUM (at most once / 5m). */
+    rum?: HandGapRumReport;
   }
 ): Promise<ActionResult> {
   // Circuit breaker: skip if game server is known-unreachable
   if (circuitBreaker.isOpen()) {
     return { success: false, error: 'Circuit breaker open - server unreachable' };
   }
+  let beatSentAt = Date.now();
   try {
     const headers = await getAuthHeaders();
     // Shorter than the five-second cadence, so a beat that gets no answer is
     // a counted miss before the next one is due (see engineFetchWithin).
+    beatSentAt = Date.now();
     const response = await engineFetchWithin(`${GAME_SERVER_URL}/heartbeat`, {
       method: 'POST',
       headers,
@@ -996,6 +1140,7 @@ export async function sendHeartbeat(
         ...(opts?.turnRendered ? { turnRendered: true } : {}),
         ...(opts?.rebuyPromptOpen ? { rebuyPromptOpen: true } : {}),
         ...(typeof opts?.autoTimeBank === 'boolean' ? { autoTimeBank: opts.autoTimeBank } : {}),
+        ...(opts?.rum ? { rum: opts.rum } : {}),
       }),
     });
     if (response.status === 404) {
@@ -1016,6 +1161,9 @@ export async function sendHeartbeat(
       return { success: false, error: `Server error (${response.status})` };
     }
     circuitBreaker.recordSuccess();
+    /* The heartbeat is the table's round trip to the engine: the one number
+       that sees a delay every frame shares (utils/serverClock, 2026-12-06). */
+    noteRoundTrip(Date.now() - beatSentAt);
     return (await response.json()) as ActionResult;
   } catch (err: unknown) {
     /* A beat that outlived its deadline is a miss, and is reported as one, but
@@ -1025,7 +1173,14 @@ export async function sendHeartbeat(
        would outlast the trouble and stop the beats exactly when the engine
        most needs to hear one. A deadline costs one request per beat and
        nothing more, so there is no storm for the breaker to prevent. */
-    if (!isDeadlineAbort(err)) circuitBreaker.recordFailure(err, 'GameServerAPI.heartbeat');
+    if (isDeadlineAbort(err)) {
+      /* A beat abandoned at its deadline still measured something: the round
+         trip is at least that long. On a link slower than the deadline it is
+         the only measurement there will be (2026-12-06, utils/serverClock). */
+      noteRoundTrip(Date.now() - beatSentAt);
+    } else {
+      circuitBreaker.recordFailure(err, 'GameServerAPI.heartbeat');
+    }
     return { success: false, error: 'Server unreachable', code: HEARTBEAT_NOT_DELIVERED };
   }
 }
@@ -1060,16 +1215,26 @@ export async function sendHeartbeat(
  * `pagehide` handlers must be synchronous, and an `await` there means the
  * request is never dispatched at all.
  */
-export function sendAwayBeacon(tableId: string, accessToken: string | null): void {
+export function sendAwayBeacon(
+  tableId: string,
+  accessToken: string | null,
+  opts?: { visibilitySeq?: number }
+): void {
   if (!tableId || !accessToken) return;
   try {
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq > 0
+        ? opts.visibilitySeq
+        : undefined;
     void fetch(`${GAME_SERVER_URL}/away`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ tableId }),
+      body: JSON.stringify(visibilitySeq !== undefined ? { tableId, visibilitySeq } : { tableId }),
       keepalive: true,
     }).catch(() => {
       /* the page is going away; there is nobody left to tell */
@@ -1094,7 +1259,16 @@ export async function setPreAction(
    * an arm for any other hand and drops every arm when the hand changes.
    * Omitted everywhere else, so a table's request body is unchanged.
    */
-  handId?: string
+  handId?: string,
+  /**
+   * The decision this page was showing when the player armed it (the
+   * engine's own `action_context`). Dan 2026-11-24 (CoachTim68): an arm that
+   * reaches the engine on the player's OWN turn is executed as an action, and
+   * a Call or Call Any made from a display that had fallen behind put a whole
+   * stack into a shove the player never saw. The engine now runs such an arm
+   * only against the decision named here.
+   */
+  actionContext?: string | null
 ): Promise<ActionResult> {
   // Circuit breaker: skip if game server is known-unreachable
   if (circuitBreaker.isOpen()) {
@@ -1105,9 +1279,13 @@ export async function setPreAction(
     const response = await engineFetch(`${GAME_SERVER_URL}/preaction`, {
       method: 'POST',
       headers,
-      body: JSON.stringify(
-        handId ? { tableId, action, maxCallAmount, handId } : { tableId, action, maxCallAmount }
-      ),
+      body: JSON.stringify({
+        tableId,
+        action,
+        maxCallAmount,
+        ...(handId ? { handId } : {}),
+        ...(typeof actionContext === 'string' && actionContext ? { actionContext } : {}),
+      }),
     });
     if (response.status === 400 || response.status === 404) {
       /* THE ENGINE ANSWERED, AND ITS ANSWER IS KEPT (2026-10-04).
@@ -1225,6 +1403,9 @@ export async function addChips(
     }
 
     const data = await res.json();
+    if (data?.success && typeof invalidateCashGameLobbyInFlight === 'function') {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     /* `applied` and `queued` propagate — the engine caps the top-up to the
        seat's headroom and says what actually moved; discarding that made the
        client account for the REQUESTED amount (Cashier audit 2026-08-27). */
@@ -1324,7 +1505,12 @@ export async function setSitOut(
     const body = (await response.json().catch(() => null)) as
       | (ActionResult & { willFoldNextHand?: boolean; blindOff?: boolean })
       | null;
-    if (body && typeof body.success === 'boolean') return body;
+    if (body && typeof body.success === 'boolean') {
+      if (body.success && typeof invalidateCashGameLobbyInFlight === 'function') {
+        invalidateCashGameLobbyInFlight(tableId);
+      }
+      return body;
+    }
     if (!response.ok) return { success: false, error: `Server error (${response.status})` };
     return { success: false, error: 'Server sent an unreadable response' };
   } catch (err: unknown) {
@@ -1588,8 +1774,27 @@ export async function notifyServerKickOccupancy(
       headers,
       body: JSON.stringify({ tableId, userId, seatNumber, occupancyId, reason }),
     });
-    const body: unknown = await response.json();
-    if (!response.ok && body && typeof body === 'object') return { ...body, success: false };
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const base =
+        body && typeof body === 'object' && !Array.isArray(body)
+          ? (body as Record<string, unknown>)
+          : {};
+      return {
+        ...base,
+        success: false,
+        httpStatus: response.status,
+        ...(typeof base.error === 'string' && base.error
+          ? {}
+          : { error: `Server error (${response.status})` }),
+      };
+    }
+    if (
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch (error) {
     return {
@@ -1626,6 +1831,13 @@ export async function notifyServerLeaveOccupancy(
     if (!response.ok && body && typeof body === 'object') {
       return { ...body, success: false };
     }
+    if (
+      response.ok &&
+      (body as { success?: unknown } | null)?.success !== false &&
+      typeof invalidateCashGameLobbyInFlight === 'function'
+    ) {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
     return body;
   } catch {
     return { success: false, error: 'Could Not Confirm The Leave. Please Try Again.' };
@@ -1656,7 +1868,11 @@ export async function notifyServerLeave(tableId: string): Promise<ActionResult> 
         return { success: false, error: `Server error (${resp.status})` };
       }
     }
-    return (await resp.json()) as ActionResult;
+    const result = (await resp.json()) as ActionResult;
+    if (result?.success !== false && typeof invalidateCashGameLobbyInFlight === 'function') {
+      invalidateCashGameLobbyInFlight(tableId);
+    }
+    return result;
   } catch (err: unknown) {
     // Non-fatal — client-side leave still works via Supabase
     console.warn('[GameServerAPI] notifyServerLeave failed:', err);
@@ -1809,7 +2025,20 @@ export async function requestRabbitHunt(
       const data = (await resp.json().catch(() => null)) as RabbitHuntResult | null;
       if (storedLoginIdentity() !== owner)
         return { success: false, error: 'Rabbit Hunt Login Changed' };
-      if (data) return data;
+      if (data) {
+        if (
+          data.success &&
+          typeof ownProfileMod !== 'undefined' &&
+          typeof ownProfileMod.invalidateOwnProfileCache === 'function'
+        ) {
+          ownProfileMod.invalidateOwnProfileCache(
+            typeof readLocalSession === 'function'
+              ? (readLocalSession()?.userId ?? undefined)
+              : undefined
+          );
+        }
+        return data;
+      }
       return { success: false, error: 'Rabbit Hunt Response Interrupted', retryable: true };
     } catch (err: unknown) {
       console.warn('[GameServerAPI] requestRabbitHunt failed:', err);

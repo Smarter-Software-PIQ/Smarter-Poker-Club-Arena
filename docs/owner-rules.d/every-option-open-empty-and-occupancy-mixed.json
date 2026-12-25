@@ -1,0 +1,9 @@
+{
+  "id": "every-option-open-empty-and-occupancy-mixed",
+  "rule": "Every option open empty and occupancy mixed",
+  "words": "1, NOT EVERY SPIN 'AVAILABLE' SHOULD HAVE 2 OF 3 PLAYERS. SOME SHOULD ONLY HAVE 1 OF 3 PLAYERS. SOME SHOULD BE 'EMPTY' FOR A HUMAN TO SIT DOWN AND START. CURRENTLY THERE IS 11 SITTING WITH 2 OF 3. AND NONE WITH 0 OF 3. THERE SHOULD BE EVERY OPTION OF SPIN AVAILABLE AS 0 OF 3 FOR HUMANS TO SIT DOWN AND PLAY. SAME THING FOR HEADS UP SIT N GO'S. THERE SHOULD BE ONLY A COUPLE OF 1 OF 2'S AVAILABLE AND MAJORITY 0 OF 2 FOR HUMAN PLAYERS TO SIT DOWN AT AND PLAY.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-22",
+  "dateSource": "stated in the law",
+  "law": "server/src/services/everyOptionOpenEmptyAndOccupancyMixed.law.test.ts"
+}

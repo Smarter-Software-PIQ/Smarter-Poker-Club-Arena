@@ -171,6 +171,7 @@ export interface TournamentFormInput {
   // callers keep working; every one maps to an fn_create_tournament key. ──
   isPrivate?: boolean;
   isVipOnly?: boolean;
+  mttArtwork?: import('./mttArtworkDraft').MttArtworkDraft;
   shortDescription?: string;
   banChat?: boolean;
   allInOrFold?: boolean;
@@ -408,7 +409,8 @@ export function buildTournamentConfig(
     isReentry,
     rebuyCost,
     rebuyChips: config.startingChips,
-    addOnAvailable: isMtt && config.addOnMultiplier > 0,
+    // Owner 2026-12-07: every rebuy tournament includes an add-on.
+    addOnAvailable: isMtt && (isRebuy || config.addOnMultiplier > 0),
     addOnCost,
     /* AN ADD-ON PAYS THE STARTING STACK, EXACTLY (Dan 2026-11-01): "THE ADD ON
        SHOULD BE THE SAME AMOUNT OF CHIPS THAT YOU START WITH IN THE
@@ -454,6 +456,9 @@ export function buildTournamentConfig(
     // MTT-only fields gated so an SNG never sends keys its tab cannot set. ──
     isPrivate: config.isPrivate ?? false,
     isVipOnly: config.isVipOnly ?? false,
+    ...(isMtt && !config.nextStepSatellite && config.mttArtwork
+      ? { mttArtwork: config.mttArtwork }
+      : {}),
     shortDescription: config.shortDescription?.trim() || undefined,
     /* MTT CHAT IS BANNED BY DEFAULT (owner requirement, 2026-09-20). Every
        MTT-family event built here (regular, bounty, satellite) is created with
@@ -497,7 +502,8 @@ export function buildTournamentConfig(
     // count exactly as before, whatever Entry Rules held when the buy-in hit 0.
     maxRebuys: isFreeBuy ? freeBuyCap : isRebuy ? entryCap : undefined,
     maxReentries: isFreeBuy ? freeBuyCap : isReentry ? entryCap : undefined,
-    // Every add-on tournament pauses for the same final 60 seconds.
+    // Every add-on tournament pauses once when entry closes; the engine sets the length
+    // (60 or 90 seconds, server addOnBreakLength.ts).
     addonBreakMinutes: isMtt && (isFreeBuy || config.addOnMultiplier > 0) ? 1 : undefined,
     earlyBirdEnabled: isMtt ? (config.earlyBirdRegistration ?? false) : false,
     earlyBirdChips:
@@ -510,17 +516,15 @@ export function buildTournamentConfig(
       isMtt && config.restartTournamentEvery
         ? clampInt(config.restartEveryMinutes ?? 60, 5, RESTART_MAX_MINUTES)
         : undefined,
-    /* MULTI-DAY IS NOT BUILT, SO IT IS NOT SENT (2026-08-26).
-       `is_multi_day` and `total_days` are stored, badged in two places, and
-       read by NOTHING that runs a tournament: there is no day end, no Day 2
-       resume, no flight merge, and nothing has ever written
-       `flight_end_chips_snapshot`. An event with the flag set played down to a
-       single winner in one session while the lobby card said Multi-Day.
-       `trg_tournaments_refuse_unbuilt_multi_day` now refuses the write at the
-       database, for every caller including the engine; this keeps the client
-       from composing a payload that would be refused. 0 of 34,072 production
-       tournaments ever set it, so nothing is taken away.
-       Delete both of these lines in the commit that implements Day 2. */
+    /* THE BADGE IS WRITTEN BY THE SEAL, NEVER BY THIS PAYLOAD (2026-12-17).
+       A multi-day event is created through the day schedule: the staged
+       create request inserts the row and seals its stage plan in one
+       transaction, and `fn_seal_tournament_stage_plan` writes `is_multi_day`
+       and `total_days` there. `trg_tournaments_refuse_unbuilt_multi_day`
+       refuses both columns from every other writer, an INSERT included, so a
+       payload carrying them would be refused. Without a sealed plan an event
+       with the flag would play down to a single winner in one session while
+       the lobby card said Multi-Day; that is why these stay off here. */
     isMultiDay: false,
     totalDays: undefined,
   } as TournamentConfig;

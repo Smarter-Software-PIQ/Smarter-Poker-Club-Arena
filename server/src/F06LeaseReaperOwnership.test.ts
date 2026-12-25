@@ -6,11 +6,13 @@ import type { GameServer as GameServerType } from './GameServer.js';
 let GameServer: typeof GameServerType;
 let supabase: typeof import('./services/supabase.js').supabase;
 
+// Loading the whole GameServer module graph takes about ten seconds on a busy
+// runner, the default hook limit; it is import time, not a wait (2026-12-18).
 beforeAll(async () => {
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-placeholder-key');
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase.js'));
-});
+}, 60_000);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -88,7 +90,7 @@ describe('the existing lease cleanup calls its custody-preserving database owner
   });
 
   it('routes the existing hourly callback through owned server lifecycle work', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const work = Promise.resolve();
     const owner = {

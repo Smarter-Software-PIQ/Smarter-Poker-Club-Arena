@@ -346,6 +346,64 @@ function metricsReferenced() {
   return out;
 }
 
+function allLoadedExpressions() {
+  const out = [];
+  for (const f of loadedRuleFiles()) {
+    const p = join(MON, f);
+    if (!existsSync(p)) continue;
+    for (const expr of extractExpressions(readFileSync(p, 'utf8'))) {
+      out.push(expr);
+    }
+  }
+  return out;
+}
+
+/**
+ * True ONLY when EVERY loaded expression that references `metricName` carries
+ * an explicit rollout fallback of the form
+ *   `... or (<fallbackExpr> unless on() <metricName> ...)`
+ * whose `<fallbackExpr>` reads at least one metric and every metric in
+ * `<fallbackExpr>` is already available on the running engine.
+ *
+ * This lets a rule safely adopt a newly merged engine metric before the 04:00
+ * America/Chicago engine cutover WITHOUT weakening the guard for typos,
+ * unproduced metrics, unguarded new metrics, or broken fallbacks.
+ */
+export function hasVerifiedRolloutFallback(
+  metricName,
+  expressions,
+  isMetricAvailableOnRunningEngine
+) {
+  const escaped = metricName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fallbackRe = new RegExp(
+    `\\bor\\b[\\s\\S]*?\\(([^()]*?)\\bunless\\s+on\\s*\\(\\s*\\)\\s*${escaped}(?![A-Za-z0-9_:])[^()]*\\)`,
+    'g'
+  );
+  let referencingCount = 0;
+  for (const rawExpr of expressions) {
+    const expr = rawExpr.replace(/#.*$/gm, '');
+    if (!metricsIn(expr).includes(metricName)) continue;
+    referencingCount++;
+    let verified = false;
+    fallbackRe.lastIndex = 0;
+    let m;
+    while ((m = fallbackRe.exec(expr)) !== null) {
+      const lhs = m[1].trim();
+      if (!lhs) continue;
+      const lhsMetrics = metricsIn(lhs).filter((n) => n.includes('_') || n.includes(':'));
+      if (lhsMetrics.length === 0) continue;
+      if (
+        lhsMetrics.every((n) => n !== metricName && Boolean(isMetricAvailableOnRunningEngine(n)))
+      ) {
+        verified = true;
+        break;
+      }
+    }
+    if (!verified) return false;
+  }
+  return referencingCount > 0;
+}
+
 /** Ask a URL, through ssh when we are not on the box. */
 function ask(url) {
   const ssh = process.env.ENGINE_MONITORING_SSH;
@@ -475,6 +533,18 @@ export function producedAtBuild(names, sha, cwd = process.cwd()) {
   return new Map(names.map((name) => [name, hits.includes(name)]));
 }
 
+/**
+ * Which of these the monitoring collector writes. The deploy that loads a rule
+ * installs this script from the same commit (deploy-monitoring.yml), so its
+ * metrics never wait for an engine release. On 2026-12-24 the engine's build was
+ * asked about two of them, and a working deploy was reported as failed.
+ */
+export const COLLECTOR = 'server/scripts/collect-monitoring-health.sh';
+export function producedByCollector(names, root = process.cwd()) {
+  const written = new Set(readFileSync(join(root, COLLECTOR), 'utf8').match(/\w+/g));
+  return names.filter((name) => written.has(name));
+}
+
 async function main() {
   const declared = declaredAlerts();
   if (declared.size < 20) {
@@ -586,6 +656,12 @@ async function main() {
         hasRepoProducer.map(([name]) => name),
         buildSha
       );
+      for (const name of producedByCollector(
+        hasRepoProducer.map(([name]) => name),
+        repoRoot
+      )) {
+        producedInProduction.set(name, true);
+      }
     } catch (err) {
       // COULD NOT TELL is its own outcome (CLAUDE.md 10.86 rule 1). Reporting
       // these as "not a failure" without asking is the defect being fixed.
@@ -600,7 +676,16 @@ async function main() {
     }
   }
   const notYetEmitted = hasRepoProducer.filter(([name]) => producedInProduction.get(name));
-  const aheadOfTheEngine = hasRepoProducer.filter(([name]) => !producedInProduction.get(name));
+  const rawAheadOfTheEngine = hasRepoProducer.filter(([name]) => !producedInProduction.get(name));
+  const loadedExprs = rawAheadOfTheEngine.length > 0 ? allLoadedExpressions() : [];
+  const isAvailableOnRunningEngine = (name) =>
+    known.has(name) || recorded.has(name) || producedInProduction.get(name) === true;
+  const rolloutFallbackAhead = rawAheadOfTheEngine.filter(([name]) =>
+    hasVerifiedRolloutFallback(name, loadedExprs, isAvailableOnRunningEngine)
+  );
+  const aheadOfTheEngine = rawAheadOfTheEngine.filter(
+    ([name]) => !hasVerifiedRolloutFallback(name, loadedExprs, isAvailableOnRunningEngine)
+  );
 
   const missing = [...declared.keys()].filter((a) => !loaded.has(a)).sort();
   const extra = [...loaded].filter((a) => !declared.has(a)).sort();
@@ -697,13 +782,29 @@ async function main() {
     console.error('  pushing. Do NOT delete or silence the rule to clear this.');
   }
 
+  if (rolloutFallbackAhead.length) {
+    console.log('');
+    console.log(
+      `AHEAD OF THE RUNNING ENGINE WITH VERIFIED ROLLOUT FALLBACK (${rolloutFallbackAhead.length}) - not a failure:`
+    );
+    for (const [name, file] of rolloutFallbackAhead) console.log(`   ${name}   (${file})`);
+    console.log(
+      `  Engine ${buildSha} does not emit these yet, but every rule reading them carries a verified`
+    );
+    console.log(
+      '  `or (... unless on() <metric>)` fallback on live metrics until the 04:00 America/Chicago'
+    );
+    console.log('  engine cutover ships their producer.');
+  }
+
   if (notYetEmitted.length) {
     console.log('');
     console.log(
       `HAVE A PRODUCER IN THE RUNNING BUILD, NO SERIES YET (${notYetEmitted.length}) - not a failure:`
     );
     for (const [name, file] of notYetEmitted) console.log(`   ${name}   (${file})`);
-    console.log(`  Engine ${buildSha} - the build actually running - emits each of these. A`);
+    console.log(`  Engine ${buildSha} - the build actually running - or the installed collector`);
+    console.log('  emits each of these. A');
     console.log('  counter has no series until its first event, and a gauge has none until its');
     console.log('  first scrape after release.');
     console.log('  check-monitoring-drift.mjs check 8 is what proves the producer exists, and');

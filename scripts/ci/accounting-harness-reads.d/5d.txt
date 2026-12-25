@@ -1,0 +1,6 @@
+scripts/ci/fixtures/club-promo-journal-check.sql
+scripts/ci/fixtures/tournament-recovery20/accepted-original-authority.json
+scripts/dev/spent-dss-operations/installed.sql
+server/scripts/phase6d-turn-census.mjs
+supabase/migrations/20260827_snapshot_game_creation_access_functions.sql
+supabase/migrations/20261027190154_bus_event_logs_obey_their_existing_seven_day_retention.sql

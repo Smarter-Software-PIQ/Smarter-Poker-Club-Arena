@@ -179,7 +179,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font:
+    700 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 .un-card__meta {
@@ -191,8 +194,10 @@
 }
 
 .un-inferred {
-  font-size: 10px;
-  font-style: italic;
+  font:
+    italic 600 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-hint);
 }
 
@@ -205,7 +210,11 @@
 }
 
 .un-count {
-  font-size: 17px;
+  font:
+    800 19px/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
   color: var(--tl-accent);
 }
 
@@ -229,8 +238,11 @@
    LEVEL BADGE — depth as tier, never gold
    ───────────────────────────────────────────────────────────────────────── */
 .un-lvl {
-  font-size: 9px;
-  letter-spacing: 0.6px;
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
 }
 
 /* 1-10: the flattest step. Steel, barely raised. */
@@ -322,6 +334,7 @@
 }
 
 .un-player {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
@@ -332,21 +345,39 @@
 .un-player__id {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 .un-player__id .tl-name {
-  font-size: 13px;
+  font:
+    700 16px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.un-player__id .tl-sub {
+  font:
+    600 var(--tl-player-detail-size, 14px) / 1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #b8d4e8;
+  font-variant-numeric: tabular-nums;
+}
+.un-player .tl-badge {
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
 }
 
 .un-face {
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -418,7 +449,7 @@
     grid-template-columns: repeat(3, 1fr);
   }
   .un-club-name {
-    font-size: 15px;
+    font-size: 19px;
   }
   .un-logo {
     width: 46px;

@@ -43,14 +43,12 @@ describe('the blind-level bus payload has one meaning, and all three readers use
     expect(svc).toMatch(/BLIND_LEVEL_CHANGE'[\s\S]{0,120}level:\s*displayLevel/);
   });
 
-  it('TournamentDetails converts the payload back to an index before storing it', () => {
-    // It used to write the 1-based payload straight into `current_level`, which
-    // is the 0-based index. That corrupted the shared tournament object EVERY
-    // tab reads, so one bad write put the whole page a level ahead until the
-    // next poll.
+  it('TournamentDetails reads the committed index and its matching clock together', () => {
     const page = strip(read('pages/tournament/TournamentDetails.tsx'));
-    expect(page).toMatch(/current_level:\s*displayLevel - 1/);
-    expect(page).not.toMatch(/current_level:\s*event\.payload\.level\b/);
+    expect(page).not.toMatch(/current_level:\s*(displayLevel|event\.payload\.level)/);
+    expect(page).toMatch(
+      /'TOURNAMENT_UPDATED',[\s\S]{0,190}loadTournament\(undefined, \{ quiet: true \}\)/
+    );
   });
 
   it('TournamentClock does not add one to a number that already counts from one', () => {
@@ -267,13 +265,13 @@ describe('the satellite mapper reads real columns', () => {
     }
   });
 
-  it('is defined exactly once -- both surfaces import it', () => {
-    // It used to be duplicated byte for byte, so every bug above shipped twice.
-    for (const f of ['SatellitesTab.tsx', 'DetailOverviewTab.tsx']) {
-      const src = strip(read(`components/tournament/details/${f}`));
-      expect(src, `${f} still defines its own mapper`).not.toMatch(/function mapSupabaseRowToCard/);
-      expect(src, `${f} does not use the shared loader`).toMatch(/useSatellites/);
-    }
+  it('only requests and renders feeder events on the Satellites tab', () => {
+    const satellites = strip(read('components/tournament/details/SatellitesTab.tsx'));
+    const overview = strip(read('components/tournament/details/DetailOverviewTab.tsx'));
+    expect(satellites).toMatch(/useSatellites\(/);
+    expect(satellites).toMatch(/<SatelliteCard/);
+    expect(satellites).not.toMatch(/function mapSupabaseRowToCard/);
+    expect(overview).not.toMatch(/useSatellites|<SatelliteCard|Satellite Details/);
   });
 });
 
@@ -359,11 +357,9 @@ describe('polls and timers only run when something reads them', () => {
     // second entry attempt against real money (the 2026-08-25 rule).
     const card = strip(read('components/tournament/TournamentLobbyCard.tsx'));
     expect(card).toMatch(/knownRegistration\?: boolean \| null/);
-    for (const f of ['SatellitesTab.tsx', 'DetailOverviewTab.tsx']) {
-      expect(strip(read(`components/tournament/details/${f}`))).toMatch(
-        /Registration \? Boolean\(sat\w*Registration\[sat\.id\]\) : null|registration \? Boolean\(registration\[sat\.id\]\) : null/
-      );
-    }
+    expect(strip(read('components/tournament/details/SatellitesTab.tsx'))).toMatch(
+      /registration \? Boolean\(registration\[sat\.id\]\) : null/
+    );
   });
 });
 
@@ -380,10 +376,9 @@ describe('the page says true things', () => {
   });
 
   it('spells satellites correctly, in Title Case', () => {
-    const src = read('components/tournament/details/DetailOverviewTab.tsx');
-    // strip(): the comment recording the old copy necessarily quotes it.
-    expect(strip(src)).not.toContain('SATELITTES');
-    expect(src).toContain('No Satellites Available For This Tournament');
+    const src = strip(read('components/tournament/details/SatellitesTab.tsx'));
+    expect(src).not.toContain('SATELITTES');
+    expect(src).toContain('No Upcoming Satellites');
   });
 
   it('Band 4 sets its padding in CSS, where a media query can reach it', () => {

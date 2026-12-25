@@ -4,6 +4,40 @@ export const DOCK_STORAGE_PREFIX = 'sp-messenger-dock-v1:';
 export const DOCK_MAX_CHATS = 8;
 export const dockId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 export const dockName = conversation => conversation?.title || conversation?.otherUser?.display_name || conversation?.otherUser?.full_name || conversation?.otherUser?.username || 'Conversation';
+// Only the verified viewer may render the staff field. Keep the public
+// dockName for notifications, call controls and message previews.
+export function dockAccount(conversation, viewerId, fallback = dockName(conversation)) {
+  if (!conversation || conversation.is_group || conversation.isAccounting || conversation.otherUser?.is_club_identity) {
+    return { name: fallback, alias: null };
+  }
+  const staff = conversation.staffName;
+  const name = viewerId && staff?.viewerId === viewerId ? staff.realName : fallback;
+  const alias = conversation.pokerAlias?.replace(/^@/, '');
+  const distinct = alias && alias.toLowerCase() !== name.replace(/^@/, '').toLowerCase();
+  const label = { name, alias: distinct ? '@' + alias : null };
+  // A link is only an entry point. Both destination screens verify access
+  // independently. Never reuse a previous viewer's or peer's routing hint.
+  const playerId = conversation.otherUser?.id;
+  if (alias && viewerId && conversation.kingsManager?.viewerId === viewerId &&
+      dockId(playerId) && conversation.kingsManager.playerId === playerId) {
+    return { ...label, adminPath: '/hub/club-arena/clubs/kings-club/members/' + playerId };
+  }
+  return label;
+}
+// View Profile is keyed by the public username. A legacy alias alone
+// can belong to a different account and must never become a destination.
+export function dockProfilePath(conversation) {
+  const peer = conversation?.otherUser;
+  const username = peer?.username?.trim();
+  if (!username || conversation.is_group || conversation.isAccounting || peer.is_club_identity ||
+      username !== conversation.pokerAlias || username.length > 64 ||
+      username === '.' || username === '..' || /[\u0000-\u001f\u007f/?#\\]/u.test(username)) return null;
+  return '/hub/user/' + encodeURIComponent(username);
+}
+export function dockAccountLabel(conversation, viewerId, fallback) {
+  const { name, alias } = dockAccount(conversation, viewerId, fallback);
+  return alias ? `${name} ${alias}` : name;
+}
 export const isDockResolutionCurrent = (incoming, expected, current) => !incoming || expected === current;
 // Notices are ephemeral, authorized conversation projections, never restored
 // from storage. Dismissal changes presentation only, not the read watermark.

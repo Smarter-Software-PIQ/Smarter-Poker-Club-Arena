@@ -1,0 +1,10 @@
+scripts/ci/fixtures/discovery-privacy/baseline.json
+scripts/ci/probes/lightning-accepted-roster-fixture.sql
+scripts/qualification/fixtures/horse-cash-november/final-census-guarantees.sql
+supabase/migrations/20261003142631_stats_hand_evidence_cash_session.sql
+supabase/migrations/20261012194613_original_cash_reader_accepts_certified_retention.sql
+supabase/migrations/20261110222535_wheel_games_have_one_in_four_combined_probability.sql
+supabase/migrations/20261114172156_member_figures_carry_exact_decimal_text.sql
+tests/fixtures/satellite-value-awards/legacy-capped-projection.sql
+tests/fixtures/union-weekly-basis/source-binding.json
+tests/sql/run-diamond-bomb-pot.py

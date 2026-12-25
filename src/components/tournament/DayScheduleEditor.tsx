@@ -15,6 +15,7 @@ import {
   MAX_DAYS,
   MIN_DAYS,
   timeZoneOptions,
+  utcIsoToZonedWallTime,
   type StagePlanDraft,
 } from '../../utils/multiDaySchedule';
 import './DayScheduleEditor.css';
@@ -29,6 +30,10 @@ export default function DayScheduleEditor({
   /** The form's Start Time (datetime-local), shown on the Day 1 row. */
   day1StartLocal: string;
 }) {
+  const start = Date.parse(day1StartLocal);
+  const dayOne = Number.isFinite(start)
+    ? utcIsoToZonedWallTime(new Date(start).toISOString(), value.timeZone)
+    : null;
   const zones = timeZoneOptions();
   if (!zones.includes(value.timeZone)) zones.unshift(value.timeZone);
   const setDay = (index: number, patch: Partial<StagePlanDraft['days'][number]>) =>
@@ -88,7 +93,7 @@ export default function DayScheduleEditor({
               <span className="day-schedule__label">Starts At</span>
               {i === 0 ? (
                 <span className="day-schedule__fixed">
-                  {day1StartLocal ? day1StartLocal.replace('T', ' ') : 'The Start Time Above'}
+                  {dayOne ? dayOne.replace('T', ' ') : 'The Start Time Above'}
                 </span>
               ) : (
                 <input

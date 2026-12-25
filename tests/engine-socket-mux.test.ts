@@ -445,6 +445,43 @@ describe('warm table state survives entry', () => {
   );
 });
 
+describe('a warm table says who it is waiting on (2026-12-22)', () => {
+  it('follows a turn that starts, passes and ends while the table is warming', () => {
+    const warm = engineSocketMux.acquireWarm('https://engine.example', T1, 'jwt')!;
+    warm.retainWarmState();
+    const ws = lastSocket();
+    ws._open();
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    ws._frame({ type: 'SNAPSHOT', tableId: T1, seq: 1, state: { current_player: null } });
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    const turn = (seq: number, value: unknown) =>
+      ws._frame({
+        type: 'DELTA',
+        tableId: T1,
+        prev: seq - 1,
+        seq,
+        patch: [{ op: 'replace', path: '/current_player', value }],
+      });
+    turn(2, 'hero');
+    expect(engineSocketMux.peekWarmActor(T1)).toBe('hero');
+    turn(3, 'villain');
+    expect(engineSocketMux.peekWarmActor(T1)).toBe('villain');
+    turn(4, null);
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+    expect(engineSocketMux.peekWarmActor('unknown')).toBeNull();
+  });
+
+  it('a gap in the stream claims no turn', () => {
+    const warm = engineSocketMux.acquireWarm('https://engine.example', T1, 'jwt')!;
+    warm.retainWarmState();
+    const ws = lastSocket();
+    ws._open();
+    ws._frame({ type: 'SNAPSHOT', tableId: T1, seq: 1, state: { current_player: 'hero' } });
+    ws._frame({ type: 'DELTA', tableId: T1, prev: 5, seq: 6, patch: [] });
+    expect(engineSocketMux.peekWarmActor(T1)).toBeNull();
+  });
+});
+
 describe('speculative tables yield to real table entry', () => {
   it('releases speculative slots before subscribing a real table', () => {
     for (const id of ['warm1', 'warm2', 'warm3', 'warm4']) {
@@ -798,4 +835,75 @@ it('keeps prepared state pinned while the selected table roster finishes', async
   await vi.advanceTimersByTimeAsync(0);
   expect(live.readyState).toBe(1);
   expect(received).toHaveBeenCalledWith({ data: expect.stringContaining('42') });
+});
+
+describe('Wave 4A: in-flight warm adoption and 4-table replacingTableId', () => {
+  const T3 = 'cccccccc-3333-4333-8333-333333333333';
+  const T4 = 'dddddddd-4444-4444-8444-444444444444';
+  const T5 = 'eeeeeeee-5555-4555-8555-555555555555';
+
+  it('adopts an in-flight readyState === 0 warm facade without closing it or sending a duplicate SUBSCRIBE', () => {
+    const warm = engineSocketMux.acquireWarm('https://engine.example', T1, 'jwt')!;
+    const ws = lastSocket();
+    ws._open();
+    // SUBSCRIBE is in flight, SUBSCRIBED has not arrived yet.
+    expect(warm.readyState).toBe(0);
+    expect(warm.isWarmSubscription()).toBe(true);
+    const subsBefore = ws.sent.filter((f) => JSON.parse(f).type === 'SUBSCRIBE');
+    expect(subsBefore).toHaveLength(1);
+
+    const onCloseWarm = vi.fn();
+    warm.onclose = onCloseWarm;
+
+    const live = engineSocketMux.acquire('https://engine.example', T1, 'jwt');
+    expect(live).toBe(warm);
+    expect(live.isWarmSubscription()).toBe(false);
+    expect(onCloseWarm).not.toHaveBeenCalled();
+
+    // No duplicate SUBSCRIBE frame sent on the wire.
+    const subsAfter = ws.sent.filter((f) => JSON.parse(f).type === 'SUBSCRIBE');
+    expect(subsAfter).toHaveLength(1);
+
+    // When SUBSCRIBED + SNAPSHOT arrive, the adopted live listener receives them cleanly.
+    const onOpen = vi.fn();
+    const onMessage = vi.fn();
+    live.onopen = onOpen;
+    live.onmessage = onMessage;
+    ws._frame({ type: 'SUBSCRIBED', tableId: T1 });
+    ws._frame({ type: 'SNAPSHOT', tableId: T1, seq: 1, state: { handNumber: 77 } });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(live.readyState).toBe(1);
+    expect(onMessage).toHaveBeenCalledWith({ data: expect.stringContaining('"handNumber":77') });
+  });
+
+  it('releases replacingTableId when all 4 mux slots are occupied by live tables during a seat move', () => {
+    const live1 = engineSocketMux.acquire('https://engine.example', T1, 'jwt');
+    const ws = lastSocket();
+    ws._open();
+    const live2 = engineSocketMux.acquire('https://engine.example', T2, 'jwt');
+    const live3 = engineSocketMux.acquire('https://engine.example', T3, 'jwt');
+    const live4 = engineSocketMux.acquire('https://engine.example', T4, 'jwt');
+    for (const id of [T1, T2, T3, T4]) {
+      ws._frame({ type: 'SUBSCRIBED', tableId: id });
+    }
+    expect(live1.readyState).toBe(1);
+    expect(live2.readyState).toBe(1);
+    expect(live3.readyState).toBe(1);
+    expect(live4.readyState).toBe(1);
+
+    // Without replacingTableId, 4 live tables leave no room for a warm slot.
+    expect(engineSocketMux.acquireWarm('https://engine.example', T5, 'jwt')).toBeNull();
+
+    // With replacingTableId: T2 (departing table), T2 retires with 4001 and T5 warms cleanly.
+    const onCloseT2 = vi.fn();
+    live2.onclose = onCloseT2;
+    const warmT5 = engineSocketMux.acquireWarm('https://engine.example', T5, 'jwt', T2);
+    expect(warmT5).not.toBeNull();
+    expect(onCloseT2).toHaveBeenCalledWith(expect.objectContaining({ code: 4901 }));
+    expect(live2.readyState).toBe(3);
+    expect(engineSocketMux.isSubscribed(T5)).toBe(true);
+    expect(engineSocketMux.isSubscribed(T1)).toBe(true);
+    expect(engineSocketMux.isSubscribed(T3)).toBe(true);
+    expect(engineSocketMux.isSubscribed(T4)).toBe(true);
+  });
 });

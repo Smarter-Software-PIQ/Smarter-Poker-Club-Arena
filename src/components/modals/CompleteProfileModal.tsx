@@ -29,6 +29,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
+import { masterBus } from '../../core/MasterBus';
 import { useUserStore } from '../../stores/useUserStore';
 import { sanitizeInput } from '../../utils/sanitizeInput';
 import { reportError } from '../../utils/errorReporter';
@@ -36,9 +38,15 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import styles from './CompleteProfileModal.module.css';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import {
+  assignedPokerAvatar,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  missingPokerAvatar,
+} from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
 import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
+import { isPlaceholderAlias } from './useCompleteProfile';
 
 const ADJECTIVES = [
   'River',
@@ -119,11 +127,16 @@ const NOUNS = [
 ];
 
 interface CompleteProfileModalProps {
+  profileAvatar?: string | null;
   isOpen: boolean;
   onComplete: () => void;
 }
 
-export default function CompleteProfileModal({ isOpen, onComplete }: CompleteProfileModalProps) {
+export default function CompleteProfileModal({
+  isOpen,
+  onComplete,
+  profileAvatar,
+}: CompleteProfileModalProps) {
   const { user, setUser } = useUserStore();
   const [alias, setAlias] = useState('');
   const [realName, setRealName] = useState('');
@@ -138,8 +151,8 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
   const [aliasLocalError, setAliasLocalError] = useState<string | null>(null);
   const [isCheckingAlias, setIsCheckingAlias] = useState(false);
 
+  const [galleryAvatar, setGalleryAvatar] = useState<string>();
   const [showAvatarGallery, setShowAvatarGallery] = useState(false);
-  const [generatedFallbackUrl, setGeneratedFallbackUrl] = useState<string | null>(null);
 
   const checkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Each availability question is numbered; only the newest answer is shown. */
@@ -169,14 +182,11 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   useEffect(() => {
     if (isOpen) {
-      if (user && !user.avatar_url) {
-        setGeneratedFallbackUrl(generateAvatarSvg(user.username || 'P', user.username || 'P'));
-      }
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
     } else {
+      setGalleryAvatar(undefined);
       setMounted(false);
-      setGeneratedFallbackUrl(null);
       setIsSuccess(false);
       aliasTouchedRef.current = false;
       realNameTouchedRef.current = false;
@@ -200,17 +210,24 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       return;
     }
 
+    if (isPlaceholderAlias(safeAlias, user?.id)) {
+      setAliasAvailable(false);
+      setIsCheckingAlias(false);
+      setAliasLocalError('Please Choose A Different Poker Alias.');
+      return;
+    }
+
     if (safeAlias.length < 3) {
       setAliasAvailable(false);
       setIsCheckingAlias(false);
-      setAliasLocalError('Alias must be at least 3 characters.');
+      setAliasLocalError('Alias Must Be At Least 3 Characters.');
       return;
     }
 
     if (!/^[a-zA-Z0-9_]+$/.test(safeAlias)) {
       setAliasAvailable(false);
       setIsCheckingAlias(false);
-      setAliasLocalError('Only letters, numbers, and underscores allowed.');
+      setAliasLocalError('Only Letters, Numbers, And Underscores Allowed.');
       return;
     }
 
@@ -263,7 +280,11 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   if (!isOpen || !user) return null;
 
-  const currentAvatar = user.avatar_url || generatedFallbackUrl;
+  // The gallery owns its own saves and rollbacks. The confirmed profile
+  // comes next, including when a session stub is still in the store.
+  const saved = galleryAvatar ?? (profileAvatar === undefined ? user.avatar_url : profileAvatar);
+  const storedAvatar = saved && !missingPokerAvatar(saved) ? saved : null;
+  const currentAvatar = storedAvatar || assignedPokerAvatar(user.id);
   const hasAvatar = !!currentAvatar;
 
   const handleRandomize = () => {
@@ -282,7 +303,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
     setError(null);
 
     if (!hasAvatar) {
-      setError('Please select an Avatar.');
+      setError('Please Select An Avatar.');
       savingRef.current = false;
       setIsSaving(false);
       return;
@@ -292,14 +313,14 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
     const safeRealName = sanitizeInput(realName) || safeAlias; // Fallback
 
     if (!safeAlias) {
-      setError('Poker Alias is required.');
+      setError('Poker Alias Is Required.');
       savingRef.current = false;
       setIsSaving(false);
       return;
     }
 
-    if (aliasAvailable === false || aliasLocalError) {
-      setError(aliasLocalError || 'This Poker Alias is already taken.');
+    if (isPlaceholderAlias(safeAlias, user?.id) || aliasAvailable === false || aliasLocalError) {
+      setError(aliasLocalError || 'This Poker Alias Is Already Taken.');
       savingRef.current = false;
       setIsSaving(false);
       return;
@@ -322,10 +343,9 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
          this modal showing "Welcome!", closing, and then re-appearing on the
          next load with no explanation. If the avatar did not land, say so and
          stay open. */
-      const avatarWrite =
-        currentAvatar && currentAvatar !== user.avatar_url
-          ? avatarService.setUserAvatar(user.id, currentAvatar)
-          : Promise.resolve(true);
+      const avatarWrite = !storedAvatar
+        ? avatarService.setUserAvatar(user.id, currentAvatar)
+        : Promise.resolve(true);
       const [{ error: profileError }, avatarSaved] = await Promise.all([profileWrite, avatarWrite]);
 
       if (profileError) {
@@ -337,6 +357,17 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       if (!avatarSaved) {
         throw new Error('Could not save that avatar. Please choose another.');
       }
+
+      invalidateOwnProfileCache(user.id);
+      masterBus.emit('PROFILE_UPDATED', {
+        userId: user.id,
+        updates: {
+          username: safeAlias,
+          display_name: safeRealName,
+          arena_avatar_url: currentAvatar,
+        },
+        source: 'complete-profile',
+      });
 
       // 3. Update Local Store (Removed users table update to prevent silent RLS failures)
       setUser({
@@ -418,7 +449,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                 pillInk={canSubmit ? 'green' : 'gold'}
                 plates={{
                   secondary: {
-                    label: user.avatar_url ? 'Change Avatar' : 'Select Avatar',
+                    label: storedAvatar ? 'Change Avatar' : 'Select Avatar',
                     onClick: () => setShowAvatarGallery(true),
                   },
                   primary: {
@@ -440,7 +471,16 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                     plate painted into the foot. */}
                 <div className={styles.avatarRow}>
                   {hasAvatar ? (
-                    <img src={currentAvatar!} alt="Your Avatar" className={styles.avatarImg} />
+                    <img
+                      src={getAvatarWithFallback(
+                        currentAvatar,
+                        user.id,
+                        alias || user.username || 'P'
+                      )}
+                      alt="Your Avatar"
+                      className={styles.avatarImg}
+                      onError={handleAvatarImageError}
+                    />
                   ) : (
                     <span className={`sc-label sc-ink--gold ${styles.avatarMissing}`}>
                       No Avatar Chosen Yet
@@ -522,7 +562,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
       <AvatarGallery
         userId={user.id}
-        currentAvatarUrl={currentAvatar || ''}
+        currentAvatarUrl={currentAvatar}
         /* 2026-09-05: this was `user.vip_level !== 'bronze'`. vip_level is
            profiles.tier, which is 'Newcomer' on every row, so the comparison
            was true for all 1,310 accounts and the VIP avatar collection was
@@ -531,8 +571,8 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
         isOpen={showAvatarGallery}
         onClose={() => setShowAvatarGallery(false)}
         onAvatarChanged={(newUrl) => {
+          setGalleryAvatar(newUrl);
           setUser({ ...user, avatar_url: newUrl });
-          setGeneratedFallbackUrl(null); // Clear fallback so they strictly use their chosen one
         }}
       />
     </>

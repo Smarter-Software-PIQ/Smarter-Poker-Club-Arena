@@ -12,7 +12,7 @@ import { viewportPointInFrame, winnerViewportPoint } from '../../lib/chipAwardGe
  * - Supports chip-to-pot and pot-to-winner flows
  */
 
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
   breakChips,
   chipDenominationFor,
@@ -24,6 +24,7 @@ import styles from './ChipAnimation.module.css';
 // component is always in the table bundle (avatars, chips, felt, pot column).
 import './TableVisualHotfix.css';
 import { formatTableChips } from '../../utils/format';
+import { useTableScalerSize } from './tableScalerContext';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -388,12 +389,14 @@ interface ChipAnimationManagerProps {
 
 const NO_POT_FLOATS: NonNullable<ChipAnimationManagerProps['floats']> = [];
 
-export function ChipAnimationManager(props: ChipAnimationManagerProps) {
+function ChipAnimationManagerImpl(props: ChipAnimationManagerProps) {
   // Mount measurement and its resize observer only while there is work. The
   // active child stays mounted across overlapping flights, preserving clocks.
   if (props.animations.length === 0 && !props.floats?.length) return null;
   return <ActiveChipAnimationManager {...props} />;
 }
+
+export const ChipAnimationManager = memo(ChipAnimationManagerImpl);
 
 function ActiveChipAnimationManager({
   animations,
@@ -412,31 +415,67 @@ function ActiveChipAnimationManager({
     localWidth: 1,
     localHeight: 1,
   });
+  const sharedScalerSize = useTableScalerSize();
+  const measureRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const element = frameRef.current;
     if (!element) return;
+    let rafId: number | null = null;
     const measure = () => {
       const rect = element.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0)
-        setFrame({
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          localWidth: element.offsetWidth || rect.width,
-          localHeight: element.offsetHeight || rect.height,
-        });
+      if (rect.width > 0 && rect.height > 0) {
+        const localWidth = element.offsetWidth || rect.width;
+        const localHeight = element.offsetHeight || rect.height;
+        setFrame((prev) =>
+          prev.left === rect.left &&
+          prev.top === rect.top &&
+          prev.width === rect.width &&
+          prev.height === rect.height &&
+          prev.localWidth === localWidth &&
+          prev.localHeight === localHeight
+            ? prev
+            : {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+                localWidth,
+                localHeight,
+              }
+        );
+      }
     };
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          measure();
+        });
+      } else {
+        measure();
+      }
+    };
+    measureRef.current = measure;
     measure();
-    setMeasured(true);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    window.addEventListener('resize', measure);
+    setMeasured((prev) => (prev ? prev : true));
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
+    observer?.observe(element);
+    window.addEventListener('resize', scheduleMeasure);
     return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
+      measureRef.current = null;
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      observer?.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
     };
   }, []);
+  useLayoutEffect(() => {
+    if (sharedScalerSize == null) return;
+    measureRef.current?.();
+  }, [sharedScalerSize?.w, sharedScalerSize?.h]);
   useLayoutEffect(() => {
     if (measured) onPaint?.(animations);
   }, [measured, onPaint, animations]);

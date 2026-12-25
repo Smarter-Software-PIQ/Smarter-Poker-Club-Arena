@@ -101,6 +101,41 @@ describe('live-table certification observes an active chip-game club', () => {
   });
 });
 
+it('proves one club once and still enters a distinct union club', () => {
+  const assigned = GLOBAL_SETUP.indexOf(
+    'await ensureClubMembership(page, baseURL, process.env.E2E_CLUB_ID'
+  );
+  const same = GLOBAL_SETUP.indexOf('if (unionClub === assignedClub)');
+  const other = GLOBAL_SETUP.indexOf('else if (unionClub)', same);
+  const enter = GLOBAL_SETUP.indexOf(
+    'await ensureClubMembership(page, baseURL, process.env.E2E_UNION_CLUB_ID'
+  );
+  expect(assigned).toBeGreaterThan(-1);
+  expect(same).toBeGreaterThan(assigned);
+  expect(other).toBeGreaterThan(same);
+  expect(enter).toBeGreaterThan(other);
+  expect(GLOBAL_SETUP.slice(same, other)).not.toContain('ensureClubMembership(');
+});
+
+it('rechecks a queued phone candidate before opening without crediting an empty table', () => {
+  const start = LIVE_TABLE.indexOf('takeNextLayoutCandidate(remaining, capacities)');
+  const open = LIVE_TABLE.indexOf('Open occupied table', start);
+  const admission = LIVE_TABLE.slice(start, open);
+  expect(admission).toContain('readEngineHealth(request, { candidateTableIds: [candidate.id] })');
+  expect(admission).toContain('entry.tableId === candidate.id');
+  // 156320197674: six seats, then the exact-id query returned [] before
+  // the 375px navigation. An omitted field remains a broken read.
+  expect(LIVE_TABLE).toContain('Array.isArray(health.tableLiveness)');
+  expect(LIVE_TABLE).toContain('health returned an unrequested table');
+  expect(admission).toContain('fresh.tableLiveness.length === 0 || current?.seated === 0');
+  expect(admission).toContain("current ? 'empty' : 'unregistered'");
+  expect(admission).toMatch(/await testInfo\.attach[\s\S]*continue;/);
+  expect(admission).not.toContain('capacities.add(');
+  expect(LIVE_TABLE.indexOf('capacities.add(capacity)', open)).toBeGreaterThan(
+    LIVE_TABLE.indexOf('await certifyMobileLiveTableLayout(', open)
+  );
+});
+
 /** Run the checker over throwaway reports and return its exit code. */
 function check(reports: unknown[]): number {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-honesty-'));
@@ -535,6 +570,28 @@ describe('the workflow cannot go back to reporting success dishonestly', () => {
     expect(step(WORKFLOW, 'Did the suite actually verify production?')).toContain('if: always()');
   });
 
+  it('runs Club Data once and retains its result before the shared browser sweep', () => {
+    const data = step(WORKFLOW, 'Certify the authenticated Club Data workspace');
+    const retained = step(WORKFLOW, 'Retain the Club Data result');
+    const sweep = step(WORKFLOW, 'Run the specs that need a deployed page');
+    const spec = 'tests/e2e/club-data-deep.spec.ts';
+    expect(data).toContain(spec);
+    expect(data).toContain("E2E_REQUIRE_AUTH: '1'");
+    expect(data).toContain('--workers=1 --retries=0');
+    expect(sweep).not.toContain(spec);
+    expect(WORKFLOW.indexOf(data)).toBeLessThan(WORKFLOW.indexOf(retained));
+    expect(WORKFLOW.indexOf(retained)).toBeLessThan(WORKFLOW.indexOf(sweep));
+    expect(retained).toContain('if: always()');
+    expect(retained).toContain('post-deploy-club-data-result');
+    for (const name of [
+      'Name every skipped mobile check and its exact reason',
+      'Name every failed test as an annotation',
+      'Did the suite actually verify production?',
+    ]) {
+      expect(step(WORKFLOW, name)).toContain('e2e-report/club-data.json');
+    }
+  });
+
   it('preserves the production report when GitHub cancels at the job timeout', () => {
     const upload = step(WORKFLOW, 'Upload the report when something is wrong on production');
     expect(upload).toContain('if: always()');
@@ -618,7 +675,7 @@ describe('the workflow cannot go back to reporting success dishonestly', () => {
     expect(sweep).toContain('tests/e2e/production-live-table-realtime.spec.ts');
     expect(sweep).toContain('--project=webkit-live-table-realtime');
     expect(sweep).toContain("LIVE_TABLE_REALTIME_CERTIFICATION: '1'");
-    expect(sweep).toContain('EXPECTED_ENGINE_SHA: ${{ steps.engine.outputs.sha }}');
+    expect(sweep).toContain('EXPECTED_ENGINE_SHA: ${{ steps.runtime.outputs.sha }}');
     expect(honesty).toContain('e2e-report/live-table-realtime.json');
     // The engine is deliberately read through its own announced :55 restart
     // (CLAUDE.md section 13). Run 36717851302 died at 12:55:36Z on a bare
@@ -732,29 +789,26 @@ describe('all required live-table subjects must pass before certification', () =
     'an already-running table stays live and recovers one owner after a network loss',
   ];
   function report() {
-    return {
-      errors: [],
-      suites: [
+    const pass = (title: string) => ({
+      title,
+      file: 'production-live-table-realtime.spec.ts',
+      ok: true,
+      tests: [
         {
-          suites: [
-            {
-              specs: titles.map((title) => ({
-                title,
-                file: 'production-live-table-realtime.spec.ts',
-                ok: true,
-                tests: [
-                  {
-                    projectName: 'webkit-live-table-realtime',
-                    expectedStatus: 'passed',
-                    status: 'expected',
-                    results: [{ status: 'passed' }],
-                  },
-                ],
-              })),
-            },
-          ],
+          projectName: 'webkit-live-table-realtime',
+          expectedStatus: 'passed',
+          status: 'expected',
+          results: [{ status: 'passed' }],
         },
       ],
+    });
+    const layouts = [320, 375, 393, 430].map((width) => ({
+      title: `${width}px physical phone`,
+      specs: [pass('occupied six and nine seat cash layouts preserve mobile displays')],
+    }));
+    return {
+      errors: [],
+      suites: [{ suites: [{ specs: titles.map(pass), suites: layouts }] }],
     };
   }
   function inspect(value: unknown) {
@@ -784,7 +838,23 @@ describe('all required live-table subjects must pass before certification', () =
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  it('accepts all four named successful WebKit cases', () => {
+  it.each(['absent', 'missing', 'duplicate', 'skipped', 'wrong width', 'wrong project', 'retried'])(
+    'refuses %s phone layout evidence even with four passing games',
+    (reason) => {
+      const value = report();
+      const layouts = value.suites[0].suites[0].suites;
+      const test = layouts[0].specs[0].tests[0];
+      if (reason === 'absent') layouts.length = 0;
+      if (reason === 'missing') layouts.shift();
+      if (reason === 'duplicate') layouts.push(structuredClone(layouts[0]));
+      if (reason === 'skipped') test.results[0].status = 'skipped';
+      if (reason === 'wrong width') layouts[0].title = '400px physical phone';
+      if (reason === 'wrong project') test.projectName = 'chromium';
+      if (reason === 'retried') test.results.unshift({ status: 'failed' });
+      expect(inspect(value)).toBe(false);
+    }
+  );
+  it('accepts all four games and four mobile layouts in WebKit', () => {
     expect(inspect(report())).toBe(true);
   });
   it.each(['skipped', 'failed', 'timedOut', 'interrupted'])(
@@ -833,7 +903,7 @@ describe('all required live-table subjects must pass before certification', () =
     expect(
       step(TABLE_WORKFLOW, 'Upload the report when something is wrong on production')
     ).toContain("steps.live_coverage.outputs.complete != 'true'");
-    expect(LIVE_TABLE).toContain("const TOURNAMENT_FORMATS = ['mtt', 'spin', 'sng'] as const");
+    expect(LIVE_TABLE).toContain("const TOURNAMENT_FORMATS = ['sng', 'spin', 'mtt'] as const");
     expect(LIVE_TABLE).toContain(titles[3]);
   });
 });

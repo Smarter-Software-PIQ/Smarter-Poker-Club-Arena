@@ -4,7 +4,15 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  Suspense,
+  type CSSProperties,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { MEDIA_BASE } from '../../utils/mediaBase';
 import { sizedStorageUrl } from '../../utils/avatarGenerator';
@@ -22,6 +30,7 @@ import type { InTabLobbyNav } from '../../context/InTabLobbyContext';
 import styles from './GlobalHeader.module.css';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { leaveForHub } from '../../lib/openExternal';
+import { mayLeaveCurrentPage } from '../../lib/navigationGuard';
 
 const BASE = MEDIA_BASE;
 
@@ -34,6 +43,34 @@ const liveTablesOpen = (): boolean =>
   typeof document !== 'undefined' && Number(document.body?.dataset.caLiveTables ?? '0') > 0;
 const APPROVED_HEADER_ASSET = `${BASE}images/global-header/`;
 const DEFAULT_AVATAR = `${BASE}default-avatar.png`;
+
+// Immutable November 29, 2026 leather & chrome header assets (exact parity with
+// World Hub ApprovedHeaderSurface / approvedHeaderSkin.js). Wired through
+// MEDIA_BASE CSS custom properties so web sub-path, native root, R2 CDN
+// offload, and esbuild browser fixtures all resolve identically.
+const APPROVED_HEADER_ASSETS = {
+  leatherAvif: `${APPROVED_HEADER_ASSET}quilted-leather.810f7aa62d.avif`,
+  leatherWebp: `${APPROVED_HEADER_ASSET}quilted-leather.370c7d78b5.webp`,
+  leftAvif: `${APPROVED_HEADER_ASSET}left-controls-atlas.47901110d3.avif`,
+  leftWebp: `${APPROVED_HEADER_ASSET}left-controls-atlas.5e029390d4.webp`,
+  rightAvif: `${APPROVED_HEADER_ASSET}right-icons-atlas.a496f231f1.avif`,
+  rightWebp: `${APPROVED_HEADER_ASSET}right-icons-atlas.636628fb65.webp`,
+} as const;
+
+const APPROVED_HEADER_PRELOADS = [
+  APPROVED_HEADER_ASSETS.leatherAvif,
+  APPROVED_HEADER_ASSETS.leftAvif,
+  APPROVED_HEADER_ASSETS.rightAvif,
+] as const;
+
+const HEADER_FRAME_ASSET_VARS = {
+  '--ca-header-leather-webp': `url("${APPROVED_HEADER_ASSETS.leatherWebp}")`,
+  '--ca-header-leather-image': `image-set(url("${APPROVED_HEADER_ASSETS.leatherAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.leatherWebp}") type("image/webp"))`,
+  '--ca-header-left-webp': `url("${APPROVED_HEADER_ASSETS.leftWebp}")`,
+  '--ca-header-left-image': `image-set(url("${APPROVED_HEADER_ASSETS.leftAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.leftWebp}") type("image/webp"))`,
+  '--ca-header-right-webp': `url("${APPROVED_HEADER_ASSETS.rightWebp}")`,
+  '--ca-header-right-image': `image-set(url("${APPROVED_HEADER_ASSETS.rightAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.rightWebp}") type("image/webp"))`,
+} as CSSProperties;
 
 /*
  * Dan 2026-08-19: "the club arena needs a back button and hub button inside the
@@ -51,21 +88,21 @@ const DEFAULT_AVATAR = `${BASE}default-avatar.png`;
  * gone rather than left sitting there looking like they do something.
  */
 /**
- * `inTab` (Dan 2026-09-04): this header is rendered INSIDE a "+" tab of
- * MultiTablePage, under the table strip, so the lobby a player opened with
- * "+" has a Hub button. In that mode it is a copy of the header, not THE
- * header, and three things follow:
- *   - it does not claim `#global-header` and does not publish
- *     `--ca-global-header-height` on the document root: the ticker and the
- *     pinned strip position themselves by those, and they describe the real
- *     header's place on the page. It publishes its height on its PARENT
- *     instead (`--ca-in-tab-header-height`), for the tab's own chrome;
- *   - Hub / VIP / Messages open IN THE TAB through InTabLobbyNav.openHub -
- *     `window.location.href` would unmount every running table;
+ * `inTab` (Dan 2026-09-04; hoisted above the action bar 2026-12-15): this
+ * header is mounted at viewport y = 0 at the top of MultiTablePage whenever a
+ * page tab (Lobby, Tournament Details, or World Hub frame) is active. Nothing
+ * ever appears above the global header:
+ *   - it ALWAYS claims `#global-header`, ALWAYS publishes
+ *     `--ca-global-header-height` on `document.documentElement` (and notifies
+ *     `useTopChromeOffset` synchronously), and ALWAYS keeps full safe-area /
+ *     standalone top clearance because it owns viewport y = 0;
+ *   - Hub / VIP / Messages open IN THE TAB through InTabLobbyNav.openHub (or
+ *     OPEN_HUB_TAB when live tables are open) so `window.location` never
+ *     unmounts running tables;
  *   - the window-level hamburger listeners (HAMBURGER_TOGGLE, Ctrl+M, the
- *     left-edge swipe) stay with the real header. Two headers answering one
- *     gesture would open two menus, and the edge swipe is the strip's own
- *     swipe-back gesture inside a tab.
+ *     left-edge swipe) stay off in tab mode so left-edge swipe remains the
+ *     multi-table strip's swipe gesture;
+ *   - HamburgerMenu portals to document.body so it stacks above the table shell.
  */
 /**
  * `inTab` is the container's InTabLobbyNav, passed as a PROP rather than read
@@ -96,36 +133,51 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
   } = useHeaderDataStore();
   // The portrait is at most 57 CSS px in the 96px desktop band and 44px
   // on mobile. A 64px bound preserves retina detail without a full-size JPEG.
-  const portraitSource = avatarUrl || DEFAULT_AVATAR;
+  // Relative /avatars/* table paths live on the World Hub origin, so prefix
+  // them here to keep ca-static.smarter.poker and native builds working without
+  // pulling another import into the entry chunk.
+  const rawPortraitSource = avatarUrl || DEFAULT_AVATAR;
+  const portraitSource = rawPortraitSource.startsWith('/avatars/')
+    ? `https://smarter.poker${rawPortraitSource}`
+    : rawPortraitSource;
   const portraitImage = /\.jpe?g(?:\?|$)/i.test(portraitSource)
     ? sizedStorageUrl(portraitSource, 64)
     : portraitSource;
   const [menuOpen, setMenuOpen] = useState(false);
   const [isNavigatingAway, setIsNavigatingAway] = useState(false);
 
+  // iOS Safari bfcache restores the previous React state on Back navigation.
+  // Clear isNavigatingAway on pageshow so the header can never stay faded at
+  // opacity: 0.5 after returning from the World Hub.
+  useEffect(() => {
+    const clearAway = () => setIsNavigatingAway(false);
+    window.addEventListener('pageshow', clearAway);
+    return () => window.removeEventListener('pageshow', clearAway);
+  }, []);
+
   /*
-   * The off-route table action bar is fixed, so CSS cannot discover the
-   * responsive raster header's rendered height on its own. Publish the real
-   * measured height before paint and whenever the artwork resizes. This keeps
-   * the global header at viewport y=0 while the action bar begins at its exact
-   * bottom edge on desktop, mobile, zoom, and safe-area layouts.
+   * Every mounted GlobalHeader (standalone or hoisted at the top of
+   * MultiTablePage) owns viewport y = 0. Publish its real measured height
+   * before paint and whenever the artwork resizes so the ticker, action bar,
+   * toasts, progress bars, and overlays always begin below its exact bottom
+   * edge on desktop, mobile, zoom, and safe-area layouts.
    */
   useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
 
-    // In a tab, the height belongs to the TAB (see the `inTab` note above):
-    // it goes on the tab element as --ca-in-tab-header-height, and the root
-    // variable the pinned strip and the ticker read is left to the real header.
     const root = document.documentElement;
-    const tabHost = inTab ? (header.parentElement ?? header) : null;
+    let lastHeight = '';
+    const notifyChrome = () => {
+      window.dispatchEvent(new Event('ca-global-header-change'));
+    };
     const publishHeight = () => {
       const height = `${header.getBoundingClientRect().height}px`;
-      if (tabHost) {
-        tabHost.style.setProperty('--ca-in-tab-header-height', height);
-        return;
-      }
+      if (height === lastHeight) return;
+      lastHeight = height;
       root.style.setProperty('--ca-global-header-height', height);
+      root.style.setProperty('--sp-header-height', height);
+      notifyChrome();
     };
 
     publishHeight();
@@ -133,14 +185,28 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publishHeight);
     observer?.observe(header);
     window.addEventListener('resize', publishHeight, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', publishHeight, { passive: true });
 
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', publishHeight);
-      if (tabHost) tabHost.style.removeProperty('--ca-in-tab-header-height');
-      else root.style.removeProperty('--ca-global-header-height');
+      vv?.removeEventListener('resize', publishHeight);
+      // React runs useLayoutEffect cleanups before detaching this fiber's DOM
+      // node, so `header` itself still matches `#global-header` at this point.
+      // Clear `--ca-global-header-height` and `--sp-header-height` unless a
+      // DIFFERENT `#global-header` is already mounted in the document, and
+      // notify after detach so `useTopChromeOffset` observes the post-commit DOM.
+      const hasReplacement = Array.from(document.querySelectorAll('#global-header')).some(
+        (el) => el !== header
+      );
+      if (!hasReplacement) {
+        root.style.removeProperty('--ca-global-header-height');
+        root.style.removeProperty('--sp-header-height');
+      }
+      queueMicrotask(notifyChrome);
     };
-  }, [inTab]);
+  }, []);
 
   const handleMenuToggle = useCallback(() => setMenuOpen((prev) => !prev), []);
   const handleMenuClose = useCallback(() => setMenuOpen(false), []);
@@ -266,6 +332,9 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
    * Not a router-scoped back that stops at the app boundary.
    */
   const handleBackClick = () => {
+    // The step back may leave Club Arena altogether, which no router guard can
+    // refuse, so a page holding work is asked before it is taken.
+    if (!mayLeaveCurrentPage()) return;
     if (inTabHub) {
       inTabHub.goBack();
       return;
@@ -275,6 +344,10 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
   const navigateToHub = useCallback(
     (path: string) => {
+      // A page holding work (a Diamond Spins game that is owed or in flight,
+      // an operator's unsaved draft) is asked first: leaving for the hub
+      // replaces the whole document, which no router guard can refuse.
+      if (!mayLeaveCurrentPage()) return;
       // In a "+" tab the destination opens IN THE TAB (Dan 2026-09-04). Only
       // if the container declines - it is not a lobby tab on screen - does
       // this fall through to the full navigation it always did.
@@ -336,12 +409,9 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
   return (
     <>
-      {/* In a "+" tab this header lives inside `.multi-table-page__lobby-tab`,
-          which is `contain: layout paint` + `overflow-y: auto`: a fixed
-          backdrop/drawer rendered in place would be clipped to the tab and
-          scroll away with the lobby (the same trap the tab's CSS documents for
-          ClubBottomNav). The menu is portaled to <body> there; the real header
-          is untouched. */}
+      {/* In MultiTablePage, `.multi-table-page` establishes its own stacking
+          context (z-index: 1). Portal HamburgerMenu to <body> so the drawer
+          always renders above the page chrome and overlays. */}
       {inTab && typeof document !== 'undefined' ? (
         createPortal(
           <Suspense fallback={null}>
@@ -355,89 +425,90 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
         </Suspense>
       )}
 
+      {!inTab &&
+        APPROVED_HEADER_PRELOADS.map((href) => (
+          <link
+            key={href}
+            rel="preload"
+            as="image"
+            href={href}
+            type="image/avif"
+            fetchPriority="high"
+          />
+        ))}
+
       <header
         ref={headerRef}
-        id={inTab ? undefined : 'global-header'}
-        className={`${styles.header}${inTab ? ` ${styles.inTab}` : ''}`}
+        id="global-header"
+        className={styles.header}
         style={headerStyle}
         data-artwork="approved-global-header"
+        data-header-skin="leather-chrome-20261129"
         data-in-tab={inTab ? 'true' : undefined}
         aria-label="Smarter.Poker Global Header"
       >
-        {/* The black frame finish follows the club footer (Dan 2026-10-15).
-            Interior pixels, controls, center logo and blue shines are preserved
-            from global-header-desktop.png; only the rails and divider finish change. */}
-        {/* Dan 2026-10-17: "ON MOBILE THE HEADERS AND FOOTERS ARE TOO SMALL."
-            Phones get global-header-mobile-v1.png, cut from this same art: the
-            wordmark plate rebuilt narrower around a smaller Smarter.Poker and
-            seven measured gap trims, every control at native scale. That frees
-            213 of 1648 columns, so the row is 16% taller at the same width.
-            The hit regions move with it in the phone block of
-            GlobalHeader.module.css; same breakpoint. */}
-        <picture>
-          <source
-            media="(max-width: 600px)"
-            srcSet={`${APPROVED_HEADER_ASSET}global-header-mobile-v1.png`}
-            width={1435}
-            height={168}
-          />
-          <img
-            src={`${APPROVED_HEADER_ASSET}global-header-desktop-black-v2.png`}
-            alt=""
-            width={1648}
-            height={168}
-            className={styles.desktopArtwork}
-            aria-hidden="true"
-            fetchPriority="high"
-            decoding="sync"
-          />
-        </picture>
-
-        {/* Shade only the existing frame pixels to match the footer's dark metal.
-            The controls and portrait render above this finish, unchanged. */}
-        <span className={`${styles.frameFinish} ${styles.outerFrameFinish}`} aria-hidden="true" />
-        <span className={`${styles.frameFinish} ${styles.leftFrameFinish}`} aria-hidden="true" />
-        <span className={`${styles.frameFinish} ${styles.rightFrameFinish}`} aria-hidden="true" />
-        <div className={styles.headerControls}>
+        {/* Owner-approved November 29, 2026 quilted leather & chrome header
+            (parity with World Hub ApprovedHeaderSurface / approvedHeaderSkin,
+            PRs #3443, #3466, #3467, #3472). Native CSS Grid frame keeps all
+            controls and the wordmark on one row at every viewport width with
+            no icon captions, a single 1px chrome avatar rim, and conditional
+            VIP (5-slot) vs standard (4-slot) right actions. */}
+        <div
+          className={styles.frame}
+          style={HEADER_FRAME_ASSET_VARS}
+          data-membership={isVipActive ? 'vip' : 'standard'}
+        >
           <div className={styles.headerLeft}>
             <button
+              type="button"
               onClick={handleMenuToggle}
-              className={`${styles.artButton} ${styles.hamburgerBtn}`}
+              className={styles.artButton}
+              data-menu-symbol="hamburger"
               aria-label="Open Menu"
             >
-              <img src={`${APPROVED_HEADER_ASSET}menu.png`} alt="Menu" />
+              <span className={`${styles.navArt} ${styles.navArtMenu}`} aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={handleBackClick}
-              className={`${styles.artButton} ${styles.backBtn}`}
+              className={styles.artButton}
               aria-label="Go Back"
               title="Back"
             >
-              <img src={`${APPROVED_HEADER_ASSET}back.png`} alt="Back" />
+              <span className={`${styles.navArt} ${styles.navArtBack}`} aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={handleHubClick}
-              className={`${styles.artButton} ${styles.hubBtn}`}
+              className={styles.artButton}
               aria-label="Go To The Hub"
               title="Hub"
             >
-              <img src={`${APPROVED_HEADER_ASSET}hub.png`} alt="Hub" />
+              <span className={`${styles.navArt} ${styles.navArtHub}`} aria-hidden="true" />
             </button>
           </div>
 
-          {/* Functional order matches the approved right-hand group exactly. */}
+          <div className={styles.headerBrand} role="img" aria-label="Smarter.Poker">
+            <span className={styles.brandArt} aria-hidden="true" />
+          </div>
+
+          {/* Functional order matches World Hub ApprovedHeaderSurface exactly:
+              Profile, Wallet, (VIP when active), Messages, Notifications. */}
           <div className={styles.headerRight}>
             <button
-              className={`${styles.artButton} ${styles.profileBtn}`}
+              type="button"
+              className={styles.artButton}
               onClick={() => navigate('/profile')}
               aria-label="My Profile"
               title="My Profile"
             >
-              <img src={`${APPROVED_HEADER_ASSET}profile.png`} alt="Profile" />
               <span className={styles.profileAvatarSlot} aria-hidden="true">
                 <img
                   src={portraitImage}
                   alt=""
+                  width={64}
+                  height={64}
+                  decoding="async"
                   className={styles.profileAvatar}
                   onError={(event) => {
                     const image = event.currentTarget;
@@ -455,45 +526,56 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
             {/*
              * Dan 2026-09-04: "when you click the wallet from the global header
              * it takes you to marketplace. It's supposed to take you to the
-             * wallet." The button carried the wallet artwork and the label
-             * "Diamond Wallet" and opened the diamond STORE tab. A wallet shows
-             * what you hold; a store sells you more. The store keeps its own
-             * entry points (the Buy Diamonds paths in Shell and the throwable
-             * selector); this button opens the wallet.
+             * wallet." This button opens /wallet, never the diamond store tab.
              */}
             <button
-              className={`${styles.artButton} ${styles.walletBtn}`}
+              type="button"
+              className={styles.artButton}
               onClick={() => navigate(withClubContext('/wallet', routeClubId))}
               aria-label="My Wallet"
               title="My Wallet"
             >
-              <img src={`${APPROVED_HEADER_ASSET}wallet.png`} alt="Wallet" />
+              <span
+                className={`${styles.actionIcon} ${styles.actionIconWallet}`}
+                aria-hidden="true"
+              />
             </button>
 
-            <button
-              className={`${styles.artButton} ${styles.vipBtn} ${isVipActive ? styles.vipActive : ''}`}
-              onClick={() => navigateToHub('/hub/vip-membership')}
-              aria-label={isVipActive ? 'VIP Membership Active' : 'VIP Membership'}
-              title={isVipActive ? 'VIP Membership Active' : 'VIP Membership'}
-              data-vip-active={isVipActive ? 'true' : 'false'}
-            >
-              <img src={`${APPROVED_HEADER_ASSET}vip.png`} alt="VIP Member" />
-            </button>
+            {isVipActive && (
+              <button
+                type="button"
+                className={styles.artButton}
+                onClick={() => navigateToHub('/hub/vip-membership')}
+                aria-label="VIP Membership Active"
+                title="VIP Membership Active"
+                data-vip-active="true"
+              >
+                <span
+                  className={`${styles.actionIcon} ${styles.actionIconVip}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
 
             <button
-              className={`${styles.artButton} ${styles.messengerBtn}`}
+              type="button"
+              className={styles.artButton}
               onClick={() => void handleMessagesClick()}
               onMouseEnter={prefetchMessenger}
               onTouchStart={prefetchMessenger}
               aria-label="Messages"
               title="Messages"
             >
-              <img src={`${APPROVED_HEADER_ASSET}messenger.png`} alt="Messages" />
+              <span
+                className={`${styles.actionIcon} ${styles.actionIconMessages}`}
+                aria-hidden="true"
+              />
               {unreadMessages > 0 && (
                 <span
-                  className={`${styles.badge} ${styles.messageBadge}`}
+                  className={styles.badge}
                   aria-label={`${unreadMessages} Unread Messages`}
                   aria-live="polite"
+                  aria-atomic="true"
                 >
                   {unreadMessages > 99 ? '99+' : unreadMessages}
                 </span>
@@ -502,7 +584,7 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
 
             <Link
               to="/notifications"
-              className={`${styles.artButton} ${styles.notificationsBtn}`}
+              className={styles.artButton}
               onClick={(event) => {
                 event.preventDefault();
                 void handleNotificationsClick();
@@ -510,12 +592,16 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
               title="Notifications"
               aria-label="Notifications"
             >
-              <img src={`${APPROVED_HEADER_ASSET}notifications.png`} alt="Notifications" />
+              <span
+                className={`${styles.actionIcon} ${styles.actionIconAlerts}`}
+                aria-hidden="true"
+              />
               {notificationCount > 0 && (
                 <span
-                  className={`${styles.badge} ${styles.notificationBadge}`}
+                  className={styles.badge}
                   aria-label={`${notificationCount} Unread Notifications`}
                   aria-live="polite"
+                  aria-atomic="true"
                 >
                   {notificationCount > 99 ? '99+' : notificationCount}
                 </span>

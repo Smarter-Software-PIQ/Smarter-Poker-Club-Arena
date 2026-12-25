@@ -1,0 +1,105 @@
+/* REFERRERS READY FOR AGENT (#SmarterDesign, 2026-12-24)
+
+   Cases, meters, rows and keys come from ArenaWorkspace.css and ArenaOps.css.
+   This sheet only lays one player out on a chrome row and sets the words in
+   the workspace inks. Scoped under .arena-workspace. No gold and no :hover. */
+
+.arena-workspace .arena-ops-rows > li.agent-ref__row {
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.arena-workspace .agent-ref__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.arena-workspace .agent-ref__portrait {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  background: var(--arena-tile);
+}
+
+.arena-workspace .agent-ref__portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.arena-workspace .agent-ref__name {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.arena-workspace .agent-ref__name strong {
+  color: #f1f5fc;
+  font:
+    800 19px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.arena-workspace .agent-ref__name small {
+  color: #9fbacc;
+  font:
+    12px/1.3 Arial,
+    sans-serif;
+}
+
+.arena-workspace .agent-ref__name small[data-asked='true'] {
+  color: #74dfff;
+}
+
+.arena-workspace .agent-ref__result {
+  margin: 0;
+  padding: 8px 10px;
+  background: #040d17;
+  border-left: 3px solid #35d95a;
+  color: #c8ffd2;
+  font:
+    13px/1.35 Arial,
+    sans-serif;
+}
+
+.arena-workspace .agent-ref__result[data-ok='false'] {
+  border-left-color: #f02849;
+  color: #ff5b6e;
+}
+
+/* A named player with one key: the line on the left, the key on the right. */
+.arena-workspace .arena-ops-rows > li.agent-ref__line {
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.arena-workspace .agent-ref__line .agent-ref__name {
+  flex: 1 1 auto;
+}
+
+.arena-workspace .agent-ref__line .agent-ref__name strong {
+  font-size: 16px;
+}
+
+.arena-workspace .agent-ref__line .arena-switch.arena-ops-keys {
+  flex: 0 0 auto;
+  width: 112px;
+}
+
+/* Four percentages always share one line. */
+.arena-workspace .arena-switch.arena-ops-keys.agent-ref__rates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}

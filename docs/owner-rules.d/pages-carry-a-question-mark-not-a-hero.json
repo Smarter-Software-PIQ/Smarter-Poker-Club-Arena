@@ -1,0 +1,9 @@
+{
+  "id": "pages-carry-a-question-mark-not-a-hero",
+  "rule": "Pages carry a question mark not a hero",
+  "words": "PAGES DON'T NEED TITLES LIKE THIS... REMOVE ALL DESCRIPTIONS THAT EXIST LIKE THIS ON ANY AND ALL PAGES. ADD A ? MARK ICON INSTEAD IN THE UPPER RIGHT CORNER OF THE PAGES THAT CAN EXPLAIN ANYTHING AND ALSO LAUNCH A TUTORIAL AT THE BOTTOM WHEN CLICKED. ALL THESE WORDS ARE DISTRACTING AND MAKES IT HARDER TO USE THE SITE, WE NEED TO SIMPLY PAGES.",
+  "wordsKind": "verbatim",
+  "date": "2026-10-17",
+  "dateSource": "earliest commit of the law (56b56966b); the law does not state the date of the order",
+  "law": "tests/pages-carry-a-question-mark-not-a-hero.law.test.ts"
+}

@@ -32,9 +32,14 @@ interface PresenceCallbacks {
 // SERVICE CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const PRESENCE_RECONNECT_BACKOFF_MS = [1500, 3000, 6000, 12000, 30000] as const;
+
 class PresenceServiceClass {
   private channels: Map<string, RealtimeChannel> = new Map();
   private channelPresence: Map<string, PresenceState> = new Map();
+  private channelCallbacks: Map<string, PresenceCallbacks | undefined> = new Map();
+  private reconnectTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+  private reconnectAttempts: Map<string, number> = new Map();
   private unloadListener: (() => void) | null = null;
 
   constructor() {
@@ -58,6 +63,31 @@ class PresenceServiceClass {
     }
   }
 
+  private clearReconnectTimer(channelName: string): void {
+    const timer = this.reconnectTimers.get(channelName);
+    if (timer) {
+      clearTimeout(timer);
+      this.reconnectTimers.delete(channelName);
+    }
+  }
+
+  private scheduleReconnect(channelName: string): void {
+    if (!this.channelPresence.has(channelName) || this.reconnectTimers.has(channelName)) return;
+    const attempt = this.reconnectAttempts.get(channelName) ?? 0;
+    this.reconnectAttempts.set(channelName, attempt + 1);
+    const delay =
+      PRESENCE_RECONNECT_BACKOFF_MS[Math.min(attempt, PRESENCE_RECONNECT_BACKOFF_MS.length - 1)];
+    const timer = setTimeout(() => {
+      this.reconnectTimers.delete(channelName);
+      const saved = this.channelPresence.get(channelName);
+      if (!saved || this.channels.has(channelName)) return;
+      const savedCallbacks = this.channelCallbacks.get(channelName);
+      const { userId: savedUserId, lastSeen: _lastSeen, ...rest } = saved;
+      void this.join(channelName, savedUserId, rest, savedCallbacks);
+    }, delay);
+    this.reconnectTimers.set(channelName, timer);
+  }
+
   /**
    * Join a presence channel (club, union, or table)
    */
@@ -67,17 +97,40 @@ class PresenceServiceClass {
     presence: Omit<PresenceState, 'userId' | 'lastSeen'>,
     callbacks?: PresenceCallbacks
   ): Promise<RealtimeChannel | null> {
+    this.clearReconnectTimer(channelName);
     if (this.channels.has(channelName)) {
-      return this.channels.get(channelName)!;
+      const existing = this.channels.get(channelName)!;
+      const meta = existing as unknown as {
+        state?: string;
+        __retiredByRealtimeFailure?: boolean;
+      };
+      if (!meta.__retiredByRealtimeFailure && meta.state !== 'closed' && meta.state !== 'errored') {
+        return existing;
+      }
+      this.channels.delete(channelName);
+      try {
+        void existing.unsubscribe?.();
+      } catch {
+        /* retiring stale presence channel */
+      }
+      try {
+        await supabase.removeChannel(existing);
+      } catch {
+        /* already removed */
+      }
     }
 
     const channel = supabase.channel(channelName, {
       config: {
         presence: { key: userId },
+        // Club presence is private (2026-12-08): only the club's members see
+        // who of them is online (fn_ca_realtime_club_member).
+        ...(channelName.startsWith('club:') ? { private: true } : {}),
       },
     });
 
     this.channels.set(channelName, channel);
+    this.channelCallbacks.set(channelName, callbacks);
     this.channelPresence.set(channelName, {
       userId,
       ...presence,
@@ -107,6 +160,7 @@ class PresenceServiceClass {
     await channel.subscribe(async (status: string, err?: Error) => {
       if (this.channels.get(channelName) !== channel) return;
       if (status === 'SUBSCRIBED') {
+        this.reconnectAttempts.delete(channelName);
         try {
           // The SDK owns connection heartbeats and removes disconnected
           // presences. Only joins/rejoins and actual status changes need track().
@@ -116,10 +170,26 @@ class PresenceServiceClass {
         } catch (e: unknown) {
           reportError(e, 'PresenceService.track');
         }
-      } else if (status === 'CHANNEL_ERROR') {
-        console.debug(`[PresenceService] Channel error on ${channelName}:`, err?.message || err);
-      } else if (status === 'TIMED_OUT') {
-        console.debug(`[PresenceService] Channel ${channelName} timed out`);
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.debug(
+          `[PresenceService] Channel ${status} on ${channelName}:`,
+          err?.message || err || status
+        );
+        (
+          channel as unknown as { __retiredByRealtimeFailure?: boolean }
+        ).__retiredByRealtimeFailure = true;
+        this.channels.delete(channelName);
+        try {
+          void channel.unsubscribe?.();
+        } catch {
+          /* retiring failed channel */
+        }
+        try {
+          void supabase.removeChannel(channel);
+        } catch {
+          /* already removed */
+        }
+        this.scheduleReconnect(channelName);
       }
     });
 
@@ -130,11 +200,14 @@ class PresenceServiceClass {
    * Leave a presence channel
    */
   async leave(channelName: string): Promise<void> {
+    this.clearReconnectTimer(channelName);
+    this.reconnectAttempts.delete(channelName);
+    this.channelCallbacks.delete(channelName);
     const channel = this.channels.get(channelName);
-    if (!channel) return;
-
     this.channels.delete(channelName);
     this.channelPresence.delete(channelName);
+    if (!channel) return;
+
     await channel.untrack();
     await supabase.removeChannel(channel);
   }
@@ -143,7 +216,12 @@ class PresenceServiceClass {
    * Leave all channels
    */
   async leaveAll(): Promise<void> {
-    for (const channelName of this.channels.keys()) {
+    const names = new Set<string>([
+      ...this.channels.keys(),
+      ...this.channelPresence.keys(),
+      ...this.reconnectTimers.keys(),
+    ]);
+    for (const channelName of names) {
       await this.leave(channelName);
     }
   }

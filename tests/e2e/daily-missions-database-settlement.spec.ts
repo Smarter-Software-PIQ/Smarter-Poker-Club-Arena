@@ -440,12 +440,20 @@ async function authenticatedClaim(
   return data as ClaimReceipt;
 }
 
+/* THE PLAYER'S ROUTE TO THE STREAK (2026-12-11). This read called
+   get_challenge_streak(uuid) directly as the signed-in player. #13132 removed
+   browser EXECUTE from that security-definer function because no client calls
+   it, and this case then failed with 42501 in every client certificate. A
+   player's app reads the streak through get_daily_challenge_dashboard_v3,
+   whose body embeds the same receipt under `streak`, so the proof now reads it
+   exactly where a player does and keeps every assertion on the receipt. */
 async function authenticatedStreak(account: TemporaryCustomizationAccount): Promise<StreakReceipt> {
-  const { data, error } = await account.client.rpc('get_challenge_streak', {
-    p_user_id: account.id,
-  });
+  const { data, error } = await account.client.rpc('get_daily_challenge_dashboard_v3');
   if (error) throw error;
-  return data as StreakReceipt;
+  const receipt = (data as { streak?: unknown } | null)?.streak;
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt))
+    throw new Error('get_daily_challenge_dashboard_v3 returned no streak receipt');
+  return receipt as StreakReceipt;
 }
 
 async function authenticatedDashboard(

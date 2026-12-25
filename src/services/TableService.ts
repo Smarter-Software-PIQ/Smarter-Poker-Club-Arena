@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 import { engineChannelClient } from './EngineStateClient';
 import type { PokerTable, TableSettings, HandState } from '../types/database.types';
 import { masterBus } from '../core/MasterBus';
+import type { SeatOccupancyTarget } from './SeatLeaveIntent';
 
 import { resolveClubUUID, isUUID } from '../utils/clubIdResolver';
 import { QUERY_LIMITS } from '../lib/constants';
@@ -16,10 +17,11 @@ import { reportError } from '../utils/errorReporter';
 /**
  * The governed command gateway, loaded on demand.
  *
- * TableService sits in the eager app shell (App -> TournamentRankingHost ->
- * TableService), so a static import put the whole operator command gateway —
+ * TableService sat in the eager app shell until 2026-12-23 (App ->
+ * TournamentRankingHost, and MasterBus -> useTableStore), so a static import put the whole
+ * operator command gateway —
  * receipts, contracts, idempotency — into the entry bundle that every player
- * downloads before first paint. Closing, pausing and resuming a table are
+ * downloaded before first paint. Closing, pausing and resuming a table are
  * operator actions behind an authorization check; a player who never performs
  * one never needs the module. Every call site below keeps its exact shape, so
  * the lifecycle-authority law still reads the same routed calls.
@@ -276,7 +278,7 @@ class TableService {
       .from('tables')
       .update({ current_players: count })
       .eq('id', tableId)
-      .or(`current_players.is.null,current_players.neq.${count}`);
+      .or(`current_players.is.null,current_players.neq.${Math.trunc(count)}`);
 
     if (error) {
       reportError(error, 'TableService.updatePlayerCount');
@@ -390,7 +392,7 @@ class TableService {
     // 2026-11-11: windowed to the lobby day (lobbyDayStart, 04:00 Chicago).
     // Unwindowed, an idle game printed the average of hands from weeks ago
     // ("Avg Pot 135" on a game with nobody playing).
-    let query = supabase.from('hand_history').select('pot_size').eq('table_id', tableId);
+    let query = supabase.from('hand_history_for_viewer').select('pot_size').eq('table_id', tableId);
     if (since) query = query.gte('created_at', since.toISOString());
     const { data, error } = await query.order('created_at', { ascending: false }).limit(100);
 
@@ -463,10 +465,16 @@ class TableService {
   async kickPlayer(
     tableId: string,
     userId: string,
-    reason?: string
+    reason?: string,
+    target?: SeatOccupancyTarget
   ): Promise<{ deferred: boolean }> {
     const { adminRemovePlayerFromTable } = await import('./IntegrityActionService');
-    const outcome = await adminRemovePlayerFromTable(tableId, userId, reason ?? 'admin kick');
+    const outcome = await adminRemovePlayerFromTable(
+      tableId,
+      userId,
+      reason ?? 'admin kick',
+      target
+    );
     if (!outcome.ok) throw new Error(outcome.error || 'Could Not Kick The Player');
     if (!outcome.deferred)
       masterBus.emit('BALANCE_UPDATED', { source: 'table_kick_cashout', userId });
@@ -509,28 +517,6 @@ class TableService {
     });
     if (!error && typeof data === 'string' && data.length > 0) return data;
     if (error) reportError(error, 'TableService.resolveTournamentLiveTable_rpc');
-    else if (!electedNothingReported.has(tournamentId)) {
-      /* ONCE PER TOURNAMENT PER SESSION (2026-10-31). Callers poll this, and
-         an election that finds nothing keeps finding nothing: 1,680 ERROR
-         rows in 24 hours for a handful of tournaments. The first one is the
-         signal; the rest were the same sentence. */
-      electedNothingReported.add(tournamentId);
-      /* THE SILENT CASE, WHICH IS THE DANGEROUS ONE (2026-08-28 audit).
-         An RPC that SUCCEEDS and returns nothing is not the outage this
-         fallback was written for — it means the election found no eligible
-         table, and every caller then takes the newest-non-closed answer
-         while believing it holds the occupancy-elected one. That is the
-         precise disagreement with the engine this function exists to make
-         impossible, and it was reaching production with no signal at all.
-         Still fall through (a degraded answer beats a dead end for the
-         player in front of us), but never quietly. */
-      reportError(
-        new Error(
-          `fn_tournament_primary_table elected no table for tournament ${tournamentId}; falling back to newest-non-closed`
-        ),
-        'TableService.resolveTournamentLiveTable_rpc_empty'
-      );
-    }
 
     const { data: tbls, error: qErr } = await supabase
       .from('tables')
@@ -543,7 +529,22 @@ class TableService {
       reportError(qErr, 'TableService.resolveTournamentLiveTable_fallback');
       return null;
     }
-    return ((tbls || [])[0]?.id as string | undefined) ?? null;
+    const fallbackId = ((tbls || [])[0]?.id as string | undefined) ?? null;
+    if (!error && fallbackId && !electedNothingReported.has(tournamentId)) {
+      /* ONCE PER TOURNAMENT PER SESSION (2026-10-31). Callers poll this, and
+         an election that finds nothing keeps finding nothing. Only report when
+         the fallback actually finds an existing non-closed table — speculative
+         taps on pre-start MTTs or recycling Spins legitimately have 0 live
+         tables and must not pollute client_error_events. */
+      electedNothingReported.add(tournamentId);
+      reportError(
+        new Error(
+          `fn_tournament_primary_table elected no table for tournament ${tournamentId}; falling back to newest-non-closed`
+        ),
+        'TableService.resolveTournamentLiveTable_rpc_empty'
+      );
+    }
+    return fallbackId;
   }
 
   async getSeatedPlayers(tableId: string) {
@@ -624,11 +625,13 @@ class TableService {
         .eq('table_id', tableId)
         .limit(QUERY_LIMITS.AGGREGATE),
       supabase
-        .from('hand_history')
+        .from('hand_history_for_viewer')
         .select('id', { count: 'exact', head: true })
         .eq('table_id', tableId),
     ]);
 
+    if (rakeData.error) reportError(rakeData.error, 'TableService.getTableStats.rake');
+    if (handData.error) reportError(handData.error, 'TableService.getTableStats.hands');
     const totalRake = (rakeData.data || []).reduce((sum, r) => sum + (r.rake_amount || 0), 0);
     const totalHands = handData.count || 0;
 

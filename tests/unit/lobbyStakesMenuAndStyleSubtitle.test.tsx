@@ -251,7 +251,12 @@ describe('Lightning Games lobby identity', () => {
     }
     for (const icon of icons) {
       expect(icon.getAttribute('data-tournament-icon')).toBe('lightning');
-      expect(icon.closest('tr')?.hasAttribute('data-game-heading')).toBe(true);
+      const heading = icon.closest('tr')!;
+      expect(heading.hasAttribute('data-game-heading')).toBe(true);
+      expect(heading.getAttribute('data-board-scene')).toMatch(/^vegas-(strip|fountains)$/);
+      expect(heading.querySelector('.lt-tournament-heading__guarantee')?.textContent).toContain(
+        'Buy-In'
+      );
       expect(icon.closest('tr')?.getAttribute('data-cash-format')).toBe('madness');
       expect(icon.closest('tr')?.getAttribute('data-lightning-format')).toBe('true');
     }

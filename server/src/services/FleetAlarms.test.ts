@@ -11,7 +11,7 @@
  * would switch the detector off exactly when it matters. The floor covers that
  * hole, and only this test pins it.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const raised: Array<{ alertname: string; severity: string; summary: string }> = [];
 const resolved: string[] = [];
@@ -30,9 +30,11 @@ vi.mock('./engineAlerts.js', () => ({
 const builder = { select: vi.fn(), in: vi.fn(), gt: vi.fn() };
 const handHistory = { select: vi.fn(), in: vi.fn(), gt: vi.fn() };
 const recovery = { select: vi.fn(), eq: vi.fn(), gt: vi.fn() };
+const rpc = vi.fn();
 vi.mock('./supabase.js', () => ({
   supabase: {
     from: (table: string) => (table === 'engine_recovery_events' ? recovery : handHistory),
+    rpc: (...args: unknown[]) => rpc(...args),
   },
 }));
 
@@ -50,18 +52,27 @@ function kills(count: number, error: unknown = null) {
 }
 const tables = (n: number) => Array.from({ length: n }, (_, i) => `t-${i}`);
 
+const PINNED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
+
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(PINNED_NOW);
   raised.length = 0;
   resolved.length = 0;
   for (const b of [builder, handHistory, recovery]) {
     Object.values(b).forEach((f) => (f as ReturnType<typeof vi.fn>).mockReset());
   }
+  rpc.mockReset();
+  rpc.mockResolvedValue({ data: null, error: { message: 'rpc_not_stubbed' } });
   kills(0);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 /** Push the verifier past its startup grace so the floor can be judged. */
 function pastBoot(v: unknown) {
-  (v as { startedAt: number }).startedAt = Date.now() - 10 * 60_000;
+  (v as { startedAt: number }).startedAt = PINNED_NOW - 10 * 60_000;
 }
 
 describe('the canary hole: a fleet that empties must not silence the alarm', () => {
@@ -124,7 +135,42 @@ describe('the canary hole: a fleet that empties must not silence the alarm', () 
     expect(v.snapshot().belowFloorChecks).toBe(3);
   });
 
-  it.each([1, 2])(
+  it('does not raise ClubArenaFleetFloorLost on the designed 2-table early-morning floor (incident 942f1432)', async () => {
+    const v = new DealRateVerifier(() => tables(2));
+    pastBoot(v);
+    hands(5);
+    await v.check();
+    await v.check();
+    await v.check();
+    expect(raised).toEqual([]);
+    expect(v.snapshot().belowFloorChecks).toBe(0);
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(v.snapshot().handsInWindow).toBe(5);
+  });
+
+  it('tracks dynamic target_min from fn_cash_hourly_table_range and falls back to 2 on DB error', async () => {
+    // Every read answers 20:00 (the present and the reopen look-back alike:
+    // 19:30 was open too, so a short floor is not a refilling one).
+    rpc.mockImplementation(() =>
+      Promise.resolve({ data: [{ local_hour: 20, target_min: 5, table_cap: 6 }], error: null })
+    );
+    const v = new DealRateVerifier(() => tables(3));
+    pastBoot(v);
+    hands(5);
+    await v.check();
+    await v.check();
+    await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(5);
+    expect(raised.map((r) => r.alertname)).toEqual(['ClubArenaFleetFloorLost']);
+
+    // When DB read fails, fail closed to 2 so 3 tables is back above floor.
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'db down' } });
+    await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(resolved).toContain('ClubArenaFleetFloorLost');
+  });
+
+  it.each([1])(
     'publishes committed hands below the alarm denominator (%s tables)',
     async (size) => {
       const v = new DealRateVerifier(() => tables(size));

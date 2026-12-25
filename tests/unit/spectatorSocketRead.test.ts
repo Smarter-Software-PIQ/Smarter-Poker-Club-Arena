@@ -55,6 +55,22 @@ describe('production observer socket boundary', () => {
     expect(isReadOnlySpectatorSocketType(type)).toBe(false)
   );
 
+  it('rejects malformed or extended table focus messages and mismatched operations', () => {
+    const type = 'SET_TABLE_FOCUS';
+    const focus = { type, tableId: '11111111-1111-4111-8111-111111111111', focused: true };
+    expect(isReadOnlySpectatorSocketType(type)).toBe(false);
+    for (const invalid of [
+      null,
+      {},
+      { ...focus, focused: 'true' },
+      { ...focus, tableId: '' },
+      { ...focus, type: 'ACTION' },
+      { ...focus, action: 'CALL' },
+    ]) {
+      expect(isReadOnlySpectatorSocketType(type, JSON.stringify(invalid))).toBe(false);
+    }
+  });
+
   it('covers the declared channel observer dialect and foreground probe', () => {
     const text = read('src/services/EngineStateClient.ts');
     const source = ts.createSourceFile('EngineStateClient.ts', text, ts.ScriptTarget.Latest, true);
@@ -112,8 +128,9 @@ describe('production observer socket boundary', () => {
       PONG: [],
       JOIN_CLUB: ['joinClubIfMember'],
       LEAVE_CLUB: ['cancelClubJoin', 'leaveClub'],
-      JOIN_TOURNAMENT: ['joinTournament', 'tournamentHandForHand', 'sendToUser', 'toISOString'],
-      LEAVE_TOURNAMENT: ['leaveTournament'],
+      JOIN_TOURNAMENT: ['joinTournament'],
+      // Leaving also cancels a join still waiting on its access read (F4.9).
+      LEAVE_TOURNAMENT: ['cancelTournamentJoin', 'leaveTournament'],
     };
     const actual: Record<string, string[]> = {};
     const visit = (node: ts.Node) => {
@@ -141,12 +158,25 @@ describe('production observer socket boundary', () => {
     expect(actual).toEqual(expected);
   });
 
-  it('wires both actual affected observers to the same boundary', () => {
-    for (const name of ['production-seat-move-announcement', 'production-row-channel-owners']) {
+  it('wires all affected observers to the same boundary', () => {
+    for (const name of [
+      'production-seat-move-announcement',
+      'production-row-channel-owners',
+      'production-natural-addon',
+      'production-natural-board-reveal',
+      'production-player-name-layout',
+    ]) {
       const source = read(`tests/e2e/${name}.spec.ts`);
       expect(source).toContain("from './support/spectatorSocketRead'");
-      expect(source).toContain('if (!isReadOnlySpectatorSocketType(type))');
+      expect(source).toContain('if (!isReadOnlySpectatorSocketType(type, message))');
     }
+  });
+
+  it('takes the id and displayed name from one render for both move proofs', () => {
+    const source = read('tests/e2e/production-seat-move-announcement.spec.ts');
+    expect(source).toContain('actor.evaluate(readSeatIdentity)');
+    expect(source).toContain('currentActor.evaluate(readSeatIdentity)');
+    expect(source).not.toMatch(/(?:actor|currentActor)\.getAttribute\('data-player-id'\)/);
   });
 
   it('uses the real application foreground path without retaining a native backing socket', () => {
@@ -163,7 +193,7 @@ describe('production observer socket boundary', () => {
       /if \(syntheticPhase\) \{\s*refusedSynthetic.websocket\+\+;\s*return;\s*\}/
     );
     expect(handler.indexOf('if (syntheticPhase)')).toBeLessThan(
-      handler.indexOf('if (!isReadOnlySpectatorSocketType(type))')
+      handler.indexOf('if (!isReadOnlySpectatorSocketType(type, message))')
     );
   });
 });

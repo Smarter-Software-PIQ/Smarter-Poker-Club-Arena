@@ -1,0 +1,9 @@
+{
+  "id": "horse-daily-decision-grade-chips-in-truth",
+  "rule": "A person's stored chips-in cards validate the range grade and do nothing else",
+  "words": "FINISH UP ANY AND ALL UNFINISHED WORK, AND THEN GO AHEAD AND FULLY BUILD, FIX AND ENHANCE ALL OF THESE AND MAKE SURE THEY ARE FULLY WIRED IN AND TESTED BEFORE CLAIMING SUCCESS.",
+  "wordsKind": "verbatim",
+  "date": "2026-12-05",
+  "dateSource": "stated in the law",
+  "law": "server/src/benchmark/HorseDailyDecisionGradeChipsInTruth.law.test.ts"
+}

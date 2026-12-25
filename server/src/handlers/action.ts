@@ -29,6 +29,7 @@ import {
   type ActionFlightReservation,
 } from '../http/actionIdempotency.js';
 import { reportError } from '../services/errorReporter.js';
+import { rtaBehavioralMonitor } from '../security/realtimeIntegrityGuard.js';
 
 /** Structural shape of the game server this handler needs. */
 export interface ActionDeps {
@@ -51,13 +52,23 @@ export interface ActionDeps {
 export interface ActionEngine {
   /** Present on the ordinary dealer; existing Lightning admission is separate. */
   awaitActionPersistence?(): Promise<void>;
+  /** Monotonic per-table telemetry seq of the last internal action recorded on this engine. */
+  getLastActionTimingSeq?(): number | null;
+  /** Optional synchronous non-Horse seat check for authoritative RTA telemetry context. */
+  rtaHumanSeatContext?(userId: string): { clubId: string | null; duringTurn: boolean } | null;
   handlePlayerAction(
     userId: string,
     action: string,
     amount?: number,
     actionContext?: string | null
   ): { success: boolean; [k: string]: unknown };
-  recordActionPerformance(userId: string, action: string, processingMs: number): void;
+  recordActionPerformance(
+    userId: string,
+    action: string,
+    processingMs: number,
+    broadcastMs?: number | null,
+    actionTimingSeq?: number | null
+  ): void;
 }
 
 export async function handleAction(
@@ -132,6 +143,20 @@ export async function handleAction(
       }
     }
 
+    /* THE TABLE IS FOUND BEFORE THE LIMITER IS TOUCHED (2026-12-20). The
+       limiter's key is `userId:tableId`, and `tableId` is whatever the caller
+       wrote in the body (up to the 16 KB body cap). While the limiter ran
+       first, every request naming a table that does not exist left a key
+       behind for sixty seconds, and past 1,000 keys the limiter walks its
+       whole map on every allowed action: one signed-in account could grow
+       the map without bound and make every player's action pay for the walk
+       on the engine's single core. A table this engine does not hold has no
+       action to space out, so it is answered 404 and never becomes a key. */
+    const engine = deps.gameServer.getTableEngine(tableId);
+    if (!engine) {
+      return sendJSON(res, 404, { success: false, error: 'Table engine not found' });
+    }
+
     // Bible V8 §9.3: Rate limiting — reject rapid-fire action submissions.
     // Keyed per user AND table (2026-08-19): a multi-tabling player acting at
     // two tables inside the window is normal play, not abuse. Validation of
@@ -141,11 +166,6 @@ export async function handleAction(
         success: false,
         error: 'Rate limited - wait before submitting another action',
       });
-    }
-
-    const engine = deps.gameServer.getTableEngine(tableId);
-    if (!engine) {
-      return sendJSON(res, 404, { success: false, error: 'Table engine not found' });
     }
 
     // Bible V8 §9.1.1: Instrument action processing time (target < 50ms)
@@ -161,7 +181,10 @@ export async function handleAction(
         return sendJSON(res, 503, { success: false, error: 'Action persistence is busy' });
       flight = reservation;
     }
+    const seqBefore = engine.getLastActionTimingSeq?.() ?? null;
     let result = engine.handlePlayerAction(userId, action, amount, actionContext ?? null);
+    const seqAfter = result.success ? (engine.getLastActionTimingSeq?.() ?? null) : null;
+    const actionTimingSeq = seqAfter !== null && seqAfter !== seqBefore ? seqAfter : null;
     let persistenceUnknown = false;
     if (result.success && engine.awaitActionPersistence) {
       try {
@@ -176,9 +199,38 @@ export async function handleAction(
         reportError(error, 'HTTP.action_persistence_unknown');
       }
     }
-    const actionProcessingMs = Date.now() - actionStartMs;
-    // Record to telemetry (broadcast timing tracked inside engine)
-    engine.recordActionPerformance(userId, action, actionProcessingMs);
+    if (result.success) {
+      const actionProcessingMs = Date.now() - actionStartMs;
+      // Record/update outer timing only for accepted actions (never pollute telemetry
+      // with rejected 400s), binding by monotonic actionTimingSeq when available so
+      // concurrent seats or >1s persistence stalls never double-count.
+      if (actionTimingSeq !== null) {
+        engine.recordActionPerformance(userId, action, actionProcessingMs, null, actionTimingSeq);
+      } else {
+        engine.recordActionPerformance(userId, action, actionProcessingMs);
+      }
+      // Non-blocking RTA decision timing observation (flag-only; never rejects actions).
+      const decisionMs =
+        typeof body.decisionMs === 'number' && Number.isFinite(body.decisionMs)
+          ? body.decisionMs
+          : null;
+      if (decisionMs !== null) {
+        const seatCtx = engine.rtaHumanSeatContext ? engine.rtaHumanSeatContext(userId) : undefined;
+        if (seatCtx !== null) {
+          try {
+            rtaBehavioralMonitor.recordDecisionTiming({
+              userId,
+              tableId,
+              clubId: seatCtx?.clubId ?? null,
+              action: String(action),
+              decisionMs,
+            });
+          } catch {
+            /* telemetry is strictly non-blocking */
+          }
+        }
+      }
+    }
 
     // Old bundles only read JSON on HTTP 200. Deliver the reload instruction
     // in their understood envelope, always with success:false and no mutation.

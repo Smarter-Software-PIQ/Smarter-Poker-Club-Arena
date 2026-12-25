@@ -82,6 +82,13 @@ import type { Card, SeatPlayer } from '../types.js';
 import { plo6ValueShareAtSameStrength } from './HorsePlo6ValueShare.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { scoreOmahaHiPartial } from './HorseEval.js';
+import {
+  OMAHA_FAST_PAIR_STRIDE,
+  omahaFastBestPre,
+  omahaFastCard,
+  omahaFastPairsInto,
+  omahaFastTriplesPre,
+} from './HorseOmahaFastScore.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
 import { omahaComboStraightOuts } from './HorseOmahaBigDrawAggression.js';
 import {
@@ -98,6 +105,7 @@ import {
   type OmahaFlopDefenceTreeInputs,
   type OmahaFlopDefenceTreeResult,
 } from './HorseOmahaFlopDefenceTree.js';
+import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 /** PLO4 and PLO5 only. PLO6 is not opened by omahaStrategyInPlo6: the six-card flop is unmeasured. */
 export const OMAHA_FLOP_FACING_BET_EV_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
@@ -611,7 +619,6 @@ export function omahaFlopEvCounts(
   const rows = new Float64Array(m * R * OMAHA_FLOP_RUNOUT_ROW);
   const turnOf = new Int16Array(m * R);
   const five: Card[] = [board[0], board[1], board[2], board[0], board[0]];
-  const opp: Card[] = new Array<Card>(n);
   // per showdown against the bettor: the holding's percentile and the result (1 win, 0.5 tie, 0 loss)
   const valPct: number[] = [];
   const valRes: number[] = [];
@@ -627,18 +634,44 @@ export function omahaFlopEvCounts(
   const jv = new Float64Array((B + 1) * 3);
   const jo = new Float64Array((B + 1) * 3);
   let showdowns = 0;
+  // lead-13 lane cost 2026-12-02: the runout showdowns are scored with the integer fast score (HorseOmahaFastScore:
+  // the same ORDER as scoreOmahaHiPartial, equal hands equal; law anOmahaFastScoreOrdersAsHorseEval), each pool
+  // holding's pairs precomputed once and the runout's board triples once. Every score below is only compared with
+  // another score of the same runout, so every count is unchanged (law anOmahaHiFiveBoardScorerIsBitIdentical pins
+  // the counts to the hash recorded from the code before).
+  const np = (n * (n - 1)) / 2;
+  const unseenInt = new Int32Array(m);
+  for (let i = 0; i < m; i++) unseenInt[i] = omahaFastCard(unseen[i]);
+  const heroPairs = new Int32Array(np * OMAHA_FAST_PAIR_STRIDE);
+  omahaFastPairsInto(Int32Array.from(hole.map(omahaFastCard)), 0, n, heroPairs, 0);
+  const poolStride = np * OMAHA_FAST_PAIR_STRIDE;
+  const poolPairs = new Int32Array(P * poolStride);
+  const poolInts = new Int32Array(n);
+  const keyed = new Uint8Array(P);
+  const boardInts = [
+    omahaFastCard(board[0]),
+    omahaFastCard(board[1]),
+    omahaFastCard(board[2]),
+    0,
+    0,
+  ];
+  let runTriples: Int32Array = new Int32Array(0);
   const scoreOf = (p: number): number => {
-    for (let k = 0; k < n; k++) opp[k] = unseen[cards[p * n + k]];
     showdowns++;
-    return scoreOmahaHiPartial(opp, five);
+    if (keyed[p] === 0) {
+      for (let k = 0; k < n; k++) poolInts[k] = unseenInt[cards[p * n + k]];
+      omahaFastPairsInto(poolInts, 0, n, poolPairs, p * poolStride);
+      keyed[p] = 1;
+    }
+    return omahaFastBestPre(poolPairs, p * poolStride, np, runTriples);
   };
-  // The walk of each region: the bettor's value holdings, his others, and one per other player.
+  // The walk of each of the bettor's regions (his value holdings, his others). Every other player draws from his own
+  // seeded stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
   let walkValue = pick();
   let walkOther = pick();
-  const walkField = new Float64Array(others);
+  const fieldDraws = omahaFieldDraws('flop', seed, others, A);
   const fieldCount = new Int32Array(others);
   for (let f = 0; f < others; f++) {
-    walkField[f] = pick();
     fieldCount[f] = Math.max(1, Math.min(P, Math.round((f < A ? always[f] : behindShare) * P)));
   }
   const fieldScore = new Float64Array(others);
@@ -665,7 +698,10 @@ export function omahaFlopEvCounts(
     for (let k = 0; k < R; k++) {
       const river = circle[(t + steps[k]) % m];
       five[4] = unseen[river];
-      const hero = scoreOmahaHiPartial(hole, five);
+      boardInts[3] = unseenInt[turn];
+      boardInts[4] = unseenInt[river];
+      runTriples = omahaFastTriplesPre(boardInts);
+      const hero = omahaFastBestPre(heroPairs, 0, np, runTriples);
       let boardLo = 0;
       let boardHi = 0;
       if (turn < 24) boardLo |= 1 << turn;
@@ -686,13 +722,13 @@ export function omahaFlopEvCounts(
           walkOther = (walkOther + WALK) % 1;
           p = draw(walkOther, vc, P - vc, boardLo, boardHi);
         }
+        fieldDraws.next(isValue ? walkValue : walkOther, isValue);
         if (p < 0) continue;
         let usedLo = boardLo | lo[p];
         let usedHi = boardHi | hi[p];
         let whole = true;
         for (let f = 0; f < others; f++) {
-          walkField[f] = (walkField[f] + WALK) % 1;
-          const g = draw(walkField[f], 0, fieldCount[f], usedLo, usedHi);
+          const g = draw(fieldDraws.unit[f], 0, fieldCount[f], usedLo, usedHi);
           if (g < 0) {
             whole = false;
             break;
@@ -1247,6 +1283,8 @@ export interface OmahaFlopFacingBetEvContext {
   bettor?: OmahaFlopBettorAdjustment;
   /** omahaCbetRaiseIsPriced only: the spot's value share IS his measured raising range; no bluff share is added */
   measuredRaiseRange?: boolean;
+  /** omahaReraisedFlopFoldIsPriced and omahaRaisedOwnBetReadsRaiserRecord only: rivers sampled per turn card (omahaFlopEvCounts riversPerTurn). Absent: the full count. */
+  riversPerTurn?: number;
 }
 
 function binomial(n: number, k: number): number {
@@ -1311,7 +1349,7 @@ export function omahaFlopFacingBetEvVerdict(
       valueShare,
       { always, behind: spot.behind, behindShare: callerShare },
       ctx.salt ?? 0,
-      undefined,
+      ctx.riversPerTurn,
       ctx.sixCards === true
     );
     klass = omahaFlopHandClass(hole, board, dead);

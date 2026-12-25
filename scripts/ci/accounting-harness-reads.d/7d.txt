@@ -1,0 +1,12 @@
+scripts/ci/fixtures/member-daily-rewards/issuers.sql
+scripts/ci/probes/horse-commitment-audit/reader-page.sql
+scripts/ci/test_settlement_lane.mjs
+scripts/qualification/fixtures/direct-operational-source-intake/engine-catalog.sql
+supabase/migrations/20261003132118_stats_preserve_authorized_club_scope.sql
+supabase/migrations/20261026033405_horse_mind_river_call_reads.sql
+supabase/migrations/20261102080031_rabbit_hunt_status_hides_other_players_hands_and_audited_cha.sql
+supabase/migrations/20261110023836_longer_crash_flights_and_positive_plinko_returns.sql
+supabase/migrations/20261207170249_the_daily_digest_carries_a_cost_watch.sql
+supabase/migrations/20261223021500_an_unplayed_diamond_spins_game_pays_its_guarantee_after_24h.sql
+tests/fixtures/stats-evidence-session/bootstrap.sql
+tests/fixtures/union-provider-preimages-20260917/direct-intake-prerequisites.sql

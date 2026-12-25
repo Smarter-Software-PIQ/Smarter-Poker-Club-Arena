@@ -42,7 +42,10 @@ describe('tournament player controls', () => {
     const tabs = read('src/components/table/TableTabBar.tsx');
     expect(hud).toContain('aria-label="Close Tournament Info"');
     expect(hud).toContain('event.stopPropagation()');
-    expect(page).toContain('onClose={() => setTournamentDockClosed(true)}');
+    expect(page).toContain(
+      'const handleCloseTournamentDock = useCallback(() => setTournamentDockClosed(true), []);'
+    );
+    expect(page).toContain('onClose={handleCloseTournamentDock}');
     expect(page).toContain("case 'SHOW_TOURNAMENT_DOCK':");
     expect(tabs).toContain("action: 'SHOW_TOURNAMENT_DOCK'");
     expect(read('src/components/tournament/TournamentHUD.css')).toMatch(
@@ -53,7 +56,7 @@ describe('tournament player controls', () => {
     const details = read('src/pages/tournament/TournamentDetails.tsx');
     const handler = details.slice(
       details.indexOf('const unsubElim'),
-      details.indexOf('const unsubBlind')
+      details.indexOf('const unsubBreak =')
     );
     expect(handler).toContain('patchEntries');
     expect(handler).not.toContain('toast.info');

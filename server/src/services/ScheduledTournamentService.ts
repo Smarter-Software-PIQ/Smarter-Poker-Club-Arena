@@ -1898,6 +1898,15 @@ export class ScheduledTournamentService {
     if (!error) return true;
     const msg = error.message ?? '';
     if (error.code === '23505' || /duplicate key|unique constraint/i.test(msg)) return false;
+    if (/SCHEDULE_RETIRED/i.test(msg)) {
+      if (!this.retiredScheduleIds.has(scheduleId)) {
+        this.retiredScheduleIds.add(scheduleId);
+        console.log(
+          `[ScheduledTournaments] schedule ${scheduleId.slice(0, 8)} refused by DB retired-schedule guard - remaining dates stand down`
+        );
+      }
+      return false;
+    }
     /* A SCHEDULE DELETED MID-PASS IS RETIRED, NOT FAILED (2026-10-03).
        The pass reads every active schedule once, then walks them for minutes.
        A schedule deleted in between (club deletion, the welcome/certification
@@ -2361,7 +2370,8 @@ export class ScheduledTournamentService {
 
     const isRebuy = type === 'rebuy' || asBool(cfg.isRebuy) || asBool(cfg.rebuy);
     const isReentry = type === 'reentry' || isRebuy || asBool(cfg.isReentry);
-    const addOn = asBool(cfg.addOnAvailable) || asBool(cfg.addOn);
+    // Owner 2026-12-07: every rebuy tournament includes an add-on.
+    const addOn = isRebuy || asBool(cfg.addOnAvailable) || asBool(cfg.addOn);
     const lateRegLevels = isSng || isSpin ? 0 : clampInt(cfg.lateRegistrationLevels, 0, 100, 8);
 
     const restartEveryRaw = Number(cfg.restartEveryMinutes);
@@ -2447,7 +2457,7 @@ export class ScheduledTournamentService {
       addon_cost: addOn
         ? isSatellite
           ? buyInAmount + buyInFee
-          : wholeChips(cfg.addOnCost ?? cfg.addonCost) || split.total
+          : wholeChips(cfg.addOnCost ?? cfg.addonCost) || wholeChips(cfg.rebuyCost) || split.total
         : null,
       /* AN ADD-ON PAYS THE STARTING STACK, EXACTLY (Dan 2026-11-01): "THE ADD
          ON SHOULD BE THE SAME AMOUNT OF CHIPS THAT YOU START WITH IN THE

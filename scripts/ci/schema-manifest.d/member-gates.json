@@ -1,0 +1,12 @@
+{
+  "_owner": "Member gates 2026-12-23: 20261223151946 (25 free notes), 20261223152459 (action log of hands older than 7 days), 20261223153114 (advanced stats). Each asks fn_vip_entitlement.",
+  "functions": [
+    "fn_player_notes_free_allowance",
+    "fn_player_notes_enforce_allowance",
+    "fn_my_full_hand_history",
+    "fn_ca_hand_receipt",
+    "fn_player_advanced_stats_locked",
+    "fn_player_stats_for_caller",
+    "fn_player_opportunities_for_caller"
+  ]
+}

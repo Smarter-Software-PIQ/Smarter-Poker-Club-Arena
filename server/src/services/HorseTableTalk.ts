@@ -74,6 +74,7 @@
 
 import { supabase } from './supabase/client.js';
 import { reportError } from './errorReporter.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { personaHash } from '../engine/HorsePersona.js';
 import { resolveHorseStyle } from '../engine/HorseLogic.js';
@@ -90,6 +91,7 @@ import {
 } from './horseVoiceStyle.js';
 import { LINES, TALK_PLACEHOLDERS, type TalkEvent, type TalkVoice } from './horseTableTalkLines.js';
 import type { SeatedPlayer, TableInfo } from '../types.js';
+import { tableMayHideIdentity } from '../engine/presentation/publicChannelIdentity.js';
 
 export type { TalkEvent, TalkVoice } from './horseTableTalkLines.js';
 
@@ -182,6 +184,12 @@ export interface TalkTable {
   isTournament: boolean;
   isDiamondCash: boolean;
   variant: string | null;
+  /**
+   * The table hides who sits where (`tables.is_anonymous`), or its row could not
+   * be read: a broadcast from a seat on the public channel names no account
+   * (publicChannelIdentity.ts). Read from the table row only, never the seat.
+   */
+  hidesIdentity: boolean;
 }
 
 export interface TalkWinner {
@@ -243,6 +251,7 @@ export function talkTableFrom(tableInfo: TableInfo, isTournament: boolean): Talk
     isTournament,
     isDiamondCash: tableInfo.arena?.asset === 'diamonds',
     variant: tableInfo.game_variant ?? null,
+    hidesIdentity: tableMayHideIdentity(tableInfo),
   };
 }
 
@@ -305,7 +314,7 @@ export function buildArrivalInput(
 // WHERE A HORSE MAY SPEAK AT ALL: the rules the chat RLS would apply to a person
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_up';
+export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_up' | 'anonymous';
 
 /**
  * The service role bypasses RLS, so the server honours here what
@@ -314,8 +323,19 @@ export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_u
  * feature on the client, TablePage socialFeaturesAllowed), and heads-up tables
  * (max_players <= 2, the same client rule). Diamond cash is skipped like every
  * other horse-only settlement step.
+ *
+ * ANONYMOUS TABLES (2026-12-10). A table_chat row carries its author's account
+ * id and every reader of the table's chat reads it. The database refuses a
+ * person's line at an anonymous table (table_chat_not_at_an_anonymous_table,
+ * 20261209051812) and the browser never offers chat there. This writer is the
+ * service role, which no policy binds, so the same refusal lives here: a horse
+ * that kept talking would publish its account id beside its seat and would be
+ * the only kind of player still chatting, which tells the table which seats
+ * are horses (CLAUDE.md 10.5). `hidesIdentity` is also true when the table row
+ * could not be read: could not tell is refused.
  */
 export function tableRefusal(table: TalkTable): TableRefusal | null {
+  if (table.hidesIdentity) return 'anonymous';
   if (table.isTournament) return 'tournament';
   if (table.isDiamondCash) return 'diamond_cash';
   if (table.banChat) return 'ban_chat';
@@ -1192,13 +1212,17 @@ export async function claimLine(
 
   // The horse's own unexpired mute at this table: what fn_table_chat_is_silenced
   // would answer for a person, which the service role cannot ask.
-  const mute = await supabase
-    .from('table_chat_mutes')
-    .select('id')
-    .eq('table_id', tableId)
-    .eq('user_id', horseId)
-    .gt('expires_at', new Date(now).toISOString())
-    .limit(1);
+  const mute = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase
+        .from('table_chat_mutes')
+        .select('id')
+        .eq('table_id', tableId)
+        .eq('user_id', horseId)
+        .gt('expires_at', new Date(now).toISOString())
+        .limit(1)
+    )
+  )();
   if (mute.error) {
     reportError(new Error(mute.error.message), 'HorseTableTalk.mute_read', { tableId, horseId });
     return { ok: false, reason: 'unreadable' };
@@ -1206,14 +1230,18 @@ export async function claimLine(
   if ((mute.data ?? []).length > 0) return { ok: false, reason: 'silenced' };
 
   // The claim. One INSERT; a conflict on (table_id, hand_number) is silence.
-  const { error } = await supabase.from('horse_table_talk_ledger').insert({
-    table_id: tableId,
-    hand_number: handNumber,
-    horse_id: horseId,
-    event: req.event,
-    voice: req.voice,
-    phrase_norm: req.phraseNorm,
-  });
+  const { error } = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase.from('horse_table_talk_ledger').insert({
+        table_id: tableId,
+        hand_number: handNumber,
+        horse_id: horseId,
+        event: req.event,
+        voice: req.voice,
+        phrase_norm: req.phraseNorm,
+      })
+    )
+  )();
   if (error) {
     if (error.code === '23505') return { ok: false, reason: 'hand_taken' };
     reportError(new Error(error.message), 'HorseTableTalk.ledger_insert', { tableId, horseId });
@@ -1243,12 +1271,16 @@ export async function writeChatRow(
     });
     return false;
   }
-  const { error } = await supabase.from('table_chat').insert({
-    table_id: tableId,
-    user_id: horseId,
-    message: line,
-    message_type: 'player',
-  });
+  const { error } = await bindToProcessRoot(() =>
+    runInBackgroundDbLane('horse_table_talk', () =>
+      supabase.from('table_chat').insert({
+        table_id: tableId,
+        user_id: horseId,
+        message: line,
+        message_type: 'player',
+      })
+    )
+  )();
   if (error) {
     reportError(new Error(error.message), 'HorseTableTalk.chat_insert', { tableId, horseId });
     return false;
@@ -1361,48 +1393,49 @@ async function say(req: SayRequest): Promise<TalkOutcome> {
  * gate closed, the gate's cached read is the only work.
  */
 export const speakAtTheFelt = bindToProcessRoot(
-  async (input: TableTalkInput | null): Promise<TalkOutcome> => {
-    if (!input) return 'no_event';
-    const now = Date.now();
-    try {
-      const mem = tableMemory(input.table.tableId, now);
-      noteHand(mem, input.handNumber, input.seated, true);
-      noteStreaks(mem, input);
-      const refusal = tableRefusal(input.table);
-      if (refusal) return refusal;
-      const audience = hasAudience(input.table.tableId);
-      const pick = pickCandidate(
-        withStreaks(detectEvents(input), mem).filter((c) =>
-          speaksThisTime(c.event, c.speakerId, input.table.tableId, input.handNumber)
-        ),
-        input.table.tableId,
-        input.handNumber
-      );
-      if (!pick) return 'no_event';
-      // Nobody is looking: a line costs writes and reaches no one. Keep a
-      // trickle so the chat a player sees on arrival is not empty.
-      if (!audience && !quietRoomStillSpeaks(input.table.tableId, input.handNumber)) {
-        return 'no_audience';
+  (input: TableTalkInput | null): Promise<TalkOutcome> =>
+    runInBackgroundDbLane('horse_table_talk', async () => {
+      if (!input) return 'no_event';
+      const now = Date.now();
+      try {
+        const mem = tableMemory(input.table.tableId, now);
+        noteHand(mem, input.handNumber, input.seated, true);
+        noteStreaks(mem, input);
+        const refusal = tableRefusal(input.table);
+        if (refusal) return refusal;
+        const audience = hasAudience(input.table.tableId);
+        const pick = pickCandidate(
+          withStreaks(detectEvents(input), mem).filter((c) =>
+            speaksThisTime(c.event, c.speakerId, input.table.tableId, input.handNumber)
+          ),
+          input.table.tableId,
+          input.handNumber
+        );
+        if (!pick) return 'no_event';
+        // Nobody is looking: a line costs writes and reaches no one. Keep a
+        // trickle so the chat a player sees on arrival is not empty.
+        if (!audience && !quietRoomStillSpeaks(input.table.tableId, input.handNumber)) {
+          return 'no_audience';
+        }
+        const gate = await readTableTalkGate(now);
+        if (!gate.allowed) return 'gate_closed';
+        const speaker = input.seated.find((s) => s.userId === pick.speakerId);
+        if (!speaker) return 'no_speaker';
+        return await say({
+          table: input.table,
+          handNumber: input.handNumber,
+          mem,
+          speaker,
+          event: pick.event,
+          facts: pick.facts,
+          usernames: input.seated.map((s) => s.username),
+          now,
+        });
+      } catch (err) {
+        reportError(err, 'HorseTableTalk.speakAtTheFelt', { tableId: input.table.tableId });
+        return 'unwritable';
       }
-      const gate = await readTableTalkGate(now);
-      if (!gate.allowed) return 'gate_closed';
-      const speaker = input.seated.find((s) => s.userId === pick.speakerId);
-      if (!speaker) return 'no_speaker';
-      return await say({
-        table: input.table,
-        handNumber: input.handNumber,
-        mem,
-        speaker,
-        event: pick.event,
-        facts: pick.facts,
-        usernames: input.seated.map((s) => s.username),
-        now,
-      });
-    } catch (err) {
-      reportError(err, 'HorseTableTalk.speakAtTheFelt', { tableId: input.table.tableId });
-      return 'unwritable';
-    }
-  }
+    })
 );
 
 /**
@@ -1411,47 +1444,48 @@ export const speakAtTheFelt = bindToProcessRoot(
  * itself never speaks. Same gate, same claim, same door.
  */
 export const greetArrival = bindToProcessRoot(
-  async (input: ArrivalInput | null): Promise<TalkOutcome> => {
-    if (!input) return 'no_event';
-    const now = Date.now();
-    try {
-      const mem = tableMemory(input.table.tableId, now);
-      noteHand(mem, input.handNumber, input.seated, false);
-      const refusal = tableRefusal(input.table);
-      if (refusal) return refusal;
-      const greeters = input.seated
-        .filter(
-          (s) =>
-            s.isHorse &&
-            s.userId !== input.arrivedUserId &&
-            handsSeated(mem, s.userId) >= GREETER_MIN_HANDS_SEATED
-        )
-        .sort((a, b) => a.userId.localeCompare(b.userId));
-      if (greeters.length === 0) return 'no_speaker';
-      const speaker =
-        greeters[
-          personaHash(`${input.table.tableId}|${input.handNumber}|arrival`) % greeters.length
-        ];
-      if (!speaksThisTime('arrival', speaker.userId, input.table.tableId, input.handNumber)) {
-        return 'no_event';
+  (input: ArrivalInput | null): Promise<TalkOutcome> =>
+    runInBackgroundDbLane('horse_table_talk', async () => {
+      if (!input) return 'no_event';
+      const now = Date.now();
+      try {
+        const mem = tableMemory(input.table.tableId, now);
+        noteHand(mem, input.handNumber, input.seated, false);
+        const refusal = tableRefusal(input.table);
+        if (refusal) return refusal;
+        const greeters = input.seated
+          .filter(
+            (s) =>
+              s.isHorse &&
+              s.userId !== input.arrivedUserId &&
+              handsSeated(mem, s.userId) >= GREETER_MIN_HANDS_SEATED
+          )
+          .sort((a, b) => a.userId.localeCompare(b.userId));
+        if (greeters.length === 0) return 'no_speaker';
+        const speaker =
+          greeters[
+            personaHash(`${input.table.tableId}|${input.handNumber}|arrival`) % greeters.length
+          ];
+        if (!speaksThisTime('arrival', speaker.userId, input.table.tableId, input.handNumber)) {
+          return 'no_event';
+        }
+        const gate = await readTableTalkGate(now);
+        if (!gate.allowed) return 'gate_closed';
+        return await say({
+          table: input.table,
+          handNumber: input.handNumber,
+          mem,
+          speaker,
+          event: 'arrival',
+          facts: { seat: input.arrivedSeat },
+          usernames: input.seated.map((s) => s.username),
+          now,
+        });
+      } catch (err) {
+        reportError(err, 'HorseTableTalk.greetArrival', { tableId: input.table.tableId });
+        return 'unwritable';
       }
-      const gate = await readTableTalkGate(now);
-      if (!gate.allowed) return 'gate_closed';
-      return await say({
-        table: input.table,
-        handNumber: input.handNumber,
-        mem,
-        speaker,
-        event: 'arrival',
-        facts: { seat: input.arrivedSeat },
-        usernames: input.seated.map((s) => s.username),
-        now,
-      });
-    } catch (err) {
-      reportError(err, 'HorseTableTalk.greetArrival', { tableId: input.table.tableId });
-      return 'unwritable';
-    }
-  }
+    })
 );
 
 export interface AllInTalkInput {

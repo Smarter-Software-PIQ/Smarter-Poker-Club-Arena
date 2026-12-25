@@ -153,6 +153,22 @@ describe('human tournament registration with entry-only tickets', () => {
     }
   );
 
+  it('shows the promo buy-in before charging the exact ticket, without a wallet charge', async () => {
+    mocks.findTicket.mockResolvedValue({ id: 'promo', value: 110, promoChipBuyIn: true });
+    render(<SignUpHost />);
+    const hook = renderHook(() => useTournamentRegistration());
+    let registration!: Promise<void>;
+    act(() => {
+      registration = hook.result.current.register(tournament);
+    });
+    expect(await screen.findByText('Promo Chip Buy-In')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await act(async () => registration);
+    expect(mocks.readBalance).not.toHaveBeenCalled();
+    expect(mocks.registerPlayer.mock.calls[0][3]).toBe('promo');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Promo Chip Buy-In'));
+  });
+
   it('waits for the selector, shows Tournament Ticket, and passes its exact id', async () => {
     let resolveTicket!: (ticket: { id: string; value: number }) => void;
     mocks.findTicket.mockReturnValue(
@@ -188,7 +204,8 @@ describe('human tournament registration with entry-only tickets', () => {
       'tournament-1',
       'user-1',
       'Player',
-      'ticket-exact-1'
+      'ticket-exact-1',
+      { buyInAmount: 100, buyInFee: 10, unitCents: 1, isLateRegistration: false }
     );
     expect(mocks.emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
     expect(mocks.navigate).toHaveBeenCalledWith('/table/table-1', {
@@ -234,7 +251,12 @@ describe('human tournament registration with entry-only tickets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await act(async () => registration);
 
-    expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null);
+    expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null, {
+      buyInAmount: 100,
+      buyInFee: 10,
+      unitCents: 1,
+      isLateRegistration: false,
+    });
     expect(mocks.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
       source: 'tournament_buy_in',
       userId: 'user-1',

@@ -25,6 +25,14 @@ describe('break card copy (Dan 2026-11-07)', () => {
     expect(breakConsoleTitle(false, true)).toBe('Extended Break');
     expect(breakConsoleTitle(false, false)).toBe('Tournament Break');
     expect(breakConsoleTitle(true, true)).toBe('Add-On Break');
+    expect(breakConsoleTitle(false, false, { isFinalTable: true })).toBe('Final Table Break');
+    expect(breakConsoleTitle(false, true, { isFinalTable: true })).toBe('Extended Break');
+    expect(breakConsoleTitle(false, false, { breakTitle: 'hourly sync — break' })).toBe(
+      'Hourly Sync - Break'
+    );
+    expect(breakConsoleTitle(true, false, { breakTitle: 'Final Table Break' })).toBe(
+      'Add-On Break'
+    );
     expect(breakCountdownLabel(true)).toBe('Daily Update: Play Resumes In');
     expect(breakCountdownLabel(false)).toBe('Play Resumes In');
     expect(breakMiniState(true, true, null)).toBe('Daily Update');
@@ -37,6 +45,8 @@ describe('break card copy (Dan 2026-11-07)', () => {
       breakCountdownLabel(true),
       breakMiniState(true, true, 1),
       breakConsoleTitle(false, true),
+      breakConsoleTitle(false, false, { isFinalTable: true }),
+      breakConsoleTitle(false, false, { breakTitle: 'synced — break' }),
     ]) {
       expect(s).not.toContain('—');
     }
@@ -58,6 +68,8 @@ describe('break card copy (Dan 2026-11-07)', () => {
     const screen = read('src/components/table/TournamentBreakScreen.tsx');
     expect(screen).toMatch(/breakWaitingLabel\(tablesFinishing\)/);
     expect(screen).toMatch(/breakCountdownLabel\(extendedForDailyUpdate\)/);
-    expect(screen).toMatch(/breakConsoleTitle\(!!addOnNotice, extendedForDailyUpdate\)/);
+    expect(screen).toMatch(
+      /breakConsoleTitle\(!!addOnNotice, extendedForDailyUpdate,\s*\{\s*isFinalTable,\s*breakTitle,?\s*\}\)/
+    );
   });
 });

@@ -1,0 +1,3 @@
+# server/src/engine/anIcmInputIsNeverRebuiltFromBigBlinds.law.test.ts
+
+No prize-pressure (ICM) input is rebuilt from big blinds: realIcmInputs, heroBubbleFactor, payJumpBubbleFactor, postflopWagerPayoutPrice, icmRisk and opponentPayJumpFactor declare their stack as heroChips, and no call in server/src passes a stack divided or multiplied by a big blind or a depth in big blinds. The round trip (chips / bigBlind) * bigBlind left a busting hero a dust stack, priced the bust as a survival and undercounted icm_bust_pays_place_factor_changed_seen (PLO lead-21 icm21, 2026-12-17; 36 sites on main fixed).

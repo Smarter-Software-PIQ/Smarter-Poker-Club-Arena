@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 const fx = vi.hoisted(() => ({
   rows: [] as any[],
   requests: [] as number[],
+  selectOptions: [] as Array<unknown>,
   fail: -1,
   hang: -1,
   signals: [] as AbortSignal[],
@@ -13,8 +14,13 @@ vi.mock('../../src/lib/supabase', () => ({
       let offset = 0;
       let cursor: string | null = null;
       let limit = 1000;
+      let head = false;
       const q: any = {
-        select: () => q,
+        select: (_projection: string, opts?: { count?: string; head?: boolean }) => {
+          fx.selectOptions.push(opts);
+          head = opts?.head === true;
+          return q;
+        },
         abortSignal: (signal: AbortSignal) => {
           fx.signals.push(signal);
           return q;
@@ -35,6 +41,11 @@ vi.mock('../../src/lib/supabase', () => ({
           return q;
         },
         then: (resolve: any) => {
+          if (head) {
+            return Promise.resolve({ data: null, error: null, count: fx.rows.length }).then(
+              resolve
+            );
+          }
           if (cursor !== null) offset = fx.rows.findIndex((row) => row.id > cursor);
           if (offset < 0) offset = fx.rows.length;
           fx.requests.push(offset);
@@ -56,6 +67,7 @@ vi.mock('../../src/lib/supabase', () => ({
 import { readTournamentStandings } from '../../src/services/readTournamentStandings';
 beforeEach(() => {
   fx.requests = [];
+  fx.selectOptions = [];
   fx.fail = -1;
   fx.hang = -1;
   fx.signals = [];
@@ -137,4 +149,65 @@ it('aborts a retired archive page without returning its partial standings', asyn
   expect(result.error).toMatchObject({ name: 'AbortError' });
   expect(fx.signals.at(-1)?.aborted).toBe(true);
   expect(fx.requests).toEqual([0, 1000]);
+});
+
+describe('standings query cost (2026-12-14)', () => {
+  it('omits extra exact-count PostgREST work on < pageSize fields and uses head:true only when saturated', async () => {
+    fx.rows = [{ id: '00000001', chips: 500 }];
+    const defaultResult = await readTournamentStandings('mtt', 'id, chips', true);
+    expect(defaultResult.count).toBe(1);
+    expect(defaultResult.truncated).toBe(false);
+    expect(fx.selectOptions[0]).toBeUndefined();
+
+    const exactResult = await readTournamentStandings('mtt', 'id, chips', true, undefined, {
+      includeExactCount: true,
+    });
+    expect(exactResult.count).toBe(1);
+    expect(exactResult.truncated).toBe(false);
+    expect(fx.selectOptions[1]).toBeUndefined();
+
+    fx.selectOptions = [];
+    fx.rows = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i).padStart(8, '0'),
+      chips: i,
+    }));
+    const multiExact = await readTournamentStandings('mtt-big', 'id, chips', true, undefined, {
+      includeExactCount: true,
+    });
+    expect(multiExact.count).toBe(1001);
+    expect(multiExact.truncated).toBe(false);
+    expect(fx.selectOptions).toEqual([undefined, { count: 'exact', head: true }, undefined]);
+  });
+
+  it('deduplicates concurrent identical in-flight reads while isolating per-caller AbortSignals', async () => {
+    fx.rows = [
+      { id: '00000001', chips: 1000 },
+      { id: '00000002', chips: 500 },
+    ];
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+
+    // Two simultaneous callers share one underlying query, and aborting caller 1
+    // does not abort the surviving caller 2.
+    const p1 = readTournamentStandings('mtt', 'id, chips', false, ac1.signal);
+    const p2 = readTournamentStandings('mtt', 'id, chips', false, ac2.signal);
+    ac1.abort();
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(fx.requests).toEqual([0]);
+    expect(r1.data).toBeNull();
+    expect(r1.error).toMatchObject({ name: 'AbortError' });
+    expect(r2.error).toBeNull();
+    expect(r2.data).toHaveLength(2);
+
+    // Concurrent non-aborted callers each receive an independent shallow-cloned array.
+    fx.requests = [];
+    const [a, b] = await Promise.all([
+      readTournamentStandings('mtt', 'id, chips', false),
+      readTournamentStandings('mtt', 'id, chips', false),
+    ]);
+    expect(fx.requests).toEqual([0]);
+    expect(a.data).toEqual(b.data);
+    expect(a.data).not.toBe(b.data);
+  });
 });

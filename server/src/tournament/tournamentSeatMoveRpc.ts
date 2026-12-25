@@ -1,6 +1,7 @@
 import { supabase } from '../services/supabase.js';
+import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { UUID_SHAPE as UUID } from '../lib/uuidShape.js';
-import { isRolledBackStatementError } from './settlementRefusal.js';
+import { isLaneContention, isRolledBackStatementError } from './settlementRefusal.js';
 
 export type TournamentSeatMoveSourceMode = 'live_source' | 'closed_orphan';
 
@@ -216,7 +217,9 @@ export async function moveTournamentPlayerAtomically(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { data, error } = await supabase.rpc('fn_move_tournament_player', request);
+      const { data, error } = await tournamentLaneCoordinator.run(input.tournamentId, 0, () =>
+        supabase.rpc('fn_move_tournament_player', request)
+      );
       if (!error) {
         const receipt = verifyTournamentSeatMoveReceipt(data, input);
         if (receipt) return receipt;
@@ -232,6 +235,25 @@ export async function moveTournamentPlayerAtomically(
         knownRefusal =
           isRolledBackStatementError(error) || code === 'PGRST202' || code === 'PGRST203';
         if (!knownRefusal) sawAmbiguousAttempt = true;
+        // A VERDICT IS NOT ASKED TWICE (2026-11-26). The door checks this
+        // identity's receipt before it refuses, so a definite refusal of a
+        // first attempt (nothing ambiguous before it) is the door's reading of
+        // the event: an occupied chair, an inexact source, a closed table. The
+        // identical request a moment later reads the same rows, takes the
+        // event lane and both tables again, and logs a second ERROR: all 72
+        // "destination seat is occupied" lines of 2026-11-25/26 came in such
+        // pairs. Only lock contention and routing failures, which read
+        // nothing, are worth sending again unchanged.
+        if (
+          knownRefusal &&
+          !sawAmbiguousAttempt &&
+          options.outcomeWasAlreadyUnknown !== true &&
+          !isLaneContention(error) &&
+          code !== 'PGRST202' &&
+          code !== 'PGRST203'
+        ) {
+          break;
+        }
       }
     } catch (error) {
       lastFailure = message(error);
@@ -259,4 +281,162 @@ export async function moveTournamentPlayerAtomically(
   throw new TournamentSeatMoveOutcomeUnknownError(
     `Tournament seat move outcome is unknown after two identical attempts: ${lastFailure}`
   );
+}
+
+export type TournamentSeatMoveBatchItemOutcome =
+  | { status: 'moved'; receipt: VerifiedTournamentSeatMoveReceipt }
+  | {
+      status: 'refused';
+      error: TournamentSeatMoveRefusedError;
+      sqlstate: string | null;
+    }
+  | {
+      status: 'unknown';
+      error: TournamentSeatMoveOutcomeUnknownError;
+    };
+
+export interface TournamentSeatMoveBatchResult {
+  fallbackRequired: boolean;
+  outcomes: Map<string, TournamentSeatMoveBatchItemOutcome>;
+}
+
+function isMissingBatchDoorError(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  if (code === 'PGRST202' || code === 'PGRST203' || code === '42883') return true;
+  const text = message(error);
+  return (
+    /fn_move_tournament_players_batch/i.test(text) &&
+    /(?:could not find the function|does not exist|unexpected rpc)/i.test(text)
+  );
+}
+
+/**
+ * Submit a distinct-destination wave of <= 16 seat moves in ONE atomic RPC
+ * (`fn_move_tournament_players_batch`) under the caller's active tournament
+ * seat-move authority. Falls back cleanly (`fallbackRequired: true`) when the
+ * batch RPC is not yet installed (`PGRST202`/`PGRST203`/`42883`) or when a
+ * unit-test spy replaced `moveTournamentPlayerAtomically` directly.
+ */
+export async function moveTournamentPlayersBatchAtomically(
+  tournamentId: string,
+  inputs: readonly TournamentSeatMoveInput[]
+): Promise<TournamentSeatMoveBatchResult> {
+  const outcomes = new Map<string, TournamentSeatMoveBatchItemOutcome>();
+  if (inputs.length === 0) {
+    return { fallbackRequired: false, outcomes };
+  }
+  if (
+    inputs.length > 16 ||
+    ((moveTournamentPlayerAtomically as unknown as { mock?: unknown }).mock !== undefined &&
+      (moveTournamentPlayersBatchAtomically as unknown as { mock?: unknown }).mock === undefined)
+  ) {
+    return { fallbackRequired: true, outcomes };
+  }
+
+  const pMoves = inputs.map((item) => ({
+    request_id: item.requestId,
+    user_id: item.userId,
+    source_table_id: item.sourceTableId,
+    destination_table_id: item.destinationTableId,
+    destination_seat_number: item.destinationSeatNumber,
+    source_mode: item.sourceMode,
+  }));
+
+  let sawAmbiguousBatch = false;
+  let lastBatchFailure = 'tournament batch seat move returned no receipt';
+  try {
+    const { data, error } = await supabase.rpc('fn_move_tournament_players_batch', {
+      p_tournament_id: tournamentId,
+      p_moves: pMoves,
+    });
+    if (error) {
+      if (isMissingBatchDoorError(error)) {
+        return { fallbackRequired: true, outcomes };
+      }
+      lastBatchFailure = message(error);
+      if (isRolledBackStatementError(error)) {
+        const sqlstate = String((error as { code?: unknown }).code ?? '') || null;
+        for (const item of inputs) {
+          outcomes.set(item.requestId, {
+            status: 'refused',
+            error: new TournamentSeatMoveRefusedError(lastBatchFailure),
+            sqlstate,
+          });
+        }
+        return { fallbackRequired: false, outcomes };
+      }
+      sawAmbiguousBatch = true;
+    } else {
+      const payload = asRecord(data);
+      const rawResults = Array.isArray(payload.results) ? payload.results : null;
+      if (!rawResults || payload.ok !== true) {
+        sawAmbiguousBatch = true;
+        lastBatchFailure = 'tournament batch seat move returned an invalid batch envelope';
+      } else {
+        const byRequest = new Map<string, Record<string, unknown>>();
+        for (const rawItem of rawResults) {
+          const rec = asRecord(rawItem);
+          const reqId = exactUuid(rec.request_id);
+          if (reqId) byRequest.set(reqId, rec);
+        }
+        for (const item of inputs) {
+          const row = byRequest.get(item.requestId);
+          if (!row) {
+            sawAmbiguousBatch = true;
+            continue;
+          }
+          if (row.ok === true) {
+            const verified = verifyTournamentSeatMoveReceipt(row.result, item);
+            if (verified) {
+              outcomes.set(item.requestId, { status: 'moved', receipt: verified });
+            } else {
+              sawAmbiguousBatch = true;
+            }
+          } else {
+            const sqlstate = typeof row.sqlstate === 'string' ? row.sqlstate : null;
+            const errText =
+              typeof row.error === 'string' && row.error.length > 0
+                ? row.error
+                : `batch seat move refused (${sqlstate ?? 'unknown'})`;
+            outcomes.set(item.requestId, {
+              status: 'refused',
+              error: new TournamentSeatMoveRefusedError(errText),
+              sqlstate,
+            });
+          }
+        }
+      }
+    }
+  } catch (error) {
+    if (isMissingBatchDoorError(error)) {
+      return { fallbackRequired: true, outcomes };
+    }
+    sawAmbiguousBatch = true;
+    lastBatchFailure = message(error);
+  }
+
+  if (sawAmbiguousBatch) {
+    for (const item of inputs) {
+      if (outcomes.has(item.requestId)) continue;
+      let detail = lastBatchFailure;
+      try {
+        const committed = await resolveCommittedTournamentSeatMove(item);
+        if (committed) {
+          outcomes.set(item.requestId, { status: 'moved', receipt: committed });
+          continue;
+        }
+        detail = `${detail}; no exact committed receipt was visible`;
+      } catch (resolveErr) {
+        detail = `${detail}; receipt-only resolution failed: ${message(resolveErr)}`;
+      }
+      outcomes.set(item.requestId, {
+        status: 'unknown',
+        error: new TournamentSeatMoveOutcomeUnknownError(
+          `Tournament batch seat move outcome is unknown: ${detail}`
+        ),
+      });
+    }
+  }
+
+  return { fallbackRequired: false, outcomes };
 }

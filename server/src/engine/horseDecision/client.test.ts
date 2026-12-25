@@ -67,6 +67,12 @@ import {
 } from './client.js';
 import { doorRosterTransport } from '../../services/horseAcceptedRoster/fixture.test-support.js';
 import { horseDecisionFallbackReason } from './fallbackReason.js';
+import { detachPlain } from '../../lib/detachPlain.js';
+
+vi.mock('../../lib/detachPlain.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/detachPlain.js')>();
+  return { ...actual, detachPlain: vi.fn(actual.detachPlain) };
+});
 
 // The process-wide main gate admits only the committed release selection,
 // which is null today. These tests replace that one export with a gate whose
@@ -4153,18 +4159,17 @@ describe('the client names the path that rejected a FAST decision', () => {
 
   it('enqueue_failed: the detached request copy throws before the job is queued', async () => {
     const { worker, client, onFatal } = readyClient();
-    const realClone = globalThis.structuredClone;
-    const clone = vi
-      .spyOn(globalThis, 'structuredClone')
-      .mockImplementation((value: any, options?: Parameters<typeof structuredClone>[1]) => {
-        if (value?.type === 'DECIDE_FAST') throw new Error('request could not be cloned');
-        return realClone(value, options);
-      });
+    const copy = vi.mocked(detachPlain);
+    const real = copy.getMockImplementation()!;
+    copy.mockImplementation((value: any) => {
+      if (value?.type === 'DECIDE_FAST') throw new Error('request could not be cloned');
+      return real(value);
+    });
     let error: unknown;
     try {
       error = await rejectionOf(client.decideFast(snapshot('reason-enqueue')));
     } finally {
-      clone.mockRestore();
+      copy.mockImplementation(real);
     }
     expect((error as Error).message).toBe('request could not be cloned');
     expect(horseDecisionFallbackReason(error)).toBe('enqueue_failed');

@@ -18,9 +18,11 @@
  * are plain authenticated selects (RLS allows read only).
  */
 
+import { mttCreateRefusal } from './mttCreateRefusal';
 import { supabase, getAuthUser } from '../lib/supabase';
 import {
   withTournamentScheduleCreateIntent,
+  scheduleCreateScope,
   ScheduleCreateRefusedError,
   ScheduleCreateRetiredError,
 } from './TournamentScheduleCreateIntent';
@@ -136,6 +138,13 @@ export function scheduleErrorText(code: string | undefined, serverMessage?: stri
   );
 }
 
+function checkWeeklyReview(error: { code?: string; message?: string }) {
+  if (error.code === '55000' && error.message === 'mtt_week_review_required')
+    throw new Error(
+      'Open Tournament Branding Studio And Choose Duplicate Weekly Schedule To Review The Start Times Before Activation.'
+    );
+}
+
 class TournamentScheduleService {
   /** Create or update a schedule. Returns the schedule id. Throws on refusal. */
   async upsert(draft: TournamentScheduleDraft): Promise<string> {
@@ -178,7 +187,13 @@ class TournamentScheduleService {
           )
         : await supabase.rpc('fn_upsert_tournament_schedule', { p_schedule: payload });
       if (error) {
+        if (draft.id) checkWeeklyReview(error);
         reportError(error, 'TournamentScheduleService.upsert');
+        if (data === null && requestId) {
+          const reason = mttCreateRefusal('schedule', payload.config, error);
+          if (reason) throw new ScheduleCreateRefusedError(reason);
+        }
+
         if (requestId && error.code === 'PGRST202')
           throw new Error(
             'Safe Schedule Creation Is Not Available Yet. The Original Request Is Retained.'
@@ -228,10 +243,14 @@ class TournamentScheduleService {
     if (draft.id) return save();
     const { data: auth, error: authError } = await runWithRequestDeadline(() => getAuthUser());
     if (authError || !auth.user) throw new Error('Sign In Before Creating A Schedule.');
-    return withTournamentScheduleCreateIntent(
-      { userId: auth.user.id, clubId: draft.clubId, unionId: draft.unionId ?? null },
-      payload,
-      (requestId) => save(requestId, auth.user!.id)
+    const scope = scheduleCreateScope({
+      userId: auth.user.id,
+      clubId: draft.clubId,
+      unionId: draft.unionId ?? null,
+    });
+    payload.clubId = scope.clubId;
+    return withTournamentScheduleCreateIntent(scope, payload, (requestId) =>
+      save(requestId, auth.user!.id)
     );
   }
 
@@ -242,6 +261,7 @@ class TournamentScheduleService {
         p_schedule: { id: scheduleId, active: true },
       });
       if (error) {
+        checkWeeklyReview(error);
         reportError(error, 'TournamentScheduleService.setActive');
         throw new Error('Could not update the schedule.');
       }

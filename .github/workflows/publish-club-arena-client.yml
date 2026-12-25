@@ -30,9 +30,10 @@ jobs:
       actions: read
     outputs:
       published: ${{ steps.proof.outputs.published }}
+      superseded: ${{ steps.newer.outputs.superseded }}
     steps:
       - name: Checkout the exact selected protected client source
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 0
@@ -43,6 +44,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/publisher-client-singleflight.mjs
+            /scripts/ci/publish-superseded-by-newer.mjs
             /scripts/ci/production-e2e-provenance.mjs
             /scripts/ci/publisher-verdict-receipt.mjs
             /scripts/ci/publisher-job-identity.mjs
@@ -50,7 +52,7 @@ jobs:
             /scripts/ci/classify-ci-changes.mjs
             /scripts/ci/repository-identity.mjs
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Recheck the original exact publication after target admission
@@ -59,19 +61,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/publisher-client-singleflight.mjs "${{ inputs.target_sha }}" "${{ inputs.selection_base }}"
       - name: Preserve immutable selected qualification inputs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: club-arena-client-inputs-attempt-${{ github.run_attempt }}
           path: client-inputs.json
           if-no-files-found: error
           retention-days: 7
+      # 2026-12-24: every publication ships the whole of main, so a waiting one
+      # that a newer PROVEN one already carries ends here, before its sixteen
+      # test runners and its build. A newer one that is still testing, or that
+      # failed, never ends this one. An unreadable answer means carry on.
+      - name: Is a newer proven publication already carrying this commit
+        id: newer
+        if: steps.proof.outputs.published != 'true' && inputs.component == 'client' && inputs.publish != 'false'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/publish-superseded-by-newer.mjs "${{ inputs.target_sha }}"
 
   client-tests:
     needs: admit
     # Runs unless this exact TREE already passed the same suite on the pull
     # request head. See "Has this exact tree already passed" above - it compares
     # tree hashes, not merge lineage, and fails closed.
-    if: needs.admit.outputs.published != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -86,7 +100,7 @@ jobs:
       VITEST_MAX_THREADS: 8
     steps:
       - name: Checkout Club Arena at the publish target
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           # Compare every unpublished commit, including financial predecessors.
@@ -94,7 +108,7 @@ jobs:
           filter: blob:none
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -104,7 +118,7 @@ jobs:
       # fresh; identical behaviour, minus the wait.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: node_modules
           key: nm-bfwh-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
@@ -121,13 +135,17 @@ jobs:
 
   build-and-store:
     needs: admit
-    if: needs.admit.outputs.published != 'true' && inputs.publish != 'false'
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.publish != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       # read is enough now: this job uploads an artifact instead of pushing a
       # branch, so it no longer writes to the repository at all.
       contents: read
+      # Read only: is a newer publication already proven (its last step below).
+      actions: read
+    outputs:
+      superseded: ${{ steps.newer.outputs.superseded }}
     env:
       HUSKY: '0'
 
@@ -136,7 +154,7 @@ jobs:
       # in publish-needed. The bundle this job builds IS what production gets,
       # so this checkout is the one that decides whether a queued commit ships.
       - name: Checkout Club Arena at the publish target
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           # Strict provenance requires complete ancestry for this exact target.
@@ -169,7 +187,7 @@ jobs:
       # every one of them a permanent ref that `actions/checkout` and every
       # `git ls-remote` pays for. Deleted here so it stops growing.
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -193,13 +211,13 @@ jobs:
       # and a silent one. Separate keys; each warms after its first run.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: node_modules
           key: nm-publish-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
 
       - name: Cache Vite Build
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: node_modules/.vite
           key: vite-publish-${{ runner.os }}-node22-${{ hashFiles('**/package-lock.json') }}
@@ -214,7 +232,7 @@ jobs:
       # and sharp's version is part of every entry key anyway, so nothing is
       # shared across the two by accident.
       - name: Cache optimized dist media
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: node_modules/.cache/dist-media
           key: >-
@@ -323,7 +341,7 @@ jobs:
       # up when the run succeeds (nine were still lying around), and the
       # GITHUB_TOKEN write permission this job needed purely to create them.
       - name: Upload dist for the sync job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: club-arena-dist-${{ inputs.target_sha }}
           path: dist
@@ -387,6 +405,24 @@ jobs:
           echo "dist uploaded as artifact \`club-arena-dist-${{ inputs.target_sha }}\`" >> $GITHUB_STEP_SUMMARY
           echo "Proceeding to publish to the origin..." >> $GITHUB_STEP_SUMMARY
 
+      # The last look before the production lock. GitHub keeps one pending job
+      # there, so an older run that arrives late would cancel a newer run
+      # already waiting. Ending here cancels nothing.
+      - name: Is a newer proven publication already carrying this commit
+        id: newer
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/publish-superseded-by-newer.mjs "${{ inputs.target_sha }}"
+
+      # scripts/ci/publish-superseded-by-newer.mjs and the Post-Deploy E2E
+      # publication gate read this step's name as the proof of a stand-down.
+      - name: End early because a newer proven publication carries this commit
+        if: steps.newer.outputs.superseded == 'true'
+        run: |
+          echo "Superseded: publication ${{ steps.newer.outputs.by_run }} is proven and ships ${{ steps.newer.outputs.by_sha }}, which contains ${{ inputs.target_sha }}." | tee -a "$GITHUB_STEP_SUMMARY"
+
   publication-floor:
     name: Validate The Selected Client Publication Source
     if: inputs.component == 'client'
@@ -396,7 +432,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout exact selected protected source
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 0
@@ -417,6 +453,8 @@ jobs:
       needs.admit.result == 'success' &&
       needs.publication-floor.result == 'success' &&
       needs.admit.outputs.published != 'true' &&
+      needs.admit.outputs.superseded != 'true' &&
+      needs.build-and-store.outputs.superseded != 'true' &&
       inputs.component == 'client' &&
       (needs.client-tests.result == 'success' ||
        (needs.client-tests.result == 'skipped' && inputs.tests_proven == 'true')) &&

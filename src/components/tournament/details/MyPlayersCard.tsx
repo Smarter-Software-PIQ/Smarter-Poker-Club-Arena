@@ -1,19 +1,22 @@
 /**
  * MyPlayersCard - "how are my players doing", on Details, Ranking, Rewards and
- * Tables. The strip Ranking always had, now on every tab, and never silent: an
- * agent with nobody in the event is told so rather than shown nothing.
+ * Tables. The same inline roster appears wherever an agent has entrants in the event.
  *
  * Rendered only when `useMyPlayers` says the read settled and the viewer
- * carries a downline. Styling follows Ranking's legend (cyan rail, same type
- * sizes, same panel tokens); see MyPlayersCard.css.
+ * carries a downline. Player names, details and portraits share Ranking's
+ * readable sizing; see MyPlayersCard.css and tournament-lobby-3d.css.
  */
 
 import { useId, useState, type ReactNode } from 'react';
 import { chips, chipsCompact, ordinal, type TournamentTabProps } from './types';
+import PlayerAvatar from '../../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import WatchAtTableButton from '../../club/WatchAtTableButton';
 import { myPlayerStatusText, type MyPlayersSummary } from './myPlayersSummary';
 import '../../../styles/tournament-lobby-3d.css';
 import './MyPlayersCard.css';
+import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../../hooks/useNoteMarkerLookup';
 
 export interface MyPlayersCardProps {
   summary: MyPlayersSummary;
@@ -59,11 +62,13 @@ export default function MyPlayersCard({
   className,
 }: MyPlayersCardProps) {
   const listId = useId();
+  const noteColorFor = useNoteMarkerLookup();
   const hasList = summary.players.length > 0;
   // Open by default once nobody is left, because then the list IS the answer.
   const defaultOpen = summary.mode === 'finished';
   const [toggled, setToggled] = useState<boolean | null>(null);
-  const open = hasList && (toggled ?? defaultOpen);
+  if (summary.mode === 'none') return null;
+  const open = hasList && (defaultOpen || toggled === true);
   const { line, sub } = headline(summary);
 
   return (
@@ -78,25 +83,40 @@ export default function MyPlayersCard({
           <span className="mp-card__line">{line}</span>
           {sub && <span className="mp-card__sub">{sub}</span>}
         </span>
-        {hasList && !defaultOpen && (
-          <button
-            type="button"
-            className="mp-card__toggle"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setToggled(!open)}
-          >
-            {open ? 'Hide Players' : 'Show Players'}
-          </button>
+        {((hasList && !defaultOpen) || action != null) && (
+          <div className="mp-card__actions">
+            {hasList && !defaultOpen && (
+              <button
+                type="button"
+                className="mp-card__toggle"
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => setToggled(!open)}
+              >
+                {open ? 'Hide Players' : 'Show Players'}
+              </button>
+            )}
+            {action}
+          </div>
         )}
-        {action}
       </div>
       {open && (
         <ul id={listId} className="mp-card__list tl-scroll">
           {summary.players.map((p) => (
             <li key={p.userId} className={`mp-card__row mp-card__row--${p.state}`}>
               <span className="mp-card__player">
-                <span className="mp-card__name">{p.username}</span>
+                <PlayerAvatar
+                  src={getAvatarWithFallback(p.avatarUrl, p.userId, p.username, 36)}
+                  name={p.username}
+                  size="sm"
+                  showLevelBadge={false}
+                />
+                <span className="mp-card__name">
+                  {noteColorFor(p.userId) !== null && (
+                    <PlayerNoteMarker color={noteColorFor(p.userId)} size={12} />
+                  )}
+                  {p.username}
+                </span>
                 <span className="mp-card__status">
                   {myPlayerStatusText(p, ordinal, chipsCompact)}
                 </span>

@@ -126,13 +126,10 @@ describe('the seat rebuild prunes, not just adds', () => {
     );
   });
 
-  it('tells the player instead of closing a table silently', () => {
-    expect(CODE).toContain('Closed A Table You Are No Longer Seated At.');
-    expect(CODE).toContain('seatRebuildNotice.previousSeatedIds');
-    // House popup rule: no em dashes in popup text.
-    const toastArgs = CODE.match(/'Closed A Table[^']*'/g) ?? [];
-    expect(toastArgs.length).toBeGreaterThan(0);
-    for (const t of toastArgs) expect(t).not.toMatch(/—/);
+  it('prunes closed tables quietly but warns about missing live seats', () => {
+    expect(CODE).not.toContain('Closed A Table You Are No Longer Seated At.');
+    expect(CODE).toContain('seatRebuildNotice.liveSeatIds');
+    expect(CODE).toContain('if (missing > 0)');
   });
 });
 
@@ -146,14 +143,14 @@ describe('the rebuild runs again on reconnect', () => {
   });
 
   it('and the effect actually depends on that token', () => {
-    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync\]/);
+    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync, askForSeatsAgain\]/);
   });
 
   it('an unreadable seat list prunes nothing', () => {
     // UNKNOWN is not "you hold no seats". Without this the first failed read
     // would close every table the player is sitting at.
     expect(CODE).toMatch(
-      /if \(!isCurrent\(\) \|\| seatErr \|\| !Array\.isArray\(seatRows\)\) return;/
+      /if \(!isCurrent\(\)\) return;\s*if \(seatErr \|\| !Array\.isArray\(seatRows\)\) \{[\s\S]{0,600}?return;\s*\}/
     );
   });
 });

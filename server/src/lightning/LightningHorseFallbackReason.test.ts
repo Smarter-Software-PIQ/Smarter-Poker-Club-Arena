@@ -88,6 +88,7 @@ function laneFailingOnTurn(makeError: () => unknown) {
 
 async function playHand(base: number, makeError: () => unknown) {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
   const formed = formedHand(2, base);

@@ -1,3 +1,9 @@
+import {
+  MttEntryAccess,
+  type MttEntryAccessHandle,
+} from '../../components/tournament/MttEntryAccess';
+import { MttExport } from '@/components/tournament/MttExport';
+import { mttTitle } from '../../utils/mttTitle';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import { displayTotalPool, tournamentEntryDescription } from '../../utils/tournamentPrizeFunding';
 import {
@@ -6,17 +12,22 @@ import {
 } from '../../utils/tournamentEntryNavigation';
 import type { FollowTournamentPlayer } from '../../utils/followTournamentPlayer';
 import { useSatelliteAwards } from '../../components/tournament/details/useSatelliteAwards';
-import { readTournamentStandings } from '../../services/readTournamentStandings';
+import {
+  readTournamentStandings,
+  waitForTransientReadRetry,
+} from '../../services/readTournamentStandings';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import {
-  tournamentEntryWindow,
   tournamentEntryWindowOpen,
+  tournamentLateRegAction,
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
+import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import { serverNow } from '../../utils/serverClock';
 import {
   isSeatFirstTournamentFormat,
   isTournamentEntryUnavailable,
+  tournamentClosingStatus,
   tournamentStartsWhenFull,
 } from '../../utils/tournamentPresentation';
 /**
@@ -57,7 +68,7 @@ import {
  * both wrong here.
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { memo, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 /* Dan 2026-08-28: this page renders BOTH as the /tournaments/:id route and
    inside a MultiTablePage lobby tab (tournamentIdOverride). In the tab, a hop
@@ -76,7 +87,26 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import type { Tournament } from '../../types/database.types';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import './TournamentDetails.css';
-import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
+/* #SmarterDesign (2026-11-27): the arena workspace kit, then this lobby's
+   re-dress of its own classes with it. See TournamentLobbySmarterDesign.css. */
+import '../../components/lobby/ArenaWorkspace.css';
+import './TournamentLobbySmarterDesign.css';
+/* #SmarterDesign batch T1 (2026-11-28): the routed page's mast and its empty,
+   error and loading states on the workspace kit. See TournamentDetailsArena.css. */
+import '../../components/ops/ArenaOps.css';
+import './TournamentDetailsArena.css';
+import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import { MttArtwork } from '@/components/tournament/MttArtwork';
+import { preloadSignUpArtwork } from '@/components/tournament/signUpArtwork';
+import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
+import {
+  TournamentEntryButton,
+  TournamentRegisterButton,
+} from '../../components/tournament/TournamentRegisterButton';
+import { freezeRefusalText, useEntryFreeze } from '../../hooks/useEntryFreeze';
+import { showMaintenanceBreakDialog } from '../../components/tournament/maintenanceBreakDialog';
+import { MaintenanceBreakBanner } from '../../components/tournament/MaintenanceBreakBanner';
+import { formatEntryRefusalCopy } from '../../lib/entryRefusalCopy';
 import { useToast } from '../../components/common/Toast';
 import PageErrorBoundary from '../../components/common/PageErrorBoundary';
 import { FinalTableOverlay } from '../../components/tournament/FinalTableOverlay';
@@ -100,10 +130,12 @@ import type {
   TournamentTabProps,
 } from '../../components/tournament/details/types';
 import { normaliseTabId, tabsFor } from '../../components/tournament/details/types';
+import { playableLevelSeconds } from '../../utils/tournamentPlayableClock';
 import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
-import { platformFrozenMessage } from '../../utils/platformFrozen';
-import { formatBuyIn } from '../../utils/buyIn';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
+import { warmTable } from '../../services/tableWarmup';
+import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
 import { useTournamentRegistration, isLateStatus } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../../components/tournament/MidwayMttServerUpdateModal';
@@ -114,6 +146,7 @@ import { openTableAsObserver } from '../../utils/observeTable';
 import { titleCase } from '../../utils/titleCase';
 import { gameInviteText, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
+import { usePrivateSitAndGoHold } from '../../hooks/usePrivateSitAndGoHold';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { parseTournamentInviteParams } from '../../lib/mustMoveInviteRouting';
 import TournamentClubJoinGate from '../../components/tournament/TournamentClubJoinGate';
@@ -126,21 +159,42 @@ import {
 } from '../../lib/nextOpenGame';
 import { ShareLinkFallback } from '../../components/common/ShareLinkFallback';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../../utils/multiDaySchedule';
+import { backgroundReadOutage } from '../../lib/backgroundReadOutage';
+import {
+  computeRosterRetryDelay,
+  isServerTerminatedRosterTimeout,
+} from '../../utils/rosterReadReliability';
 
 interface TournamentSnapshotOwner {
   tournamentId: string | undefined;
   userId: string | undefined;
   active: boolean;
+  controller: AbortController;
   pending: boolean;
   inFlight: Promise<void> | null;
+  lastReadStartedAt: number;
   hasSnapshot: boolean;
   tournamentPatches: Array<(previous: Tournament | null) => Tournament | null> | null;
   entryPatches: Array<(previous: TournamentEntry[]) => TournamentEntry[]> | null;
   tablePatches: Array<(previous: TournamentTable[]) => TournamentTable[]> | null;
 }
 
+const PASSIVE_WAKE_COALESCE_MS = 1_500;
+
 /** Stable identity for "this event has no tables", so tab props do not churn. */
 const NO_TABLES: TournamentTable[] = [];
+/**
+ * ONE REPORT PER OUTAGE (2026-12-10). The quiet refresh runs every 3 s in the
+ * start window, so a player whose network stalled filed a
+ * Failed_to_load_tournament row every 12 s while the page kept showing its
+ * last confirmed snapshot. A stall now backs the timer off (3 s doubling to
+ * 60 s) and is filed once; a server refusal is still filed every time.
+ * See src/lib/backgroundReadOutage.ts.
+ */
+const detailsOutage = backgroundReadOutage('TournamentDetails.Failed_to_load_tournament', {
+  baseMs: 3_000,
+  capMs: 60_000,
+});
 
 /**
  * Dan 2026-08-19: `tournamentIdOverride` lets this page render OUTSIDE its own
@@ -148,59 +202,41 @@ const NO_TABLES: TournamentTable[] = [];
  * browse and register for a tournament while their other tables keep dealing.
  * Route usage is unchanged: without the prop the id comes from useParams.
  */
-export default function TournamentDetails({
+interface TournamentDetailsProps {
+  tournamentIdOverride?: string;
+  suppressAutoOpenTable?: boolean;
+  searchOverride?: string;
+  onClose?: () => void;
+  currentTableId?: string;
+  followedPlayer?: FollowTournamentPlayer;
+  inLobbyTab?: boolean;
+  requestedTab?: { tab: string; seq: number };
+  /**
+   * When false (e.g. embedded in a background MultiTablePage lobby tab),
+   * background polling and standings auto-refetches pause until the tab
+   * becomes visible again, at which point one quiet refresh catches up.
+   */
+  isVisible?: boolean;
+}
+
+const TournamentDetailsBody = memo(function TournamentDetailsBody({
   tournamentIdOverride,
   suppressAutoOpenTable = false,
   searchOverride,
   onClose,
   currentTableId,
+  followedPlayer,
   inLobbyTab = false,
   requestedTab,
-}: {
-  tournamentIdOverride?: string;
-  suppressAutoOpenTable?: boolean;
-  /**
-   * Dan 2026-08-28 round 2: the query string that came with an EMBEDDED
-   * destination, "?watch=1" and all.
-   *
-   * On the real route the query lives in `location.search`. In a lobby tab it
-   * cannot: the URL there belongs to /table/:tableId, so `location.search` is
-   * the TABLE's query (name / stakes / code) and has nothing to do with this
-   * tournament. Round 1 therefore lost `?watch=1` entirely and the WATCH
-   * button on a running MTT opened the details page and stopped — the one
-   * control whose whole job is to open the table.
-   *
-   * Passing it in keeps one rule for both mounts: `search` below is "the query
-   * that addressed THIS page", wherever the page is rendered.
-   */
-  searchOverride?: string;
-  /**
-   * Dan 2026-10-04: the in-game lobby is a FULL SCREEN popup with one frame.
-   * The popup used to wrap this page in a second chassis with its own head,
-   * its own Close row and its own foot, and on a phone that stack left the
-   * tab panel 52px tall: every tab switched and nothing a player could see
-   * changed. The popup now hands its close handler to this header instead of
-   * drawing chrome around it. Absent on the route and in the lobby tab, where
-   * there is nothing to close.
-   */
-  onClose?: () => void;
-  /** The table the popup was opened FROM, so the footer can tell "take your
-      seat" from "you are already in it". Only meaningful with `onClose`. */
-  currentTableId?: string;
-  /** The in-table browser tab shares the global navigation; the modal does not. */
-  inLobbyTab?: boolean;
-  /**
-   * Open a given tab from outside (the table's "Prizes Are Set" popup opens
-   * Bounties). The modal stays mounted, so the initial `?tab=` read cannot do
-   * it a second time: a new `seq` re-applies the request.
-   */
-  requestedTab?: { tab: string; seq: number };
-} = {}) {
+  isVisible = true,
+  authUser: user,
+}: TournamentDetailsProps & { authUser: ReturnType<typeof useAuthUser>['user'] }) {
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
     useCallback(() => setShowMttUpdateModal(true), [])
   );
+  const entryFreeze = useEntryFreeze();
   const autoShownMttHoldRef = useRef(false);
   useEffect(() => {
     if (mttStartHold.blocked && !autoShownMttHoldRef.current) {
@@ -219,9 +255,12 @@ export default function TournamentDetails({
    * a tournament parameter is how the two mounts drift apart.
    */
   const search = searchOverride !== undefined ? searchOverride : location.search;
-  const { user } = useAuthUser();
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const toast = useToast();
 
+  const entryAccess = useRef<MttEntryAccessHandle>(null);
   const [tournament, setTournament] = useState<Tournament | null>(null);
   /**
    * A `?tab=` deep link is read once, through the normaliser, so a stale
@@ -271,6 +310,9 @@ export default function TournamentDetails({
   const [isRegistered, setIsRegistered] = useState(false);
   /** Fires the auto-open-my-table navigation exactly once per tournament. */
   const autoOpenedTableRef = useRef(false);
+  /** Fires the ?watch=1 / ?seat=1 intent at most once per tournament. */
+  const watchIntentDoneRef = useRef(false);
+  const seatIntentDoneRef = useRef(false);
   /** Set once this page has seen the event BAGGED (multi-day, between days). */
   const [sawBagged, setSawBagged] = useState(false);
   const [tables, setTables] = useState<TournamentTable[]>([]);
@@ -286,7 +328,7 @@ export default function TournamentDetails({
      modal, and that modal is gone (see handleRegister). SignUpHost reads the
      balance itself, when the dialog opens, so the figure a player is shown is
      never one this page happened to fetch minutes earlier. */
-  const [lateRegCountdown, setLateRegCountdown] = useState<string>('');
+  const [lateRegNowMs, setLateRegNowMs] = useState<number>(() => serverNow());
   const [isProcessing, setIsProcessing] = useState(false);
 
   const lateRegTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -422,8 +464,10 @@ export default function TournamentDetails({
       tournamentId,
       userId: user?.id,
       active: true,
+      controller: new AbortController(),
       pending: false,
       inFlight: null,
+      lastReadStartedAt: 0,
       hasSnapshot: false,
       tournamentPatches: null,
       entryPatches: null,
@@ -431,6 +475,8 @@ export default function TournamentDetails({
     };
     snapshotOwnerRef.current = owner;
     autoOpenedTableRef.current = false;
+    watchIntentDoneRef.current = false;
+    seatIntentDoneRef.current = false;
     setSawBagged(false);
     setTournament(null);
     setEntries([]);
@@ -443,87 +489,64 @@ export default function TournamentDetails({
     if (tournamentId) void loadTournament();
     return () => {
       owner.active = false;
+      owner.controller.abort();
       owner.pending = false;
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+      if (lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
+      }
     };
   }, [tournamentId, user?.id]);
 
   /**
-   * ── Late-reg countdown. Drives the footer's Late Register button. ──
+   * ── Late-reg action state. Drives the header & footer Late Register button. ──
    *
-   * LEVELS AND MINUTES ARE DIFFERENT UNITS (fixed 2026-08-26).
-   *
-   * This read `late_reg_levels || late_reg_mins` into one variable called
-   * `lateRegLevels` and then subtracted `current_level` from it. For a
-   * minutes-configured event (no `late_reg_levels`, `late_reg_mins: 30`) the
-   * footer therefore announced **"Late Register (30 levels remaining)"** — a
-   * sentence that is simply false — and because `current_level` will never
-   * climb to 30, the button never retired: it kept offering late registration
-   * long after the server had closed the window, and the buy-in it offered
-   * would be rejected.
-   *
-   * The rest of the codebase keeps these apart. DetailOverviewTab renders them
-   * separately (`Lv ${levels}` vs `${mins}m`), the engine's level cutoff reads
-   * only `late_reg_levels ?? rebuy_levels ?? 0`, and the server's minutes
-   * window is an interval measured from the start:
-   * `make_interval(mins => v_t.late_reg_mins)`. Mirror that here.
+   * Derived synchronously from `tournamentLateRegAction(tournament, lateRegNowMs)`
+   * so there is never an initial empty-string frame that hides the Late Register
+   * button behind "In Progress", and every entry-window column (including
+   * `addon_from_start`) is read directly from the tournament row.
    */
   useEffect(() => {
-    if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+    // Keyed on the event: the row object is replaced on every refresh.
+    if (tournament && !tournamentStartsWhenFull(tournament)) preloadSignUpArtwork(tournament);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tournament?.id]);
+  const lateRegAction = useMemo(
+    () =>
+      tournamentLateRegAction(
+        tournament as unknown as TournamentEntryWindowRow | null,
+        lateRegNowMs
+      ),
+    [tournament, lateRegNowMs]
+  );
+  const lateRegOpen = lateRegAction.open;
+  const lateRegCountdown = lateRegAction.subline;
+
+  useEffect(() => {
+    if (lateRegTimerRef.current) {
+      clearInterval(lateRegTimerRef.current);
+      lateRegTimerRef.current = null;
+    }
+    const now = serverNow();
+    setLateRegNowMs(now);
     const t = tournament as unknown as TournamentEntryWindowRow | null;
-    setLateRegCountdown('');
-    if (!t || !isLateStatus(tournament?.status)) return;
-    const window = tournamentEntryWindow(t);
-    if (window.mode === 'closed' && t.add_on_available !== true) return;
-    const lateRegLevels = window.mode === 'levels' ? window.cap : 0;
-    const lateRegMins = window.mode === 'minutes' ? window.minutes : 0;
-
-    const stop = () => {
-      setLateRegCountdown('');
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
-    };
-
-    const tick = () => {
-      // Entry requires both configured bounds, just like the database and lobby.
-      if (!tournamentEntryWindowOpen(t, serverNow())) return stop();
-      if (t.add_on_available === true) {
-        setLateRegCountdown('open through add-on');
-        return;
+    if (!t || !isVisible || !tournamentEntryWindowOpen(t, now)) return;
+    // Every 10 seconds: fast enough for a level flip or clock cutoff, cheap enough to ignore.
+    lateRegTimerRef.current = setInterval(() => {
+      const nextNow = serverNow();
+      setLateRegNowMs(nextNow);
+      if (!tournamentEntryWindowOpen(t, nextNow) && lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
       }
-      if (!lateRegLevels) {
-        // Minutes window, measured from started_at — the same span the server
-        // closes on.
-        const startedMs = Date.parse(String(t?.started_at ?? ''));
-        if (!Number.isFinite(startedMs)) return setLateRegCountdown('');
-        const minsLeft = Math.ceil((startedMs + lateRegMins * 60_000 - serverNow()) / 60_000);
-        if (minsLeft <= 0) return stop();
-        setLateRegCountdown(`${minsLeft} min${minsLeft !== 1 ? 's' : ''} remaining`);
-        return;
-      }
-      /* `current_level` is a 0-BASED INDEX; so is the level cutoff the engine
-         compares it against (`current_level >= late_reg_levels`), so these two
-         are in the same unit and subtract cleanly. Do not "helpfully" add one
-         to either — see tests/unit/currentLevelIsAnIndex.test.ts. */
-      const currentLevel = Math.max(0, Number(t?.current_level) || 0);
-      if (currentLevel >= lateRegLevels) return stop();
-      const levelsRemaining = lateRegLevels - currentLevel;
-      setLateRegCountdown(`${levelsRemaining} level${levelsRemaining !== 1 ? 's' : ''} remaining`);
-    };
-    tick();
-    // Every 10 seconds: fast enough for a level flip, cheap enough to ignore.
-    lateRegTimerRef.current = setInterval(tick, 10000);
+    }, 10000);
     return () => {
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+      if (lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
+      }
     };
-  }, [
-    tournament?.status,
-    (tournament as unknown as { current_level?: number } | null)?.current_level,
-    (tournament as unknown as { late_reg_levels?: number } | null)?.late_reg_levels,
-    (tournament as unknown as { late_reg_mins?: number } | null)?.late_reg_mins,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.rebuy_levels,
-    (tournament as unknown as TournamentEntryWindowRow | null)?.prize_pool_finalized,
-    (tournament as unknown as { started_at?: string | null } | null)?.started_at,
-  ]);
+  }, [tournamentId, isVisible, tournament]);
 
   /**
    * Dan 2026-08-19: registering for a tournament must TAKE YOU TO IT the moment
@@ -569,7 +592,9 @@ export default function TournamentDetails({
      * trying to infer where it is being rendered. */
     if (suppressAutoOpenTable) return;
     if (laterDay || stageViewLoading) return;
-    if (stageViewUnknown) return;
+    // During resume the stage view may still be BAGGED while the parallel
+    // event snapshot already says RUNNING and shows a freshly assigned seat.
+    if (stageViewUnknown || isBaggedStatus(stageView?.status)) return;
     if (tournament?.status !== 'RUNNING') return;
     if (!user?.id) return;
     if (autoOpenedTableRef.current) return;
@@ -583,6 +608,7 @@ export default function TournamentDetails({
 
     autoOpenedTableRef.current = true;
     markTournamentEntered(user.id, tournamentId);
+    warmTable(myEntry.table_id);
     navigate(`/table/${myEntry.table_id}`, tournamentSeatNavigationOptions(user.id, tournamentId));
   }, [
     tournamentId,
@@ -595,6 +621,7 @@ export default function TournamentDetails({
     laterDay,
     stageViewLoading,
     stageViewUnknown,
+    stageView?.status,
   ]);
 
   // ── Realtime subscription: live tournament updates ──
@@ -644,6 +671,8 @@ export default function TournamentDetails({
      * more than one holder.
      */
     const channelKey = `tournament-${tournamentId}-${channelInstanceRef.current}`;
+    let subscribedOnce = false;
+    let hadChannelDisconnect = false;
 
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
@@ -662,151 +691,9 @@ export default function TournamentDetails({
           }
         }
       )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tournament_players',
-          filter: `tournament_id=eq.${tournamentId}`,
-        },
-        (payload) => {
-          if (!isCurrent()) return;
-          if (payload.eventType === 'INSERT' && payload.new) {
-            // New player registered.
-            //
-            // The realtime row carries every COLUMN of tournament_players, so
-            // registered_at / rebuys / add_on ride along and the contract
-            // fields stay populated. It cannot carry the profiles embed, so
-            // `avatar_url` and `player_code` are null until the next full
-            // load; both entry and ranking rows use initials until that
-            // owning reload hydrates the joined profile.
-            const newPlayer = payload.new as {
-              id: string;
-              user_id: string;
-              username?: string | null;
-              chips?: number;
-              status: string;
-              position?: number | null;
-              prize?: number | null;
-              bounty_winnings?: number | null;
-              table_id?: string | null;
-              registered_at?: string | null;
-              rebuys?: number | null;
-              add_on?: boolean | null;
-              is_satellite_qualifier?: boolean | null;
-            };
-            patchEntries((prev) => {
-              /**
-               * DE-DUP (added 2026-08-26).
-               *
-               * The register path reloads entries at +50ms and again on
-               * TOURNAMENT_UPDATED (500ms debounce), and this Postgres INSERT
-               * commonly lands AFTER one of those has already put the row in
-               * state. Appending unconditionally put the same `id` in twice,
-               * and downstream that is not merely cosmetic:
-               *   - EntriesTab and RankingTab both key on `entry.id`, so React
-               *     logs "two children with the same key";
-               *   - EntriesTab derives `reentryIds` by spotting a second row
-               *     for one player, so the duplicate drew an **RE** badge on
-               *     somebody who had entered exactly once;
-               *   - the Entries count and the unique-players stat read high
-               *     until the next full load.
-               */
-              if (prev.some((e) => e.id === newPlayer.id)) return prev;
-              return [
-                ...prev,
-                {
-                  id: newPlayer.id,
-                  user_id: newPlayer.user_id,
-                  username: newPlayer.username || 'Player',
-                  avatar_url: null,
-                  player_code: null,
-                  // BUG FIX: do NOT read tournament.starting_chips here - this
-                  // handler is in a closure that captured `tournament` when the
-                  // effect ran (tournamentId dep), which may be null if the
-                  // subscription was set up before loadTournament completed.
-                  // Use newPlayer.chips if present; the next loadTournament()
-                  // call (triggered by TOURNAMENT_UPDATED) hydrates the rest.
-                  chips: newPlayer.chips || 0,
-                  position: newPlayer.position || undefined,
-                  prize:
-                    newPlayer.prize !== null &&
-                    newPlayer.prize !== undefined &&
-                    Number.isFinite(Number(newPlayer.prize))
-                      ? Number(newPlayer.prize)
-                      : undefined,
-                  bounty_winnings: Number(newPlayer.bounty_winnings) || 0,
-                  status: newPlayer.status as TournamentEntry['status'],
-                  table_id: newPlayer.table_id || null,
-                  created_at: newPlayer.registered_at ?? null,
-                  rebuys: Number(newPlayer.rebuys) || 0,
-                  add_ons: newPlayer.add_on ? 1 : 0,
-                  is_satellite_qualifier: Boolean(newPlayer.is_satellite_qualifier),
-                },
-              ];
-            });
-          } else if (payload.eventType === 'UPDATE' && payload.new) {
-            // Player status, chips, rebuy or add-on updated. A rebuy IS an
-            // UPDATE on this row, so carrying the two counters here is what
-            // keeps the Entries tab honest between full loads.
-            const updatedPlayer = payload.new as {
-              id: string;
-              user_id: string;
-              username?: string | null;
-              chips?: number;
-              status: string;
-              position?: number | null;
-              prize?: number | null;
-              bounty_winnings?: number | null;
-              table_id?: string | null;
-              rebuys?: number | null;
-              add_on?: boolean | null;
-              is_satellite_qualifier?: boolean | null;
-            };
-            patchEntries((prev) =>
-              prev.map((e) =>
-                e.id === updatedPlayer.id
-                  ? {
-                      ...e,
-                      chips: updatedPlayer.chips,
-                      status: updatedPlayer.status as TournamentEntry['status'],
-                      position: updatedPlayer.position || undefined,
-                      prize:
-                        updatedPlayer.prize !== undefined && updatedPlayer.prize !== null
-                          ? Number(updatedPlayer.prize)
-                          : e.prize,
-                      bounty_winnings:
-                        updatedPlayer.bounty_winnings != null
-                          ? Number(updatedPlayer.bounty_winnings) || 0
-                          : e.bounty_winnings,
-                      table_id:
-                        updatedPlayer.table_id !== undefined ? updatedPlayer.table_id : e.table_id,
-                      rebuys:
-                        updatedPlayer.rebuys !== undefined && updatedPlayer.rebuys !== null
-                          ? Number(updatedPlayer.rebuys) || 0
-                          : e.rebuys,
-                      is_satellite_qualifier:
-                        updatedPlayer.is_satellite_qualifier !== undefined &&
-                        updatedPlayer.is_satellite_qualifier !== null
-                          ? Boolean(updatedPlayer.is_satellite_qualifier)
-                          : e.is_satellite_qualifier,
-                      add_ons:
-                        updatedPlayer.add_on !== undefined && updatedPlayer.add_on !== null
-                          ? updatedPlayer.add_on
-                            ? 1
-                            : 0
-                          : e.add_ons,
-                    }
-                  : e
-              )
-            );
-          } else if (payload.eventType === 'DELETE' && payload.old) {
-            // Player unregistered or eliminated
-            patchEntries((prev) => prev.filter((e) => e.id !== (payload.old as { id: string }).id));
-          }
-        }
-      )
+      // tournament_players is not in the supabase_realtime publication;
+      // standings changes arrive via subscribeTournamentStandings and
+      // PLAYER_ELIMINATED MasterBus events (which still update via patchEntries).
       .on(
         'postgres_changes',
         {
@@ -873,12 +760,22 @@ export default function TournamentDetails({
       )
       .subscribe((status: string, err?: Error) => {
         if (!isCurrent()) return;
-        if (status === 'SUBSCRIBED') void loadTournament(undefined, { quiet: true });
-        if (status === 'CHANNEL_ERROR') {
-          if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[TournamentDetails] Realtime channel timed out');
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !subscribedOnce && !hadChannelDisconnect;
+          subscribedOnce = true;
+          hadChannelDisconnect = false;
+          const coveredByInFlightMountRead =
+            isInitialCleanSubscribe && Boolean(snapshotOwnerRef.current?.inFlight);
+          if (!coveredByInFlightMountRead) {
+            void loadTournament(undefined, { quiet: true });
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          hadChannelDisconnect = true;
+          if (status === 'CHANNEL_ERROR') {
+            if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
+          } else if (status === 'TIMED_OUT') {
+            console.warn('[TournamentDetails] Realtime channel timed out');
+          }
         }
       });
 
@@ -906,39 +803,16 @@ export default function TournamentDetails({
     // Revive through tournamentEventBridge (the t-break pattern) if wanted;
     // the tables list already refreshes from server truth on poll/visibility.
 
-    // ── Blind level changes: update tournament state immediately ──
-    const unsubBlind = masterBus.subscribeDebounced(
-      'BLIND_LEVEL_CHANGE',
-      (event) => {
-        if (event.payload.tournamentId !== tournamentId || !isCurrent()) return;
-        /**
-         * `- 1`: THE PAYLOAD IS THE DISPLAY LEVEL, THE COLUMN IS AN INDEX.
-         *
-         * This wrote the 1-based payload straight into `current_level`, which
-         * is contractually the 0-based index the engine uses on
-         * `blindStructure[]`. It is the worst of the three places that had this
-         * wrong, because it does not merely mis-render one component: it
-         * corrupts the shared `tournament` object that EVERY tab reads off this
-         * page, so between an advance and the next poll the Detail hero, the
-         * Blinds tab and anything else reading the row were all one level
-         * ahead, consistently, from a single bad write. See MasterBus's
-         * BLIND_LEVEL_CHANGE for the contract.
-         */
-        const displayLevel = Number(event.payload.level);
-        if (!Number.isFinite(displayLevel) || displayLevel < 1) return;
-        patchTournament((prev) =>
-          prev ? ({ ...prev, current_level: displayLevel - 1 } as Tournament) : prev
-        );
-      },
-      300
-    );
+    // A level_up also emits TOURNAMENT_UPDATED. Its quiet read below gets the
+    // committed index, blinds and start timestamp together; the broadcast
+    // alone cannot pair a new level with its engine clock.
 
     // ── Tournament break notifications ──
     const unsubBreak = masterBus.subscribeDebounced(
       'TOURNAMENT_BREAK',
       (event) => {
         if (event.payload.tournamentId !== tournamentId || !isCurrent()) return;
-        toast.info('Tournament break - play resumes shortly');
+        toast.info('Tournament Break - Play Resumes Shortly');
       },
       300
     );
@@ -947,15 +821,14 @@ export default function TournamentDetails({
       'TOURNAMENT_BREAK_END',
       (event) => {
         if (event.payload.tournamentId !== tournamentId || !isCurrent()) return;
-        toast.info('Break over - play resuming');
+        toast.info('Break Over - Play Resuming');
       },
       300
     );
 
     return () => {
-      masterBus.removeRegisteredChannel(channelKey);
+      masterBus.removeRegisteredChannel(channelKey, channel);
       unsubElim();
-      unsubBlind();
       unsubBreak();
       unsubBreakEnd();
     };
@@ -1030,9 +903,11 @@ export default function TournamentDetails({
     const status = String(tournament?.status ?? '');
     if (status === 'COMPLETED' || status === 'CANCELLED') return;
 
-    const refresh = () => {
-      if (document.hidden) return;
-      void loadTournament(undefined, { quiet: true });
+    const refresh = (passive = true) => {
+      if (document.hidden || !isVisibleRef.current) return;
+      // A stalled network backs the timer off; a visible tab or `online` wakes it.
+      if (!detailsOutage.ready()) return;
+      void loadTournament(undefined, { quiet: true, passive });
     };
 
     const intervalMs = (() => {
@@ -1047,23 +922,46 @@ export default function TournamentDetails({
       return 60_000;
     })();
 
-    const timer = setInterval(refresh, intervalMs);
+    const timer = isVisible ? setInterval(refresh, intervalMs) : null;
     /* Coming back to the tab is the single most likely moment for the card to
        be wrong, and the cheapest moment to fix it. */
     const onVisible = () => {
-      if (!document.hidden) refresh();
+      if (document.hidden || !isVisibleRef.current) return;
+      detailsOutage.wake();
+      refresh(true);
+    };
+    /* Network restoration bypasses PASSIVE_WAKE_COALESCE_MS and queues a
+       trailing read if an offline request is still in flight. */
+    const onOnline = () => {
+      if (document.hidden || !isVisibleRef.current) return;
+      detailsOutage.wake();
+      refresh(false);
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onOnline);
 
     return () => {
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onOnline);
     };
     // `start_time` is in the deps because it decides the cadence: an event
     // rescheduled while the card is open must re-arm against its new clock.
-  }, [tournamentId, user?.id, tournament?.status, tournament?.start_time]);
+  }, [tournamentId, user?.id, tournament?.status, tournament?.start_time, isVisible]);
+
+  // Catch up with one quiet refresh when an embedded multi-table lobby tab
+  // returns from hidden (`isVisible: false -> true`).
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!wasVisible && isVisible && tournamentId) {
+      detailsOutage.wake();
+      void loadTournament(undefined, { quiet: true, passive: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, tournamentId]);
 
   /**
    * Registration status, recomputed whenever the entry list moves.
@@ -1089,7 +987,10 @@ export default function TournamentDetails({
    * page back to its full-screen "Loading tournament..." state every few
    * seconds, which is what an unconditional `setIsLoading(true)` would do.
    */
-  const loadTournament = async (getIsMounted?: () => boolean, opts?: { quiet?: boolean }) => {
+  const loadTournament = async (
+    getIsMounted?: () => boolean,
+    opts?: { quiet?: boolean; passive?: boolean }
+  ) => {
     const owner = snapshotOwnerRef.current;
     if (
       !tournamentId ||
@@ -1100,6 +1001,15 @@ export default function TournamentDetails({
     )
       return;
     const isOwner = () => owner.active && snapshotOwnerRef.current === owner;
+    if (opts?.passive) {
+      if (owner.inFlight) return owner.inFlight;
+      if (
+        owner.lastReadStartedAt > 0 &&
+        Date.now() - owner.lastReadStartedAt < PASSIVE_WAKE_COALESCE_MS
+      ) {
+        return;
+      }
+    }
     if (owner.inFlight) {
       owner.pending = true;
       return owner.inFlight;
@@ -1109,16 +1019,39 @@ export default function TournamentDetails({
     getIsMounted = () => isOwner() && (!callerIsMounted || callerIsMounted());
     if (!opts?.quiet && !owner.hasSnapshot && getIsMounted()) setIsLoading(true);
     const readSnapshot = async () => {
+      const loadStartedAtMs = Date.now();
       let complete = true;
       owner.tournamentPatches = [];
-      owner.entryPatches = null;
-      owner.tablePatches = null;
+      owner.entryPatches = [];
+      owner.tablePatches = [];
       try {
-        const result = await runWithRequestDeadline((signal) =>
-          tournamentService.getTournament(tournamentId, { throwOnError: true, signal })
-        );
+        const readTournamentOnce = () =>
+          runWithRequestDeadline(
+            (signal) =>
+              tournamentService.getTournament(tournamentId, { throwOnError: true, signal }),
+            { signal: owner.controller.signal }
+          );
+        const readTournamentWithRetry = async (): Promise<Tournament | null> => {
+          try {
+            return await readTournamentOnce();
+          } catch (err) {
+            if (isServerTerminatedRosterTimeout(err) && (!getIsMounted || getIsMounted())) {
+              await waitForTransientReadRetry(
+                computeRosterRetryDelay(0, 350, 1_500),
+                owner.controller.signal
+              );
+              if (getIsMounted && !getIsMounted()) return null;
+              return await readTournamentOnce();
+            }
+            throw err;
+          }
+        };
+        const result = await readTournamentWithRetry();
         if (getIsMounted && !getIsMounted()) return;
-        const data = owner.tournamentPatches.reduce((previous, patch) => patch(previous), result);
+        const data = (owner.tournamentPatches ?? []).reduce(
+          (previous, patch) => patch(previous),
+          result
+        );
         owner.tournamentPatches = null;
         setTournament(data);
 
@@ -1139,11 +1072,60 @@ export default function TournamentDetails({
            * is `add_ons: number`, so it collapses to 0 or 1 here rather than
            * pretending the database records how many.
            */
+          const shouldFetchTables =
+            data.status === 'RUNNING' ||
+            isLateStatus(data.status) ||
+            ((data.status === 'REGISTERING' || data.status === 'ANNOUNCED') &&
+              isSeatFirstTournamentFormat(data));
+
           owner.entryPatches = [];
-          const { data: playersData, error } = await readTournamentStandings(
-            data.id,
-            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)'
-          );
+          if (shouldFetchTables) {
+            owner.tablePatches = [];
+          }
+
+          const [standingsRes, tablesRes] = await Promise.all([
+            readTournamentStandings(
+              data.id,
+              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, eliminated_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+              false,
+              owner.controller.signal
+            ),
+            shouldFetchTables
+              ? runWithRequestDeadline(
+                  (signal) =>
+                    supabase
+                      .from('tables')
+                      .select(
+                        'id, name, status, max_players, current_players, small_blind, big_blind'
+                      )
+                      .eq('tournament_id', data.id)
+                      /**
+                       * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
+                       *
+                       * This query feeds BOTH `featuredTableId` and TablesTab, so a
+                       * deleted row could win the busiest-table sort and the WATCH button
+                       * — and the `?watch=1` intent — would open a felt that no longer
+                       * exists. `featuredTableId`'s `status !== 'closed'` guard does not
+                       * exclude it: a soft-deleted table very often still reads
+                       * `status = 'running'`. TournamentPage was fixed for exactly this
+                       * on 2026-08-25; the details page, which is where Dan's WATCH
+                       * button actually lives, was not.
+                       *
+                       * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
+                       * column is NULLABLE — verified against production, where the split
+                       * is 81,352 false / 43 true / 0 null but the schema still permits
+                       * null, and `.eq(false)` would silently drop any row that acquires
+                       * one.
+                       */
+                      .not('is_deleted', 'is', true)
+                      .limit(200)
+                      .abortSignal(signal),
+                  { signal: owner.controller.signal }
+                )
+              : Promise.resolve({ data: null, error: null }),
+          ]);
+
+          const { data: playersData, error } = standingsRes;
 
           if (getIsMounted && !getIsMounted()) return;
 
@@ -1184,6 +1166,7 @@ export default function TournamentDetails({
                    column - so carrying it here now would be a second, weaker
                    copy of a resolution that tab already does properly. */
                   table_id: (e.table_id as string | null) || null,
+                  eliminated_at: typeof e.eliminated_at === 'string' ? e.eliminated_at : null,
                   created_at: (e.registered_at as string | null) ?? null,
                   rebuys: Number(e.rebuys) || 0,
                   add_ons: e.add_on ? 1 : 0,
@@ -1191,7 +1174,7 @@ export default function TournamentDetails({
                 };
               }
             );
-            const currentEntries = owner.entryPatches.reduce(
+            const currentEntries = (owner.entryPatches ?? []).reduce(
               (previous, patch) => patch(previous),
               recoveredEntries
             );
@@ -1213,46 +1196,15 @@ export default function TournamentDetails({
             );
           }
 
-          /* Fetch tournament tables.
+          /* Apply tournament tables fetched in parallel with standings above.
            `isLateStatus` as well as RUNNING (2026-08-30): a LATE_REG event has
            players at tables, and reading only RUNNING left `tables` empty for
            it — which meant no featured table, so no WATCH button, and an empty
            Tables tab on an event that is visibly dealing. The footer already
            uses `isWatchable` for exactly this reason; the query it depends on
            did not. */
-          if (
-            data.status === 'RUNNING' ||
-            isLateStatus(data.status) ||
-            ((data.status === 'REGISTERING' || data.status === 'ANNOUNCED') &&
-              isSeatFirstTournamentFormat(data))
-          ) {
-            owner.tablePatches = [];
-            const { data: tablesData, error: tablesErr } = await runWithRequestDeadline((signal) =>
-              supabase
-                .from('tables')
-                .select('id, name, status, max_players, current_players, small_blind, big_blind')
-                .eq('tournament_id', data.id)
-                /**
-                 * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
-                 *
-                 * This query feeds BOTH `featuredTableId` and TablesTab, so a
-                 * deleted row could win the busiest-table sort and the WATCH button
-                 * — and the `?watch=1` intent — would open a felt that no longer
-                 * exists. `featuredTableId`'s `status !== 'closed'` guard does not
-                 * exclude it: a soft-deleted table very often still reads
-                 * `status = 'running'`. TournamentPage was fixed for exactly this
-                 * on 2026-08-25; the details page, which is where Dan's WATCH
-                 * button actually lives, was not.
-                 *
-                 * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
-                 * column is NULLABLE — verified against production, where the split
-                 * is 81,352 false / 43 true / 0 null but the schema still permits
-                 * null, and `.eq(false)` would silently drop any row that acquires
-                 * one.
-                 */
-                .not('is_deleted', 'is', true)
-                .abortSignal(signal)
-            );
+          if (shouldFetchTables) {
+            const { data: tablesData, error: tablesErr } = tablesRes;
             // A failed read used to be indistinguishable from "no tables": the
             // error was destructured away, `tablesData` came back null, and the
             // page showed an empty Tables tab and no WATCH button as though the
@@ -1264,7 +1216,7 @@ export default function TournamentDetails({
             }
             if (!tablesErr && (!getIsMounted || getIsMounted())) {
               setTables(
-                owner.tablePatches.reduce(
+                (owner.tablePatches ?? []).reduce(
                   (previous, patch) => patch(previous),
                   (tablesData || []) as TournamentTable[]
                 )
@@ -1284,9 +1236,14 @@ export default function TournamentDetails({
         }
         if (!getIsMounted()) return;
         if (complete) {
+          detailsOutage.succeed();
           owner.hasSnapshot = true;
           setSnapshotReady(true);
           setLoadError(null);
+          reportSlowLoadIfNeeded('TournamentDetails.loadTournament', loadStartedAtMs, undefined, {
+            tournamentId,
+            quiet: Boolean(opts?.quiet),
+          });
         } else {
           setLoadError(
             owner.hasSnapshot
@@ -1301,7 +1258,7 @@ export default function TournamentDetails({
             ? 'Tournament Details Could Not Be Refreshed. Showing The Last Confirmed Data.'
             : 'Tournament Details Could Not Be Loaded.'
         );
-        reportError(error, 'TournamentDetails.Failed_to_load_tournament');
+        detailsOutage.fail(error);
         /* A quiet refresh that fails is a retry next tick, not a toast. Toasting
          it would put an error on screen every few seconds for the whole of a
          network wobble, on a page that is otherwise still perfectly readable. */
@@ -1314,6 +1271,7 @@ export default function TournamentDetails({
       try {
         do {
           owner.pending = false;
+          owner.lastReadStartedAt = Date.now();
           await readSnapshot();
           owner.tournamentPatches = null;
           owner.entryPatches = null;
@@ -1330,9 +1288,14 @@ export default function TournamentDetails({
     if (!tournamentId) return;
     // The existing snapshot owner serializes reads and drops retired answers.
     // Ordinary settled hands arrive from every table on the tournament channel.
-    return subscribeTournamentStandings(tournamentId, () => {
-      void loadTournament(undefined, { quiet: true });
-    });
+    return subscribeTournamentStandings(
+      tournamentId,
+      () => {
+        if (!isVisibleRef.current) return;
+        void loadTournament(undefined, { quiet: true });
+      },
+      { minIntervalMs: 5_000 }
+    );
   }, [tournamentId, user?.id]);
 
   /**
@@ -1349,7 +1312,19 @@ export default function TournamentDetails({
    * player saw before. `isLate` only changes its heading.
    */
   const handleRegister = (isLate = false) => {
-    if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
+    if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
+    if (!tournament) {
+      toast.warning(formatEntryRefusalCopy(null, 'Tournament Details Are Still Loading.'));
+      return;
+    }
+    if (isTournamentEntryUnavailable(tournament, tournament.current_players)) {
+      const atCap =
+        typeof tournament.max_players === 'number' &&
+        tournament.max_players > 0 &&
+        (tournament.current_players ?? 0) >= tournament.max_players;
+      toast.warning(formatEntryRefusalCopy(atCap ? 'TOURNAMENT_FULL' : 'LATE_REG_CLOSED'));
+      return;
+    }
     const t = tournament as unknown as {
       is_bounty?: boolean;
       bounty_amount?: number;
@@ -1361,9 +1336,13 @@ export default function TournamentDetails({
     registerMtt(
       {
         id: tournament.id,
+        artworkTournament: tournament,
+        union_id: tournament.union_id ?? null,
         name: tournament.name,
         buy_in_amount: tournament.buy_in_amount,
         buy_in_fee: tournament.buy_in_fee,
+        free_buy: tournament.free_buy ?? null,
+        tournament_type: tournament.tournament_type ?? null,
         bounty_amount: t.is_bounty ? t.bounty_amount || 0 : 0,
         is_pko: !!t.is_pko,
         is_mystery_bounty: !!t.is_mystery_bounty,
@@ -1385,6 +1364,9 @@ export default function TournamentDetails({
         if (!owner?.active || snapshotOwnerRef.current !== owner) return;
         setIsRegistered(true);
         void loadTournament(undefined, { quiet: true });
+        // A late entry goes straight to its seat. The in-game popup would be
+        // left covering it.
+        if (isLate) onClose?.();
       }
     );
   };
@@ -1534,7 +1516,6 @@ export default function TournamentDetails({
    *  - it required `status === 'RUNNING'`, so a LATE_REG event — dealing, with
    *    players seated — ignored the intent entirely. See `isWatchable`.
    */
-  const watchIntentDoneRef = useRef(false);
   useEffect(() => {
     if (!snapshotReady || tournament?.id !== tournamentId || watchIntentDoneRef.current) return;
     const params = new URLSearchParams(search);
@@ -1592,7 +1573,6 @@ export default function TournamentDetails({
    * It IS gated on the table having resolved, so the effect simply waits for
    * the tables query rather than dropping the intent.
    */
-  const seatIntentDoneRef = useRef(false);
   const isSeatFirstTournament = useMemo(() => {
     return isSeatFirstTournamentFormat(tournament);
   }, [tournament]);
@@ -1609,6 +1589,7 @@ export default function TournamentDetails({
       const qs = params.toString();
       navigate({ search: qs ? `?${qs}` : '' }, { replace: true });
     }
+    warmTable(featuredTableId);
     navigate(`/table/${featuredTableId}`);
   }, [
     featuredTableId,
@@ -1725,11 +1706,13 @@ export default function TournamentDetails({
 
   const handleReEnter = async () => {
     if (!tournament || !user || isReEntering) return;
+    const owner = snapshotOwnerRef.current;
     const token = reEntryTokenRef.current ?? uuid();
     reEntryTokenRef.current = token;
     setIsReEntering(true);
     try {
-      await tournamentService.processRebuy(tournament.id, user.id, token);
+      const seat = await tournamentService.processRebuy(tournament.id, user.id, token);
+      if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reEntryTokenRef.current = null;
       setReEntryOffer(null);
       toast.success(
@@ -1738,22 +1721,37 @@ export default function TournamentDetails({
           : 'Re-Entry Confirmed. Your New Seat Is Ready.'
       );
       void loadTournament(undefined, { quiet: true });
+      // Take the player to the seat the message names, as a registration does.
+      // The auto-open effect cannot: it runs once per event, and that was the
+      // seat they busted from.
+      autoOpenedTableRef.current = true;
+      markTournamentEntered(user.id, tournament.id);
+      warmTable(seat.tableId);
+      onClose?.();
+      navigate(`/table/${seat.tableId}`, tournamentSeatNavigationOptions(user.id, tournament.id));
     } catch (error) {
+      if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
-      toast.error(
-        // Maintenance break refusal is definitive (2026-10-16).
-        platformFrozenMessage(error) ??
-          `Re-Entry failed: ${(error as Error).message || 'Unknown error'}`
-      );
+      // Maintenance break refusal is definitive (2026-10-16).
+      const frozen = await freezeRefusalText(error);
+      if (frozen) {
+        toast.warning(frozen);
+        showMaintenanceBreakDialog({
+          tournamentName: tournament.name,
+          onRetry: () => void handleReEnter(),
+        });
+      } else {
+        toast.error(formatEntryRefusalCopy(error, 'Re-Entry Failed. Please Try Again.'));
+      }
     } finally {
-      setIsReEntering(false);
+      if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }
   };
 
   const handleUnregister = async () => {
     if (isProcessing || !tournament) return;
     if (!user) {
-      toast.error('Loading your profile... please try again in a moment');
+      toast.error('Loading Your Profile... Please Try Again In A Moment');
       return;
     }
     const owner = snapshotOwnerRef.current;
@@ -1768,8 +1766,8 @@ export default function TournamentDetails({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.Unregistration_failed');
-      const msg = (error as Error).message || 'Unknown error';
-      toast.error(`Unregister failed: ${msg}`);
+      const msg = (error as Error).message || 'Unknown Error';
+      toast.error(`Unregister Failed: ${msg}`);
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsProcessing(false);
     }
@@ -1802,8 +1800,8 @@ export default function TournamentDetails({
     setShareFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentDetails.share',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     });
     if (outcome === 'copied') toast?.success?.('Tournament Link Copied');
@@ -1812,18 +1810,70 @@ export default function TournamentDetails({
     // sanitised and a URL in it never reached the player (2026-11-15,
     // components/common/ShareLinkFallback.tsx).
     else if (outcome === 'failed') setShareFallbackUrl(url);
-  }, [tournament?.id, tournament?.name, toast, shareInviteCode]);
+  }, [tournament, toast, shareInviteCode]);
 
   /* INVITE TO GAME HOLDS A PRIVATE SEAT (2026-11-22). A Spin, Heads Up or
      satellite still taking seats is a game that fills and starts within
      minutes, so its link alone reaches a friend too late. The invite holds
      the friend's seat instead (usePrivateGameInviteLauncher); every other
      game, and an engine that does not honour held seats, shares the link. */
-  const privateInvite = usePrivateGameInviteLauncher((kind, message) => {
-    if (kind === 'success') toast?.success?.(message);
-    else toast?.error?.(message);
+  /* A SIT & GO HOLDS ITS FRIENDS' SEATS ON THIS PAGE (2026-11-23). A six or
+     nine seat Sit & Go has no table before it starts, so its held seats, the
+     friend's Take Seat and the expiry message live here
+     (usePrivateSitAndGoHold). The token rides the shared link as `invite`;
+     only the real route reads it (a lobby tab's query is the table's). */
+  const handleRegisterRef = useRef(handleRegister);
+  handleRegisterRef.current = handleRegister;
+  const sitAndGoInviteToken = useMemo(
+    () =>
+      tournamentIdOverride ? null : parseTournamentInviteParams(tournamentId, search).inviteToken,
+    [tournamentIdOverride, tournamentId, search]
+  );
+  const sitAndGoHeldParam = useMemo(() => {
+    try {
+      return new URLSearchParams(search).get('held') === '1';
+    } catch {
+      return false;
+    }
+  }, [search]);
+  const sitAndGoHold = usePrivateSitAndGoHold({
+    tournament: tournament
+      ? {
+          id: tournament.id,
+          name: tournament.name,
+          status: tournament.status,
+          variant: tournament.variant,
+          max_players: tournament.max_players,
+          format_contract: (tournament as { format_contract?: unknown }).format_contract,
+          started_at: (tournament as { started_at?: string | null }).started_at ?? null,
+        }
+      : null,
+    userId: user?.id,
+    isRegistered,
+    inviteToken: sitAndGoInviteToken,
+    heldParam: sitAndGoHeldParam,
+    inviteCode: shareInviteCode,
+    onRegister: () => handleRegisterRef.current(false),
+    notify: (kind, message) => {
+      if (kind === 'success') toast?.success?.(message);
+      else if (kind === 'error') toast?.error?.(message);
+      else toast?.info?.(message);
+    },
   });
+  const privateInvite = usePrivateGameInviteLauncher(
+    (kind, message) => {
+      if (kind === 'success') toast?.success?.(message);
+      else toast?.error?.(message);
+    },
+    (hold) => {
+      sitAndGoHold.showHeld(hold);
+      setIsRegistered(true);
+      void loadTournament(undefined, { quiet: true });
+    }
+  );
   const inviteToGame = useCallback(async () => {
+    // A Sit & Go whose seats this player already holds: reopen that hold.
+    if (sitAndGoHold.reopenHeld()) return;
     if (
       tournament &&
       (await privateInvite.offer({
@@ -1832,6 +1882,8 @@ export default function TournamentDetails({
         status: tournament.status,
         variant: tournament.variant,
         max_players: tournament.max_players,
+        format_contract: (tournament as { format_contract?: unknown }).format_contract,
+        current_players: tournament.current_players ?? null,
         buy_in_amount: tournament.buy_in_amount,
         buy_in_fee: tournament.buy_in_fee,
         started_at: (tournament as { started_at?: string | null }).started_at ?? null,
@@ -1840,7 +1892,7 @@ export default function TournamentDetails({
     )
       return;
     await shareTournament();
-  }, [tournament, privateInvite, isRegistered, shareTournament]);
+  }, [tournament, privateInvite, isRegistered, shareTournament, sitAndGoHold]);
 
   /**
    * The stored structure spells the level length three ways, and one of them is
@@ -1864,17 +1916,28 @@ export default function TournamentDetails({
     if (!Array.isArray(raw)) return [];
     const rows = raw as Parameters<typeof blindLevelMinutes>[0];
     return raw.map((row: Record<string, unknown>, i: number) => {
-      const level = Number(row.level ?? i + 1);
+      const rawLevel = Number(row.level ?? i + 1);
+      const level = Number.isFinite(rawLevel) && rawLevel > 0 ? rawLevel : i + 1;
+      const isBreak = Boolean(row.isBreak ?? row.is_break ?? false);
+      const rawDuration =
+        playableLevelSeconds(
+          blindLevelMinutes(rows, level) * 60,
+          tournament?.buy_in_amount,
+          isBreak
+        ) / 60;
+      const rawSb = Number(row.smallBlind ?? row.small_blind ?? 0);
+      const rawBb = Number(row.bigBlind ?? row.big_blind ?? 0);
+      const rawAnte = Number(row.ante ?? 0);
       return {
         level,
-        smallBlind: Number(row.smallBlind ?? row.small_blind ?? 0),
-        bigBlind: Number(row.bigBlind ?? row.big_blind ?? 0),
-        ante: Number(row.ante ?? 0),
-        duration: blindLevelMinutes(rows, level),
-        isBreak: Boolean(row.isBreak ?? row.is_break ?? false),
+        smallBlind: Number.isFinite(rawSb) && rawSb > 0 ? rawSb : 0,
+        bigBlind: Number.isFinite(rawBb) && rawBb > 0 ? rawBb : 0,
+        ante: Number.isFinite(rawAnte) && rawAnte > 0 ? rawAnte : 0,
+        duration: Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0,
+        isBreak,
       };
     });
-  }, [tournament?.blind_structure]);
+  }, [tournament?.blind_structure, tournament?.buy_in_amount]);
 
   /**
    * The tab contract, built once. Every tab takes exactly this and nothing
@@ -1887,6 +1950,7 @@ export default function TournamentDetails({
    */
   const satelliteAwards = useSatelliteAwards(tournament, entries, undefined, user?.id);
 
+  const viewerLinkClub = readClubContextParam(search);
   const tabProps = useMemo<TournamentTabProps | null>(
     () =>
       tournament
@@ -1905,6 +1969,7 @@ export default function TournamentDetails({
             tables: isWatchable ? tables : NO_TABLES,
             blindLevels,
             currentUserId: user?.id,
+            viewerLinkClub,
             isRegistered,
             /* `isWatchable`, not `isRunning`: during LATE_REG the event is
                dealing and every one of these rows points at a live table, but
@@ -1912,6 +1977,11 @@ export default function TournamentDetails({
             onWatchPlayer: isWatchable ? watchTable : undefined,
             mysteryBounty: isMysteryBountyEvent ? mysteryBounty : null,
             onOpenTab: setActiveTab,
+            onOpenEvent: (id) => navigate(withClubContext('/tournaments/' + id, viewerLinkClub)),
+            followedPlayer:
+              followedPlayer && followedPlayer.tournamentId === tournament.id
+                ? followedPlayer
+                : null,
           }
         : null,
     [
@@ -1921,6 +1991,8 @@ export default function TournamentDetails({
       tables,
       blindLevels,
       user?.id,
+      viewerLinkClub,
+      navigate,
       isRegistered,
       /* `isWatchable`, not `isRunning`: the BODY reads isWatchable (LATE_REG
          counts as watchable, RUNNING alone does not cover it), so listing the
@@ -1932,31 +2004,58 @@ export default function TournamentDetails({
       watchTable,
       isMysteryBountyEvent,
       mysteryBounty,
+      followedPlayer,
     ]
   );
 
   const recoveryNotice = loadError ? (
-    <div role="alert" className="tournament-recovery-notice">
+    <div role="alert" className="tournament-recovery-notice arena-ledger-row">
       <p>{loadError}</p>
-      <button
-        type="button"
-        className="btn btn-primary"
-        onClick={() => void loadTournament(undefined, { quiet: true })}
-      >
-        Try Again
-      </button>
+      <div className="arena-switch arena-ops-primary tournament-recovery-notice__keys">
+        <button type="button" onClick={() => void loadTournament(undefined, { quiet: true })}>
+          Try Again
+        </button>
+      </div>
     </div>
   ) : null;
 
-  /* The way out of the popup. Drawn in EVERY state the shell can be in - a
+  /* THE MAST (#SmarterDesign batch T1, 2026-11-28). Only where no event band
+     heads the route: loading, a failed read, Tournament Not Found and the club
+     join step. Once the event is read, the event band (MttEventHeader, the
+     event art and its h1) heads the page, so a mast there would say it twice,
+     add a second h1 and take its height from the tab panel, the band that
+     #12341 had to win back. Never in the in-game popup or the lobby tab, which
+     keep the event band alone (Dan 2026-10-04: "remove all these large
+     frames"). */
+  const mast =
+    isEmbedded || onClose ? null : (
+      <ArenaWorkspaceHeader
+        area="dashboard"
+        title="Tournament Lobby"
+        summary="Read The Event, Its Blinds, Entries, Tables And Prizes, And Register, Watch Or Take Your Seat From One Place."
+      />
+    );
+
+  /* The way out, on every mount. Drawn in EVERY state the shell can be in - a
      full screen popup that is still loading, or failed to load, with no
      visible way to leave it is a trap on a phone, where there is no Escape
      key and no backdrop left to tap. */
-  const closeButton = onClose ? (
+  /* On its own page the X is a step back to wherever the event was opened
+     from, or its club's lobby when a shared link opened it (Dan 2026-12-22:
+     "there is no way to close it out"). In a "+" tab, navigate(-1) is the
+     tab's own Back. */
+  const linkedClub = viewerLinkClub ?? tournament?.club_id;
+  const closeLobby =
+    onClose ??
+    (() => {
+      if (inLobbyTab || window.history.state?.idx > 0) navigate(-1);
+      else navigate(linkedClub ? `/clubs/${linkedClub}` : '/clubs', { replace: true });
+    });
+  const closeButton = (
     <button
       className="details-close"
       type="button"
-      onClick={onClose}
+      onClick={closeLobby}
       aria-label="Close Tournament Lobby"
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -1969,21 +2068,30 @@ export default function TournamentDetails({
         />
       </svg>
     </button>
-  ) : null;
+  );
 
   if (isLoading) {
     return (
-      <div className="tournament-details loading" role="status" aria-live="polite" aria-busy="true">
+      <div
+        className="tournament-details arena-workspace loading"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        {mast}
         {closeButton}
-        <div className="loader-spinner" aria-hidden="true" />
-        <p>Loading Tournament...</p>
+        <div className="arena-case arena-ops-case tournament-details__state">
+          <div className="loader-spinner" aria-hidden="true" />
+          <p>Loading Tournament...</p>
+        </div>
       </div>
     );
   }
 
   if (loadError && !snapshotOwnerRef.current?.hasSnapshot) {
     return (
-      <div className="tournament-details error">
+      <div className="tournament-details arena-workspace error">
+        {mast}
         {closeButton}
         {recoveryNotice}
       </div>
@@ -2004,7 +2112,8 @@ export default function TournamentDetails({
       : parseTournamentInviteParams(tournamentId, search);
     if (clubJoin?.inviteCode) {
       return (
-        <div className="tournament-details error">
+        <div className="tournament-details arena-workspace error">
+          {mast}
           {closeButton}
           <TournamentClubJoinGate
             inviteCode={clubJoin.inviteCode}
@@ -2014,25 +2123,29 @@ export default function TournamentDetails({
       );
     }
     return (
-      <div className="tournament-details error">
+      <div className="tournament-details arena-workspace error">
+        {mast}
         {closeButton}
-        <h2>Tournament Not Found</h2>
-        {/* Dan 2026-08-28: "Back To Clubs" is a real anchor to a route OUTSIDE
+        <div className="arena-case arena-ops-case tournament-details__state">
+          <h2 className="arena-section-title">Tournament Not Found</h2>
+          {/* Dan 2026-08-28: "Back To Clubs" is a real anchor to a route OUTSIDE
             /table/*, so in the in-tab lobby it did the exact thing this whole
             change exists to stop - one 404 satellite and the action bar, the
             tab strip and every running game's container were gone. In the tab
             the way back is MultiTablePage's own "Lobby" pill, rendered
             directly above this; offering a second, destructive one is worse
             than offering none. On the real route the link is unchanged. */}
-        {!tournamentIdOverride && (
-          <Link to="/clubs" className="btn btn-primary">
-            Back To Clubs
-          </Link>
-        )}
+          {!tournamentIdOverride && (
+            <div className="arena-switch arena-ops-primary tournament-details__state-keys">
+              <Link to="/clubs">Back To Clubs</Link>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
 
+  const scheduledMtt = !isSeatFirstTournament && !tournamentStartsWhenFull(tournament);
   const shortDescription = tournamentEntryDescription(
     tournament,
     tournamentRowUnitCents(tabProps.tournament)
@@ -2041,13 +2154,14 @@ export default function TournamentDetails({
   /* What state the event is in, in the words the footer already uses for it.
      One reading of `status`, so the pill in the header and the badge in the
      footer cannot name two different states for one event. */
+  const closingStatus = tournamentClosingStatus(tournament.status);
   const lobbyStatus: { label: string; tone: 'open' | 'live' | 'done' | 'cancelled' } = (() => {
     const raw = String(tournament.status || '').toUpperCase();
     if (isBaggedStatus(raw)) return { label: DAY_COMPLETE_LABEL, tone: 'live' };
-    if (raw === 'COMPLETED') return { label: 'Completed', tone: 'done' };
-    if (raw === 'CANCELLED') return { label: 'Cancelled', tone: 'cancelled' };
+    if (closingStatus)
+      return { label: closingStatus, tone: closingStatus === 'Cancelled' ? 'cancelled' : 'done' };
     if (isWatchable) {
-      return { label: lateRegCountdown ? 'Late Registration' : 'Running', tone: 'live' };
+      return { label: lateRegOpen ? 'Late Registration' : 'Running', tone: 'live' };
     }
     if (raw === 'REGISTERING' || raw === 'OPEN' || raw === 'PENDING') {
       return { label: 'Registering', tone: 'open' };
@@ -2175,11 +2289,12 @@ export default function TournamentDetails({
                 className={`${registerClass} late-reg`}
                 type="button"
                 onClick={() => void handleReEnter()}
-                disabled={isReEntering}
+                disabled={isReEntering || entryFreeze.freeze.frozen}
               >
                 {isReEntering
                   ? 'Processing...'
-                  : `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`}
+                  : (entryFreeze.label ??
+                    `${tournament.is_rebuy ? 'Rebuy' : 'Re-Enter'} (${chipsCompact(reEntryOffer.cost)})`)}
               </RegisterButton>
               {watchBtn}
             </>
@@ -2193,21 +2308,21 @@ export default function TournamentDetails({
           </>
         );
       }
-      if (!isRegistered && lateRegCountdown) {
+      if (!isRegistered && lateRegOpen) {
         return (
           <>
-            <RegisterButton
+            <TournamentEntryButton
               className={`${registerClass} late-reg`}
               type="button"
               onClick={() => handleRegister(true)}
-              subline={titleCase(lateRegCountdown)}
+              subline={lateRegCountdown ? titleCase(lateRegCountdown) : undefined}
               disabled={
                 isRegisteringMtt ||
                 isTournamentEntryUnavailable(tournament, tournament.current_players)
               }
             >
               Late Register
-            </RegisterButton>
+            </TournamentEntryButton>
             {watchBtn}
           </>
         );
@@ -2229,11 +2344,14 @@ export default function TournamentDetails({
         <span className="tournament-status-badge running">{DAY_COMPLETE_LABEL}</span>
       );
     }
-    if (tournament.status === 'COMPLETED') {
-      return footer ? null : <span className="tournament-status-badge completed">Completed</span>;
-    }
-    if (tournament.status === 'CANCELLED') {
-      return footer ? null : <span className="tournament-status-badge cancelled">Cancelled</span>;
+    if (closingStatus) {
+      return footer ? null : (
+        <span
+          className={`tournament-status-badge ${closingStatus === 'Cancelled' ? 'cancelled' : 'completed'}`}
+        >
+          {closingStatus}
+        </span>
+      );
     }
 
     /* A SEAT-FIRST GAME (Heads-Up Sit N Go / Spin) IS SAT AT, NEVER REGISTERED
@@ -2269,6 +2387,7 @@ export default function TournamentDetails({
           type="button"
           onClick={() => {
             if (!seatTableId || entryUnavailable) return;
+            warmTable(seatTableId);
             onClose?.();
             navigate(`/table/${seatTableId}`);
           }}
@@ -2287,6 +2406,8 @@ export default function TournamentDetails({
        label ran out of it and off the screen. It prints on the same plate
        Register does, in the header and in the footer, so the two states are
        the same control with a different word. */
+    // Standard pre-start registration has one primary control in the shared footer.
+    if (!footer) return null;
     if (isRegistered) {
       return (
         <RegisterButton
@@ -2301,7 +2422,7 @@ export default function TournamentDetails({
     }
 
     return (
-      <RegisterButton
+      <TournamentEntryButton
         className={registerClass}
         type="button"
         onClick={() => handleRegister(false)}
@@ -2314,25 +2435,29 @@ export default function TournamentDetails({
           : isRegisteringMtt
             ? 'Processing...'
             : 'Register'}
-      </RegisterButton>
+      </TournamentEntryButton>
     );
   };
 
   return (
     <PageErrorBoundary pageName="TournamentDetails">
       <div
-        className="tournament-details"
+        className="tournament-details console-lobby arena-workspace"
         ref={shellRef}
         data-active-tab={activeTab}
+        data-mtt-showcase={scheduledMtt || undefined}
         data-embedded={isEmbedded}
         data-lobby-tab={inLobbyTab}
       >
         {recoveryNotice}
+        <MaintenanceBreakBanner />
+        {closeButton}
         {privateInvite.element}
+        {sitAndGoHold.element}
         {goneTournamentId && (
           <div
             role="status"
-            className="tournament-recovery-notice tournament-recovery-notice--next-game"
+            className="tournament-recovery-notice tournament-recovery-notice--next-game arena-ledger-row"
             data-testid="tournament-next-game"
           >
             <p>
@@ -2347,22 +2472,23 @@ export default function TournamentDetails({
                   ? 'No New One Is Open Yet.'
                   : 'Looking For An Open One.'}
             </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="tournament-next-game-btn"
-              disabled={!nextGameAnswer}
-              onClick={() => {
-                if (!nextGameAnswer) return;
-                navigate(
-                  nextGameAnswer.game
-                    ? nextOpenGamePath(nextGameAnswer.game)
-                    : openGamesListPath(tournament)
-                );
-              }}
-            >
-              {nextGameAnswer?.game ? 'Play New Game' : 'Browse Open Games'}
-            </button>
+            <div className="arena-switch arena-ops-primary tournament-recovery-notice__keys">
+              <button
+                type="button"
+                data-testid="tournament-next-game-btn"
+                disabled={!nextGameAnswer}
+                onClick={() => {
+                  if (!nextGameAnswer) return;
+                  navigate(
+                    nextGameAnswer.game
+                      ? nextOpenGamePath(nextGameAnswer.game)
+                      : openGamesListPath(tournament)
+                  );
+                }}
+              >
+                {nextGameAnswer?.game ? 'Play New Game' : 'Browse Open Games'}
+              </button>
+            </div>
           </div>
         )}
         {/* THE HEADER (Dan 2026-10-04: "remove all these large frames, and make
@@ -2372,42 +2498,61 @@ export default function TournamentDetails({
             strip and, in the popup, a third header above both. The rule
             badges (Freezeout, Rebuy, Bounty ...) stay in DetailOverviewTab,
             which is the only place they have ever been drawn. */}
-        <header className="details-header">
-          <div className="details-header__top">
-            <span className={`details-status details-status--${lobbyStatus.tone}`}>
-              {lobbyStatus.label}
-            </span>
-            <span className="tournament-id">ID:{tournament.id.slice(0, 8)}</span>
-            <div className="details-header__actions">
-              <TournamentRegisterButton
-                className="btn-invite-game"
-                data-testid="tournament-invite-btn"
-                onClick={() => void inviteToGame()}
-              >
-                Invite To Game
-              </TournamentRegisterButton>
-              {tournamentAction('header')}
-            </div>
-            {closeButton}
-          </div>
-          <h1 className="tournament-name">{formatTournamentTitle(tournament.name)}</h1>
-          <div className="tournament-desc">
-            {/* Whole chips only (Dan 2026-08-20) - formatBuyIn leads with the
-                total the player actually pays and never prints a decimal. */}
+        <MttEventHeader
+          name={formatTournamentTitle(mttTitle(tournament, tournament.name))}
+          format={tournament}
+          artwork={
+            scheduledMtt ? <MttArtwork tournament={tournament} variant="details" /> : undefined
+          }
+          tone={lobbyStatus.tone}
+          status={lobbyStatus.label}
+          price={
             <p className="tournament-buyin">
-              {formatBuyIn(tournament.buy_in_amount, tournament.buy_in_fee, tournament)}{' '}
-              {tournamentRowUnitCents(tabProps.tournament) === DIAMOND_UNIT_CENTS
-                ? 'Diamonds'
-                : 'Chips'}{' '}
-              Buy-In
+              {lobbyBuyInLabel(
+                formatBuyIn(tournament.buy_in_amount, tournament.buy_in_fee, tournament),
+                tournamentRowUnitCents(tabProps.tournament) === DIAMOND_UNIT_CENTS
+                  ? 'Diamonds'
+                  : 'Chips'
+              )}
             </p>
-            {/* Owner-written short description (2026-08-22). No tab renders it:
-                it is the event's own identity copy, not a figure, so it belongs
-                beside the name on every tab rather than inside one. */}
-            {shortDescription && <p className="tournament-blurb">{shortDescription}</p>}
-          </div>
-        </header>
+          }
+          terms={[
+            Number.isFinite(Number(tournament.starting_chips)) &&
+              Number(tournament.starting_chips) > 0 &&
+              `${Math.trunc(Number(tournament.starting_chips)).toLocaleString()} Starting Stack`,
+            Number.isFinite(tabProps.blindLevels?.[0]?.duration) &&
+              (tabProps.blindLevels?.[0]?.duration ?? 0) > 0 &&
+              `${tabProps.blindLevels[0].duration} Min Levels`,
+            Number.isFinite(Number(tournament.late_reg_levels)) &&
+              Number(tournament.late_reg_levels) > 0 &&
+              `Late Reg Through Lv ${Math.trunc(Number(tournament.late_reg_levels))}`,
+          ]
+            .filter((term): term is string => typeof term === 'string')
+            .map((term) => term.replace(/ /g, '\u00a0'))
+            .join(' · ')}
+          info={
+            <>
+              {shortDescription && <p className="tournament-blurb">{shortDescription}</p>}
+              <small>ID: {tournament.id.slice(0, 8)}</small>
+            </>
+          }
+          onInvite={() => void inviteToGame()}
+          actions={tournamentAction('header')}
+        />
 
+        {scheduledMtt &&
+          tournament.is_private === true &&
+          user?.id &&
+          !isRegistered &&
+          !closingStatus &&
+          !isBaggedStatus(tournament.status) &&
+          (!isWatchable || lateRegOpen) && (
+            <MttEntryAccess
+              key={JSON.stringify([tournament.id, user.id])}
+              ref={entryAccess}
+              tournamentId={tournament.id}
+            />
+          )}
         {/* Tabs */}
         {/* A tablist is a ROVING focus widget, not seven tab stops. Declaring
             role="tablist" without implementing that is worse than plain
@@ -2491,6 +2636,14 @@ export default function TournamentDetails({
           >
             {shareButtonLabel()}
           </button>
+          {scheduledMtt && (
+            <MttExport
+              key={JSON.stringify([tournament.id, user?.id, tournament.status])}
+              tournament={tournament}
+              entries={entries}
+              viewer={user?.id}
+            />
+          )}
           {tournamentAction('footer')}
         </div>
 
@@ -2513,7 +2666,9 @@ export default function TournamentDetails({
       {tournament.status === 'RUNNING' && tournamentId && (
         <FinalTableOverlay
           tournamentId={tournamentId}
-          tournamentName={formatTournamentTitle(tournament.name) || 'Tournament'}
+          tournamentName={
+            formatTournamentTitle(mttTitle(tournament, tournament.name)) || 'Tournament'
+          }
           prizePool={displayTotalPool(tournament.prize_pool, null, tournament.bounty_pool)}
           /* The pool's unit, off the arena this row was read with - the same
              reading every tab on this page prices through (2026-09-21). */
@@ -2527,6 +2682,12 @@ export default function TournamentDetails({
       />
     </PageErrorBoundary>
   );
+});
+
+function TournamentDetails(props: TournamentDetailsProps = {}) {
+  const { user } = useAuthUser();
+  return <TournamentDetailsBody {...props} authUser={user} />;
 }
 
+export default TournamentDetails;
 export { TournamentDetails };

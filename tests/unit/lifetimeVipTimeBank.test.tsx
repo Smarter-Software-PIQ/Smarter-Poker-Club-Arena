@@ -58,11 +58,13 @@ describe('Lifetime VIP Time Bank Display', () => {
 
 describe('Table Page Lifetime Wiring', () => {
   const page = readFileSync(resolve(__dirname, '../../src/pages/TablePage.tsx'), 'utf8');
+  const timeBankCache = readFileSync(resolve(__dirname, '../../src/lib/timeBankCache.ts'), 'utf8');
 
   it('uses v2 with a guarded v1 rollout fallback', () => {
-    expect(page).toContain("supabase.rpc('fn_time_bank_allowance_v2'");
-    expect(page).toContain("supabase.rpc('fn_time_bank_allowance'");
-    expect(page).toContain('unlimited_activations');
+    expect(page).toContain('createTimeBankCache(');
+    expect(timeBankCache).toContain("supabase.rpc('fn_time_bank_allowance_v2'");
+    expect(timeBankCache).toContain("supabase.rpc('fn_time_bank_allowance'");
+    expect(timeBankCache).toContain('unlimited_activations');
   });
 
   it('never opens or advertises the buy-more path for Lifetime', () => {

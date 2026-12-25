@@ -7,7 +7,9 @@ import {
   createTemporaryCustomizationAccount,
   readServiceRows,
   requireCustomizationCertificationEnvironment,
+  requireMembershipWindow,
 } from './support/temporaryCustomizationAccount';
+import { CHANNEL_TRANSPORT_PAGE } from './support/engineSocketTransportPage';
 
 // Arguments include ephemeral JWTs. Never retain an automatic trace/video.
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -106,7 +108,12 @@ test('exact serving engine refuses absent and departed financial club channels',
   const observed: object[] = [];
   try {
     // Browser transport only: no application session or preexisting app socket.
-    await page.goto('about:blank');
+    // The sockets open from a static JSON document on the app's own origin.
+    // Since #13139 (2026-12-11) the engine refuses a browser upgrade whose
+    // Origin is not ours with a pre-handshake 403, and about:blank sends
+    // `Origin: null`, so every open failed as "Channel open failed"
+    // (docs/changelog/2026-12-17-production-checks-follow-the-product.md).
+    await page.goto(CHANNEL_TRANSPORT_PAGE);
     async function open(token: string, join = true) {
       return page.evaluate(
         async ({ token, club, join }) => {
@@ -263,6 +270,7 @@ test('exact serving engine refuses absent and departed financial club channels',
       await positiveControl();
       await engineIdentity();
     }
+    await requireMembershipWindow(environment);
     await admissionCohort();
     expect(await members(account.id)).toHaveLength(0);
     await negative('absent');
@@ -282,6 +290,7 @@ test('exact serving engine refuses absent and departed financial club channels',
     cachedAt = Date.now();
     observed.push({ label: 'active', ...(await state(activeSocket)) });
     await close(activeSocket);
+    await requireMembershipWindow(environment);
     const departed = await staffClient.rpc('fn_remove_settled_club_member', {
       p_club_id: CLUB,
       p_user_id: account.id,

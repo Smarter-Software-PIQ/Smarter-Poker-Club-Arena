@@ -9,7 +9,6 @@ import { formatDateTime as formatTime } from '../../lib/date';
 import { supabase } from '../../lib/supabase';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
-import { masterBus } from '../../core/MasterBus';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import './AuditLog.css';
 import { reportError } from '../../utils/errorReporter';
@@ -62,7 +61,7 @@ interface AuditLogProps {
 export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [filter, setFilter] = usePlayerPreference<ActionType>('auditLog.filter', 'all', clubId);
-  const [search, setSearch] = usePlayerPreference('auditLog.search', '', clubId);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const [hasMore, setHasMore] = useState(false);
@@ -123,14 +122,18 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
         ];
         const profileMap: Record<string, string> = {};
         if (userIds.length > 0) {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', userIds);
           if (!isMounted.current) return;
-          (profiles || []).forEach((p: any) => {
-            profileMap[p.id] = playerDisplayName(p);
-          });
+          if (profilesError) {
+            reportError(profilesError, 'AuditLog.profiles_fetch_error');
+          } else {
+            (profiles || []).forEach((p: any) => {
+              profileMap[p.id] = playerDisplayName(p);
+            });
+          }
         }
 
         const mapped: AuditEntry[] = (data || []).map((row: any) => {
@@ -232,45 +235,35 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
     if (isMounted.current) loadAuditLog({ silent: true });
   });
 
-  // Realtime: rows written by other admins / other devices appear without a
-  // manual refresh. audit_trail is in the supabase_realtime publication and
-  // postgres_changes applies the owner-read RLS policy server-side.
+  // Visibility-gated 30s polling replaces the postgres_changes WAL subscription
+  // on audit_trail; local admin mutations still refresh immediately via ADMIN_ACTION.
   const loadAuditLogRef = useRef(loadAuditLog);
   loadAuditLogRef.current = loadAuditLog;
 
   useEffect(() => {
-    let cancelled = false;
-    let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
-    const channelKey = `audit-log-${clubId}`;
-    const setupRealtime = async () => {
-      const resolvedId = await resolveClubUUID(clubId);
-      if (cancelled) return;
-      const channel = masterBus.getOrCreateChannel(channelKey);
-      acquiredChannel = channel;
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'audit_trail',
-            filter: `club_id=eq.${resolvedId}`,
-          },
-          () => {
-            if (isMounted.current) loadAuditLogRef.current({ silent: true });
-          }
-        )
-        .subscribe();
+    let missedWhileHidden = false;
+    const poll = () => {
+      if (!isMounted.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      void loadAuditLogRef.current({ silent: true });
     };
-    masterBus.registerChannelFactory?.(channelKey, () => {
-      if (!cancelled) void setupRealtime();
-    });
-    setupRealtime().catch((e) => console.warn('[AuditLog] Realtime setup failed:', e));
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && missedWhileHidden) {
+        missedWhileHidden = false;
+        poll();
+      }
+    };
+    const timer = setInterval(poll, 30_000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     return () => {
-      cancelled = true;
-      masterBus.removeChannelFactory?.(channelKey);
-      if (acquiredChannel) {
-        masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
       }
     };
   }, [clubId, isMounted]);
@@ -307,6 +300,14 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
     <div className="audit-log">
       <div className="log-header">
         <h2>Audit Log</h2>
+        <button
+          type="button"
+          className="audit-log__refresh"
+          onClick={() => void loadAuditLog({ silent: true })}
+          aria-label="Refresh Audit Log"
+        >
+          ↻ Refresh
+        </button>
       </div>
 
       {/* Filters */}

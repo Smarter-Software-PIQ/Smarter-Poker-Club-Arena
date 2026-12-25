@@ -40,6 +40,16 @@ const READERS = [
   'HorseOmahaPricedWiring.ts',
   'horseDecision/protocol.ts',
   'horseDecision/workerRuntime.ts',
+  // the shared opponent read (2026-12-22, lane PLO/NLH strategy; docs/HORSE-SHARED-OPPONENT-READ.md): infrastructure
+  // that no rule calls. A consumer is its own default-OFF option declared in opponentKnowledge/consumers.d and held by
+  // the law aDecisionNeverReadsAThinnerRecordThanThePlatformHolds, so the packet still decides nothing by itself.
+  'opponentKnowledge/decisionOpponentKnowledge.ts',
+  // the one opponent record's read (its own option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN
+  // 2026-12-05; criteria: l14-seatjoin/BARS.md, law anOpponentIsReadFromHisOneRecord): it names the HUD's family type
+  'opponentRecord/OpponentRecordRead.ts',
+  // opponentWagerFrequencyPricesTheCall v2 (default OFF, lane AGGREAD lead-15 2026-12-05): his wager read from the one
+  // record names the HUD's family type only (pure, no store)
+  'opponentRecord/OpponentWagerRead.ts',
 ].sort();
 
 afterEach(() => {
@@ -74,8 +84,18 @@ describe('the lifetime-HUD consumer is the only decision reader, and it is defau
         if (/opts(\?)?\.omahaOpponentLifetimeHudDecides\b/.test(l)) reads.push(`${f.rel}:${i}`);
       });
     }
-    expect(reads.length).toBe(1);
-    expect(reads[0]).toMatch(/^HorseLogic\.ts:/);
+    // 2026-11-26 (lane prior-anchor): the equilibrium-anchor gate (HorseEquilibriumAnchor.hudAnchorOptionsOn) reads
+    // the consumer option to decide whether this decision's HUD reads shrink toward the anchor instead of the
+    // population row; it produces no read option and needs the store option too (asserted below).
+    const gate = reads.filter((r) => r.startsWith('HorseEquilibriumAnchor.ts:'));
+    expect(gate.length).toBe(1);
+    const gateSrc = readFileSync(join(ENGINE, 'HorseEquilibriumAnchor.ts'), 'utf8');
+    expect(gateSrc).toMatch(
+      /opts\.omahaOpponentLifetimeHud === true &&\s*\(opts\.omahaOpponentLifetimeHudDecides === true/
+    );
+    const decisionReads = reads.filter((r) => !r.startsWith('HorseEquilibriumAnchor.ts:'));
+    expect(decisionReads.length).toBe(1);
+    expect(decisionReads[0]).toMatch(/^HorseLogic\.ts:/);
     const src = readFileSync(join(ENGINE, 'HorseLogic.ts'), 'utf8');
     expect(src).toMatch(
       /\.\.\.\(opts\.omahaOpponentLifetimeHud === true &&\s*opts\.omahaOpponentLifetimeHudDecides === true &&/

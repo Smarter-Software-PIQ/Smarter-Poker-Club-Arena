@@ -32,6 +32,12 @@ import type {
   TournamentTable,
 } from '../../src/components/tournament/details/types';
 
+/* The viewer's private notes (2026-12-02): the post-it beside a name. */
+const notes = vi.hoisted(() => ({ map: new Map<string, string>() }));
+vi.mock('../../src/hooks/usePlayerNoteMarkers', () => ({
+  usePlayerNoteMarkers: (viewerId: string | null | undefined) =>
+    viewerId ? notes.map : new Map<string, string>(),
+}));
 vi.mock('../../src/services/GameServerAPI', () => ({ getServerStatus: vi.fn(async () => null) }));
 vi.mock('../../src/services/EngineStateClient', () => ({
   engineChannelClient: { onStatusChange: () => () => {} },
@@ -133,6 +139,7 @@ import RewardsTab from '../../src/components/tournament/details/RewardsTab';
 import TablesTab from '../../src/components/tournament/details/TablesTab';
 import { shortTableName } from '../../src/components/tournament/details/types';
 import { HandDetailModal } from '../../src/components/table/HandDetailModal';
+import { useUserStore } from '../../src/stores/useUserStore';
 
 afterEach(() => {
   cleanup();
@@ -371,6 +378,38 @@ describe('5. an empty Tables tab says why it is empty', () => {
     expect(text).toContain('This Event Has Finished And Its Tables Are Closed');
   });
 
+  it.each(['spin-v1', 'sng-v1', 'seat-first-satellite-v1'])(
+    'shows the fill condition instead of a timestamp on %s',
+    (format_contract) => {
+      render(
+        <TablesTab
+          {...props({
+            tables: [],
+            row: { status: 'REGISTERING', format_contract, start_time: '2099-01-01T00:00:00Z' },
+          })}
+        />
+      );
+      expect(screen.queryByText(/Event Starts In/i)).toBeNull();
+      expect(screen.getByText('Starts When Full')).toBeVisible();
+    }
+  );
+
+  it('only starts a scheduled MTT countdown before play begins', () => {
+    const row = { format_contract: 'mtt-v1', start_time: '2099-01-01T00:00:00Z' };
+    const { rerender } = render(
+      <TablesTab {...props({ tables: [], row: { ...row, status: 'REGISTERING' } })} />
+    );
+    expect(screen.getByText(/Event Starts In/i)).toBeVisible();
+    rerender(<TablesTab {...props({ tables: [], row: { ...row, status: 'RUNNING' } })} />);
+    expect(screen.queryByText(/Event Starts In/i)).toBeNull();
+  });
+
+  it('explains the closed tables through settlement and legacy terminal states', () => {
+    expect(emptyFor('COMPLETING')).toContain('Results Are Being Finalized');
+    expect(emptyFor('FINISHED')).toContain('This Event Has Finished And Its Tables Are Closed');
+    expect(emptyFor('ABORTED')).toContain('This Event Was Cancelled');
+  });
+
   it('has a true sentence for every other state too', () => {
     expect(emptyFor('CANCELLED')).toContain('This Event Was Cancelled');
     expect(emptyFor('RUNNING')).toContain('Seating Is Being Drawn Now');
@@ -428,6 +467,15 @@ describe('7. no field is more than entirely paid', () => {
 });
 
 describe('8. a cancelled event is not about to start', () => {
+  it.each([
+    ['COMPLETING', 'Results Are Being Finalized'],
+    ['ABORTED', 'This Event Was Cancelled'],
+    ['FINISHED', 'Final Results'],
+  ])('keeps the overview from announcing a start during %s', (status, title) => {
+    const { container } = render(<DetailOverviewTab {...props({ tables: [], row: { status } })} />);
+    expect(container.textContent).not.toContain('Starts In');
+    expect(container.textContent).toContain(title);
+  });
   it('prints no countdown and no live tiles', () => {
     const { container } = render(
       <DetailOverviewTab
@@ -496,8 +544,8 @@ describe("10. the register marks the player's own row", () => {
   });
 });
 
-describe('11. the Ranking channel belongs to one mount', () => {
-  it('two mounts of one event do not share a key', () => {
+describe('11. RankingTab does not open dead tournament_players realtime channels', () => {
+  it('two mounts of one event open zero dead ranking-* postgres_changes channels', () => {
     render(
       <>
         <RankingTab {...props()} />
@@ -505,8 +553,7 @@ describe('11. the Ranking channel belongs to one mount', () => {
       </>
     );
     const ranking = channel.keys.filter((k) => k.startsWith('ranking-t-1'));
-    expect(ranking).toHaveLength(2);
-    expect(new Set(ranking).size).toBe(2);
+    expect(ranking).toHaveLength(0);
   });
 });
 
@@ -607,16 +654,15 @@ describe('MTT table identity and current observe destination', () => {
     expect(screen.getAllByText('Tap To Observe Table')).toHaveLength(6);
   });
 
-  it('observes the latest realtime assignment even before parent props catch up', () => {
-    vi.useFakeTimers();
+  it('observes the latest standings assignment when parent entries refresh while dialog is open', () => {
     const onWatchPlayer = vi.fn();
-    render(<RankingTab {...props({ onWatchPlayer })} />);
+    const initial = props({ onWatchPlayer });
+    const { rerender } = render(<RankingTab {...initial} />);
     fireEvent.click(screen.getByRole('button', { name: /^Watch Player4,/ }));
-    act(() => {
-      for (const handler of channel.handlers)
-        handler({ eventType: 'UPDATE', new: { user_id: 'u4', table_id: 'tbl-2' } });
-      vi.advanceTimersByTime(250);
-    });
+    const movedEntries = initial.entries.map((e) =>
+      e.user_id === 'u4' ? { ...e, table_id: 'tbl-2' } : e
+    );
+    rerender(<RankingTab {...initial} entries={movedEntries} />);
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
     expect(onWatchPlayer).toHaveBeenCalledWith('tbl-2', 'Table 2', {
       tournamentId: props().tournament.id,
@@ -625,17 +671,13 @@ describe('MTT table identity and current observe destination', () => {
     });
   });
 
-  it('uses a move received before the display batch flushes', () => {
-    vi.useFakeTimers();
+  it('opens zero dead tournament_players realtime handlers while keeping props-driven observation live', () => {
     const onWatchPlayer = vi.fn();
     render(<RankingTab {...props({ onWatchPlayer })} />);
+    expect(channel.handlers).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /^Watch Player4,/ }));
-    act(() => {
-      for (const handler of channel.handlers)
-        handler({ eventType: 'UPDATE', new: { user_id: 'u4', table_id: 'tbl-2' } });
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
-    expect(onWatchPlayer).toHaveBeenCalledWith('tbl-2', 'Table 2', {
+    expect(onWatchPlayer).toHaveBeenCalledWith('tbl-1', 'Table 1', {
       tournamentId: props().tournament.id,
       userId: 'u4',
       username: 'Player4',
@@ -666,5 +708,42 @@ describe('MTT table identity and current observe destination', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
     expect(onWatchPlayer).not.toHaveBeenCalled();
+  });
+});
+
+describe("the viewer's note post-it in the tournament lists (2026-12-02)", () => {
+  const rowOf = (container: HTMLElement, name: string) =>
+    Array.from(container.querySelectorAll('.tl-name')).find((el) => el.textContent === name);
+
+  afterEach(() => {
+    notes.map = new Map();
+    useUserStore.setState({ user: null });
+  });
+
+  it.each([
+    ['Entries', EntriesTab],
+    ['Ranking', RankingTab],
+  ])('%s marks a noted player, in the note colour, and nobody else', (_label, Tab) => {
+    useUserStore.setState({ user: { id: 'u1' } as never });
+    // u1 is the viewer: a note on your own id never draws.
+    notes.map = new Map([
+      ['u3', 'purple'],
+      ['u1', 'red'],
+    ]);
+    const { container } = render(<Tab {...props()} />);
+    const marker = rowOf(container, 'Player3')?.querySelector('[data-testid="player-note-marker"]');
+    expect(marker).not.toBeNull();
+    expect(marker?.className).toContain('player-note-marker--purple');
+    expect(container.querySelectorAll('[data-testid="player-note-marker"]')).toHaveLength(1);
+    expect(rowOf(container, 'Player1')).toBeTruthy();
+    expect(
+      rowOf(container, 'Player2')?.querySelector('[data-testid="player-note-marker"]')
+    ).toBeNull();
+  });
+
+  it('draws nothing for a signed-out reader', () => {
+    notes.map = new Map([['u3', 'purple']]);
+    const { container } = render(<EntriesTab {...props({ currentUserId: undefined })} />);
+    expect(container.querySelector('[data-testid="player-note-marker"]')).toBeNull();
   });
 });

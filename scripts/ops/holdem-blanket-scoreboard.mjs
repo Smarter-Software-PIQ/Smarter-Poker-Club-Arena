@@ -20,6 +20,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { declaredHorseOptions } from './horse-option-declarations.mjs';
 import {
   DEFAULT_TELEMETRY_DAYS,
   NEXT_ACTIONS,
@@ -87,6 +88,7 @@ export function loadLocalRepoInputs(repoRoot = REPO_ROOT) {
   return {
     horseOptionSwitchSource,
     horseDataLedgerSource,
+    declaredOptions: declaredHorseOptions(repoRoot),
     horseLogicSource,
     defaultOnDocs,
     authorityDocs,

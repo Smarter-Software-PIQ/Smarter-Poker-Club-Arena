@@ -19,7 +19,6 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { tournamentTimerService } from '../../services/TournamentTimerService';
 import { tournamentService } from '../../services/TournamentService';
 import { supabase } from '../../lib/supabase';
-import { masterBus } from '../../core/MasterBus';
 import './TournamentClock.css';
 import { reportError } from '../../utils/errorReporter';
 import { exactChips } from '../../utils/format';
@@ -92,6 +91,37 @@ function secondsUntil(endsAtMs: number | null | undefined): number {
   return Math.max(0, Math.floor((endsAtMs - serverNow()) / 1000));
 }
 
+/**
+ * Formats average stack in big blinds, truncated to 1 decimal place (never
+ * rounded up), or a double hyphen when the average stack or big blind is unknown.
+ */
+export function formatAverageStackBB(averageStack: number, bigBlind: number | null): string {
+  if (
+    bigBlind === null ||
+    !Number.isFinite(bigBlind) ||
+    bigBlind <= 0 ||
+    !Number.isFinite(averageStack) ||
+    averageStack <= 0
+  ) {
+    return '--';
+  }
+  const tenths = Math.trunc((averageStack * 10) / bigBlind);
+  return `${(tenths / 10).toFixed(1)} BB`;
+}
+
+/** Returns true when a level posts a Big Blind Ante (ante > 0 && ante === bigBlind). */
+export function isBigBlindAnteLevel(ante: number | null, bigBlind: number | null): boolean {
+  return (
+    ante !== null &&
+    bigBlind !== null &&
+    Number.isFinite(ante) &&
+    Number.isFinite(bigBlind) &&
+    ante > 0 &&
+    bigBlind > 0 &&
+    ante === bigBlind
+  );
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -123,6 +153,7 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const refreshSequenceRef = useRef(0);
+  const lastBreakEndRefreshAtRef = useRef<number>(-Infinity);
   const deferredRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshPendingRef = useRef(false); // guard against multiple 0-hit refreshes
   const [isFullscreen, setIsFullscreen] = useState(fullscreen);
@@ -238,7 +269,9 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
         nextSmallBlind: levelState.nextLevel?.smallBlind || 0,
         nextBigBlind: levelState.nextLevel?.bigBlind || 0,
         nextAnte: levelState.nextLevel?.ante || 0,
-        timeRemaining: levelState.timeRemainingSeconds,
+        timeRemaining: Number.isFinite(levelState.timeRemainingSeconds)
+          ? Math.max(0, Math.floor(levelState.timeRemainingSeconds))
+          : 0,
         isBreak: onBreak,
         breakTimeRemaining: onBreak ? secondsUntil(breakEndsAtMs) : 0,
         playersRemaining,
@@ -256,10 +289,12 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
 
   // ── Client-side countdown tick ──
   useEffect(() => {
+    let disposed = false;
     refreshState();
 
     // Tick every second for smooth countdown
     tickRef.current = setInterval(() => {
+      if (disposed) return;
       setClock((prev) => {
         /* On a break: recompute from the ABSOLUTE end instant. Nothing is
            decremented, so a throttled background tab cannot accumulate drift —
@@ -277,13 +312,14 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
         // Normal level countdown
         const next = Math.max(0, prev.timeRemaining - 1);
         // When countdown hits 0, trigger an immediate DB refresh to advance level
-        if (next === 0 && prev.timeRemaining > 0 && !refreshPendingRef.current) {
+        if (next === 0 && prev.timeRemaining > 0 && !refreshPendingRef.current && !disposed) {
           refreshPendingRef.current = true;
+          if (deferredRefreshRef.current) clearTimeout(deferredRefreshRef.current);
           // Small delay to let the server state settle (blind check is 30s granularity)
           deferredRefreshRef.current = setTimeout(() => {
             deferredRefreshRef.current = null;
-            refreshState();
             refreshPendingRef.current = false;
+            if (!disposed) refreshState();
           }, 1500);
         }
         return {
@@ -295,63 +331,54 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
 
     // Full refresh from DB every 30s
     const refreshInterval = setInterval(() => {
-      if (document.hidden) return;
+      if (disposed || document.hidden) return;
       refreshState();
     }, 30_000);
 
-    // Eliminations and chip movements SHOULD reach the clock immediately rather
-    // than up to 30s later, and this subscription is how that was meant to
-    // happen. It does not happen: tournament_players is not in the
-    // supabase_realtime publication, so this channel joins, reports SUBSCRIBED
-    // and receives nothing. Until a scoped carrier exists, the 30s refresh
-    // above is the ONLY thing moving the field count and average stack, and the
-    // TOURNAMENT_UPDATED handler below only fires for actions taken in THIS
-    // tab - every masterBus emitter of it is local except the
-    // game_management_events bridge, which is unpublished too.
-    //
-    // The subscription is kept rather than deleted because the handler takes no
-    // payload (it just re-runs the authoritative read), so it is correct for
-    // any future carrier without modification.
-    const channelKey = `clock-players-${tournamentId}`;
-    let hasSubscribedOnce = false;
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tournament_players',
-          filter: `tournament_id=eq.${tournamentId}`,
-        },
-        () => {
-          refreshState();
-        }
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (status === 'SUBSCRIBED') {
-          if (hasSubscribedOnce) {
-            refreshState();
-          }
-          hasSubscribedOnce = true;
-        }
-        // The 30s poll above is the backstop, so a dead channel degrades
-        // rather than breaks. Still report it.
-        if (status === 'CHANNEL_ERROR' && err) {
-          reportError(err?.message || err, 'TournamentClock.Realtime_channel_error');
-        }
-      });
-
+    // tournament_players is not in the supabase_realtime publication; a
+    // postgres_changes subscription on it previously opened a dead channel that
+    // never delivered events. The 30s refresh above and TOURNAMENT_UPDATED bus
+    // handler keep field counts and average stack current without wasting a
+    // Realtime channel slot.
     return () => {
+      disposed = true;
       ++refreshSequenceRef.current;
       if (deferredRefreshRef.current) clearTimeout(deferredRefreshRef.current);
       deferredRefreshRef.current = null;
       refreshPendingRef.current = false;
       if (tickRef.current) clearInterval(tickRef.current);
+      tickRef.current = null;
       clearInterval(refreshInterval);
-      masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [refreshState, tournamentId]);
+
+  // ── Fullscreen / projector keyboard shortcuts (`F` toggles, `Escape` exits) ──
+  useEffect(() => {
+    if (compact) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'f' || event.key === 'F') {
+        event.preventDefault();
+        setIsFullscreen((prev) => !prev);
+      } else if (event.key === 'Escape') {
+        setIsFullscreen((prev) => (prev ? false : prev));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [compact]);
 
   // ── Listen for tournament update bus events ──
   useMasterBusSubscription('TOURNAMENT_UPDATED', (payload: any) => {
@@ -417,7 +444,7 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
         epochMs(payload?.resumeAt) ??
         epochMs(payload?.break_ends_at) ??
         (Number(payload?.durationMinutes) > 0
-          ? Date.now() + Number(payload.durationMinutes) * 60_000
+          ? serverNow() + Number(payload.durationMinutes) * 60_000
           : null);
       setClock((prev) => ({
         ...prev,
@@ -439,7 +466,14 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
           breakTimeRemaining: 0,
           breakEndsAtMs: null,
         }));
-        refreshState();
+        // tournamentEventBridge emits both TOURNAMENT_BREAK_END and BREAK_END
+        // synchronously for legacy listener compatibility. Coalesce the twin
+        // delivery so one break end triggers one refreshState() read, not two.
+        const now = Date.now();
+        if (now - lastBreakEndRefreshAtRef.current >= 250) {
+          lastBreakEndRefreshAtRef.current = now;
+          refreshState();
+        }
       }
     },
     [tournamentId, refreshState]
@@ -451,6 +485,10 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
 
   // ── Chip count, exact: never K/M (Dan 2026-11-13) ──
   const formatChips = (n: number | null): string => (n === null ? '-' : exactChips(n));
+
+  const isCurrentBba = isBigBlindAnteLevel(clock.ante, clock.bigBlind);
+  const isNextBba = isBigBlindAnteLevel(clock.nextAnte, clock.nextBigBlind);
+  const avgStackBB = formatAverageStackBB(clock.averageStack, clock.bigBlind);
 
   // ── Timer urgency class ──
   const timerClass =
@@ -476,9 +514,11 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
         <h2 className="tc-name">{clock.tournamentName}</h2>
         {!compact && (
           <button
+            type="button"
             className="tc-fullscreen-btn"
-            onClick={() => setIsFullscreen(!isFullscreen)}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
           >
             {isFullscreen ? '⊟' : '⊞'}
           </button>
@@ -515,7 +555,9 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
               <>
                 <span className="tc-blind-separator">+</span>
                 <div className="tc-blind-group">
-                  <span className="tc-blind-label">ANTE</span>
+                  <span className="tc-blind-label" title={isCurrentBba ? 'Big Blind Ante' : 'Ante'}>
+                    {isCurrentBba ? 'BBA' : 'ANTE'}
+                  </span>
                   <span className="tc-blind-value tc-ante-value">{formatChips(clock.ante)}</span>
                 </div>
               </>
@@ -533,7 +575,10 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
               <span className="tc-next-label">NEXT</span>
               <span className="tc-next-blinds">
                 {formatChips(clock.nextSmallBlind)}/{formatChips(clock.nextBigBlind)}
-                {clock.nextAnte > 0 && ` +${formatChips(clock.nextAnte)}`}
+                {clock.nextAnte > 0 &&
+                  (isNextBba
+                    ? ` +${formatChips(clock.nextAnte)} BBA`
+                    : ` +${formatChips(clock.nextAnte)}`)}
               </span>
             </div>
           )}
@@ -554,6 +599,9 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
           <div className="tc-stat">
             <span className="tc-stat-icon">▦</span>
             <span className="tc-stat-value">{formatChips(clock.averageStack)}</span>
+            <span className="tc-stat-subvalue" data-testid="tc-avg-stack-bb">
+              {avgStackBB}
+            </span>
             <span className="tc-stat-label">Avg Stack</span>
           </div>
           <div className="tc-stat">

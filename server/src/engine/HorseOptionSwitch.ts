@@ -58,12 +58,15 @@
  * `<option>: false`. So the switch can turn on what defaults off and turn off what defaults on. An empty switch
  * gives {} and every decision's options are byte-identical to before.
  *
- * FAIL SAFE: THE TWO RULES DIFFER, ON PURPOSE.
- * - The seven style options keep their rule (HorseStyleSwitch.ts, unchanged): unreadable, invalid or stale reads
- *   as OFF.
- * - Every other registered option fails safe to its RELEASE DEFAULT: unreadable, invalid or stale removes every
- *   switched value, so the code default decides. It is NOT "off": an option that is on by default must not be
- *   turned off by a database hiccup, and an option that is off by default must not stay on after one.
+ * FAIL SAFE (rewritten 2026-12-13, lead-20 ruling; HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS has the record).
+ * - UNREADABLE OR STALE HOLDS THE LAST GOOD READ, for the style options and every other option alike: the states the
+ *   operator last verified stay in force (on stays on, off stays off, shadow stays shadow), the unreadable / stale
+ *   alarm fires at every check with option_switch_config_held_last_good_seen, and only after 30 minutes without a
+ *   readable configuration does the default apply, with option_switch_config_hold_expired_seen. Until 2026-12-13 a
+ *   2.5 minute database outage removed every switched value at once (105 options on all 8 workers).
+ * - THE DEFAULT, when it applies (an INVALID configuration, at once; a worker never handed a configuration the
+ *   database answered; an expired hold), still differs on purpose: the seven style options read as OFF, every other
+ *   registered option runs at its RELEASE DEFAULT (the code default decides; it is NOT "off").
  *
  * NOT SWITCHABLE HERE (OPTION_SWITCH_REFUSED, optionSwitchRefusal): the authority-gated held-out cash pack and the
  * held-out PLO tournament cards, the phase packs, the deep-dive discipline (Pillar 2 lives inside it), the V31
@@ -75,12 +78,14 @@
  */
 import { HORSE_DATA_LEDGER } from './HorseDataLedger.js';
 import { HORSE_FEATURE_FLAGS } from './HorseFeatureAuthority.js';
+import { DECLARED_OPTIONS } from './horseOptions/HorseOptionDeclarations.js';
 import type { HorseDecideOpts } from './HorseLogic.js';
 import {
+  LastGoodSwitchRead,
   STYLE_SWITCH_OPTIONS,
   STYLE_SWITCH_POLL_MS,
-  STYLE_SWITCH_STALE_MS,
   STYLE_SWITCH_STATES,
+  type SwitchReading,
   type StyleSwitchOption,
   type StyleSwitchState,
 } from './HorseStyleSwitch.js';
@@ -194,15 +199,31 @@ export const OPTION_SWITCH_NOT_A_SWITCH: Readonly<Record<string, string>> = Obje
         'tournamentFlatBump',
         'v65TurnShadeCapOverride',
         'v68AirShadeScaleOverride',
+        'reraiseFoldShareCap',
+        'openerAnswersPriorVersion',
+        'omahaReraisedFlopFoldField',
         'styleShadow',
         'styleCarryOverWeight',
         'horsePlayStyleForce',
         'omahaOptionGameScope',
         'omahaBlanketRowsOffList',
+        'vpipFloorLimpOnlyTenHandWindowGames',
       ] satisfies ReadonlyArray<keyof HorseDecideOpts>
     ).map((name) => [name, PARAMETER])
   ),
 });
+
+/**
+ * DECLARED OPTIONS (2026-12-10, horseOptions/HorseOptionDeclarations.ts): a new option declares its release default
+ * in its own file and is appended to that list below, after the frozen literal (legacyRegistryNames.json; the law
+ * aNewOptionDeclaresItselfInItsOwnFile). The text readers (scripts/ops/horse-option-switch.mjs and the scoreboards)
+ * read the literal AND the declared files (scripts/ops/horse-option-declarations.mjs).
+ */
+const declaredWithReleaseDefault = (r: string): readonly string[] =>
+  Object.freeze(DECLARED_OPTIONS.filter((d) => d.releaseDefault === r).map((d) => d.name));
+const DECLARED_RELEASE_DEFAULT_ON = declaredWithReleaseDefault('on');
+const DECLARED_RELEASE_DEFAULT_OFF = declaredWithReleaseDefault('off');
+const DECLARED_RELEASE_DEFAULT_CODE = declaredWithReleaseDefault('code');
 
 /**
  * RELEASE DEFAULTS, read from the code's own reads of each option (server/src/engine, tests aside): ON when every
@@ -346,6 +367,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_ON: readonly string[] = Object.freeze
   'v86PloOverhaul',
   'omahaEvFoldModel',
   'facingClosedAllIn',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_ON,
 ]);
 export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freeze([
   'omahaNoCategoricalRules',
@@ -354,6 +377,51 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemValueAndCallsArePriced',
   'holdemCommittedNoPairIsPriced',
   'holdemDangerBoardEquityIsPriced',
+  // 2026-11-25 plo-lead7: the opening side of NLH cash priced (value bets; blocker or range-advantage bluffs) (ship dark)
+  'holdemOpeningValueBetIsPriced',
+  'holdemOpeningBluffIsPriced',
+  // 2026-11-26 plo-lead7: the first bet of the turn or river against two or more opponents priced (ship dark)
+  'holdemMultiwayOpeningBluffIsPriced',
+  'holdemMultiwayOpeningValueBetIsPriced',
+  // 2026-11-27 PLO-OWNER + Hold'em owner lead-8: the NLH cash heads-up river bluff priced on people's river fold by
+  // size and his own river record by size; blockers or the range advantage required (ship dark)
+  'holdemRiverBluffIsPricedOnPeople',
+  // 2026-11-27 PLO-OWNER lead-9 (lane nlof): a fold facing the first bet of a heads-up NLH cash river re-priced on
+  // what the bettor's own called river bets were shown to be, then people's measured river first bets (ship dark)
+  'holdemRiverFacingBetPriorIsPeopleMeasured',
+  // 2026-11-29 PLO-OWNER lead-11 (lane nlh): inside holdemRiverFacingBetPriorIsPeopleMeasured's price, the call's margin is
+  // the error of the price's mean (people's sampling error), not the spread between bettors (ship dark; inert alone)
+  'holdemRiverFacingBetMarginIsPeopleMeanError',
+  // 2026-11-28 PLO-OWNER lead-10 (lane nlt): a fold facing the first bet of a heads-up NLH cash turn after a checked
+  // flop priced with the river played to a plan, and the plan's river calls made (ship dark)
+  'holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced',
+  // 2026-12-05 PLO-OWNER lead-15 (lane SEATJOIN): every opponent read from ONE record per player, from his first hand
+  // at any table, size, game or speed (ship dark)
+  'opponentRecordIsOnePerPlayer',
+  // 2026-12-04 PLO-OWNER lead-14 (lane AGGREAD): the facing-wager call priced two-sided on the bettor's lifetime wager
+  // frequency (HUD), PLO4/PLO5 and NLH cash (ship dark)
+  'opponentWagerFrequencyPricesTheCall',
+  // 2026-11-27 PLO-OWNER lead-9: the NLH cash heads-up turn bluff after a checked-through flop priced on people's
+  // turn fold by size and his own turn record by size; blockers or the range advantage required (ship dark)
+  'holdemTurnBluffIsPricedOnPeople',
+  // 2026-12-03 PLO-OWNER lead-14 VALUE-RANDVAL: the NLH cash heads-up flop c-bet roll and pure-bluff roll priced on
+  // people's measured fold (ship dark)
+  'holdemBluffRollIsPricedOnPeople',
+  // 2026-12-03 PLO-OWNER lead-14 NLHFLOP: the NLH cash heads-up flop first bet priced in place of five coin flips
+  // (bluff table, thin value, c-bet, semi-bluff, pure bluff) (ship dark)
+  'holdemFlopFirstBetIsPriced',
+  // 2026-12-06 NLH cash Burls / Wave-2 parity (ship dark): two-sided turn/river facing-bet & facing-raise pricing
+  // with 12h/72h recency decay, pooled shift, fold-spiral breaker, continuous 0.40-pot size honesty, and lifetime+7d HUD
+  'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  // 2026-12-08 PLO lead-16 holdem-honest-v2 (ship dark): the successor of the two-sided read: the heads-up NLH cash
+  // turn/river facing bet or raise priced on the bettor's OWN evidence only, two-way at P >= 0.75, the turn call with the
+  // river played to a plan
+  'holdemFacingBetIsPlannedOnOwnEvidence',
+  // 2026-12-06 NLH cash Wave-2 adaptation parity (ship dark): all-lines turn bluffs with lifetime+7d+session fold reads,
+  // deterministic EV-priced light 3-bets/squeezes replacing !tightOpener, sizing elasticity, small-bet range protection,
+  // deep-stack turn realization, and seat-relative IP/OOP aggression
+  'holdemCashAdaptationParityIsPriced',
+  'cashDefenceTrimColdCalls',
   // 2026-11-21: a process switch like fixedLimitBetsAreNeverProbes, read `=== true` (HorseMind.apply...Option)
   'styleShiftReleaseIsNoiseAware',
   'omahaTurnRiverRaiseIsPriced',
@@ -375,6 +443,34 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaRiverCurrentNutsCallFloor',
   // 2026-11-20 EMERG lane PREFLOP-UNCONTESTED: the priced call of a fold facing a 4-bet (ships dark)
   'omahaFourBetFoldPricedCall',
+  // 2026-11-24 PLO lead-6 (audit leaks 1-4, 6, 9): calls and re-raises facing a 3-bet or more priced against the whole
+  // field by position, depth and players (ships dark)
+  'omahaReraisedPotCallIsPriced',
+  'omahaReraisedPotReraiseIsPriced',
+  // 2026-11-27 lead-8 lane preflop: a standing fold facing a 3-bet or more priced against the pot-size re-raise
+  // (ships dark)
+  'omahaReraisedPotFoldReraiseIsPriced',
+  // 2026-11-27 lead-8 lane limprr (owner order 12:48 PM): the priced limp of a strong first-in raise and the Horse's own
+  // limp re-raised, only in position or with a connected rundown (ships dark)
+  'omahaLimpReraiseVsIsoRaiser',
+  // 2026-11-29 PLO-OWNER lead-11 lane aces (owner order 2026-11-28 6:50 PM): a call of aces facing a 3-bet or more
+  // becomes the pot-size re-raise where that re-raise commits the stack (ships dark)
+  'omahaAcesReraiseWhenCommitted',
+  // 2026-11-29 lead-11 lane aces-folds: its fold twin (ships dark)
+  'omahaAcesFoldReraisesWhenCommitted',
+  // 2026-12-02 PLO-OWNER lead-13 worker PREFLOP: the opener facing one 3-bet, fold / call / pot 4-bet priced on the
+  // realised chips of matched classes (ships dark)
+  'omahaOpenerFacingThreeBetRealisedPrice',
+  // 2026-11-24 PLO-LEAD-6 (hand a6f9206d): the out-of-position 3-bet range holds against a 4-bet, PLO4/PLO5 cash and
+  // NLH cash (ships dark)
+  'omahaOopReraiseRangeHoldsVsReraise',
+  'holdemOopReraiseRangeHoldsVsReraise',
+  // 2026-11-24 PLO-LEAD-6: the two rules above read the opener's own record of answering a 3-bet (ships dark)
+  'omahaOopReraiseRangeReadsOpenerRecord',
+  'holdemOopReraiseRangeReadsOpenerRecord',
+  // 2026-11-26 PLO lead-7 plo-preflop (audit: 13 of 27 fold-best OOP multiway 3-bet calls priced in position): the
+  // re-raised-pot call's position is held against every live player still to see the flop (ships dark)
+  'omahaReraisedPositionVsEveryoneToAct',
   // 2026-11-20 EMERG lane OFFENCE-BUILD: the river first-to-act heads-up bet priced on the measured response (ships dark)
   'omahaRiverFirstToActBetIsPriced',
   // 2026-11-21 EMERG lane CBET-DEFENCE: the raise of the Horse's own flop c-bet ranged on the measured raise share (ships dark)
@@ -387,6 +483,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaOpponentLifetimeHud',
   // 2026-11-21 PLO-OWNER lane OPPONENT-HUD-9: the decision reads that profile only with this on too (ships dark)
   'omahaOpponentLifetimeHudDecides',
+  // 2026-12-08 PLO lead-16 stackoff: the Omaha presumption is kept only where his own preflop raise record makes the
+  // maniac width more likely than not under people's per-player prior (ships dark)
+  'omahaPresumptionReadsHisRecord',
   // 2026-11-21 PLO-OWNER lead-4 B4: priced six-max preflop read on lifetime HUD cells (ships dark)
   'omahaPreflopReadIsPricedFromLifetime',
   // 2026-11-21 PLO-OWNER lane REPLACEMENTS-5: R2 flop bet-or-check + flop facing raise/stab HUD response (ships dark)
@@ -399,10 +498,164 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-21 EMERG lane STAB-DEFENCE-5: the two river bet rules price the opponent's own lifetime public river
   // fold record (ships dark; silent without lifetime counts and without one of the two river rules on)
   'omahaRiverBetFoldIsHisRecord',
+  'omahaRiverBetFoldIsPeopleMeasured',
+  // 2026-11-26 PLO-OWNER lead-7 lane river-station: the two river bet rules read his checks through his own
+  // unopened bet record (ships dark; silent without lifetime counts and without one of the two river rules on)
+  'omahaRiverBetCheckIsHisRecord',
+  // 2026-11-24 PLO-OWNER lead-6 (plo-overfold F1-F3, F6; multiway M1-M3): the corrected PLO4/PLO5 cash facing-bet
+  // price on measured ranges and the priced multiway value bet (ship dark)
+  'omahaFacingBetRangeIsMeasuredByLine',
+  'omahaFacingBetIndifferenceCalls',
+  'omahaFlopRealizationIsPriced',
+  'omahaFacingBetMinimumDefencePrior',
+  // 2026-11-26 PLO-OWNER lead-7 lane PLO-DEFENCE: the bettor's non-value share anchored to the balanced share (ships dark)
+  'omahaFacingBetPriorIsPeopleMeasured',
+  // 2026-12-10 PLO lead-17 defend-v1: the facing-bet call or fold on people's each-player-once share, defended at the
+  // price-indifference frequency inside the estimate's band (ships dark)
+  'omahaFacingBetIsDefendedAtIndifference',
+  // 2026-12-10 PLO lead-17 defend-v2: the facing-bet call or fold on the each-player-once strength histogram of
+  // people's shown wagers, a straddle defended at the price-indifference frequency by rank among straddles (ships dark)
+  'omahaFacingBetDefenceIsShownStrengthPriced',
+  // 2026-11-27 PLO-OWNER lead-7 (plo4-audit): the multiway field of the facing-bet price measured on people (ships dark)
+  'omahaMultiwayFieldIsPeopleMeasured',
+  // 2026-11-27 lead-8 lane OFA: the flop / turn people cells and the bettor's record count the bets people never
+  // showed although they did not win them uncontested (folded later, mucked) as non-value (ships dark)
+  'omahaPeoplePriorCountsHiddenBets',
+  // 2026-11-27 lead-9 lane RV: the bettor's own river record counts the river bets he had called and then mucked
+  // at the showdown as not value (ships dark)
+  'omahaRiverRecordCountsMuckedBets',
+  // 2026-11-27 lead-9 lane HUOOP: the hidden part of the turn bettor's non-value share priced as give-ups (ships dark)
+  'omahaHiddenBetsArePricedAsGiveUps',
+  // 2026-11-27 lead-9 lane RV2: the heads-up river bet of a re-raised pot is priced on people's re-raised-pot river bets (ships dark)
+  'omahaRiverBetPriorIsPotTypeSplit',
+  // 2026-11-27 lead-9 lane RFQ: the heads-up river bettor's own public river first-bet frequency sets the prior of his shown record (ships dark)
+  'omahaRiverBetPriorReadsHisFrequency',
+  // 2026-12-06 horse-recency: two-window regime-shift blend on HorseOmahaBetRead, 7d recency two-way river frequency,
+  // and recency/session fold + river raise-back opening price (all three ship dark)
+  'omahaOwnRecordIsRecencyWeighted',
+  'omahaRiverFreqIsRecencyBlended',
+  'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 horse-recency-wave2: small-bet size-tell protection, unified HUD recency, dynamic deep-stack
+  // turn realization, bet-sizing fold elasticity, and seat-relative IP aggressor pricing (all five ship dark)
+  'omahaSmallBetRangeIsProtected',
+  'omahaHudReadsAreRecencyBlended',
+  'omahaDeepTurnRealizationIsDynamic',
+  // 2026-12-10 PLO lead-18 worker turn-gap: a turn call after which nobody can bet (every other live player all in) is
+  // priced as final, realization 1 (ships dark)
+  'omahaTurnCallAgainstAnAllInIsFinal',
+  'omahaBetSizeReadsFoldElasticity',
+  'omahaSeatRelativeAggressionIsPriced',
+  // 2026-12-06 Mandate #1 math-core determinism: eliminates core EV indifference coin flips, hourly wall-clock mood
+  // drift, pot/preflop jitter, v87SpotUnit hash rolls, followsSolver hash deviation, and omahaValueSizeIsUnreadable /
+  // omahaSlowplayUnit FNV hash rolls across all games (ships dark)
+  'horseCoreEvIsDeterministic',
+  // 2026-11-29 PLO-OWNER lead-11 lane LINEREC: the heads-up river bettor's own record on the checked-turn line sets the prior of his shown record (ships dark)
+  'omahaRiverCheckedTurnBetReadsHisLineFrequency',
+  // 2026-12-08 lead-16 regime-read (lead-15 PLO2SIDE design): a bettor's recent shown record prices the heads-up
+  // turn/river call both ways (ships dark)
+  'omahaFacingBetOwnRecordPricesBothWays',
+  // 2026-12-08 lead-16 regime-v2 (version 2 of the line above): his last 40 shown bets' posterior prices the heads-up
+  // turn/river call both ways at 2:1 odds (ships dark)
+  'omahaFacingBetOwnRecordPosteriorPrices',
+  // 2026-11-26 PLO-OWNER lead-7: heads-up flop facing one bet, the V40 class cap priced against the bettor's range
+  // on people-only flop shares for the call-or-fold check (ships dark)
+  'omahaFlopPressureCapIsPriced',
+  // 2026-11-27 lead-9 lane HU2: the bare-overpair flop continuation priced on people's measured flop range (ships dark)
+  'omahaBareOverpairContinuationIsPeoplePriced',
+  // 2026-11-27 lead-9 lane HU2: the call on a give-up-priced turn bet at EV >= 0, not EV > the margin (ships dark)
+  'omahaGiveUpPricedTurnCallIsAtIndifference',
+  // 2026-11-29 PLO-OWNER lead-11 lane TURN: the heads-up checked-flop turn bettor's own record read in the checked-flop
+  // line its people cell measures (ships dark)
+  'omahaTurnCheckedFlopRecordIsLineCell',
+  // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN: a re-raised pot's turn bet priced on people's re-raised-pot turn bets
+  // of the bettor's flop line, his record in its own unit; fold -> call only (ships dark)
+  'omahaTurnBetPriorIsPotTypeSplit',
+  // 2026-12-08 PLO lead-16 worker people-tables: every live Omaha people table read from its fit PER PLAYER (each person
+  // counted once, a dominated cell carries its parent) instead of the pooled tally (ships dark)
+  'omahaPeopleTablesArePerPlayer',
+  // 2026-12-09 PLO lead-17 worker river-restore: omahaFacingBetPriorIsPeopleMeasured's price on the RIVER only (the same
+  // code path behind a street gate), closed where the river bettor raised the flop or the turn (ships dark)
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
+  // 2026-12-08 PLO lead-16 worker people-calls: the per-player tables on the call side only (a decision facing a bet);
+  // every fold table that prices a Horse bet stays live (ships dark)
+  'omahaFacingBetTablesArePerPlayer',
+  // 2026-12-03 PLO-OWNER lead-13 worker KEYTYPE: every price reads a bettor's own record against people's share in the
+  // record's own cell (findings L1-L8 of the shared record key; both directions: ships dark)
+  'omahaRecordReadsItsOwnCell',
+  // 2026-11-28 PLO-OWNER lead-10: heads-up single-raised flop facing one bet, the call-or-fold check reads the
+  // people-priced equity instead of min(sampler, priced) (ships dark)
+  'omahaFlopFacingBetEquityIsPeoplePriced',
+  // 2026-12-05 PLO-OWNER lead-15 FIND15: PLO4/PLO5 cash token-price facing-bet equity drawn from a node-keyed
+  // stream at 3x budget, so the same node never calls in one stream and folds in another (ships dark)
+  'omahaCheapCallEquityIsNodeKeyed',
+  // 2026-12-01 PLO-OWNER lead-12 RR-FLOP: a re-raised-pot flop fold priced against people's re-raised flop wagers;
+  // fold -> call only (ships dark)
+  'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 PLO-OWNER lead-14 BOMBPOT: PLO5 two-board bomb pot facing-bet decisions priced against the contenders
+  // (fold <-> call beyond the sample error; a raise only when priced, never the V36/V86 rolls) (ships dark)
+  'omahaBombPotFacingBetIsPriced',
+  // 2026-12-03 PLO-OWNER lead-13 FLOP3B: a re-raised flop fold becomes a call where the class's realised call value is
+  // above 0 by more than its SE; fold -> call only (ships dark)
+  'omahaReraisedFlopFoldIsRealisedPrice',
+  // 2026-11-27 lead-8 lane OFB: the turn bettor priced on the people cell of the flop line, heads-up and multiway (ships dark)
+  'omahaTurnFacingBetPriorIsLineSplit',
+  // 2026-11-27 lead-9 lanes MWR + RV + RV2: a multiway river first bet is priced on the bettor's own shown river bets over the people-only multiway river cell (ships dark)
+  'omahaMultiwayRiverBetPriorIsPeopleMeasured',
+  'omahaFacingBetFieldIsJoint',
+  'omahaMultiwayCallNeedsNutShare',
+  'omahaMultiwayValueBetIsPriced',
+  // 2026-11-26 PLO-OWNER lead-7 lane plo-postflop: the heads-up river check priced on his measured range, exact card
+  // removal and his fold record from equilibrium: value in position, and bluffs that need both price and blockers
+  // (ship dark)
+  'omahaRiverValueBetInPositionIsPriced',
+  'omahaRiverBluffIsPricedOnBlockers',
+  // 2026-11-26 PLO-OWNER lead-7 lane plo-bluffs: the heads-up river opening bluff on the range advantage (ships dark;
+  // the two turn bluffs of the same lane are retired off-only, 2026-11-29: OPTION_SWITCH_OFF_ONLY)
+  'omahaRiverBluffIsPricedOnRangeAdvantage',
+  // 2026-11-27 PLO-OWNER lead-9 lane underbluff: the multiway river opening bluff: the price and blockers (ships dark)
+  'omahaMultiwayRiverBluffIsPricedOnBlockers',
+  'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
+  // 2026-11-29 PLO-OWNER lead-11 lane bluff: the unpriced bluff rolls yield to the priced decision, river and
+  // flop/turn switched apart (ship dark)
+  'omahaRiverBluffRollIsPriced',
+  'omahaFlopTurnBluffRollIsPriced',
+  'omahaRiverBluffIsPricedOnPeopleFolds',
+  // 2026-11-29 PLO-OWNER lead-11 lane bluff job B: V38's heads-up flop/turn fold model on people's measured answers
+  'omahaFlopTurnBluffIsLinePriced',
+  // 2026-12-01 PLO-OWNER lead-12 lane value: people's measured fold to a raise in every Omaha raise price (ships dark)
+  'omahaRaiseFoldIsPeopleMeasured',
+  // 2026-12-01 PLO-OWNER lead-12 lane random: the persona and plan rolls alone yield to the priced decision (ships dark)
+  'omahaBarrelPlanRollIsPriced',
+  // 2026-12-04 PLO-OWNER lead-14 lane PREFLOPROLL: no preflop coin flips in PLO4/PLO5/NLH cash (ships dark)
+  'preflopDecisionIsDeterministic',
+  // 2026-12-04 PLO-OWNER lead-14 lane MCSEED: every postflop Monte Carlo estimate seeded by the node (ships dark)
+  'horseEstimatesAreSeededPerNode',
+  // 2026-12-01 PLO-OWNER lead-12 worker FACERAISE: a heads-up flop/turn fold facing a raise of the Horse's own first
+  // wager priced on the raiser's own raise record; fold -> call only (ships dark)
+  'omahaRaisedOwnBetReadsRaiserRecord',
+  // 2026-12-01 PLO-OWNER lead-12 lane INFRA: the per-opponent bet records read with their long layer (ship dark)
+  'omahaOwnRecordReadsLongWindow',
+  'holdemOwnRecordReadsLongWindow',
+  // 2026-12-01 PLO-OWNER lead-12 VALUE2: the V7 thin-value roll is priced on people's continuing range (ships dark)
+  'omahaThinValueBetIsPricedOnContinuingRange',
+  // 2026-12-03 PLO-OWNER lead-13 RANDVAL: the value-class rolls (V1, T1-T3, V2, V3, V4, V6, V7, V8) give way to the
+  // engine's prices, heads-up (ships dark)
+  'omahaValueRollIsPriced',
+  // 2026-11-26 PLO-OWNER lead-7 (lead decision on job 5): a river full house on a trips board that quads or a
+  // straight flush can beat may call, never raise (ships dark)
+  'omahaRiverTripsBoardBoatIsNotNutClass',
+  // 2026-11-26 PLO-OWNER lead-7 lane plo-postflop: the heads-up flop raise priced at its sizes beside the call and
+  // the fold on the bettor's measured range (ships dark)
+  'omahaFlopRaiseIsPriced',
   // 2026-11-21 PLO-OWNER lead-4 lane LEAKS-RULES: priced big-bet size + continuous pot-share/HUD range replacing #18 (ships dark)
   'omahaBigBetSizeIsPriced',
   // 2026-11-21 PLO-OWNER lane REPLACEMENTS-5: R4 checked-to flop/turn big-draw bets priced on lifetime HUD (ships dark)
   'omahaBigDrawBetIsPricedOnHisResponse',
+  // 2026-11-22 PLO-OWNER lead-5 (hands b910fc9e, 89b5b740): the priced turn and river raise rule never returns a
+  // non-nut raise and the nut rule reads Lightning (ships dark)
+  'omahaPricedRaiseNeverMakesNonNutRaise',
+  // 2026-11-22 PLO-OWNER lead-5 (hand b1e6ae31): a river raise flattened to a call late is priced (ships dark)
+  'omahaLateFlattenedCallIsPriced',
   // 2026-11-19 HORSE DECISIONS lane builder F-FIX (auditor F): Omaha tournament multiway call-offs and bets priced
   'omahaMultiwayIsPricedInTournaments',
   'omahaMadeHandBetIsPriced',
@@ -440,8 +693,23 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaHiLoTournamentFirstIn',
   'plo6TopSetNutRealization',
   'plo6ManiacPriceRefusalToRangePlay',
+  'plo6FacingBetIsLinePriced',
+  'plo6FacingBetIsPriced',
+  'plo6FacingBetIsPricedV2',
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (owner order 2026-12-08 2:44 PM CST): PLO6 heads-up river facing a wager,
+  // fold <-> call priced on the measured composition of people's shown river wagers (ships dark)
+  'plo6RiverFacingBetIsCompositionPriced',
+  // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): PLO6
+  // high cash postflop decisions run every Monte Carlo estimate at the measured depth 2.5x (ships dark)
+  'plo6EquityBudgetIsMeasured',
   'v62RiverBettorPolarity',
   'readPostflopFoldRate',
+  // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): the PLO6
+  // heads-up river check priced as a bluff on people's folds, six-card blockers and his own record (ships dark)
+  'plo6RiverBluffIsPricedOnPeopleFolds',
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (owner order 2026-12-08 2:44 PM CST): v1's PLO6 heads-up river bluff with its
+  // graded defects fixed: legal amounts priced, his record with its uncertainty, players counted once (ships dark)
+  'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   'readShrinkResponse',
   'readBreakEvenBluff',
   'omahaNeutralUnknown',
@@ -457,6 +725,73 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'huLimpDefendsToPrice',
   'committedStackPricedIn',
   'holdemTournamentAllInCallIsPriced',
+  // 2026-11-24 Hold'em tournament raise defence (NLH-TOURNAMENT-SWEEP L1/L2/L4): the fold, call or shove facing a
+  // non-all-in raise priced by EV against the raiser's measured range, three scopes (ships dark)
+  'holdemTournamentHeadsUpBigBlindDefenceIsPriced',
+  'holdemTournamentBlindDefenceIsPriced',
+  'holdemTournamentCommittedRaiseIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-rejam (ships dark): with a raise-defence option on, the all-in call against a re-jam
+  // reads the measured re-jam range (shown re-jams, each player once; his own re-raise record past 2 SE), never the
+  // solved jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
+  // 2026-12-10 PLO lead-17 nlh-rejam2 (ships dark): the successor, the same decision as the measured re-jam range with
+  // its cost cut at the source (cell ranges stored at load; the receipt's option-off look runs no second Monte Carlo)
+  'holdemTournamentRejamCallReadsPrecomputedRange',
+  // 2026-12-10 PLO lead-17 nlh-bd2 (ships dark): the blind-defence node priced robustly: the decision it would make off
+  // is replaced only by an action that beats it by 0.10bb under all three of the price's models; no random draw
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // 2026-12-10 PLO lead-17 nlh-hu (ships dark): the heads-up big blind facing a raise (any depth, where no raise-defence
+  // option owns it) and the three-handed small blind first in, priced on the price, the stacks and the opponent's
+  // measured open width / best-response call (his own record past 2 SE), the pay-jump bubble factor where live
+  'holdemTournamentShortHandedBlindsArePriced',
+  // 2026-12-10 PLO lead-17 nlh-hu2 (ships dark): the successor; the heads-up big blind reads a tight opener's width from
+  // his own record of opens, and the three-handed small blind jams only where the solved jam-or-fold structure holds
+  'holdemTournamentShortHandedBlindsReadTheOpener',
+  // 2026-11-26 plo-lead7 tourney-postflop: the tournament bluff after the flop priced (river; turn), blocker or
+  // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
+  'holdemTournamentRiverBluffIsPriced',
+  'holdemTournamentTurnBluffIsPriced',
+  // 2026-12-04 PLO-OWNER lead-14 MTTBET: the NLH tournament first bet of a street (flop, turn, river, heads-up,
+  // nothing to call) priced on his record -> people's measured fold in tournaments -> equilibrium (ships dark)
+  'holdemTournamentFirstBetIsPricedOnPeople',
+  // 2026-12-05 PLO-OWNER lead-15 FIND15: a premium 4-bet over a 3-bet is priced (rule 4a) and made at the one rule-2
+  // size, so whether it 4-bets or flats no longer rides the strength jitter and the 4-bet size draw (ships dark)
+  'holdemPremiumFourBetIsOneSize',
+  // 2026-12-08 PLO lead-16 holdem-regrade: the two behaviours #12873 added under holdemPremiumFourBetIsOneSize after
+  // its grade (rule 4a's depth test on any live opponent; a premium all-in over a 3-bet re-made at the one size),
+  // moved here. Ungraded, a preflop range change: OFF ONLY under the owner preflop range hold.
+  'holdemJamOverThreeBetIsPricedOneSize',
+  // 2026-12-06 registration (passed Look 1 +3.13 +/- 0.81 bb n=20, removes live V2-slowplay coin flip):
+  // deterministic EV(check) vs EV(bet) monster slowplay pricing on NLH flop and turn (ships dark)
+  'horseSlowplayIsPriced',
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM cache Steps 2&3 + aggression registration (all ship dark)
+  'holdemTournamentPostflopParityIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-phase2: the per-player style reads stay available in NLH bounty, PKO and mystery
+  // events and stand down only where the Horse covers an all-in opponent (split out of the parity bundle; ships dark)
+  'holdemStyleReadsStayInBountyEvents',
+  'holdemTournamentShortStackAndBountyIsPriced',
+  'holdemTournamentIcmCacheIsTableShared',
+  // 2026-12-10 PLO lead-17 nlh-sat2: a satellite seat holder's preflop all-in is decided on seat equity before any chip
+  // path, and a satellite context is completed from the provisional award plan before entry closes (ships dark). The
+  // decisions of satelliteSeatEquityDecidesBeforeChips (graded, Evidence NOT MET on speed; held OFF-ONLY below) at a
+  // bounded cost. 2026-12-10 nlh-sat3: its successor below (satelliteSeatEquityDecidesOnce, graded: decisions identical,
+  // p99 speed 3.61 against 3, Evidence NOT MET; held OFF-ONLY below): the same decisions, the heads-up estimates exact first.
+  'satelliteSeatEquityDecidesExactly',
+  // 2026-12-10 PLO lead-18 trn-bubble: the same seat frame for every stack near the seats, not only a seat holder
+  // (ships dark; off-only under the owner preflop range hold)
+  'satelliteSeatEquityReachesEveryStack',
+  'holdemTournamentAggressionIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
+  // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
+  'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+  // 2026-12-10 PLO lead-17 nlh-phase2: a satellite all-in (the Nash call against a jam, the priced all-in call, the
+  // ante-aware open jam) is priced at the bubble factor of the event's own award ladder, not in chips (ships dark)
+  'satelliteAllInIsPricedOnSeatEquity',
+  // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+  // 2026-12-10 lane lead-18 trn-prize: every NLH MTT stack-off priced on prizes per decision (ships dark; off-only
+  // under the owner preflop range hold)
+  'holdemTournamentPrizePressureIsPricedPerDecision',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -512,6 +847,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // responseValidation.ts admission), so unset is off at every read site. Listed so the registry takes the
   // `shadow` state for it (OPTION_SHADOW_STAGE entry, companion omahaMathCore); alone it changes no decision.
   'omahaMathCorePlo5Flop',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_OFF,
 ]);
 /** Decided by code: a parent option, a variant gate or a mixed read (see each ledger note). */
 export const OPTION_SWITCH_RELEASE_DEFAULT_CODE: readonly string[] = Object.freeze([
@@ -523,7 +860,21 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_CODE: readonly string[] = Object.free
   'v8Nlh',
   'v15Boats',
   'v24PloDefense',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_CODE,
 ]);
+// a declared option sits in exactly one release-default list, never beside a legacy entry of the same name
+for (const d of DECLARED_OPTIONS) {
+  const n = [
+    OPTION_SWITCH_RELEASE_DEFAULT_ON,
+    OPTION_SWITCH_RELEASE_DEFAULT_OFF,
+    OPTION_SWITCH_RELEASE_DEFAULT_CODE,
+  ].reduce((a, l) => a + l.filter((x) => x === d.name).length, 0);
+  if (n !== 1)
+    throw new Error(
+      `${d.file}: ${d.name} is also held by a legacy release-default list (${n} entries)`
+    );
+}
 const releaseDefaultOf = (name: string): OptionSwitchReleaseDefault =>
   OPTION_SWITCH_RELEASE_DEFAULT_ON.includes(name)
     ? 'on'
@@ -576,6 +927,16 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     `${PREFLOP_HOLD_REASON}; also measured harm (-0.51 +/- 0.15, manifest section 4)`
   ),
   nashPushFoldIcm: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 PLO lead-17 nlh-icm: it moves the call against a jam and the open jam at pay jumps (preflop ranges)
+  holdemTournamentAllInIsPricedOnOpponentPrizeEquity: hold(
+    PREFLOP_HOLD_SOURCE,
+    PREFLOP_HOLD_REASON
+  ),
+  // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
+  satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 lane lead-18 trn-prize: it stops first-in jams, re-jams and committing calls and adds covering jams
+  // near the money (preflop ranges)
+  holdemTournamentPrizePressureIsPricedPerDecision: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -584,6 +945,20 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     `${PREFLOP_HOLD_REASON}; also not significant in its evaluation, stays off (manifest section 4)`
   ),
   committedStackPricedIn: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-08 PLO lead-16 holdem-regrade: split out of holdemPremiumFourBetIsOneSize (#12873 added it there after
+  // that option's grade). It flats every non-premium re-raise over a short 3-bet when any deeper player is live and
+  // re-makes a premium all-in over a 3-bet: a preflop range change nobody graded. The lift of 2026-12-05 names
+  // holdemPremiumFourBetIsOneSize alone and does not cover it.
+  holdemJamOverThreeBetIsPricedOneSize: hold(
+    PREFLOP_HOLD_SOURCE,
+    `${PREFLOP_HOLD_REASON}; ungraded (Evidence NOT MET), its non-premium arm is a blanket flat`
+  ),
+  // holdemPremiumFourBetIsOneSize is NOT held (lifted BY NAME, 2026-12-05; OPTION_SWITCH_PREFLOP_HOLD_LIFTED below).
+  // It removes a 4-bet-or-flat coin flip (a preflop range). Dan's message of 2026-12-03 18:16 America/Chicago, as
+  // recorded verbatim by the PLO-OWNER lead-14 (LEAD14-STATE.md): "you never ask me, you tell me... you are running
+  // this, not me". On that order PLO-OWNER lead-15 (session_01Gw7aDs3gSs5zFi5SRKA8Hn) lifted the owner preflop range
+  // hold for this option alone (preflop coin flips are to be replaced by priced decisions). Default OFF; it goes on
+  // only through its evidence (docs/horse-option-authority.d/holdemPremiumFourBetIsOneSize.md).
   // holdemTournamentAllInCallIsPriced is NOT held. Dan's exact message of 2026-11-19 18:42 America/Chicago:
   // "nope, you need to investigate every single hand played against humans in the past 48 hours and trace back and investigate every single horse decision on every single street before you claim everything is operating perfectly because i've seen a shit ton of mistakes that need correcting!"
   // On that order the HORSE DECISIONS lead (session_01TLQer7JfrrxcELJZV5XHPD) lifted the owner preflop range hold
@@ -613,6 +988,15 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   // asked only against an opponent the engine LABELS a measured value leader, so the label decides which bluffs are
   // priced. Carried off-only until it is rewritten as a priced comparison for every opponent (his measured fold to a
   // river bet and the Horse's blockers) and that form passes its own evaluation.
+  // 2026-12-11 CI-reliability lane (coordinator ruling on PR #13153): its own pricing is the slow tail of the
+  // staged-option tail law on the hosted runners (tail 2.04-2.08 against the bar of 2, once the meter's clock read
+  // real time; 1.85-1.88 in the full law file on a CI-class container). Default OFF, Evidence NOT MET, no switch row in
+  // production, so nothing live changes. Held off-only until its cost is cut (reuse one joint sample across bet sizes
+  // and caller counts, with a regrade proof); it is unstaged (HorseOptionShadowStage.ts) until it meets the bars.
+  omahaMultiwayValueBetIsPriced: hold(
+    'coordinator ruling 2026-12-11 (CI-reliability lane, PR #13153): a staged option over the tail bar takes no switch row',
+    'its own pricing doubles the slowest multiway decides (tail 2.04-2.08 > 2 on CI): held until its cost is cut and it meets the bars'
+  ),
   omahaNoRiverBluffIntoValueLeader: hold(
     'owner order 2026-11-17 11:49 America/Chicago (no blanket rules: every decision by math, ranges, equity and EV)',
     'its check is gated by an opponent label (measured value leader): held until rewritten as a priced comparison'
@@ -775,6 +1159,17 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     source:
       'league card nlh_danger_board_equity_is_priced_vs_danger_bettor and _vs_danger_value, PR #11634 (docs/horse-option-authority.d/holdemDangerBoardEquityIsPriced.md; docs/changelog/2026-11-21-holdem-scripted-no-limit-field.md)',
   }),
+  // 2026-11-21 Antigravity Coordinator: declared eval-40aba893fbc9 on the human-calibrated PLO6 field (F6 400/400
+  // sessions, 200,000 pairs / 400,000 hands) failed with measured harm (-15.510 +/- 2.655 bb/100, z = -5.84);
+  // Horse mirror M6 was not significant (+1.483 +/- 1.319, z = +1.12), and HVH48 true-card river fold->call bled
+  // -334.4 bb vs OFF. Locked off-only as measured harm.
+  plo6FacingBetIsPriced: Object.freeze({
+    status: 'harm' as const,
+    reason:
+      'Declared eval-40aba893fbc9 (2026-11-21) VALID FAIL: F6 human-calibrated PLO6 field 400/400 sessions (200,000 pairs / 400,000 hands) -15.510 +/- 2.655 bb/100 (z = -5.84 < -2.0, 256/400 sessions negative); M6 Horse mirror 100/100 +1.483 +/- 1.319 (z = +1.12); 0 illegal/truncated/corrected/fallbacks; HVH48 true-card river fold->call -334.4 bb vs OFF',
+    source:
+      'DECLARATION-PLO6-FACING-BET-IS-PRICED.md (sha256 95ca359f), eval-40aba893fbc9/RESULT.json, docs/horse-option-authority.d/plo6FacingBetIsPriced.md',
+  }),
   v24PloDefense: Object.freeze({
     status: 'harm' as const,
     reason: 'off-only stops an explicit true; it changes nothing by default',
@@ -872,6 +1267,44 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     reason: 'twice-failed PLO4/PLO5 option: locked OFF-ONLY',
     source: 'PLO-OWNER lead-4 ruling 2026-11-21T19:45:40Z (twice-failed PLO4/PLO5 OFF-ONLY)',
   }),
+  // 2026-12-10 PLO lead-17 nlh-sat2: the graded record. Its one grade passed every decision bar and failed speed (B9:
+  // median on/off decide time 1.63, bar 1.5; p99 10.8, bar 3) and its own cost law (2.25 against 2): Evidence NOT
+  // MET. satelliteSeatEquityDecidesOnce makes the same decisions (identical on every node of its grade set) at a
+  // bounded cost; this name stays registered as the record and can never be switched on.
+  satelliteSeatEquityDecidesBeforeChips: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'Evidence NOT MET on speed (B9 median 1.63, p99 10.8; cost law 2.25 against 2); superseded by satelliteSeatEquityDecidesOnce, the same decisions at a bounded cost: locked OFF-ONLY',
+    source:
+      'PLO lead-17 workers nlh-sat and nlh-sat2 2026-12-10 (plo-lead16-01BNteGa/nlh-sat/LOG.md, nlh-sat2/LOG.md)',
+  }),
+  // 2026-12-10 PLO lead-17 nlh-sat3: the second record. satelliteSeatEquityDecidesOnce's one grade matched the graded
+  // decisions on every node (12,168 + 323) and passed every bar but speed (B9 p99 3.61 against 3; median 0.80
+  // passed): Evidence NOT MET. satelliteSeatEquityDecidesExactly makes the same decisions with the heads-up estimates
+  // exact first; this name stays registered as the record and can never be switched on.
+  satelliteSeatEquityDecidesOnce: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'Evidence NOT MET on speed (B9 p99 3.61 against 3; median 0.80 passed); superseded by satelliteSeatEquityDecidesExactly, the same decisions with the heads-up equity exact first: locked OFF-ONLY',
+    source:
+      'PLO lead-17 workers nlh-sat2 and nlh-sat3 2026-12-10 (plo-lead16-01BNteGa/nlh-sat2/LOG.md, nlh-sat3/LOG.md)',
+  }),
+  // 2026-11-29 PLO-OWNER lead-11 lane bluff: RETIRED, inert. The two heads-up turn opening bluffs never act: 0 changes
+  // on 3,566 audited decisions (Nov 26), 0 of 96,000 harness deals (lead-9 lane UB), 0 of 8,540 real people-hand nodes
+  // x 3 seeds (lead-11 lane bluff, Nov 24-29); their semi-bluff leg and their not-a-value-bet test do not overlap, and
+  // no heads-up turn under-bluff cell exists for them to serve (every turn cell: Horses bet as often as people or more).
+  omahaTurnBluffIsPricedOnBlockers: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'inert (0 changes on 3,566 audited decisions, 96,000 harness deals and 8,540 real nodes); retired, no turn under-bluff to serve: locked OFF-ONLY',
+    source: 'PLO-OWNER lead-11 lane bluff 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md)',
+  }),
+  omahaTurnBluffIsPricedOnRangeAdvantage: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'inert (0 changes on 3,566 audited decisions, 96,000 harness deals and 8,540 real nodes); retired, no turn under-bluff to serve: locked OFF-ONLY',
+    source: 'PLO-OWNER lead-11 lane bluff 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md)',
+  }),
   // superseded
   v55OmahaRiverTripsFlat: Object.freeze({
     status: 'superseded' as const,
@@ -909,6 +1342,10 @@ export interface OptionSwitchPreflopHoldLift {
  * America/Chicago, quoted in the entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
  * huBbDefendsToPrice, huOpenerDefendsToPrice, huLimpDefendsToPrice and every other PREFLOP_HOLD_SOURCE entry stay
  * off-only.
+ * holdemPremiumFourBetIsOneSize (FIND15, default OFF): an NLH premium facing exactly a 3-bet 4-bets at the one
+ * rule-2 size or flats, instead of by a strength-jitter and size draw (it changes a 4-bet range). Lifted for this name
+ * alone by PLO-OWNER lead-15 on 2026-12-05 under the owner's order of 2026-12-03 18:16 America/Chicago, quoted in the
+ * entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
  */
 export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
   Record<string, OptionSwitchPreflopHoldLift>
@@ -933,6 +1370,13 @@ export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
     file: 'antigravity-coordinator-01UxDLnH/OWNER-TEXT-20261120-ANTIGRAVITY-COORDINATOR-VERBATIM.md',
     sha256: '90351f60b2dbcd6f7ce541d137fe4139c988893abf074e49de6031e5e2d9013e',
     readAt: '2026-11-20T21:15:22Z (1,595 bytes)',
+  }),
+  holdemPremiumFourBetIsOneSize: Object.freeze({
+    source:
+      'owner 2026-12-03 18:16 Chicago, to the PLO-OWNER lead-14 chat (recorded verbatim by that lead): "you never ask me, you tell me... you are running this, not me." Lift for holdemPremiumFourBetIsOneSize by name, alone (PLO-OWNER lead-15 decision under that order, 2026-12-05, session_01Gw7aDs3gSs5zFi5SRKA8Hn: preflop coin flips are replaced by priced decisions)',
+    file: 'plo-lead7-01TLQer8/LEAD14-STATE.md',
+    sha256: '29ebca6b18f02daf74c9a6f06f64e3cbef57d0a12d5089a9bfd1de98beed21b6',
+    readAt: '2026-12-05T23:27:31Z (76,070 bytes; append-only, the digest moves as the file grows)',
   }),
 });
 /** The names whose off-only entry is the owner preflop range hold (used by the lift law test). */
@@ -1027,10 +1471,275 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments: preflop all-in calls (<= 25bb or committed), postflop calls facing a jam",
     'every hold-em tournament all-in call priced by equity vs ranges, dead money and ICM (audit E)',
   ],
+  holdemTournamentHeadsUpBigBlindDefenceIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments, two dealt: the big blind facing the small blind's non-all-in open, <= 25bb",
+    'heads-up big blind fold / call / shove priced by EV against the measured open range, pot odds, realisation and the pay-jump factor (sweep L1)',
+  ],
+  holdemTournamentBlindDefenceIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments, three or more dealt: a blind facing one non-all-in open, nobody else in, <= 25bb",
+    'blind fold / call / shove against a steal priced by EV against the measured open range, squeeze and overcall shares behind (sweep L2)',
+  ],
+  holdemTournamentCommittedRaiseIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments: a non-all-in re-raise after the Horse's own raise (<= 40bb) and any raise that commits the Horse",
+    'fold / call / shove facing a re-raise priced by EV; a committing raise priced exactly as the all-in it is (sweep L4)',
+  ],
+  holdemTournamentRejamCallReadsMeasuredRange: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
+    "the re-jammer's range from shown re-jams (each player once; depth, seat, open size) and his own re-raise record past 2 SE, never the solved jam range",
+  ],
+  holdemTournamentBlindDefenceIsRobustlyPriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
+    'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
+  ],
+  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
+    'the robust rule; a fold turned into a call becomes the all in where the measured fold (position x price, each player once) prices it 0.10bb above the call',
+  ],
+  holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'head priced on the committed pool plus add-ons due; a re-jam reads its measured range; a chart fold changes only where min(chip EV, 0) + head EV > 0',
+  ],
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'exact head (bounty money over chips now + regular pool per final chip); a lone jammer read from the measured jam of his role, no draw; only adds calls and jams',
+  ],
+  holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, ceil(paid/2) places before the money to the final table, <= 25bb: lone all-in call, first-in jam, re-jam, committing call",
+    'prize equity vs the players involved (pairwise factor per opponent, exact MH <= 10 alive, sampler above); higher value decides, no roll',
+  ],
+  holdemTournamentAllInPriceCountsTheBounty: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'the head a knockout pays now joins the price in chips; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
+  ],
+  holdemTournamentBountyHeadIsPricedOnTheCommittedPool: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'the head a knockout pays joins the price in chips at the committed pool; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0',
+  ],
+  holdemTournamentShortHandedBlindsReadTheOpener: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "the predecessor's price; opener width from his own record of opens past 2 SE; 3-handed SB jams only inside the solved jam-or-fold structure",
+  ],
+  holdemTournamentShortHandedBlindsArePriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "fold / call / jam by EV vs the opener's measured width (each player once; own record past 2 SE) and his best-response call; 3-handed SB fold to jam if it pays",
+  ],
+  holdemTournamentRejamCallReadsPrecomputedRange: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
+    'the same decision as holdemTournamentRejamCallReadsMeasuredRange, at lower cost: cell ranges stored at load, no second Monte Carlo in the receipt look',
+  ],
+  holdemTournamentRiverBluffIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, heads-up), heads-up in the pot, river, not facing a wager",
+    "a check becomes a bluff only when it prices above the check (losses weighted by the pay-jump bubble factor) and blockers or the range advantage are the Horse's",
+  ],
+  holdemTournamentTurnBluffIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, heads-up), heads-up in the pot, turn, not facing a wager",
+    "a check becomes a bluff only when it prices above the check (losses weighted by the pay-jump bubble factor) and blockers or the range advantage are the Horse's",
+  ],
+  holdemTournamentFirstBetIsPricedOnPeople: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, heads-up; not all-in-or-fold, not satellites), heads-up in the pot, flop and turn, nothing to call",
+    "a check becomes the size whose gain on his record -> people's tournament fold -> equilibrium (bubble factor on losses) clears its error",
+  ],
+  holdemPremiumFourBetIsOneSize: [
+    HOLDEM,
+    "Hold'em (NLH), preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold",
+    'the 4-bet is priced by rule 4a and made at one size (2.3x the 3-bet + one per caller): the same node always 4-bets or always flats',
+  ],
+  holdemJamOverThreeBetIsPricedOneSize: [
+    HOLDEM,
+    "Hold'em (NLH), preflop, facing a 3-bet or more with any live opponent deeper than push/fold",
+    'a re-raise over a short 3-bet is flatted by non-premiums; a premium all-in over a 3-bet becomes the 2.3x size or a flat',
+  ],
+  horseSlowplayIsPriced: [
+    HOLDEM,
+    "Hold'em cash, Lightning and tournaments (non-Omaha, non-Fixed-Limit), flop and turn monster spots, 1-2 opponents, not facing a wager",
+    'replaces the V2-slowplay random coin flip with deterministic EV(check) vs EV(bet) pricing on measured NLH fold/stab priors and bubble factor',
+  ],
+  holdemTournamentPostflopParityIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), single-board postflop",
+    'two-sided turn/river facing-bet & raise EV with ICM/PKO, recency+lifetime reads, PKO style unblock, and Wave-2 elasticity/small-bet/OOP parity',
+  ],
+  holdemStyleReadsStayInBountyEvents: [
+    HOLDEM,
+    "No Limit Hold'em bounty, PKO and mystery-bounty tournaments, every street",
+    'per-player style reads stay available in bounty events; they stand down only where the Horse covers an all-in opponent (the knockout price decides)',
+  ],
+  holdemTournamentShortStackAndBountyIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
+    'retires jamCallThresh across all seats with EV(fold,call,jam), adds PKO bounty EV & tight-jammer shrinkage, and EV-priced light 3-bets vs tight openers',
+  ],
+  satelliteSeatEquityDecidesBeforeChips: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'a seat holder facing an all-in is decided on seat equity (blind runway included) before any chip path; the context is completed from the provisional award plan',
+  ],
+  satelliteSeatEquityDecidesOnce: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'the graded seat-equity decisions of satelliteSeatEquityDecidesBeforeChips, decided once; each equity estimate stops when the verdict is settled',
+  ],
+  satelliteSeatEquityDecidesExactly: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'the seat-equity decisions of satelliteSeatEquityDecidesOnce; a heads-up equity is exact first, drawn only when that cannot settle it',
+  ],
+  satelliteSeatEquityReachesEveryStack: [
+    HOLDEM,
+    "No Limit Hold'em satellites: every stack near the seats (seat holders and stacks under the seat line), preflop",
+    "satelliteSeatEquityDecidesExactly's seat frame for every stack; under the line it only stops a jam or call where folding reaches a seat",
+  ],
+  holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
+    HOLDEM,
+    "No Limit Hold'em tournaments at a pay jump (in the money, final table, within 1.4x the paid places; not satellites): all-in calls and the open jam",
+    'priced at the Malmuth-Harville bubble factor against the opponent in the hand (bounty in the call price); icmRisk risk is that opponent',
+  ],
+  satelliteSeatHolderAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls of a stack that holds a seat",
+    'a seat holder prices a satellite all-in at the bubble factor of the award ladder; a stack under the seat line keeps the chip price',
+  ],
+  satelliteAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
+    'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
+  ],
+  holdemTournamentPrizePressureIsPricedPerDecision: [
+    HOLDEM,
+    "No Limit Hold'em MTTs (regular, PKO, bounty, mystery; not satellites, not All-In-Or-Fold): every stack-off",
+    'priced in prize equity per decision against the players in the hand and to act (continuous; forced bets to the next jump; no bubble while entry is open)',
+  ],
+  holdemTournamentIcmCacheIsTableShared: [
+    HOLDEM,
+    "Hold'em tournaments with live pay jumps (MTT, SNG, Spin)",
+    'per-hand remote field snapshot (Step 2) and table-shared Plackett-Luce ICM cache (Step 3), raising the tournament bluff ICM field cap from 60 to 200',
+  ],
+  holdemTournamentAggressionIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, HU; not AoF), single-board postflop",
+    'deterministic EV + ICM priced replacement for v57TournamentAggression barrel planning, low-SPR stack-off, barrel continuation & 1-card flush calls',
+  ],
+  holdemOopReraiseRangeHoldsVsReraise: [
+    HOLDEM,
+    'NLH cash tables, out of position facing one open (no caller)',
+    "an out-of-position 3-bet stands only when priced at or above the call the brain's call bar admits and the Horse's own 4-bet answer is not a planned fold",
+  ],
+  holdemOopReraiseRangeReadsOpenerRecord: [
+    HOLDEM,
+    'NLH cash tables, out of position facing one open (no caller), with holdemOopReraiseRangeHoldsVsReraise on',
+    "the out-of-position 3-bet rule binds in proportion to this opener's own 4-bet record (0.10 baseline); rejected 3-bets stand at the seeded frequency 1 - w",
+  ],
   holdemValueAndCallsArePriced: [
     HOLDEM,
     'NLH cash (table and Lightning), heads-up postflop',
     "heads-up postflop value raises, made-hand bets/checks and calls priced against the bettor's line range (audit D)",
+  ],
+  holdemOpeningValueBetIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, flop/turn/river, not facing a wager',
+    'a check becomes a value bet when the hands that call lose chips to it and it prices above the check; turn value bets resized',
+  ],
+  holdemOpeningBluffIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, turn/river, not facing a wager',
+    "a check becomes a bluff only when it prices above the check and blockers or the range advantage are the Horse's",
+  ],
+  holdemMultiwayOpeningBluffIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), two or more opponents, turn/river, the first bet of the street',
+    "a check becomes a bluff only when it prices above the check against the field's shared minimum-defence fold and blockers or range advantage are the Horse's",
+  ],
+  holdemMultiwayOpeningValueBetIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), two or more opponents, turn/river, the first bet of the street',
+    'a check becomes a value bet when the chips the callers add are won on balance (share of the joint calling range beaten) and it prices above the check',
+  ],
+  holdemRiverBluffIsPricedOnPeople: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, river, not facing a wager',
+    "a check becomes a bluff only when it prices above the check on his river record by size, then people's, with blockers or the range advantage",
+  ],
+  holdemRiverFacingBetPriorIsPeopleMeasured: [
+    HOLDEM,
+    "NLH cash (table and Lightning), heads-up, river, facing the river's first bet",
+    "a fold becomes a call when it clears its error on his own shown river bets, then people's measured river bets",
+  ],
+  holdemRiverFacingBetMarginIsPeopleMeanError: [
+    HOLDEM,
+    "NLH cash (table and Lightning), heads-up, river, facing the river's first bet, inside holdemRiverFacingBetPriorIsPeopleMeasured",
+    "the call's margin is the error of the price's mean from people's sampling, not the spread between bettors",
+  ],
+  holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: [
+    HOLDEM,
+    "NLH cash (table and Lightning), heads-up, flop checked through, facing the turn's first bet and that bettor's river bet after the call",
+    "a fold becomes a call when it beats the fold with the river played to a plan on his own stabs and river bets, then people's; the plan's river calls are made",
+  ],
+  holdemTurnBluffIsPricedOnPeople: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, turn after a checked-through flop, not facing a wager',
+    "a check becomes a bluff only when it prices above the check on his turn record by size, then people's, with blockers or the range advantage",
+  ],
+  holdemBluffRollIsPricedOnPeople: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, not facing a wager, at the flop c-bet roll and the pure-bluff roll',
+    "no roll: the size whose lower-bound gain over the check on people's measured fold (his record scaling it) clears the fold's error is bet, else check",
+  ],
+  holdemFlopFirstBetIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, flop, not facing a wager, where a flop coin flip was reached',
+    "no roll: the size whose gain over the check (his fold: record, people, equilibrium; the Horse's own equity) clears its uncertainty is bet, else check",
+  ],
+  opponentRecordIsOnePerPlayer: [
+    'PLO Strategy',
+    'PLO4/PLO5 and NLH, cash and tournaments, table and Lightning, every street: every read of an opponent',
+    'his ONE lifetime record from his first hand: his own cell, then his other contexts and games as a measured prior; uncertainty replaces hand-count steps',
+  ],
+  opponentWagerFrequencyPricesTheCall: [
+    'PLO Strategy',
+    'PLO4/PLO5 and NLH cash (table and Lightning), turn and river facing a first wager or a raise, the decision a call or a fold',
+    'the call priced on his lifetime wager frequency (HUD), two-sided: call above its band, fold below it; never a raise',
+  ],
+  holdemFacingBetIsTwoSidedAndRecencyPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, turn and river, facing a wager or raise',
+    'two-sided EV facing-bet/raise defence with 12h/72h recency, pooled shift, fold-spiral breaker, 0.40-pot honesty and HUD prior',
+  ],
+  holdemFacingBetIsPlannedOnOwnEvidence: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, turn and river, facing the first bet or a raise, the decision a call or a fold',
+    'two-way on his own evidence only (shown record or HUD shift), the way it points, at P >= 0.75; the turn call priced with the river played to a plan',
+  ],
+  holdemRiverRaiseIsPricedWithTies: [
+    HOLDEM,
+    'NLH cash (table and Lightning), one board, the river, one live opponent: facing a raise, or betting a hand that can only chop',
+    'the call by exact win, tie and loss shares (own shown raises, people measured once each, or equilibrium), two-way; a chop-only bet only when his fold pays',
+  ],
+  holdemRiverChopBetAndRaiseCallArePriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), one board, the river, one live opponent: betting a hand that beats no holding, or a call or fold facing a raise',
+    'chop-only bet only if his fold pays, chops as chops; call by exact win and tie shares (own shown raises, or people from 30 players), two-way; re-raise kept',
+  ],
+  holdemCashAdaptationParityIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up postflop and cash preflop',
+    'all-lines turn bluffs, EV light 3-bets vs tight openers, sizing elasticity, small-bet protection, deep turn realization and IP/OOP',
   ],
   holdemCommittedNoPairIsPriced: [
     HOLDEM,
@@ -1041,6 +1750,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'NLH cash, heads-up, turn/river four-flush or four-straight board, one pair facing a wager',
     'one pair facing a bet on a four-flush or four-straight turn/river prices equity against measured bettor showdowns',
+  ],
+  cashDefenceTrimColdCalls: [
+    HOLDEM,
+    'NLH cash preflop facing a single open (non-BTN IP cold-calls and multiway caller spots)',
+    'trims V85+V87 non-BTN IP cold-call and multiway double-stacking flatting bloat while keeping 3-bets and tournaments unchanged',
   ],
   v17RiverProbe: [HOLDEM, 'River probe', 'river probe into a capped field'],
   v23ShortDeck: [HOLDEM, 'Short deck', 'the short-deck half of the V23 variant polish'],
@@ -1118,6 +1832,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   lightningEarlyFoldNeedsFoldThrough: ['Lightning', 'Lightning early folds before the river'],
   lightningCheapEntryHoldem: ['Lightning', 'Lightning NLH small blind complete / over-limp'],
   lightningCheapEntryOmaha: ['Lightning', 'Lightning PLO4/PLO5 small blind complete / over-limp'],
+  plo6FacingBetIsLinePriced: [
+    'PLO6',
+    'PLO6 cash turn and river facing a bet or a raise (table and Lightning), heads-up and multiway',
+    'fold, call or keep-raise priced by equity against the bettor line range versus the price; V58/V59 and the paired-board fold stand aside (owner order 2026-12-08)',
+  ],
   fixedLimitBetsAreNeverProbes: [
     'Fixed-Limit',
     'Fixed limit (flh, flo8), opponent probe tallies, every Horse process',
@@ -1127,6 +1846,31 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'Every variant, opponent exploit learning (live memory and the durable profile) and the gear-shift gate, every Horse process',
     'the style-shift release fires only beyond sampling noise and ages only the statistic that moved (process switch)',
+  ],
+  plo6RiverBluffIsPricedOnPeopleFolds: [
+    'PLO6',
+    'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
+    'a final check becomes the best-priced bluff: six-card card removal, people folds by line and size (dominated cells read the PLO5 prior), his river fold record',
+  ],
+  plo6FacingBetIsPricedV2: [
+    'PLO6',
+    'PLO6 cash facing a bet (table and Lightning)',
+    'six-card native facing-bet pricing model fixing V1 valueShare blowup, low-SPR jams, six-card bluff priors, paired-board guard, and river call->fold',
+  ],
+  plo6RiverFacingBetIsCompositionPriced: [
+    'PLO6',
+    'PLO6 cash heads-up river facing a bet or raise (table and Lightning, one board)',
+    'fold or call priced on the measured composition of people river wagers (players counted once), only when P(better) >= 0.75',
+  ],
+  plo6EquityBudgetIsMeasured: [
+    'PLO6',
+    'PLO6 high cash postflop decisions (table and Lightning, one board)',
+    'every Monte Carlo estimate of the decision at the measured equity depth 2.5x the 120-sample budget (budget only; the action rules are unchanged)',
+  ],
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: [
+    'PLO6',
+    'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
+    'a final check becomes the best-priced bluff on legal amounts, people folds with each player counted once, his record with its uncertainty',
   ],
 };
 
@@ -1189,14 +1933,96 @@ export const OPTION_SWITCH_REFUSED: Readonly<Record<string, string>> = Object.fr
     'withdrawn by law: HorseWithdrawnRulesStayOff.law.test.ts (#10705)',
   v58MadeHandCellSkip:
     'defect guard (Dan 2026-10-26, #8144: made set/straight/flush+ skips class-mean solver cell); decoupled from v57TournamentAggression, not registered in SQL switch',
+  v69HoleDrawExemption:
+    'defect guard (V69 (2), #8902: only a draw using a hole card exempts turn one-pair shade; a board-only four-flush/four-straight is not hero draw); decoupled from v69TurnCallGaps, not registered in SQL switch',
+  v69V32DrawNoRoom:
+    'sub-rule of off-only opt-in v32FacingDefense (V69 (3), #8902: V32 turn draw pass-through falls through with no room to be paid); decoupled from v69TurnCallGaps, not registered in SQL switch',
+  v87RangeCbet:
+    'decoupled V87 postflop sub-rule (HU IP dry-flop range c-bet); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87LowSprCommit:
+    'decoupled V87 postflop sub-rule (low-SPR flop/turn commit bet/jam); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87TurnTakeaway:
+    'decoupled V87 postflop sub-rule (IP HU turn takeaway vs flop stabber); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87IpCheckbackTrap:
+    'decoupled V87 postflop sub-rule (IP HU dry-flop check-back trap); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87OopStabTrap:
+    'decoupled V87 postflop sub-rule (OOP flop check-trap into stabber); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87MultiwayWetAirCheck:
+    'decoupled V87 postflop sub-rule (multiway wet-flop air check); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87BubblePostflop:
+    'decoupled V87 postflop sub-rule (tournament bubble/ITM postflop pot control & cover pressure); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87RiverBlockBalance:
+    'decoupled V87 postflop sub-rule (OOP river block-bet LAG check, blocker bluff & raised one-pair fold); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87DoubleBoardDeadHalfFold:
+    'decoupled V87 postflop sub-rule (NLH double-board dead-half turn/river fold); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87DeepCashOnePairPotControl:
+    'decoupled V87 postflop sub-rule (150bb+ deep cash bare one-pair river pot control); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87ComboDrawPump:
+    'decoupled V87 postflop sub-rule (12+ out flop combo-draw semi-bluff raise/jam); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87RiverBlockerBluffRaise:
+    'decoupled V87 postflop sub-rule (V64-safe river nut-blocker bluff-raise); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87IpFlopFloat:
+    'decoupled V87 postflop sub-rule (IP flop float vs stabber); split from v87HoldemOverhaul, not registered in SQL switch',
+  v87BullyReadAdjust:
+    'decoupled V87 postflop sub-rule (postflop anti-LAG/bully read modifiers in maniacCallDown, V80 & V53); split from v87HoldemOverhaul, not registered in SQL switch',
+  // 2026-11-21 Horse Switch lane: built dark. Registering it needs a switch-list migration, and those go one at a
+  // time; until one lists it the switch may not carry it (league and tests pass it directly). Remove this line in
+  // the change that adds the list migration.
+  v66BetRaisedOnePairIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-21, Horse Switch lane)',
+  v78NoCommittingBluffRaiseIsPriced:
+    "dark priced replacement for blanket v78NoCommittingBluffRaise (Hold'em Strategy / HORSE DECISIONS 2026-11-22, zero SQL migrations; held unregistered until promotion evidence meets bar)",
   multiBoardFreerollIsPriced:
     'dark zero-migration priced replacement for unowned V36 multi-board freeroll bet/raise coin flips (HORSE DECISIONS lane, 2026-11-22): default OFF, held out of SQL switch until live/replay people evidence and switch-list registration',
   multiBoardNonFreerollIsPriced:
     'dark zero-migration priced replacement for unowned V86 multi-board non-freeroll dead-half fold and strong-board open/raise branches (HORSE DECISIONS lane, 2026-11-22): default OFF, held out of SQL switch until live/replay people evidence and switch-list registration',
   multiBoardBluffTrimIsPriced:
     'dark zero-migration priced replacement for unowned V36 multi-board bluff-trim blanket multiplier (HORSE DECISIONS lane, 2026-11-22): default OFF, held out of SQL switch until live/replay people evidence and switch-list registration',
+  // 2026-11-21 Horse Switch lane: built dark. Registering it needs a switch-list migration, and those go one at a
+  // time through the PLO release lane; until one lists it the switch may not carry it (league and tests pass it
+  // directly). Remove this line in the change that adds the list migration.
+  holdemPersonaPostflopIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-21, Horse Switch lane)',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  v87RiverBlockBetTrapIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  holdemRiverBluffIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  holdemFlopTurnBluffIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  holdemRiverBluffMultiwayIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
+  horseRunItTwiceIsPriced:
+    'dark zero-migration priced replacement for Run-It-Twice fixed thresholds (HORSE DECISIONS lane, UNOWNED-RULES 2026-11-20; ledger-registered 2026-11-22): default OFF, held out of SQL switch until switch-list registration and authority rename',
+  v17ShortDeckIsPriced:
+    'dark zero-migration priced replacement for the unowned V17 Short Deck multiway overlay (HORSE DECISIONS lane, 2026-11-22): default OFF, held out of SQL switch until people evidence and switch-list registration',
+  v17PosIsPriced:
+    'dark zero-migration priced replacement for the unowned V17 players-behind bluff multiplier, single-board NLH flop and turn (HORSE DECISIONS lane, 2026-11-22): default OFF, held out of SQL switch until real-human evidence (people n >= 20) and switch-list registration',
+  bountyOverlayCountsLiveBounties:
+    'dark zero-migration correction of the V86 preflop bounty overlay chip value (PLO lead-16 worker pko-bounty, 2026-12-08): default OFF, held out of SQL switch until its value grade passes (authority file states Evidence NOT MET) and a switch-list migration registers it',
   nashCallVsTightJammerRespect:
     'prototype hold: default-OFF prototype without a switch-list migration during the 4 PM hold; register in a follow-up migration PR',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  holdemRiverLeadRangeIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
+  // 2026-11-22 Horse Switch lane: built dark. Registering it needs a switch-list migration after
+  // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
+  // (league and tests pass it directly). Remove this line in the change that adds the list migration.
+  v67RiverBetRaisedOnePairIsPriced:
+    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
 });
 
 /** Name patterns of the refusals, for options that do not exist yet. */
@@ -1583,9 +2409,8 @@ export function styleConfigOf(raw: unknown): unknown {
     : raw;
 }
 
-export type OptionSwitchReading =
-  | { kind: 'absent' }
-  | { kind: 'present'; raw: unknown; receivedAtMs: number };
+/** absent, present, or `unreadable` carrying the last configuration the database answered (HorseStyleSwitch.ts). */
+export type OptionSwitchReading = SwitchReading;
 export type OptionSwitchSource = (nowMs: number) => OptionSwitchReading;
 export const ABSENT_OPTION_SWITCH_SOURCE: OptionSwitchSource = () => ({ kind: 'absent' });
 
@@ -1623,75 +2448,61 @@ export function optionSwitchSourceFromStates(
 const RECEIPT = 'option_switch';
 
 /**
- * The per-process holder of the non-style options. Same cadence and the same strict 120 s staleness as
- * StyleSwitchHolder (one read per STYLE_SWITCH_POLL_MS, a configuration older than STYLE_SWITCH_STALE_MS stops at
- * the next refresh). THE DIFFERENCE: every failure (unreadable, invalid, stale) leaves NOTHING SWITCHED, which is
- * every option at its release default, not every option off. Never throws.
+ * The per-process holder of the non-style options. Same cadence and the same read rule as StyleSwitchHolder (one
+ * read per STYLE_SWITCH_POLL_MS; LastGoodSwitchRead, HorseStyleSwitch.ts). THE DIFFERENCE is the default: when
+ * nothing is in force NOTHING IS SWITCHED, which is every option at its release default, not every option off.
  *
- * Receipts: option_switch_<option>_<on|off|shadow|on_shadow|default>_seen when an option's switched value changes (`default`: its
- * row went away or the configuration failed), and option_switch_config_unreadable_seen / _invalid_seen /
- * _stale_seen.
+ * HOLD THE LAST GOOD READ (2026-12-13): an unreadable or stale configuration keeps the last configuration the
+ * database answered, alarms at every read and returns to NOTHING SWITCHED only once that read is
+ * SWITCH_HOLD_LAST_GOOD_MS (30 minutes) old. An invalid configuration leaves NOTHING SWITCHED at once. Never throws.
+ *
+ * Receipts: option_switch_<option>_<on|off|shadow|on_shadow|default>_seen when an option's switched value changes
+ * (`default`: its row went away, the configuration was invalid or a hold expired), option_switch_config_unreadable_seen
+ * / _invalid_seen / _stale_seen, and for a hold option_switch_config_held_last_good_seen,
+ * option_switch_config_held_last_good_<le5min|le15min|le30min>_seen and option_switch_config_hold_expired_seen.
  */
 export class OptionSwitchHolder {
   private states: OptionSwitchStates = OPTION_SWITCH_NOTHING_SWITCHED;
   private readAt = Number.NEGATIVE_INFINITY;
-  private receivedAt: number | null = null;
+  private readonly reads: LastGoodSwitchRead<OptionSwitchStates>;
 
   constructor(
     private readonly source: OptionSwitchSource,
     private readonly note: (feature: string) => void,
     private readonly pollMs: number = STYLE_SWITCH_POLL_MS
-  ) {}
+  ) {
+    this.reads = new LastGoodSwitchRead<OptionSwitchStates>(
+      'option_switch',
+      (raw) => {
+        const parsed = parseOptionSwitchConfig(raw);
+        // A row for a name this build does not know is skipped alone; the alarm still fires at
+        // every read that delivers one, so the row is seen and removed.
+        return parsed.ok
+          ? { ...parsed, alarm: optionSwitchConfigUnknownNames(raw).length > 0 }
+          : parsed;
+      },
+      OPTION_SWITCH_NOTHING_SWITCHED,
+      note
+    );
+  }
 
   refresh(nowMs: number): OptionSwitchStates {
     if (!(nowMs - this.readAt < this.pollMs) || nowMs < this.readAt) {
       this.readAt = nowMs;
-      let next: OptionSwitchStates = OPTION_SWITCH_NOTHING_SWITCHED;
-      let receivedAt: number | null = null;
-      try {
-        const reading = this.source(nowMs);
-        if (reading?.kind === 'absent') next = OPTION_SWITCH_NOTHING_SWITCHED;
-        else if (
-          reading?.kind === 'present' &&
-          (typeof reading.receivedAtMs !== 'number' || !Number.isFinite(reading.receivedAtMs))
-        )
-          this.note('option_switch_config_invalid_seen');
-        else if (
-          reading?.kind === 'present' &&
-          !(nowMs - reading.receivedAtMs <= STYLE_SWITCH_STALE_MS)
-        )
-          this.note('option_switch_config_stale_seen');
-        else if (reading?.kind === 'present') {
-          const parsed = parseOptionSwitchConfig(reading.raw);
-          if (parsed.ok) {
-            next = parsed.states;
-            receivedAt = reading.receivedAtMs;
-            // A row for a name this build does not know is skipped alone; the alarm still fires at
-            // every read that delivers one, so the row is seen and removed.
-            if (optionSwitchConfigUnknownNames(reading.raw).length > 0)
-              this.note('option_switch_config_invalid_seen');
-          } else this.note('option_switch_config_invalid_seen');
-        } else this.note('option_switch_config_invalid_seen');
-      } catch {
-        this.note('option_switch_config_unreadable_seen');
-      }
-      this.apply(next, receivedAt);
+      this.apply(this.reads.read(this.source, nowMs));
     }
-    if (this.receivedAt !== null && !(nowMs - this.receivedAt <= STYLE_SWITCH_STALE_MS)) {
-      this.note('option_switch_config_stale_seen');
-      this.apply(OPTION_SWITCH_NOTHING_SWITCHED, null);
-    }
+    // the hold bound is enforced now, not at the next read
+    if (this.reads.expired(nowMs)) this.apply(OPTION_SWITCH_NOTHING_SWITCHED);
     return this.states;
   }
 
-  private apply(next: OptionSwitchStates, receivedAt: number | null): void {
+  private apply(next: OptionSwitchStates): void {
     for (const name of OPTION_SWITCH_PLAIN_NAMES) {
       const was = this.states[name] ?? 'default';
       const now = next[name] ?? 'default';
       if (was !== now) this.note(`${RECEIPT}_${name}_${now}_seen`);
     }
     this.states = next;
-    this.receivedAt = optionSwitchNothingSwitched(next) ? null : receivedAt;
   }
 
   current(): OptionSwitchStates {

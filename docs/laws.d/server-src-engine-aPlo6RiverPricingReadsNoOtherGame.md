@@ -1,0 +1,3 @@
+# server/src/engine/aPlo6RiverPricingReadsNoOtherGame.law.test.ts
+
+No PLO6 pricing source or table reads a PLO4/PLO5 cell (the three default-OFF builds that do are listed and asserted to still do); no PLO6 table cell the engine may read has one player over 0.30 of its wagers or read hands or under 20 players, and the shown-hand reader refuses such a cell even when marked usable; the fit counts each player once and refuses a non-PLO6 event; with plo6RiverFacingBetIsPricedOnShownHands on its priced call is the final answer on every seed (the paired-board fold stands aside, the price is outermost of the PLO6 river facing-bet chain).

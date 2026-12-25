@@ -1,9 +1,15 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GameServer } from '../GameServer.js';
 import { ServerTableEngineBase } from '../engine/ServerTableEngineBase.js';
 import { ServerTableEngineDealing } from '../engine/ServerTableEngineDealing.js';
 import { TournamentRetirementCustody } from './TournamentRetirementCustody.js';
 import { F06HandPermit } from './F06HandPermit.js';
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const binding = {
   breakId: id(1),

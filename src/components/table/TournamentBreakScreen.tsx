@@ -10,21 +10,48 @@
  * - Average stack display
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 import { serverNow } from '../../utils/serverClock';
+import { BREAK_EXPIRED_RESYNC_EVENT } from '../../hooks/useEntryFreeze';
+import { haptic, soundService } from '../../services/SoundService';
+import {
+  recordAddOnFunnelEvent,
+  recordClockSkewSample,
+  recordTournamentStandingsReadFailure,
+} from '../../lib/tournamentDiagnostics';
+import { boostTournamentCobaltArtPriority } from '../../lib/preloadTournamentCobaltArt';
+import { formatTournamentBounty } from '../../lib/tournamentFormatting';
+import {
+  MysteryBountyService,
+  type MysteryBountyInventory,
+} from '../../services/MysteryBountyService';
+import {
+  clearResolvedAddOnReceipt,
+  readResolvedAddOnReceipt,
+} from '../../services/TournamentPurchaseIntent';
 import { supabase } from '../../lib/supabase';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
+import {
+  STANDINGS_TTL_CACHE_MS,
+  hasWarmTournamentStandingsCache,
+  invalidateTournamentStandingsCache,
+  pickBreakEntryStandingsJitterMs,
+} from '../../services/tournamentStandingsCache';
+import {
+  hasWarmTournamentHudSummaryCache,
+  invalidateTournamentHudSummaryCache,
+  readTournamentHudSummary,
+} from '../../services/readTournamentHudSummary';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
-import { SpadeConsole } from '../console/SpadeConsole';
 import { TournamentHourVpip } from './TournamentHourVpip';
 import { readCommittedTournamentBlinds } from '../../utils/committedTournamentBlinds';
 import { parseJsonCached } from '../../utils/parseJsonCached';
-import { compactChips } from '../../utils/format';
+import { compactChips, formatPrizeCentsAtUnit, moneySuffixAtUnit } from '../../utils/format';
 import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
 import { titleCase } from '../../utils/titleCase';
 import {
@@ -35,6 +62,13 @@ import {
 } from './breakScreenCopy';
 import { hasShareSheet, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import {
+  TournamentCobaltBrand,
+  TournamentCobaltCloseArt,
+  TournamentCobaltFrame,
+  TournamentCobaltHeaderArt,
+} from '../tournament/TournamentCobaltFrame';
+import '../tournament/TournamentCobalt.css';
 import './TournamentBreakScreen.css';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -108,6 +142,8 @@ export interface TournamentBreakScreenProps {
    * ON THE CARD?! THERE IS NO WAY TO ACTUALLY ADD ON").
    */
   onAddOn?: () => void;
+  /** True while the add-on quote/modal open or purchase RPC is currently in flight. */
+  isAddOnSubmitting?: boolean;
   /**
    * Absolute end of the break, epoch ms, once the countdown has actually
    * started. Preferred over breakTimeRemaining when present: an absolute
@@ -139,34 +175,386 @@ export interface TournamentBreakScreenProps {
   myPlayer?: TournamentPlayer;
   prizePool?: number;
   currency?: string;
-  onDismiss?: () => void;
   /** Tables of this tournament still finishing their last hand (Dan 2026-11-07). */
   tablesFinishing?: number | null;
   /** The break overlaps the daily engine update and ends when it ends. */
   extendedForDailyUpdate?: boolean;
+  /** True when the tournament has reached its final table. */
+  isFinalTable?: boolean;
+  /** Optional server-provided break title or reason (e.g. 'Synced Break'). */
+  breakTitle?: string | null;
+  /** Read-only tournament lobby drawer shortcuts (Payouts / Standings / Blinds). */
+  onOpenTournamentLobby?: (tab?: 'rewards' | 'ranking' | 'blinds') => void;
+  /** Read-only hand history drawer shortcut without leaving the table. */
+  onOpenHandHistory?: () => void;
+  /**
+   * True when this table owns active keyboard focus (single view or focused
+   * multi-table tile). Defaults to `true` for standalone mounts. Background
+   * tiles never hijack Escape or steal focus from another table's active turn.
+   */
+  isActive?: boolean;
+  /** Monotonic sequence incremented by desktop `Alt+B` shortcut to toggle minimize/expand. */
+  breakMinimizeToggleSeq?: number;
+  /** True when the player currently has Auto-Rebuy enabled for this tournament. */
+  autoRebuyEnabled?: boolean;
+  /** True when the player currently has Auto-Add-On enabled for this tournament. */
+  autoAddOnEnabled?: boolean;
+  /** Optional PKO / Mystery Bounty summary surfaced on bounty tournaments only. */
+  bountySummary?: {
+    heroHeadBounty?: number | null;
+    bountiesWon?: number | null;
+    bountyEarnings?: number | null;
+    isMysteryBounty?: boolean;
+    /** True once Mystery Bounty chests are live/chests-only so flat head is hidden. */
+    hideFlatHeadBounty?: boolean;
+    unitCents?: number;
+  } | null;
+  /** Optional callback triggered 3s after the break countdown hits 0:00 to resync without manual refresh. */
+  onBreakExpiredSync?: () => void;
 }
+
+const TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS = 3_000;
+
+const MAX_BREAK_CUE_HISTORY = 32;
+const firedBreakCues = new Set<string>();
+const recordedCtaShownKeys = new Set<string>();
+
+function recordBoundedCueKey(set: Set<string>, key: string): void {
+  set.add(key);
+  while (set.size > MAX_BREAK_CUE_HISTORY) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+}
+
+/** Test-only seam to reset cross-mount break cue/CTA deduplication history. */
+export function __resetBreakScreenCueHistoryForTests(): void {
+  firedBreakCues.clear();
+  recordedCtaShownKeys.clear();
+}
+
+interface BreakClockStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => number;
+  notify: () => void;
+}
+
+function createBreakClockStore(): BreakClockStore {
+  let version = 0;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => version,
+    notify: () => {
+      version = (version + 1) % 1_000_000;
+      for (const listener of Array.from(listeners)) listener();
+    },
+  };
+}
+
+function isReducedMotionPreferred(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches === true
+  );
+}
+
+function hasVisibleModalDialog(): boolean {
+  if (typeof document === 'undefined') return false;
+  const modals = document.querySelectorAll(
+    '[role="dialog"][aria-modal="true"], [aria-modal="true"], dialog[open]'
+  );
+  for (const el of Array.from(modals)) {
+    if (el.closest('[hidden], [aria-hidden="true"]')) continue;
+    let hiddenByDisplay = false;
+    let node: Element | null = el;
+    while (node && node !== document.body) {
+      if (typeof window !== 'undefined' && window.getComputedStyle(node).display === 'none') {
+        hiddenByDisplay = true;
+        break;
+      }
+      node = node.parentElement;
+    }
+    if (!hiddenByDisplay) return true;
+  }
+  return false;
+}
+
+function isFocusInsideOtherTableOrInput(ownRoot: HTMLElement | null): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || active === document.body || active === document.documentElement) return false;
+  if (ownRoot && ownRoot.contains(active)) return false;
+  if (
+    active.tagName === 'INPUT' ||
+    active.tagName === 'TEXTAREA' ||
+    active.tagName === 'SELECT' ||
+    active.isContentEditable
+  ) {
+    return true;
+  }
+  const activeTable = active.closest('.table-page, .multitable-slot');
+  if (activeTable) {
+    const ownTable = ownRoot?.closest('.table-page, .multitable-slot') ?? null;
+    if (!ownTable || activeTable !== ownTable) return true;
+  }
+  return false;
+}
+
+function formatAddOnConfirmedLabel(chips: number | undefined): string {
+  if (typeof chips === 'number' && Number.isFinite(chips) && chips > 0) {
+    const whole = Math.trunc(chips);
+    return `Add-On Confirmed (+${whole.toLocaleString('en-US')} ${whole === 1 ? 'Chip' : 'Chips'})`;
+  }
+  return 'Add-On Confirmed';
+}
+
+/**
+ * Isolated 1 Hz leaf for the minimized break badge so ticking every second
+ * never re-renders the surrounding Cobalt 9-slice frames or standings tree.
+ */
+const BreakMiniBadge = React.memo(function BreakMiniBadge({
+  clockStore,
+  readDisplayTime,
+  countingDown,
+  isAddOn,
+  urgent,
+}: {
+  clockStore: BreakClockStore;
+  readDisplayTime: () => number;
+  countingDown: boolean;
+  isAddOn: boolean;
+  urgent?: boolean;
+}) {
+  useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
+  const displayTime = readDisplayTime();
+  const isUrgent =
+    urgent === true ||
+    (countingDown && displayTime > 0 && (isAddOn ? displayTime <= 60 : displayTime <= 15));
+  return (
+    <span
+      className={`break-screen__mini-badge${isUrgent ? ' break-screen__mini-badge--urgent' : ''}`}
+    >
+      {isAddOn
+        ? countingDown
+          ? `Add-On Closes In ${formatTime(displayTime)}`
+          : 'Add-On: Last Hand'
+        : countingDown
+          ? `Break: ${formatTime(displayTime)}`
+          : 'Break: Waiting'}
+    </span>
+  );
+});
+
+/**
+ * Isolated 1 Hz leaf for the expanded break countdown + progress bar and
+ * one-shot urgency audio/haptic cues (60s eligible add-on, 15s resume).
+ */
+const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
+  clockStore,
+  readDisplayTime,
+  countingDown,
+  hasAddOnNotice,
+  canPresentAddOnAction,
+  breakTotalSeconds,
+  cueScopeKey,
+  isVisible,
+  firedCuesRef,
+  suppressStaleCueRef,
+}: {
+  clockStore: BreakClockStore;
+  readDisplayTime: () => number;
+  countingDown: boolean;
+  hasAddOnNotice: boolean;
+  canPresentAddOnAction: boolean;
+  breakTotalSeconds: number;
+  cueScopeKey: string;
+  isVisible: boolean;
+  firedCuesRef: React.MutableRefObject<Set<string>>;
+  suppressStaleCueRef: React.MutableRefObject<boolean>;
+}) {
+  useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
+  const displayTime = readDisplayTime();
+  const prevDisplayTimeRef = useRef<number | null>(null);
+  const lastTickWallMsRef = useRef<number>(Date.now());
+
+  const addOnUrgent = canPresentAddOnAction && countingDown && displayTime > 0 && displayTime <= 60;
+  const resumeUrgent = countingDown && displayTime > 0 && displayTime <= 15;
+  const isUrgent = addOnUrgent || resumeUrgent;
+
+  useEffect(() => {
+    const prevTime = prevDisplayTimeRef.current;
+    prevDisplayTimeRef.current = displayTime;
+    const nowWall = Date.now();
+    const wallGapMs = nowWall - lastTickWallMsRef.current;
+    lastTickWallMsRef.current = nowWall;
+
+    if (!isVisible || !countingDown || displayTime <= 0) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    const addOnKey = `${cueScopeKey}:addon60`;
+    const resumeKey = `${cueScopeKey}:resume15`;
+    const wokeFromSuspend = suppressStaleCueRef.current || wallGapMs > 3_000;
+    suppressStaleCueRef.current = false;
+
+    // On wake after phone lock / background suspend (e.g. locked at 4:00,
+    // unlocked at 0:05), evaluate stale <10s suppression FIRST so both regular
+    // and Add-On breaks stay silent on expired wakes; also suppress surprise
+    // chimes on a fresh mount already under 10s (e.g. expanding a minimized card).
+    if (
+      (wokeFromSuspend && prevTime !== null && prevTime - displayTime > 5 && displayTime < 10) ||
+      (prevTime === null && displayTime < 10)
+    ) {
+      if (addOnUrgent) {
+        firedCuesRef.current.add(addOnKey);
+        recordBoundedCueKey(firedBreakCues, addOnKey);
+      }
+      if (resumeUrgent) {
+        firedCuesRef.current.add(resumeKey);
+        recordBoundedCueKey(firedBreakCues, resumeKey);
+      }
+      return;
+    }
+    if (wokeFromSuspend && resumeUrgent && addOnUrgent) {
+      firedCuesRef.current.add(addOnKey);
+      recordBoundedCueKey(firedBreakCues, addOnKey);
+    }
+
+    const reducedMotion = isReducedMotionPreferred();
+    // Enforce at-most-one cue per tick, prioritizing the more urgent 15s resume cue.
+    if (resumeUrgent && !firedCuesRef.current.has(resumeKey) && !firedBreakCues.has(resumeKey)) {
+      firedCuesRef.current.add(resumeKey);
+      recordBoundedCueKey(firedBreakCues, resumeKey);
+      if (addOnUrgent) {
+        firedCuesRef.current.add(addOnKey);
+        recordBoundedCueKey(firedBreakCues, addOnKey);
+      }
+      try {
+        if (soundService.isEnabled()) soundService.playTimerWarning();
+      } catch {
+        /* Audio optional */
+      }
+      if (!reducedMotion) {
+        try {
+          haptic.medium();
+        } catch {
+          /* Haptic optional */
+        }
+      }
+      return;
+    }
+    if (addOnUrgent && !firedCuesRef.current.has(addOnKey) && !firedBreakCues.has(addOnKey)) {
+      firedCuesRef.current.add(addOnKey);
+      recordBoundedCueKey(firedBreakCues, addOnKey);
+      try {
+        if (soundService.isEnabled()) soundService.playTurnAlert();
+      } catch {
+        /* Audio optional */
+      }
+      if (!reducedMotion) {
+        try {
+          haptic.light();
+        } catch {
+          /* Haptic optional */
+        }
+      }
+    }
+  }, [
+    isVisible,
+    countingDown,
+    displayTime,
+    addOnUrgent,
+    resumeUrgent,
+    cueScopeKey,
+    firedCuesRef,
+    suppressStaleCueRef,
+  ]);
+
+  const progressPercent = !countingDown
+    ? 100
+    : Number.isFinite((displayTime / breakTotalSeconds) * 100)
+      ? Math.min(100, Math.max(0, (displayTime / breakTotalSeconds) * 100))
+      : 0;
+
+  const timerColor =
+    countingDown && displayTime <= 10
+      ? 'var(--cobalt-text, #f4f7fb)'
+      : isUrgent
+        ? 'var(--sd-red, #ff8a93)'
+        : 'var(--cobalt-accent, #45adff)';
+
+  return (
+    <>
+      <span
+        className={`break-screen__time ${!countingDown ? 'break-screen__time--waiting' : ''}${isUrgent ? ' break-screen__time--urgent' : ''}`}
+        role="timer"
+        aria-label={
+          countingDown
+            ? 'Time Until Play Resumes'
+            : hasAddOnNotice
+              ? 'Last Hand In Play'
+              : 'Waiting For Tables To Finish'
+        }
+        style={{ color: timerColor }}
+      >
+        {countingDown ? formatTime(displayTime) : hasAddOnNotice ? 'Last Hand' : 'Waiting'}
+      </span>
+      <svg className="break-screen__progress" viewBox="0 0 200 4" aria-hidden="true">
+        <path className="break-screen__progress-track" d="M0 2 H200" />
+        <path
+          d="M0 2 H200"
+          pathLength="100"
+          strokeDasharray={`${progressPercent} 100`}
+          style={{ stroke: timerColor }}
+        />
+      </svg>
+    </>
+  );
+});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // UTILITIES
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.trunc(seconds)) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 // This is the break summary, outside the felt. Full amounts remain available
 // on the value's title; compactChips floors rather than overstating a stack.
 function formatStack(amount: number): string {
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return '--';
   return compactChips(amount);
+}
+
+function safeWholeChips(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+}
+
+function TournamentBreakBrand() {
+  return (
+    <span className="break-screen__brand">
+      <TournamentCobaltBrand />
+      <TournamentCobaltHeaderArt />
+    </span>
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function TournamentBreakScreen({
+function TournamentBreakScreenImpl({
   isVisible,
   addOnNotice,
   tableAnchorRef,
@@ -174,6 +562,7 @@ export function TournamentBreakScreen({
   phase = 'counting_down',
   heroHandLive = false,
   onAddOn,
+  isAddOnSubmitting = false,
   breakEndsAtMs = null,
   tournamentName,
   tournamentId = null,
@@ -187,17 +576,146 @@ export function TournamentBreakScreen({
   myPlayer: myPlayerProp,
   prizePool: prizePoolProp,
   currency = '',
-  onDismiss,
   tablesFinishing = null,
   extendedForDailyUpdate = false,
+  isFinalTable = false,
+  breakTitle = null,
+  onOpenTournamentLobby,
+  onOpenHandHistory,
+  isActive = true,
+  breakMinimizeToggleSeq = 0,
+  autoRebuyEnabled = false,
+  autoAddOnEnabled = false,
+  bountySummary = null,
+  onBreakExpiredSync,
 }: TournamentBreakScreenProps) {
+  const breakTitleId = useId();
+  const hasAddOnNotice = Boolean(addOnNotice);
   const [minimized, setMinimized] = useState(false);
+  const [retryingFacts, setRetryingFacts] = useState(false);
+  const addOnClickLockRef = useRef(false);
+  const [optimisticAddOnSubmitting, setOptimisticAddOnSubmitting] = useState(false);
+  const prevAddOnSubmittingRef = useRef(isAddOnSubmitting);
   useEffect(() => {
-    if (isVisible) setMinimized(false);
-  }, [isVisible, tournamentId, !!addOnNotice, breakEndsAtMs]);
+    if (!isVisible || !hasAddOnNotice) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    } else if (prevAddOnSubmittingRef.current && !isAddOnSubmitting) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+    }
+    prevAddOnSubmittingRef.current = isAddOnSubmitting;
+  }, [isVisible, hasAddOnNotice, isAddOnSubmitting]);
+  const isAddOnBusy = Boolean(isAddOnSubmitting || optimisticAddOnSubmitting);
+  const handleBreakAddOnClick = () => {
+    if (!onAddOn || isAddOnBusy || addOnClickLockRef.current) return;
+    addOnClickLockRef.current = true;
+    setOptimisticAddOnSubmitting(true);
+    try {
+      const res = onAddOn() as unknown;
+      if (res && typeof (res as Promise<unknown>).finally === 'function') {
+        void (res as Promise<unknown>).finally(() => {
+          addOnClickLockRef.current = false;
+          setOptimisticAddOnSubmitting(false);
+        });
+      } else if (!isAddOnSubmitting) {
+        queueMicrotask(() => {
+          if (!prevAddOnSubmittingRef.current) {
+            addOnClickLockRef.current = false;
+            setOptimisticAddOnSubmitting(false);
+          }
+        });
+      }
+    } catch (err) {
+      addOnClickLockRef.current = false;
+      setOptimisticAddOnSubmitting(false);
+      throw err;
+    }
+  };
+  const [hydratedAddOnReceipt, setHydratedAddOnReceipt] = useState<{
+    tournamentId: string;
+    userId: string;
+    chips: number;
+  } | null>(() => {
+    if (!tournamentId || !heroUserId) return null;
+    const saved = readResolvedAddOnReceipt(tournamentId, heroUserId);
+    return saved ? { tournamentId, userId: heroUserId, chips: saved.chips } : null;
+  });
+  const [mysteryInventory, setMysteryInventory] = useState<{
+    tournamentId: string;
+    inventory: MysteryBountyInventory;
+  } | null>(null);
+  const userToggledRef = useRef<'minimized' | 'expanded' | null>(null);
+  const dialogRootRef = useRef<HTMLDivElement | null>(null);
+  const minimizedBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogCloseRef = useRef<HTMLButtonElement | null>(null);
+  const firedCuesRef = useRef<Set<string>>(new Set());
+  const suppressStaleCueRef = useRef(false);
+  const lastToggleSeqRef = useRef(breakMinimizeToggleSeq);
+  // Key auto-expand strictly on break identity (not `isVisible`) so multi-table
+  // tab switches preserve the player's explicit minimized choice while a new
+  // break or add-on window opens expanded.
+  const breakInstanceKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${breakEndsAtMs ?? ''}`;
+  const lastExpandedBreakKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isVisible) return;
+    boostTournamentCobaltArtPriority();
+    if (lastExpandedBreakKeyRef.current !== breakInstanceKey) {
+      lastExpandedBreakKeyRef.current = breakInstanceKey;
+      userToggledRef.current = null;
+      setMinimized(false);
+    }
+  }, [isVisible, breakInstanceKey]);
+  useEffect(() => {
+    if (!tournamentId || !heroUserId) {
+      setHydratedAddOnReceipt(null);
+      return;
+    }
+    const saved = readResolvedAddOnReceipt(tournamentId, heroUserId);
+    setHydratedAddOnReceipt(
+      saved ? { tournamentId, userId: heroUserId, chips: saved.chips } : null
+    );
+  }, [tournamentId, heroUserId, isVisible]);
+  useEffect(() => {
+    if (breakMinimizeToggleSeq === lastToggleSeqRef.current) return;
+    lastToggleSeqRef.current = breakMinimizeToggleSeq;
+    if (!isActive || !isVisible || hasVisibleModalDialog()) return;
+    setMinimized((prev) => {
+      const next = !prev;
+      userToggledRef.current = next ? 'minimized' : 'expanded';
+      return next;
+    });
+  }, [breakMinimizeToggleSeq, isActive, isVisible]);
+  useEffect(() => {
+    if (!isVisible || !tournamentId || !bountySummary?.isMysteryBounty) return;
+    let cancelled = false;
+    void MysteryBountyService.getInventory(tournamentId)
+      .then((inventory) => {
+        if (!cancelled && inventory) setMysteryInventory({ tournamentId, inventory });
+      })
+      .catch(() => {
+        /* optional mystery bounty break summary */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVisible, tournamentId, bountySummary?.isMysteryBounty]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const sharing = useRef(false);
   const [shareMessage, setShareMessage] = useState('');
   const [shareFallbackUrl, setShareFallbackUrl] = useState('');
+  const [addOnFeedFailed, setAddOnFeedFailed] = useState(false);
+  useEffect(() => {
+    setShareMessage('');
+    setShareFallbackUrl('');
+    setAddOnFeedFailed(false);
+  }, [isVisible, tournamentId, hasAddOnNotice]);
   /* The link carries the sender's club code (2026-11-22), read while the
      break screen is up so the tap goes straight to the share sheet. */
   const shareInviteCode = useTournamentSenderInviteCode({ tournamentId }, heroUserId, isVisible);
@@ -219,6 +737,7 @@ export function TournamentBreakScreen({
         title: tournamentName,
         url,
       });
+      if (!mountedRef.current) return;
       if (outcome === 'copied') setShareMessage('Tournament Link Copied');
       else if (outcome === 'failed') {
         setShareMessage('Could Not Share Tournament. Copy The Link Below.');
@@ -244,9 +763,9 @@ export function TournamentBreakScreen({
     topPlayers: TournamentPlayer[];
     myPlayer?: TournamentPlayer;
     heroIsEntrant: boolean;
+    heroAddedOn: boolean;
   } | null>(null);
   const refreshFacts = useRef<(() => void) | null>(null);
-  const [addOnFeedFailed, setAddOnFeedFailed] = useState(false);
   useMasterBusBroadcastChannel({
     channelName:
       isVisible && addOnNotice && tournamentId ? `tournament-purchases:${tournamentId}` : null,
@@ -261,6 +780,9 @@ export function TournamentBreakScreen({
     },
     onSubscriptionError: () => setAddOnFeedFailed(true),
   });
+  const manualRetryFactsRef = useRef<(() => void) | null>(null);
+  const factsIdentity = JSON.stringify([tournamentId, heroUserId]);
+  const prevFactsIdentityRef = useRef(factsIdentity);
   const factsScope = JSON.stringify([
     tournamentId,
     heroUserId,
@@ -273,7 +795,12 @@ export function TournamentBreakScreen({
     if (!isVisible || !tournamentId) return;
     let mounted = true;
     const controller = new AbortController();
-    setFacts(null);
+    // Preserve loaded standings across `last_hand -> counting_down` transitions
+    // for the same tournament+hero; clear immediately only on tournament/hero switch.
+    if (prevFactsIdentityRef.current !== factsIdentity) {
+      prevFactsIdentityRef.current = factsIdentity;
+      setFacts(null);
+    }
     setFactsFailed(false);
     let inFlight = false;
     let pending = false;
@@ -286,7 +813,7 @@ export function TournamentBreakScreen({
       inFlight = true;
       pending = false;
       try {
-        const [tRes, pRes] = await Promise.all([
+        const [tRes, summaryRes] = await Promise.all([
           runWithRequestDeadline(
             (signal) =>
               supabase
@@ -299,19 +826,106 @@ export function TournamentBreakScreen({
                 .maybeSingle(),
             { signal: controller.signal }
           ),
-          readTournamentStandings(
-            tournamentId,
-            'id, user_id, username, chips, status, add_on',
-            false,
-            controller.signal
-          ),
+          readTournamentHudSummary(tournamentId, {
+            topN: 5,
+            signal: controller.signal,
+            maxAgeMs: STANDINGS_TTL_CACHE_MS,
+          }),
         ]);
+        if (!mounted || summaryRes.aborted || controller.signal.aborted) return;
+
+        // Fast-path (#13b): O(1)-payload aggregate RPC avoids O(N) roster transfer.
+        if (!tRes.error && tRes.data && summaryRes.data) {
+          const t = (tRes.data ?? {}) as {
+            current_level?: number | null;
+            blind_level_state?: unknown;
+            blind_structure?: unknown;
+            prize_pool?: number | string | null;
+            guaranteed_prize?: number | string | null;
+            bounty_pool?: number | string | null;
+            total_rake?: number | string | null;
+            prize_pool_finalized?: boolean | null;
+            current_players?: number | null;
+            max_players?: number | null;
+          };
+          const index =
+            typeof t.current_level === 'number' &&
+            Number.isInteger(t.current_level) &&
+            t.current_level >= 0
+              ? t.current_level
+              : null;
+          const structure = Array.isArray(t.blind_structure)
+            ? t.blind_structure
+            : parseJsonCached(t.blind_structure);
+          const scheduled = index !== null && Array.isArray(structure) ? structure[index] : null;
+          const blinds =
+            index === null
+              ? null
+              : readCommittedTournamentBlinds(
+                  index,
+                  t.blind_level_state ??
+                    (scheduled && !scheduled.isBreak
+                      ? {
+                          index,
+                          small_blind: scheduled.smallBlind ?? scheduled.small_blind,
+                          big_blind: scheduled.bigBlind ?? scheduled.big_blind,
+                          ante: scheduled.ante ?? 0,
+                        }
+                      : null)
+                );
+          const summary = summaryRes.data;
+          setFactsFailed(false);
+          setFacts({
+            scope: factsScope,
+            currentLevel: index,
+            blinds,
+            prizePool: displayTotalPool(
+              Number(t.prize_pool) || 0,
+              Number(t.guaranteed_prize) || 0,
+              Number(t.bounty_pool) || 0,
+              Number(t.total_rake) || 0,
+              t.prize_pool_finalized === true
+            ),
+            playersRemaining: summary.active_count,
+            totalPlayers: summary.total_count,
+            addOnsTaken: summary.add_ons_taken,
+            averageStack: summary.active_count > 0 ? Math.trunc(summary.avg_stack) : 0,
+            topPlayers: summary.top_players.slice(0, 5).map((p) => ({
+              playerId: p.user_id,
+              playerName: p.username ?? 'Player',
+              stack: p.chips,
+              rank: p.rank,
+              isCurrentUser: !!heroUserId && p.user_id === heroUserId,
+            })),
+            myPlayer:
+              heroUserId && summary.hero && summary.hero.user_id === heroUserId
+                ? {
+                    playerId: summary.hero.user_id,
+                    playerName: summary.hero.username ?? 'Player',
+                    stack: summary.hero.chips,
+                    rank: summary.hero.rank,
+                    isCurrentUser: true,
+                  }
+                : undefined,
+            heroIsEntrant: !!heroUserId && summary.hero_is_entrant === true,
+            heroAddedOn: !!heroUserId && summary.hero_added_on === true,
+          });
+          return;
+        }
+
+        const pRes = await readTournamentStandings(
+          tournamentId,
+          'id, user_id, username, chips, status, add_on',
+          false,
+          controller.signal
+        );
         // Publish progress even while purchases queue the next read. Reads are
         // serialized; only an obsolete effect owner must discard its answer.
         if (!mounted) return;
         if (tRes.error || pRes.error || !tRes.data || !pRes.data) {
           setFacts(null);
           setFactsFailed(true);
+          recordTournamentStandingsReadFailure('break', tournamentId);
           reportError(
             tRes.error ?? pRes.error ?? new Error('Tournament Standings Unavailable'),
             'TournamentBreakScreen.load',
@@ -420,28 +1034,104 @@ export function TournamentBreakScreen({
             (pRes.data as Array<{ user_id?: string }>).some(
               (r) => String(r.user_id ?? '') === heroUserId
             ),
+          heroAddedOn:
+            !!heroUserId &&
+            (pRes.data as Array<{ user_id?: string; add_on?: boolean | null }>).some(
+              (r) => String(r.user_id ?? '') === heroUserId && r.add_on === true
+            ),
         });
       } catch (err) {
         if (mounted && !pending) {
           setFacts(null);
           setFactsFailed(true);
+          recordTournamentStandingsReadFailure('break', tournamentId);
           reportError(err, 'TournamentBreakScreen.load', { tournamentId });
         }
       } finally {
         inFlight = false;
+        setRetryingFacts(false);
         if (mounted && pending) void load();
       }
     };
-    refreshFacts.current = () => void load();
-    const stop = subscribeTournamentStandings(tournamentId, () => void load());
-    void load();
+    let jitterTimer: ReturnType<typeof setTimeout> | null = null;
+    refreshFacts.current = () => {
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      invalidateTournamentStandingsCache(tournamentId);
+      invalidateTournamentHudSummaryCache(tournamentId);
+      void load();
+    };
+    manualRetryFactsRef.current = () => {
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      invalidateTournamentStandingsCache(tournamentId);
+      invalidateTournamentHudSummaryCache(tournamentId);
+      setRetryingFacts(true);
+      void load();
+    };
+    const stop = subscribeTournamentStandings(
+      tournamentId,
+      () => {
+        if (jitterTimer) {
+          clearTimeout(jitterTimer);
+          jitterTimer = null;
+        }
+        invalidateTournamentStandingsCache(tournamentId);
+        invalidateTournamentHudSummaryCache(tournamentId);
+        void load();
+      },
+      {
+        minIntervalMs: 5_000,
+      }
+    );
+    const onOnline = () => {
+      if (!mounted) return;
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      invalidateTournamentStandingsCache(tournamentId);
+      invalidateTournamentHudSummaryCache(tournamentId);
+      void load();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+    }
+    const alreadyWarm =
+      hasWarmTournamentHudSummaryCache(tournamentId, 5) ||
+      hasWarmTournamentStandingsCache(
+        tournamentId,
+        'id, user_id, username, chips, status, add_on',
+        false
+      );
+    const jitterMs = alreadyWarm ? 0 : pickBreakEntryStandingsJitterMs();
+    if (jitterMs > 0) {
+      jitterTimer = setTimeout(() => {
+        jitterTimer = null;
+        void load();
+      }, jitterMs);
+    } else {
+      void load();
+    }
     return () => {
       mounted = false;
       refreshFacts.current = null;
+      manualRetryFactsRef.current = null;
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
       controller.abort();
       stop();
     };
-  }, [isVisible, tournamentId, heroUserId, phase, factsScope]);
+  }, [isVisible, tournamentId, heroUserId, phase, factsScope, factsIdentity]);
 
   const currentFacts = facts?.scope === factsScope ? facts : null;
   const currentLevel = tournamentId ? currentFacts?.currentLevel : currentLevelProp;
@@ -461,13 +1151,26 @@ export function TournamentBreakScreen({
       );
   const bigBlind = resumedBlinds?.bigBlind;
   const knownBigBlind = typeof bigBlind === 'number' && Number.isFinite(bigBlind) && bigBlind > 0;
-  const playersRemaining = playersRemainingProp ?? currentFacts?.playersRemaining ?? 0;
-  const totalPlayers = totalPlayersProp ?? currentFacts?.totalPlayers ?? playersRemaining;
+  const rawPlayersRemaining = playersRemainingProp ?? currentFacts?.playersRemaining ?? 0;
+  const playersRemaining = safeWholeChips(rawPlayersRemaining);
+  const rawTotalPlayers = totalPlayersProp ?? currentFacts?.totalPlayers ?? playersRemaining;
+  const totalPlayers = safeWholeChips(rawTotalPlayers);
   // An average stack is whole chips whoever supplies it (Dan 2026-11-14).
-  const averageStack = Math.trunc(averageStackProp ?? currentFacts?.averageStack ?? 0);
+  const rawAverageStack = averageStackProp ?? currentFacts?.averageStack ?? 0;
+  const averageStack = Math.trunc(
+    Number.isFinite(rawAverageStack) && rawAverageStack >= 0 ? rawAverageStack : 0
+  );
   const topPlayers = topPlayersProp ?? currentFacts?.topPlayers ?? [];
   const myPlayer = myPlayerProp ?? currentFacts?.myPlayer;
-  const prizePool = prizePoolProp ?? currentFacts?.prizePool ?? 0;
+  const rawPrizePool = prizePoolProp ?? currentFacts?.prizePool ?? 0;
+  const prizePool = Number.isFinite(rawPrizePool) && rawPrizePool >= 0 ? rawPrizePool : 0;
+  const avgStackBb = knownBigBlind ? Math.trunc(averageStack / bigBlind) : null;
+  const myPlayerStack =
+    myPlayer && typeof myPlayer.stack === 'number' && Number.isFinite(myPlayer.stack)
+      ? Math.max(0, Math.trunc(myPlayer.stack))
+      : null;
+  const myPlayerBb =
+    knownBigBlind && myPlayerStack !== null ? Math.trunc(myPlayerStack / bigBlind) : null;
   const factsPending = Boolean(tournamentId) && currentFacts === null;
   const unknownValue = factsFailed ? 'N/A' : '...';
   /* THE TALLY FOLLOWS THE PLAYER OFF THE CARD (Dan 2026-11-11): "IT SHOULD BE
@@ -479,49 +1182,78 @@ export function TournamentBreakScreen({
     ? currentFacts.addOnsTaken.toLocaleString('en-US')
     : unknownValue;
   const countingDown = phase === 'counting_down';
-  const [displayTime, setDisplayTime] = useState(() =>
-    breakEndsAtMs
-      ? Math.max(0, Math.round((breakEndsAtMs - serverNow()) / 1000))
-      : breakTimeRemaining
-  );
+  const safeBreakTimeRemaining =
+    typeof breakTimeRemaining === 'number' && Number.isFinite(breakTimeRemaining)
+      ? Math.max(0, breakTimeRemaining)
+      : 0;
+  const hasValidEndTime =
+    typeof breakEndsAtMs === 'number' && Number.isFinite(breakEndsAtMs) && breakEndsAtMs > 0;
+  // Seed a wall-clock fallback deadline once per relative countdown entry so
+  // `last_hand -> counting_down` never flashes a stale 0s unmount frame and
+  // tab hide/restore subtracts real elapsed time instead of resetting.
+  const fallbackKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${safeBreakTimeRemaining}`;
+  const fallbackEndMsRef = useRef<{ key: string; endsAtMs: number } | null>(null);
+  if (!countingDown || hasValidEndTime) {
+    fallbackEndMsRef.current = null;
+  } else if (
+    isVisible &&
+    (fallbackEndMsRef.current === null || fallbackEndMsRef.current.key !== fallbackKey)
+  ) {
+    fallbackEndMsRef.current = {
+      key: fallbackKey,
+      endsAtMs: serverNow() + safeBreakTimeRemaining * 1000,
+    };
+  }
+  const clockStoreRef = useRef<BreakClockStore | null>(null);
+  if (!clockStoreRef.current) clockStoreRef.current = createBreakClockStore();
+  const readDisplayTime = () =>
+    !countingDown
+      ? 0
+      : hasValidEndTime
+        ? Math.max(0, Math.round((breakEndsAtMs - serverNow()) / 1000))
+        : fallbackEndMsRef.current !== null
+          ? Math.max(0, Math.round((fallbackEndMsRef.current.endsAtMs - serverNow()) / 1000))
+          : 0;
+  const readDisplayTimeRef = useRef(readDisplayTime);
+  readDisplayTimeRef.current = readDisplayTime;
+
+  const initialDisplayTime = readDisplayTime();
+  const isExpiredNow = countingDown && initialDisplayTime <= 0;
+  const [, setExpiryEpoch] = useState(0);
+  const expiredRef = useRef(isExpiredNow);
+  expiredRef.current = isExpiredNow;
+
+  useEffect(() => {
+    if (isVisible && countingDown) recordClockSkewSample('break');
+  }, [isVisible, countingDown]);
 
   /**
    * Tick against the wall clock, not by subtracting one.
    *
-   * The old loop decremented local state and re-armed itself on every change
-   * of `displayTime`, which meant a tab throttled in the background, a slow
-   * render or a single missed tick was lost time that was never given back.
-   * Worse, it self-terminated at `displayTime <= 0` and never restarted, so
-   * once it reached zero the screen was frozen there for good. When the real
-   * end time is known the remaining seconds are recomputed from it every tick,
-   * so the display cannot drift and re-seeding is automatic.
+   * 1 Hz ticks notify only the leaf countdown/badge subscribers so the Cobalt
+   * 9-slice frames, stats grid, leaders and VPIP meter stay idle; the parent
+   * only re-renders when the break actually expires.
    */
   useEffect(() => {
-    if (!isVisible || !countingDown) {
-      if (!countingDown) setDisplayTime(0);
-      return;
-    }
-    const read = () =>
-      breakEndsAtMs
-        ? Math.max(0, Math.round((breakEndsAtMs - serverNow()) / 1000))
-        : Math.max(0, breakTimeRemaining);
-    setDisplayTime(read());
-    // Without an absolute end time all we can do is count the seeded value
-    // down, but the seed is re-sent when the countdown truly starts.
-    let fallback = read();
+    if (!isVisible || !countingDown) return;
+    const bump = () => {
+      const nextExpired = readDisplayTimeRef.current() <= 0;
+      if (nextExpired !== expiredRef.current) {
+        expiredRef.current = nextExpired;
+        setExpiryEpoch((n) => (n + 1) % 1000000);
+      } else {
+        clockStoreRef.current?.notify();
+      }
+    };
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (breakEndsAtMs) {
-        setDisplayTime(read());
-      } else {
-        fallback = Math.max(0, fallback - 1);
-        setDisplayTime(fallback);
-      }
+      bump();
     }, 1000);
 
     const onVisible = () => {
       if (!document.hidden) {
-        setDisplayTime(read());
+        suppressStaleCueRef.current = true;
+        bump();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -530,37 +1262,135 @@ export function TournamentBreakScreen({
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [isVisible, countingDown, breakEndsAtMs, breakTimeRemaining]);
+  }, [isVisible, countingDown, hasValidEndTime, breakEndsAtMs, safeBreakTimeRemaining]);
+
+  const dialogOpen = isVisible && !isExpiredNow && !(!countingDown && heroHandLive) && !minimized;
+
+  useEffect(() => {
+    if (!dialogOpen || !isActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Do not dismiss the break screen underneath a visible modal dialog
+      // (e.g. AddOnModal, HandHistoryPanel, or an open TournamentLobbyModal).
+      if (hasVisibleModalDialog()) return;
+      event.preventDefault();
+      userToggledRef.current = 'minimized';
+      setMinimized(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dialogOpen, isActive]);
+
+  const prevMinimizedRef = useRef(minimized);
+  useEffect(() => {
+    const wasMinimized = prevMinimizedRef.current;
+    prevMinimizedRef.current = minimized;
+    if (!isActive || !isVisible || isExpiredNow || (!countingDown && heroHandLive)) return;
+    if (hasVisibleModalDialog()) return;
+    if (isFocusInsideOtherTableOrInput(dialogRootRef.current)) return;
+    if (minimized && !wasMinimized) {
+      userToggledRef.current = null;
+      minimizedBtnRef.current?.focus();
+    } else if (!minimized && wasMinimized && userToggledRef.current === 'expanded') {
+      userToggledRef.current = null;
+      dialogCloseRef.current?.focus();
+    }
+  }, [isActive, isVisible, minimized, countingDown, isExpiredNow, heroHandLive]);
+
+  const minimizeScreen = () => {
+    userToggledRef.current = 'minimized';
+    setMinimized(true);
+  };
+  const expandScreen = () => {
+    userToggledRef.current = 'expanded';
+    setMinimized(false);
+  };
 
   /**
    * The ring and the bar are a fraction of THIS BREAK, not of the next blind
    * level.
-   *
-   * They used to divide by `nextLevel.duration`, a field the server has never
-   * once sent on a break payload (pauseForBreak broadcasts only smallBlind,
-   * bigBlind and ante). `undefined * 60` is NaN, so this rendered
-   * `strokeDasharray="NaN 283"` and `width: NaN%` on every break, and the
-   * timer colour fell to the "urgent" red for the whole five minutes because
-   * every comparison against NaN is false. The fallback object supplied by
-   * TableModalsLayer used `duration: 0`, which is NaN by a second route.
    */
   const breakTotalSeconds = useMemo(() => {
-    const seeded = Math.max(0, Math.round(breakTimeRemaining));
+    const seeded = Math.max(0, Math.round(safeBreakTimeRemaining));
     return seeded > 0 ? seeded : 300;
-  }, [breakTimeRemaining]);
+  }, [safeBreakTimeRemaining]);
 
-  const progressPercent = useMemo(() => {
-    if (!countingDown) return 100;
-    const pct = (displayTime / breakTotalSeconds) * 100;
-    return Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
-  }, [countingDown, displayTime, breakTotalSeconds]);
+  const matchingHydratedReceipt =
+    hydratedAddOnReceipt &&
+    hydratedAddOnReceipt.tournamentId === tournamentId &&
+    hydratedAddOnReceipt.userId === heroUserId
+      ? hydratedAddOnReceipt
+      : null;
 
-  const timerColor = countingDown && displayTime <= 10 ? '#e4e7ec' : '#45adff';
-  const waitingForResume = countingDown && displayTime === 0;
+  // Reconcile optimistic hard-refresh receipt against authoritative server facts.
+  useEffect(() => {
+    if (!currentFacts || !tournamentId || !heroUserId) return;
+    if (currentFacts.heroIsEntrant && !currentFacts.heroAddedOn && matchingHydratedReceipt) {
+      clearResolvedAddOnReceipt(tournamentId, heroUserId);
+      setHydratedAddOnReceipt(null);
+    }
+  }, [currentFacts, tournamentId, heroUserId, matchingHydratedReceipt]);
+
+  const heroAddedOn =
+    currentFacts !== null ? currentFacts.heroAddedOn === true : matchingHydratedReceipt !== null;
+  const heroIsRailSpectator =
+    Boolean(heroUserId) &&
+    currentFacts !== null &&
+    currentFacts.playersRemaining > 0 &&
+    !currentFacts.heroIsEntrant;
+  const canPresentAddOnAction = Boolean(
+    addOnNotice && onAddOn && !heroAddedOn && !heroIsRailSpectator
+  );
+  const ctaShownKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isVisible || !countingDown || !canPresentAddOnAction || isExpiredNow) return;
+    const key = `${tournamentId ?? ''}|${breakEndsAtMs ?? fallbackEndMsRef.current?.endsAtMs ?? 0}`;
+    if (ctaShownKeyRef.current === key || recordedCtaShownKeys.has(key)) return;
+    ctaShownKeyRef.current = key;
+    recordBoundedCueKey(recordedCtaShownKeys, key);
+    recordAddOnFunnelEvent('cta_shown', {
+      tournamentId: tournamentId ?? null,
+      arenaAsset: addOnNotice?.asset ?? null,
+    });
+  }, [
+    isVisible,
+    countingDown,
+    canPresentAddOnAction,
+    isExpiredNow,
+    tournamentId,
+    breakEndsAtMs,
+    addOnNotice?.asset,
+  ]);
+
+  const resolvedBreakTitle = breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate, {
+    isFinalTable,
+    breakTitle,
+  });
+  const cueScopeKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${
+    hasValidEndTime ? breakEndsAtMs : (fallbackEndMsRef.current?.endsAtMs ?? safeBreakTimeRemaining)
+  }`;
+
+  const onBreakExpiredSyncRef = useRef(onBreakExpiredSync);
+  onBreakExpiredSyncRef.current = onBreakExpiredSync;
+
+  useEffect(() => {
+    if (!isVisible || !countingDown || !isExpiredNow) return;
+    const timer = setTimeout(() => {
+      onBreakExpiredSyncRef.current?.();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(BREAK_EXPIRED_RESYNC_EVENT, {
+            detail: { source: 'tournament-break-screen', tournamentId },
+          })
+        );
+      }
+    }, TOURNAMENT_BREAK_EXPIRED_RECOVERY_MS);
+    return () => clearTimeout(timer);
+  }, [isVisible, countingDown, isExpiredNow, tournamentId]);
 
   // Expiry retires this presentation only. The engine still owns all play
   // and pause authority, including a delayed resume.
-  if (!isVisible || (countingDown && displayTime <= 0)) return null;
+  if (!isVisible || isExpiredNow) return null;
 
   /* THE FULL CARD NEVER COVERS THIS TABLE'S OWN LIVE HAND (Dan 2026-11-01).
      While the last-hand window is open and THIS table is still playing, the
@@ -572,10 +1402,12 @@ export function TournamentBreakScreen({
     const tableAnchor = tableAnchorRef?.current;
     const notice = (
       <div
-        className={`break-screen__minimized break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        className={`break-screen__minimized tournament-cobalt break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         role="status"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
+          <TournamentBreakBrand />
           <span className="break-screen__mini-badge">
             {addOnNotice ? 'Add-On Period' : 'Tournament Break'}
           </span>
@@ -596,46 +1428,62 @@ export function TournamentBreakScreen({
   // A real button keeps the clock reachable by keyboard as well as touch.
   if (minimized) {
     const tableAnchor = tableAnchorRef?.current;
-    /* THE ADD-ON CLOCK IS A CHIP, NOT THE PAINTED PILL (Dan 2026-11-11): the
-       painted mini face has no zone wide enough for "Add-On: Last Hand", which
-       overflowed into the state text, and no zone at all for the live tally
-       the closed popup must keep showing. Like the waiting notice above,
-       content the art has no zone for rides a compact chip from the same
-       family. A plain break keeps the painted pill. */
+    /* The closed card uses the same approved chrome and blue frame as the
+       full popup. Its live state and tally flow inside the glass, so neither
+       the last-hand label nor a growing add-on count can overlap the rim. */
     const button = addOnNotice ? (
       <button
+        ref={minimizedBtnRef}
         type="button"
-        className={`break-screen__minimized break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
-        onClick={() => setMinimized(false)}
+        className={`break-screen__minimized tournament-cobalt break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        onClick={expandScreen}
         aria-label="Open Break Screen"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
-          <span className="break-screen__mini-badge">
-            {/* "Last Hand" belongs to the add-on window alone (Dan 2026-11-01). */}
-            {countingDown ? `Add-On Closes In ${formatTime(displayTime)}` : 'Add-On: Last Hand'}
-          </span>
+          <TournamentBreakBrand />
+          <span className="break-screen__mini-title">Add-On Break</span>
+          <BreakMiniBadge
+            clockStore={clockStoreRef.current!}
+            readDisplayTime={() => readDisplayTimeRef.current()}
+            countingDown={countingDown}
+            isAddOn={true}
+          />
           <span className="break-screen__mini-state">
-            {countingDown ? 'All Tables Paused' : 'Finishing Hands'}
+            {heroAddedOn
+              ? 'Add-On Confirmed'
+              : countingDown
+                ? 'All Tables Paused'
+                : 'Finishing Hands'}
           </span>
           <span className="break-screen__mini-tally" aria-live="polite" aria-atomic="true">
             Add-Ons Taken: <strong>{addOnsTakenDisplay}</strong>
           </span>
+          <span className="break-screen__mini-open">Open Break Details</span>
         </span>
       </button>
     ) : (
       <button
+        ref={minimizedBtnRef}
         type="button"
-        className={`break-screen__minimized${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
-        onClick={() => setMinimized(false)}
+        className={`break-screen__minimized tournament-cobalt${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        onClick={expandScreen}
         aria-label="Open Break Screen"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
-          <span className="break-screen__mini-badge">
-            {countingDown ? `Break: ${formatTime(displayTime)}` : 'Break: Waiting'}
-          </span>
+          <TournamentBreakBrand />
+          <span className="break-screen__mini-title">{resolvedBreakTitle}</span>
+          <BreakMiniBadge
+            clockStore={clockStoreRef.current!}
+            readDisplayTime={() => readDisplayTimeRef.current()}
+            countingDown={countingDown}
+            isAddOn={false}
+          />
           <span className="break-screen__mini-state">
             {breakMiniState(countingDown, extendedForDailyUpdate, tablesFinishing)}
           </span>
+          <span className="break-screen__mini-open">Open Break Details</span>
         </span>
       </button>
     );
@@ -645,18 +1493,21 @@ export function TournamentBreakScreen({
        THE TIMER." While the add-on period is counting down, the minimized
        clock carries an Add On button directly beneath it. It opens the same
        confirmed, price-bound offer modal as the break card's button. */
-    if (addOnNotice && onAddOn && countingDown) {
+    if (canPresentAddOnAction && countingDown) {
       const stack = (
         <div
-          className={`break-screen__minimized-stack${tableAnchor ? ' break-screen__minimized-stack--on-table' : ''}`}
+          className={`break-screen__minimized-stack tournament-cobalt${tableAnchor ? ' break-screen__minimized-stack--on-table' : ''}`}
         >
           {button}
           <button
             type="button"
             className="break-screen__addon-btn break-screen__mini-addon-btn"
-            onClick={onAddOn}
+            onClick={handleBreakAddOnClick}
+            disabled={isAddOnBusy}
+            aria-busy={isAddOnBusy || undefined}
           >
-            Add On
+            <TournamentCobaltFrame variant="silver" />
+            {isAddOnBusy ? 'Opening...' : 'Add On'}
           </button>
         </div>
       );
@@ -667,307 +1518,536 @@ export function TournamentBreakScreen({
 
   return (
     <div
-      className="break-screen"
+      ref={dialogRootRef}
+      className="break-screen tournament-cobalt"
       role="dialog"
       data-popup-chassis="none"
       aria-modal="false"
-      aria-labelledby="break-title"
+      aria-labelledby={breakTitleId}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setMinimized(true);
+        if (event.key === 'Escape' && isActive && !hasVisibleModalDialog()) {
+          event.stopPropagation();
+          minimizeScreen();
+        }
       }}
     >
       <div className="break-screen__frame">
-        <button
-          type="button"
-          className="break-screen__share"
-          aria-label={hasShareSheet() ? 'Share Tournament' : 'Copy Tournament Link'}
-          onClick={shareTournament}
-        />
-        <SpadeConsole
-          className="break-screen__content"
-          title={breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate)}
-          onClose={() => setMinimized(true)}
-          pill={shareButtonLabel()}
-          foot="foot"
-        >
-          {shareMessage && (
-            <p className="break-screen__share-message" role="alert">
-              {shareMessage}
-              {shareFallbackUrl && (
-                <span className="break-screen__share-link">{shareFallbackUrl}</span>
-              )}
-            </p>
-          )}
-          <h1 id="break-title" className="break-screen__title">
-            {titleCase(tournamentName)}
-          </h1>
+        <TournamentCobaltFrame variant="break" />
+        <div className="break-screen__content">
+          <TournamentBreakBrand />
+          <button
+            ref={dialogCloseRef}
+            type="button"
+            className="break-screen__close"
+            aria-label="Close"
+            onClick={() => setMinimized(true)}
+          >
+            <span className="break-screen__close-fallback" aria-hidden="true">
+              ×
+            </span>
+            <TournamentCobaltCloseArt />
+          </button>
+          <header className="break-screen__header">
+            <h1 id={breakTitleId} className="break-screen__title">
+              {resolvedBreakTitle}
+            </h1>
+            <button
+              type="button"
+              className="break-screen__share"
+              aria-label={hasShareSheet() ? 'Share Tournament' : 'Copy Tournament Link'}
+              onClick={shareTournament}
+            >
+              {shareButtonLabel()}
+            </button>
+          </header>
+          <div className="break-screen__body">
+            {shareMessage && (
+              <p className="break-screen__share-message" role="alert">
+                {shareMessage}
+                {shareFallbackUrl && (
+                  <span className="break-screen__share-link">{shareFallbackUrl}</span>
+                )}
+              </p>
+            )}
+            <p className="break-screen__event">{titleCase(tournamentName)}</p>
 
-          <div className="break-screen__resumption">
-            <div className="break-screen__timer-container">
-              <span className="break-screen__time-label">
-                {/* "Last Hand" is the ADD-ON's word (Dan 2026-11-01): it names
+            <div className="break-screen__resumption">
+              <div className="break-screen__timer-container">
+                <span className="break-screen__time-label">
+                  {/* "Last Hand" is the ADD-ON's word (Dan 2026-11-01): it names
                     the one hand left before the add-on period, after re-entry
                     has closed. A plain break's waiting card shows only once
                     THIS table's hand is done (heroHandLive gates it above), so
                     it is waiting on the field, not finishing a hand. */}
-                {addOnNotice
-                  ? countingDown
-                    ? 'Add-On Closes In'
-                    : 'Last Hand Before The Add-On Period'
-                  : countingDown
-                    ? breakCountdownLabel(extendedForDailyUpdate)
-                    : breakWaitingLabel(tablesFinishing)}
-              </span>
-              <span
-                className={`break-screen__time ${!countingDown ? 'break-screen__time--waiting' : ''}`}
-                role="timer"
-                aria-label={
-                  countingDown
-                    ? 'Time Until Play Resumes'
-                    : addOnNotice
-                      ? 'Last Hand In Play'
-                      : 'Waiting For Tables To Finish'
-                }
-                style={{ color: timerColor }}
-              >
-                {countingDown ? formatTime(displayTime) : addOnNotice ? 'Last Hand' : 'Waiting'}
-              </span>
-              <svg className="break-screen__progress" viewBox="0 0 200 4" aria-hidden="true">
-                <path className="break-screen__progress-track" d="M0 2 H200" />
-                <path
-                  d="M0 2 H200"
-                  pathLength="100"
-                  strokeDasharray={`${progressPercent} 100`}
-                  style={{ stroke: timerColor }}
+                  {addOnNotice
+                    ? countingDown
+                      ? 'Add-On Closes In'
+                      : 'Finishing Current Hands'
+                    : countingDown
+                      ? breakCountdownLabel(extendedForDailyUpdate)
+                      : breakWaitingLabel(tablesFinishing)}
+                </span>
+                <BreakCountdownDisplay
+                  clockStore={clockStoreRef.current!}
+                  readDisplayTime={() => readDisplayTimeRef.current()}
+                  countingDown={countingDown}
+                  hasAddOnNotice={!!addOnNotice}
+                  canPresentAddOnAction={canPresentAddOnAction}
+                  breakTotalSeconds={breakTotalSeconds}
+                  cueScopeKey={cueScopeKey}
+                  isVisible={isVisible}
+                  firedCuesRef={firedCuesRef}
+                  suppressStaleCueRef={suppressStaleCueRef}
                 />
-              </svg>
-            </div>
-            <div className="break-screen__next-level">
-              <span className="break-screen__section-title">
-                Coming Next: Level{' '}
-                {currentLevel == null
-                  ? factsPending && !factsFailed
-                    ? '...'
-                    : 'N/A'
-                  : currentLevel + 1}
-              </span>
-              <span className="break-screen__blind-label">Blinds</span>
-              <span
-                className="break-screen__blind-value"
-                title={
-                  resumedBlinds
-                    ? `${resumedBlinds.smallBlind.toLocaleString('en-US')} / ${resumedBlinds.bigBlind.toLocaleString('en-US')}`
-                    : undefined
-                }
-              >
-                {resumedBlinds
-                  ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
-                  : factsPending && !factsFailed
-                    ? '...'
-                    : 'N/A'}
-              </span>
-              {resumedBlinds?.ante && resumedBlinds?.ante > 0 ? (
-                <span className="break-screen__ante">
-                  Ante <strong>{formatStack(resumedBlinds.ante)}</strong>
-                </span>
-              ) : null}
-            </div>
-          </div>
-          <p className="break-screen__resume-note" role="status">
-            {!countingDown
-              ? addOnNotice
-                ? 'The 60-Second Add-On Starts When Every Table Finishes'
-                : 'Break Starts When Every Table Finishes'
-              : waitingForResume
-                ? 'Waiting For Play To Resume'
-                : 'Play Resumes Automatically'}
-          </p>
-
-          {addOnNotice && (
-            <div
-              className="break-screen__stats break-screen__stats--addon"
-              aria-label="Add-On Details"
-            >
-              <div className="break-screen__stat">
-                <span className="break-screen__stat-label">Add-On Cost</span>
-                <span className="break-screen__stat-value">
-                  {addOnNotice.cost.toLocaleString('en-US')}
-                </span>
-                <span className="break-screen__stat-sub">
-                  {addOnNotice.asset === 'diamonds'
-                    ? 'Diamonds Total'
-                    : addOnNotice.asset === 'chips'
-                      ? 'Chips Total'
-                      : 'Total Cost'}
-                </span>
               </div>
-              <div className="break-screen__stat">
-                <span className="break-screen__stat-label">Chips Received</span>
+              <div className="break-screen__next-level">
+                <span className="break-screen__section-title">
+                  Next: Level{' '}
+                  {currentLevel == null
+                    ? factsPending && !factsFailed
+                      ? '...'
+                      : 'N/A'
+                    : currentLevel + 1}
+                </span>
                 <span
-                  className="break-screen__stat-value"
-                  title={addOnNotice.chips.toLocaleString('en-US')}
+                  className="break-screen__blind-value"
+                  title={
+                    resumedBlinds
+                      ? `${resumedBlinds.smallBlind.toLocaleString('en-US')} / ${resumedBlinds.bigBlind.toLocaleString('en-US')}`
+                      : undefined
+                  }
                 >
-                  {formatStack(addOnNotice.chips)}
+                  {resumedBlinds
+                    ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
+                    : factsPending && !factsFailed
+                      ? '...'
+                      : 'N/A'}
                 </span>
-                <span className="break-screen__stat-sub">
-                  {countingDown ? 'All Tables Paused' : 'Finishing Current Hands'}
-                </span>
-              </div>
-              <div className="break-screen__stat" aria-live="polite" aria-atomic="true">
-                <span className="break-screen__stat-label">Add-Ons Taken</span>
-                <span className="break-screen__stat-value" aria-label="Players Who Took Add-On">
-                  {currentFacts ? currentFacts.addOnsTaken.toLocaleString('en-US') : unknownValue}
-                </span>
-                <span className="break-screen__stat-sub">
-                  {addOnFeedFailed ? 'Live Updates Unavailable' : 'Across All Tables'}
-                </span>
+                {resumedBlinds &&
+                typeof resumedBlinds.ante === 'number' &&
+                Number.isFinite(resumedBlinds.ante) &&
+                resumedBlinds.ante > 0 ? (
+                  <span className="break-screen__ante">
+                    {resumedBlinds.ante === resumedBlinds.bigBlind ? 'BBA' : 'Ante'}{' '}
+                    <strong>{formatStack(resumedBlinds.ante)}</strong>
+                  </span>
+                ) : null}
               </div>
             </div>
-          )}
+            {addOnNotice && (
+              <div
+                className="break-screen__stats break-screen__stats--addon"
+                aria-label="Add-On Details"
+              >
+                <div className="break-screen__stat">
+                  <span className="break-screen__stat-label">Add-On Cost</span>
+                  <span className="break-screen__stat-value">
+                    <span>
+                      {Number.isFinite(addOnNotice.cost)
+                        ? addOnNotice.cost.toLocaleString('en-US')
+                        : '--'}
+                    </span>
+                    {addOnNotice.asset && (
+                      <span className="break-screen__cost-unit">
+                        {' '}
+                        {addOnNotice.asset === 'diamonds'
+                          ? addOnNotice.cost === 1
+                            ? 'Diamond'
+                            : 'Diamonds'
+                          : addOnNotice.cost === 1
+                            ? 'Chip'
+                            : 'Chips'}
+                      </span>
+                    )}
+                  </span>
+                  {!addOnNotice.asset && <span className="break-screen__stat-sub">Total Cost</span>}
+                </div>
+                <div className="break-screen__stat">
+                  <span className="break-screen__stat-label">Chips Received</span>
+                  <span
+                    className="break-screen__stat-value"
+                    title={
+                      Number.isFinite(addOnNotice.chips)
+                        ? Math.trunc(addOnNotice.chips).toLocaleString('en-US')
+                        : undefined
+                    }
+                  >
+                    {formatStack(addOnNotice.chips)}
+                  </span>
+                </div>
+                <div className="break-screen__stat" aria-live="polite" aria-atomic="true">
+                  <span className="break-screen__stat-label">Add-Ons Taken</span>
+                  <span className="break-screen__stat-value" aria-label="Players Who Took Add-On">
+                    {currentFacts ? currentFacts.addOnsTaken.toLocaleString('en-US') : unknownValue}
+                  </span>
+                  {addOnFeedFailed && (
+                    <span className="break-screen__stat-sub">Live Updates Unavailable</span>
+                  )}
+                </div>
+              </div>
+            )}
 
-          {/* THE ADD ON BUTTON LIVES ON THE CARD (Dan 2026-11-01): "WHERE IS
+            {/* THE ADD ON BUTTON LIVES ON THE CARD (Dan 2026-11-01): "WHERE IS
               THE ACTUAL 'ADD ON BUTTON' ON THE CARD?! THERE IS NO WAY TO
               ACTUALLY ADD ON." It opens the same confirmed, price-bound offer
               modal the persisted window uses; it is enabled only while the
               60-second period is running, because the purchase window does not
               exist before every table has parked. */}
-          {addOnNotice && onAddOn && (
-            <button
-              type="button"
-              className="break-screen__addon-btn"
-              onClick={onAddOn}
-              disabled={!countingDown}
-            >
-              {countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
-            </button>
-          )}
-
-          <div className="break-screen__stats">
-            <div className="break-screen__stat">
-              <span className="break-screen__stat-label">Players</span>
-              <span className="break-screen__stat-value">
-                {factsPending && playersRemainingProp === undefined
-                  ? unknownValue
-                  : playersRemaining}
-              </span>
-              <span className="break-screen__stat-sub">
-                {factsPending && totalPlayersProp === undefined
-                  ? 'Remaining'
-                  : `Of ${totalPlayers}`}
-              </span>
-            </div>
-            <div className="break-screen__stat">
-              <span className="break-screen__stat-label">Avg Stack</span>
-              <span
-                className="break-screen__stat-value"
-                title={
-                  factsPending && averageStackProp === undefined
-                    ? undefined
-                    : averageStack.toLocaleString('en-US')
-                }
+            {canPresentAddOnAction && isAddOnBusy && (
+              <button
+                type="button"
+                className="break-screen__addon-btn"
+                disabled
+                aria-busy="true"
+                aria-label="Opening Add-On"
               >
-                {factsPending && averageStackProp === undefined
-                  ? unknownValue
-                  : formatStack(averageStack)}
-              </span>
-              <span className="break-screen__stat-sub">
-                {factsPending && averageStackProp === undefined
-                  ? 'Chips'
-                  : knownBigBlind
-                    ? `${Math.trunc(averageStack / bigBlind)} BB`
-                    : 'N/A'}
-              </span>
-            </div>
-            <div className="break-screen__stat">
-              <span className="break-screen__stat-label">Prize Pool</span>
-              <span
-                className="break-screen__stat-value"
-                title={
-                  factsPending && prizePoolProp === undefined
-                    ? undefined
-                    : prizePool.toLocaleString('en-US')
-                }
+                <TournamentCobaltFrame variant="silver" />
+                <span>{'Opening Add-On...'}</span>
+              </button>
+            )}
+            {canPresentAddOnAction && !isAddOnBusy && (
+              <button
+                type="button"
+                className="break-screen__addon-btn"
+                onClick={handleBreakAddOnClick}
+                disabled={!countingDown}
+                aria-label={countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
               >
-                {factsPending && prizePoolProp === undefined
-                  ? unknownValue
-                  : formatStack(prizePool)}
-              </span>
-              <span className="break-screen__stat-sub">
-                {currency ? titleCase(currency) + ' Total' : 'Total Chips'}
-              </span>
-            </div>
-          </div>
-
-          {myPlayer && (
-            <div className="break-screen__my-position">
-              <span className="break-screen__section-title">Your Status</span>
-              <span className="break-screen__my-rank">
-                #{myPlayer.rank} <small>Of {playersRemaining}</small>
-              </span>
-              <span
-                className="break-screen__my-stack"
-                title={myPlayer.stack.toLocaleString('en-US')}
+                <TournamentCobaltFrame variant="silver" />
+                <span>{countingDown ? 'Add On Now' : 'Waiting For All Tables'}</span>
+              </button>
+            )}
+            {addOnNotice && !canPresentAddOnAction && (
+              <div
+                className={`break-screen__waiting${heroAddedOn ? ' break-screen__waiting--confirmed' : ''}`}
+                role={heroAddedOn ? 'status' : undefined}
               >
-                {formatStack(myPlayer.stack)}{' '}
-                <small>
-                  {knownBigBlind ? `${Math.trunc(myPlayer.stack / bigBlind)} BB` : 'N/A'}
-                </small>
-              </span>
-            </div>
-          )}
-
-          {tournamentId && heroUserId && currentFacts?.heroIsEntrant && (
-            <TournamentHourVpip tournamentId={tournamentId} userId={heroUserId} />
-          )}
-
-          <section className="break-screen__leaders" aria-label="Chip Leaders">
-            <div className="break-screen__leader-heading">
-              <h2 className="break-screen__section-title">Chip Leaders</h2>
-              <span className="break-screen__stat-sub">Chips</span>
-            </div>
-            <ol className="break-screen__leader-list">
-              {topPlayers.length > 0 ? (
-                topPlayers.slice(0, 5).map((player) => (
-                  <li
-                    key={player.playerId}
-                    className={`break-screen__leader ${player.isCurrentUser ? 'break-screen__leader--me' : ''}`}
-                  >
-                    <span className="break-screen__leader-rank">{player.rank}</span>
-                    <span className="break-screen__leader-player">
-                      {player.avatar ? (
-                        <img
-                          className="break-screen__leader-avatar"
-                          src={player.avatar}
-                          alt=""
-                          loading="lazy"
-                        />
-                      ) : null}
-                      <span className="break-screen__leader-name">{player.playerName}</span>
-                      {player.isCurrentUser && <span className="break-screen__you">You</span>}
-                    </span>
-                    <span
-                      className="break-screen__leader-stack"
-                      title={player.stack.toLocaleString('en-US')}
+                <TournamentCobaltFrame variant="silver" />
+                <span>
+                  {heroAddedOn
+                    ? formatAddOnConfirmedLabel(addOnNotice.chips || matchingHydratedReceipt?.chips)
+                    : countingDown
+                      ? 'All Tables Paused'
+                      : 'Waiting For All Tables'}
+                </span>
+              </div>
+            )}
+            {!heroIsRailSpectator && (autoAddOnEnabled || autoRebuyEnabled) && (
+              <div className="break-screen__auto-badges" role="status">
+                {autoAddOnEnabled && (
+                  <span className="break-screen__auto-badge">Auto Add-On On</span>
+                )}
+                {autoRebuyEnabled && (
+                  <span className="break-screen__auto-badge">Auto Rebuy On</span>
+                )}
+              </div>
+            )}
+            {!addOnNotice && (
+              <button type="button" className="break-screen__view-table" onClick={minimizeScreen}>
+                <TournamentCobaltFrame variant="silver" />
+                View Table
+              </button>
+            )}
+            {(onOpenTournamentLobby || onOpenHandHistory) && (
+              <div className="break-screen__quick-links" role="group" aria-label="Tournament Tools">
+                {onOpenTournamentLobby && (
+                  <>
+                    <button
+                      type="button"
+                      className="break-screen__quick-link"
+                      onClick={() => onOpenTournamentLobby('rewards')}
                     >
-                      {formatStack(player.stack)}
-                    </span>
-                  </li>
-                ))
-              ) : (
-                <li className="break-screen__leaders-empty" role="status">
-                  {factsFailed
-                    ? 'Standings Unavailable'
-                    : factsPending
-                      ? 'Loading Standings'
-                      : 'Standings Update During The Break'}
-                </li>
+                      Payouts
+                    </button>
+                    <button
+                      type="button"
+                      className="break-screen__quick-link"
+                      onClick={() => onOpenTournamentLobby('ranking')}
+                    >
+                      Standings
+                    </button>
+                    <button
+                      type="button"
+                      className="break-screen__quick-link"
+                      onClick={() => onOpenTournamentLobby('blinds')}
+                    >
+                      Blinds
+                    </button>
+                  </>
+                )}
+                {onOpenHandHistory && (
+                  <button
+                    type="button"
+                    className="break-screen__quick-link"
+                    onClick={onOpenHandHistory}
+                  >
+                    Hand History
+                  </button>
+                )}
+              </div>
+            )}
+
+            <p className="break-screen__resume-note" role="status">
+              {!countingDown
+                ? addOnNotice
+                  ? 'The Add-On Starts When All Tables Finish'
+                  : 'Break Starts When Every Table Finishes'
+                : 'Play Resumes Automatically'}
+            </p>
+
+            <div className="break-screen__stats">
+              <div className="break-screen__stat">
+                <span className="break-screen__stat-label">Players</span>
+                <span className="break-screen__stat-value">
+                  {factsPending && playersRemainingProp === undefined
+                    ? unknownValue
+                    : playersRemaining}
+                </span>
+              </div>
+              <div className="break-screen__stat">
+                <span className="break-screen__stat-label">Avg Stack</span>
+                <span
+                  className="break-screen__stat-value"
+                  title={
+                    factsPending && averageStackProp === undefined
+                      ? undefined
+                      : averageStack.toLocaleString('en-US')
+                  }
+                >
+                  {factsPending && averageStackProp === undefined
+                    ? unknownValue
+                    : formatStack(averageStack)}
+                </span>
+              </div>
+              <div className="break-screen__stat">
+                <span className="break-screen__stat-label">Prize Pool</span>
+                <span
+                  className="break-screen__stat-value"
+                  title={
+                    factsPending && prizePoolProp === undefined
+                      ? undefined
+                      : prizePool.toLocaleString('en-US')
+                  }
+                >
+                  {factsPending && prizePoolProp === undefined
+                    ? unknownValue
+                    : formatStack(prizePool)}
+                </span>
+              </div>
+            </div>
+
+            {myPlayer && (
+              <div className="break-screen__my-position" role="group" aria-label="Your Status">
+                <TournamentCobaltFrame variant="status" />
+                <span className="break-screen__my-rank">
+                  <span className="break-screen__hero-label">Your Rank</span>#
+                  {Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}
+                </span>
+                <span
+                  className="break-screen__my-stack"
+                  title={myPlayerStack !== null ? myPlayerStack.toLocaleString('en-US') : undefined}
+                >
+                  <span className="break-screen__hero-label">Your Stack</span>
+                  {myPlayerStack !== null ? formatStack(myPlayerStack) : '--'}
+                </span>
+              </div>
+            )}
+
+            <details className="break-screen__details">
+              <summary className="break-screen__details-toggle">
+                Player Stats &amp; Chip Leaders
+              </summary>
+              <div className="break-screen__context" aria-label="Tournament Field Details">
+                <div>
+                  <span className="break-screen__stat-label">Players</span>
+                  <span className="break-screen__stat-sub">
+                    {factsPending && totalPlayersProp === undefined
+                      ? 'Remaining'
+                      : `Of ${totalPlayers}`}
+                  </span>
+                </div>
+                <div>
+                  <span className="break-screen__stat-label">Avg Stack</span>
+                  <span className="break-screen__stat-sub">
+                    {factsPending && averageStackProp === undefined
+                      ? 'Chips'
+                      : !knownBigBlind
+                        ? 'N/A'
+                        : avgStackBb !== null
+                          ? `${avgStackBb.toLocaleString('en-US')} BB`
+                          : '--'}
+                  </span>
+                </div>
+                <div>
+                  <span className="break-screen__stat-label">Prize Pool</span>
+                  <span className="break-screen__stat-sub">
+                    {currency ? titleCase(currency) + ' Total' : 'Total Chips'}
+                  </span>
+                </div>
+              </div>
+              {myPlayer && (
+                <div className="break-screen__hero-context">
+                  <span className="break-screen__stat-sub">
+                    Your Rank: #{Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
+                    Of {playersRemaining}
+                  </span>
+                  <span className="break-screen__stat-sub" aria-label="Your Stack In Big Blinds">
+                    {!knownBigBlind
+                      ? 'N/A'
+                      : myPlayerBb !== null
+                        ? `${myPlayerBb.toLocaleString('en-US')} BB`
+                        : '--'}
+                  </span>
+                </div>
               )}
-            </ol>
-          </section>
-        </SpadeConsole>
+              {tournamentId && heroUserId && currentFacts?.heroIsEntrant && (
+                <TournamentHourVpip tournamentId={tournamentId} userId={heroUserId} />
+              )}
+              {(() => {
+                const inv =
+                  bountySummary?.isMysteryBounty &&
+                  mysteryInventory &&
+                  mysteryInventory.tournamentId === tournamentId
+                    ? mysteryInventory.inventory
+                    : null;
+                let remainingChests = 0;
+                let topRemainingCents = 0;
+                if (inv && Array.isArray(inv.tiers)) {
+                  for (const tier of inv.tiers) {
+                    if (tier.remaining > 0) {
+                      remainingChests += tier.remaining;
+                      if (tier.amountCents > topRemainingCents) {
+                        topRemainingCents = tier.amountCents;
+                      }
+                    }
+                  }
+                }
+                const unitCents = bountySummary?.unitCents;
+                const unitSuffix =
+                  typeof unitCents === 'number' ? moneySuffixAtUnit(unitCents) : '';
+                const showHeadBounty =
+                  Boolean(currentFacts?.heroIsEntrant) &&
+                  typeof unitCents === 'number' &&
+                  bountySummary?.hideFlatHeadBounty !== true &&
+                  (bountySummary?.heroHeadBounty ?? 0) > 0;
+                const showBountiesWon =
+                  Boolean(currentFacts?.heroIsEntrant) && (bountySummary?.bountiesWon ?? 0) > 0;
+                const showBountyEarnings =
+                  Boolean(currentFacts?.heroIsEntrant) &&
+                  typeof unitCents === 'number' &&
+                  (bountySummary?.bountyEarnings ?? 0) > 0;
+                const hasPersonalBounty = showHeadBounty || showBountiesWon || showBountyEarnings;
+                const hasMysterySummary =
+                  remainingChests > 0 && topRemainingCents > 0 && typeof unitCents === 'number';
+                if (!hasPersonalBounty && !hasMysterySummary) return null;
+                return (
+                  <div className="break-screen__bounty-summary" aria-label="Bounty Summary">
+                    {showHeadBounty && (
+                      <span className="break-screen__stat-sub">
+                        Your Bounty:{' '}
+                        <strong>
+                          {formatTournamentBounty(bountySummary!.heroHeadBounty, unitCents!)}
+                          {unitSuffix}
+                        </strong>
+                      </span>
+                    )}
+                    {showBountiesWon && (
+                      <span className="break-screen__stat-sub">
+                        Bounties Won: <strong>{bountySummary!.bountiesWon}</strong>
+                      </span>
+                    )}
+                    {showBountyEarnings && (
+                      <span className="break-screen__stat-sub">
+                        Bounty Earnings:{' '}
+                        <strong>
+                          {formatTournamentBounty(bountySummary!.bountyEarnings, unitCents!)}
+                          {unitSuffix}
+                        </strong>
+                      </span>
+                    )}
+                    {hasMysterySummary && (
+                      <span className="break-screen__stat-sub">
+                        Top Envelope:{' '}
+                        <strong>
+                          {formatPrizeCentsAtUnit(topRemainingCents, unitCents!)}
+                          {unitSuffix}
+                        </strong>{' '}
+                        ({remainingChests} Left)
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <section className="break-screen__leaders" aria-label="Chip Leaders">
+                <div className="break-screen__leader-heading">
+                  <h2 className="break-screen__section-title">Chip Leaders</h2>
+                  <span className="break-screen__stat-sub">Chips</span>
+                </div>
+                <ol className="break-screen__leader-list">
+                  {topPlayers.length > 0 ? (
+                    topPlayers.slice(0, 5).map((player) => (
+                      <li
+                        key={player.playerId}
+                        className={`break-screen__leader ${player.isCurrentUser ? 'break-screen__leader--me' : ''}`}
+                      >
+                        <span className="break-screen__leader-rank">{player.rank}</span>
+                        <span className="break-screen__leader-player">
+                          {player.avatar ? (
+                            <img
+                              className="break-screen__leader-avatar"
+                              src={player.avatar}
+                              alt=""
+                              loading="lazy"
+                            />
+                          ) : null}
+                          <span className="break-screen__leader-name">{player.playerName}</span>
+                          {player.isCurrentUser && <span className="break-screen__you">You</span>}
+                        </span>
+                        <span
+                          className="break-screen__leader-stack"
+                          title={
+                            Number.isFinite(player.stack)
+                              ? Math.trunc(player.stack).toLocaleString('en-US')
+                              : undefined
+                          }
+                        >
+                          {Number.isFinite(player.stack)
+                            ? formatStack(Math.trunc(player.stack))
+                            : '--'}
+                        </span>
+                      </li>
+                    ))
+                  ) : (
+                    <li className="break-screen__leaders-empty" role="status">
+                      {factsFailed ? (
+                        <span className="break-screen__leaders-error">
+                          <span>Standings Unavailable</span>
+                          <button
+                            type="button"
+                            className="break-screen__retry-btn"
+                            onClick={() => manualRetryFactsRef.current?.()}
+                            disabled={retryingFacts}
+                          >
+                            {retryingFacts ? 'Retrying...' : 'Retry'}
+                          </button>
+                        </span>
+                      ) : factsPending ? (
+                        'Loading Standings'
+                      ) : (
+                        'Standings Update During The Break'
+                      )}
+                    </li>
+                  )}
+                </ol>
+              </section>
+            </details>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
+export const TournamentBreakScreen = React.memo(TournamentBreakScreenImpl);
 export default TournamentBreakScreen;

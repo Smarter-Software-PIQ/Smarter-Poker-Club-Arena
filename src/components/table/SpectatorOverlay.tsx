@@ -11,6 +11,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { haptic } from '../../services/SoundService';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
+import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import './SpectatorOverlay.css';
 
 export interface SpectatorInfo {
@@ -77,7 +78,12 @@ export function SpectatorOverlay({
       {isSpectator && followingPlayerId && (
         <div className="so-following">
           <span className="so-following__label">Following</span>
-          <button className="so-following__unfollow" onClick={handleUnfollow}>
+          <button
+            type="button"
+            className="so-following__unfollow"
+            onClick={handleUnfollow}
+            aria-label="Stop Following"
+          >
             ✕
           </button>
         </div>
@@ -88,7 +94,12 @@ export function SpectatorOverlay({
         <div className="so-panel">
           <div className="so-panel__header">
             <h4 className="so-panel__title">Spectators ({spectators.length})</h4>
-            <button className="so-panel__close" onClick={handleToggleExpand}>
+            <button
+              type="button"
+              className="so-panel__close"
+              onClick={handleToggleExpand}
+              aria-label="Close Spectator List"
+            >
               ×
             </button>
           </div>
@@ -105,6 +116,7 @@ export function SpectatorOverlay({
                     className="so-viewer__avatar"
                     src={resolveAvatarDisplay(spec.avatarUrl, spec.userId)}
                     alt={spec.displayName}
+                    onError={handleAvatarImageError}
                   />
                   <span className="so-viewer__name">{spec.displayName}</span>
                   <span className="so-viewer__time">{getTimeAgo(spec.joinedAt)}</span>

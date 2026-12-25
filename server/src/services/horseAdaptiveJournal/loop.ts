@@ -5,6 +5,10 @@ import type { pruneAdaptiveJournal } from '../HorseAdaptiveJournalRetention.js';
 import type { JournalQueueHealth } from './queueHealth.js';
 import { unknownDiscovery, type DiscoveryReceipt } from './discoveryReceipt.js';
 import type { pruneObservationDiscovery } from '../HorseObservationDiscovery.js';
+import {
+  adaptiveRetentionNextDelayMs,
+  ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS,
+} from './retirementPace.js';
 import type {
   ObservationCaptureResult,
   pruneObservationCaptures,
@@ -33,6 +37,9 @@ type Dependencies = {
   completed: (cycle: JournalCycle) => void;
   readQueueHealth?: () => Promise<JournalQueueHealth>;
   queueHealth?: (health: JournalQueueHealth) => void;
+  /** horseAdaptiveJournal.minRetirementPassGapMs as last delivered (retirementPace.ts). Absent = the compiled
+   * default, today's behaviour. Read once per adaptive pass, so a published change applies from the next pass. */
+  retirementPassGapMs?: () => number;
 };
 
 /** Bound acquisition starvation in turns, not wall time: RPC timeouts and
@@ -88,6 +95,15 @@ export const COMMITMENT_AUDIT_STEP_ALLOWANCE_MS = 1000;
  * a six-hour continuous drain holding the lane left no journal work
  * unfinished. Every other owner and receipt keeps its existing deadline. */
 export const ADAPTIVE_RETIREMENT_BACKLOG_DELAY_MS = 1000;
+/**
+ * Maximum consecutive v3 adaptive retention passes that retire/expire/delete zero
+ * rows while `retirementPending === true` (e.g. >= 250 human/audit-protected
+ * disposal certificates with `retired_at IS NULL`) before backing off from 1s to
+ * the standard 60s idle revisit interval. 8 passes x 250 = 2,000 certificates
+ * swept per window; resets immediately to 0 whenever any row is retired or expired.
+ */
+export const ADAPTIVE_RETIREMENT_MAX_ZERO_PROGRESS_STREAK = 8;
+export const ADAPTIVE_RETIREMENT_ZERO_PROGRESS_BACKOFF_MS = COMMITMENT_AUDIT_SETTLED_DELAY_MS;
 
 /** A single serial consumer. One claim and at most one bounded prune per
  * cycle; never imports this loop into the table's action or decision worker. */
@@ -119,6 +135,7 @@ export async function runJournalLoop(signal: AbortSignal, d: Dependencies): Prom
   let nextCommitmentAt = 0;
   let modelTurns = 0;
   let nextModelAt = 0;
+  let zeroProgressRetirementStreak = 0;
   // One bounded, separately recoverable commitment-audit step. Its cursor is
   // durable in the database, so an interrupted step is discarded here and the
   // next step continues from that cursor.
@@ -315,9 +332,47 @@ export async function runJournalLoop(signal: AbortSignal, d: Dependencies): Prom
           r.status === 'pruned' &&
           'retirementPending' in r &&
           (r.retirementPending === true || r.budgetReached === true);
+        if ('retirementPending' in r && r.status === 'pruned') {
+          const rRec = r as Record<string, unknown>;
+          const madeNoProgress =
+            Number(rRec.retiredHands ?? 0) === 0 &&
+            Number(rRec.completedWork ?? 0) === 0 &&
+            Number(rRec.batches ?? 0) === 0 &&
+            Number(rRec.observations ?? 0) === 0 &&
+            Number(rRec.statisticsExpired ?? 0) === 0 &&
+            Number(rRec.membershipsRegistered ?? 0) === 0 &&
+            r.budgetReached !== true &&
+            r.membershipPending !== true;
+          zeroProgressRetirementStreak =
+            retirementBacklog && madeNoProgress ? zeroProgressRetirementStreak + 1 : 0;
+        } else if (duePrune === 0) {
+          zeroProgressRetirementStreak = 0;
+        }
+        const hitZeroProgressBackoff =
+          retirementBacklog &&
+          zeroProgressRetirementStreak >= ADAPTIVE_RETIREMENT_MAX_ZERO_PROGRESS_STREAK;
+        if (hitZeroProgressBackoff) {
+          zeroProgressRetirementStreak = 0;
+        }
+        const todayDelay = hitZeroProgressBackoff
+          ? ADAPTIVE_RETIREMENT_ZERO_PROGRESS_BACKOFF_MS
+          : retirementBacklog
+            ? ADAPTIVE_RETIREMENT_BACKLOG_DELAY_MS
+            : atLimit && !retirementBacklog
+              ? 5000
+              : 60000;
+        // RETIREMENT PACE (2026-12-07): after a COMPLETE adaptive pass the next one waits at least the published
+        // gap; a pass that stopped at any bound keeps today's delay. The compiled gap (1000 ms) is never above
+        // today's delay, so with nothing published this is today's delay exactly.
         nextPruneAt[duePrune] =
           d.now() +
-          (retirementBacklog ? ADAPTIVE_RETIREMENT_BACKLOG_DELAY_MS : atLimit ? 5000 : 60000);
+          ('retirementPending' in r
+            ? adaptiveRetentionNextDelayMs(
+                todayDelay,
+                r,
+                d.retirementPassGapMs?.() ?? ADAPTIVE_RETIREMENT_PASS_GAP_COMPILED_MS
+              )
+            : todayDelay);
       } catch {
         retention = 'unknown';
         nextPruneAt[duePrune] = d.now() + 60000;

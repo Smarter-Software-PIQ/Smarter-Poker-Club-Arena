@@ -1,0 +1,123 @@
+/* The lobby table paints the same chassis as its tournament headings. */
+.private-match-topbar__active-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 100%;
+  padding-inline: 5cqw;
+}
+
+.private-match-topbar__active-info {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.private-match-topbar__active-tag {
+  color: #8fd4ff;
+  font-size: clamp(0.6rem, 2.3cqw, 0.85rem);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.private-match-topbar__active-name {
+  color: #f3f7fc;
+  font-size: clamp(0.75rem, 3cqw, 1rem);
+  font-weight: 800;
+}
+
+.has-premium-chassis tbody .private-match-topbar[data-game-heading] {
+  min-height: 44px !important;
+}
+
+.has-premium-chassis tbody .private-match-topbar--active[data-game-heading] {
+  height: auto !important;
+}
+
+.has-premium-chassis tbody .private-match-topbar--active[data-game-heading] > td {
+  min-height: max(44px, 14.34cqw);
+  height: auto !important;
+}
+
+.private-match-topbar__active-item {
+  min-height: max(44px, 14.34cqw);
+  flex-wrap: wrap;
+}
+
+.has-premium-chassis .private-match-topbar button.private-match-topbar__btn {
+  top: calc(8.1cqw - max(22px, 3.45cqw));
+  min-height: 44px;
+  padding-inline: 0.15rem;
+  font-size: clamp(9px, 2.4cqw, 18px);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.has-premium-chassis .private-match-topbar .lt-invite-btn {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 0.8rem;
+}
+
+.private-match-topbar__active-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.private-match-topbar__action--danger {
+  color: #ffb8bf;
+}
+
+/* The creation row has no companion body. Keep its link-only notice and
+   real create button together even at the narrowest lobby width. */
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading] {
+  margin-top: 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(110deg, #0d2237, #020916) !important;
+  box-shadow: inset 0 0 0 1px #a1b8ce !important;
+  height: auto !important;
+}
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading]::before,
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading]::after {
+  display: none;
+}
+.has-premium-chassis tbody tr.private-match-topbar[data-game-heading] .lt-tournament-heading {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12% minmax(0, 1fr) 32%;
+  gap: 2%;
+  align-items: center;
+  padding: 6px 3%;
+  box-sizing: border-box;
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] .lt-tournament-heading > * {
+  position: static;
+  width: 100%;
+  height: auto;
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] .lt-tournament-icon {
+  aspect-ratio: 1;
+  background: url('./console-art/sit-chip.webp') center/contain no-repeat;
+}
+.has-premium-chassis
+  tr.private-match-topbar[data-game-heading][data-kind='spin']
+  .lt-tournament-icon {
+  background-image: url('./console-art/spin-chip.webp');
+}
+.has-premium-chassis tr.private-match-topbar .lt-tournament-heading__name {
+  font:
+    italic 800 clamp(13px, 3.9cqw, 26px)/1.1 'Roboto Condensed',
+    sans-serif;
+}
+.has-premium-chassis tr.private-match-topbar .lt-tournament-heading__format {
+  font-size: clamp(10px, 2.6cqw, 17px);
+}
+.has-premium-chassis tr.private-match-topbar[data-game-heading] button.private-match-topbar__btn {
+  border: 1px solid #4eaaff;
+  border-radius: 9px;
+  background: linear-gradient(#1658be, #031e58);
+  font-size: clamp(11px, 2.7cqw, 18px);
+}

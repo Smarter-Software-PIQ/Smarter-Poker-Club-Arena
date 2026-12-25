@@ -1,0 +1,3 @@
+# tests/database-cpu-wave5-hygiene.law.test.ts
+
+Enforces permanent Supabase PostgreSQL Wave 5 CPU, generic-plan sargability, index-only covering scan, and HOT-update fillfactor hygiene across all migrations from `20261222145700` onward: protects the 12 sargable/covering indexes on `public.profiles`, `public.poker_news`, `public.accounting_conversations`, and `smarter_private.free_buy_ticket_redemptions` plus `fillfactor = 80` across `public.ca_promo_play_through_grants`, `public.ca_promo_principal_custody`, `public.club_members`, `public.trivia_questions`, and `public.training_question_cache`, validates all static CI shape/cost/probe/security/lock/nullable/live-proof gates, and runs `scripts/ci/test-database-cpu-wave5-hygiene.py` against throwaway PostgreSQL 17.

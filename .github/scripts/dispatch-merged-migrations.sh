@@ -71,6 +71,29 @@ if [ "$PHASE" = send ]; then SUMMARY=/dev/null; fi
 
 say() { echo "$*" | tee -a "$SUMMARY"; }
 
+# Read-only GitHub API retry on transient 5xx / network blips (3 attempts,
+# bounded). Never used for the repository_dispatch POST, which is sent once
+# and never retried.
+gh_api_read_retry() {
+  local err rc attempt
+  err=$(mktemp)
+  for attempt in 1 2 3; do
+    rc=0
+    gh api "$@" 2>"$err" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      rm -f "$err"
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+      sleep $(( attempt * 2 ))
+      continue
+    fi
+    cat "$err" >&2
+    rm -f "$err"
+    return "$rc"
+  done
+}
+
 {
   echo "### Merged migrations for #$PR"
   echo ""
@@ -93,7 +116,7 @@ if [ ! -f "$PLANNER" ]; then
 fi
 
 ADDED=$(mktemp)
-if ! gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+if ! gh_api_read_retry --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
     --jq '.[] | select(.status == "added" or .status == "renamed" or .status == "copied" or .status == "modified") | "\(.status)\t\(.filename)"' \
     > "$ADDED"; then
   say "- **COULD NOT TELL** which files #$PR added or modified: the PR file list was unreadable. Nothing was sent."
@@ -107,7 +130,7 @@ fi
 # daily + :50-:03 rules without ever blocking or dropping a migration.
 SCHEDULE_FREQUENCY="daily"
 if grep -qE "(^|$(printf '\t'))supabase/migrations/" "$ADDED"; then
-  HEALTH_FREQ=$(curl -fsS --max-time 10 "$ENGINE_HEALTH_URL" 2>/dev/null \
+  HEALTH_FREQ=$(curl -fsS --max-time 10 --retry 2 --retry-delay 2 --retry-all-errors "$ENGINE_HEALTH_URL" 2>/dev/null \
     | jq -r '.maintenance.schedule.frequency // "unknown"' 2>/dev/null || echo unknown)
   case "$HEALTH_FREQ" in
     three-hourly|daily)
@@ -127,6 +150,7 @@ mapfile -t MISSING < <(jq -r '.notOnMain[]' <<<"$PLAN")
 mapfile -t MODIFIED < <(jq -r '.modified[]' <<<"$PLAN")
 mapfile -t MALFORMED < <(jq -r '.malformed[] | "\(.name): \(.reason)"' <<<"$PLAN")
 PREAMBLE=$(jq -r 'if .preamble then 1 else 0 end' <<<"$PLAN")
+NON_ENGINE_ONLY=$(jq -r 'if .nonEngineOnly then 1 else 0 end' <<<"$PLAN")
 
 for f in "${WINDOW[@]}"; do
   say "- skipped \`$f\`: declares \`-- @install-window: daily-maintenance\`; it is QUEUED for the daily 03:30 America/Chicago window-migrations run of stage-engine-release.yml, never this door."
@@ -200,12 +224,42 @@ if [ "$WAIT" -gt 0 ]; then
   sleep "$WAIT"
 fi
 # The clock moved while waiting; ask once more rather than trust the plan.
-if ! node "$PLANNER" admitted "${#DISPATCH[@]}" "$PREAMBLE" ${NOW_MS:+"$NOW_MS"} --schedule "$SCHEDULE_FREQUENCY"; then
+ADMIT_FLAGS=(--schedule "$SCHEDULE_FREQUENCY")
+if [ "$NON_ENGINE_ONLY" = 1 ]; then ADMIT_FLAGS+=(--non-engine-only); fi
+if ! node "$PLANNER" admitted "${#DISPATCH[@]}" "$PREAMBLE" ${NOW_MS:+"$NOW_MS"} "${ADMIT_FLAGS[@]}"; then
   say "- **NOT DISPATCHED**: the applier would still refuse after the wait. Dispatch each, in this order, after :03 UTC: ${LIST}"
   echo "::error::Merged migrations not dispatched: ${DISPATCH[*]}"
   gh pr comment "$PR" --repo "$REPO" --body "This PR merged but the migration break window outlasted its bounded wait, so NOTHING was dispatched. Dispatch \`apply-merged-migration\` for each, in order, after :03 UTC: ${LIST}" || true
   exit 1
 fi
+
+# A FILE REVERTED WHILE HELD IS NOT SENT (2026-11-26). A merge inside the
+# nightly freeze or a cycle hold waits in this run for up to six hours, and the
+# plan read the default branch before the wait. On 2026-11-25 #12035 merged at
+# 22:54 Chicago, was held to 04:15, and #12052 reverted it at 01:10; at 04:15
+# this run still sent it, and the applier refused a file "that does not exist
+# in this checkout" (run 45799563014). Harmless only because the applier looked.
+# After the wait each file is read again from the default branch: one that is
+# gone (404) is named and not sent; one that cannot be read is sent as before
+# (the applier still refuses what it cannot find).
+DEFAULT_BRANCH=$(jq -r '.repository.default_branch // empty' "${GITHUB_EVENT_PATH:-/dev/null}" 2>/dev/null || true)
+DEFAULT_BRANCH=${DEFAULT_BRANCH:-main}
+STILL_ON_MAIN=()
+for f in "${DISPATCH[@]}"; do
+  if READ=$(gh api "repos/$REPO/contents/supabase/migrations/$f?ref=$DEFAULT_BRANCH" --jq .sha 2>&1); then
+    STILL_ON_MAIN+=("$f")
+  elif grep -q 'HTTP 404' <<<"$READ"; then
+    say "- **NOT SENT** \`$f\`: it left \`$DEFAULT_BRANCH\` while this run held it (reverted or superseded); nothing to install."
+  else
+    say "- COULD NOT TELL whether \`$f\` is still on \`$DEFAULT_BRANCH\`; sending as before."
+    STILL_ON_MAIN+=("$f")
+  fi
+done
+if [ "${#STILL_ON_MAIN[@]}" -eq 0 ]; then
+  say "- every held file left \`$DEFAULT_BRANCH\` during the wait; nothing was sent."
+  exit 0
+fi
+DISPATCH=("${STILL_ON_MAIN[@]}")
 
 # AN OLDER MERGED MIGRATION INSTALLS FIRST (incident 90972d77) is guaranteed
 # by the applier, not by timing here: every apply-merged-migration run installs

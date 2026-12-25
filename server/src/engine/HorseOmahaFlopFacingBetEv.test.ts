@@ -614,7 +614,10 @@ describe('the spot, the range and the price', () => {
     const together = c.jointValue[0].win;
     const product = c.value.win * c.top(OMAHA_FLOP_EV_CALLER_SHARE).win;
     expect(together).toBeLessThan(c.value.win);
-    expect(together).toBeGreaterThan(product + 0.05);
+    // The joint is 0.234 against a product of 0.199 since each field player draws from his own stream
+    // (HorseOmahaFieldDraws, walkfix24 2026-12-20). The +0.05 that stood here was measured on the shared walk that
+    // locked the caller's draw to the bettor's (0.251, docs/horse-root-causes.d/omaha-multiway-field-draws-share-one-walk.md).
+    expect(together).toBeGreaterThan(product + 0.02);
     // a field larger than the count draws for is not answered (the decision it was given stands)
     expect(
       omahaFlopEvCounts(st.hero.cards, st.gs.communityCards, [], spot.valueShare, {

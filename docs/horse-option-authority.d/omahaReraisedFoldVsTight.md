@@ -36,3 +36,7 @@ HorseOmahaReadConditional.test.ts (all pass on the PLO strategy head; server tsc
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: owner hold. Owner ruling 2026-11-14 21:30 Chicago (Omaha tight responses stay OFF until promotion evidence passes): Omaha tight response: promotion evidence rows unmet.

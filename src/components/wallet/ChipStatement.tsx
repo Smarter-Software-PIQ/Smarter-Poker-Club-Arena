@@ -29,7 +29,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TournamentPaymentStatus from '../tournament/TournamentPaymentStatus';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { SpadeConsole as PaintedConsole } from '../console/SpadeConsole';
+import { ClubPageSection } from '../club/ClubPageSection';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../../hooks/useCashoutScope';
 import { supabase } from '../../lib/supabase';
@@ -37,6 +38,7 @@ import { isAuthzError } from '../../utils/clubDashboard';
 import { reportError } from '../../utils/errorReporter';
 import { compactChips } from '../../utils/format';
 import { titleCase } from '../../utils/titleCase';
+import DataHelpTip from '../club/DataHelpTip';
 import './ChipStatement.css';
 import { WEEKLY_RECEIPT_CATEGORIES, WeeklyRakebackReceipt } from './WeeklyRakebackReceipt';
 
@@ -169,13 +171,18 @@ const CATEGORY_LABEL: Record<string, string> = {
   bbj_payout: 'Jackpot Payout',
   promo: 'Promo Chips',
   refund: 'Refund',
+  tournament_refund: 'Tournament Refund',
   overlay: 'Overlay',
   adjustment: 'Adjustment',
   correction: 'Correction',
-  /* A treasury-funded seat reads as the club funding a member, the human
-     line's own words: a label of its own was printed only on those rows
-     (tests/a-horse-is-never-named.law.test.ts, cashier launch B-5). */
-  horse_funding: 'Chips From The Club',
+  /* A treasury-funded seat reads as the Club Bank send it is, in the words a
+     person's Club Bank send prints here: a label of its own named the rows
+     only one kind of member receives (cashier launch B-5). The server returns
+     the leg as `table_funding` since 20261012040542, so that key is named too:
+     left to the fallback it title-cased into the retired label itself. */
+  club_bank_send: 'Club Bank Send',
+  table_funding: 'Club Bank Send',
+  horse_funding: 'Club Bank Send',
   player_funding: 'Chips From The Club',
   transfer: 'Transfer',
   cashout: 'Cash-Out',
@@ -194,6 +201,7 @@ const COUNTERPARTY_LABEL: Record<string, string> = {
   spin_reserve: 'The Spin Reserve',
   promo_wallet: 'A Promo Wallet',
   agent_wallet: 'An Agent',
+  escrow: 'Escrow',
   settlement_suspense: 'Settlement',
   system_mint: 'The Mint',
   system_burn: 'The Mint',
@@ -216,6 +224,7 @@ export function categoryLabel(category: string): string {
 const COUNTERPARTY_ACCOUNT_LABEL: Record<string, string> = {
   'clubs.chip_treasury': 'Club Treasury',
   'clubs.promo_balance': 'Club Promo Wallet',
+  'agents.promo_wallet_balance': 'Agent Promo Wallet',
   'union_wallets.chip_balance': 'Union Bank',
   'union_wallets.rake_wallet': 'Union Rake Wallet',
   'union_wallets.promo_wallet': 'Union Promo Wallet',
@@ -225,6 +234,7 @@ const COUNTERPARTY_ACCOUNT_LABEL: Record<string, string> = {
   'spin_bonus_pools.balance': 'Spin Pool',
   'tournaments.prize_pool': 'Prize Pool',
   'tournaments.prize_pool+total_rake': 'Prize Pool And Rake',
+  'tournament_tickets.value': 'Tournament Ticket',
 };
 
 const STORAGE_PATH = /^[a-z][a-z0-9_]*\.[a-z0-9_+]+$/;
@@ -244,6 +254,95 @@ export function counterpartyLabel(leg: StatementLeg): string {
   const detail = counterpartyDetail(leg.counterparty_label);
   if (!base) return detail || 'Unknown';
   return detail && detail !== base ? `${base} (${detail})` : base;
+}
+
+/**
+ * A LINE SAYS WHAT HAPPENED, IN A PLAYER'S WORDS (2026-11-23).
+ *
+ * A member read nine "Reversal, To The Union (Union Promo Wallet)" lines under
+ * one "Refund, From A Prize Pool" and told the owner her spin prizes had been
+ * reversed. Nothing had been: an event she entered was refunded, and the promo
+ * part of her entry went back to the fund that sponsored it. The journal's
+ * category and storage names were printed where a sentence was owed.
+ *
+ * Only what the leg itself states is used, never a guess:
+ *   - the promo return path writes category `reversal` with this exact
+ *     description on every leg (fn_ca_promo_return_* since 20261116154719).
+ *     The reason (refund, expiry, leaving the club) is NOT on the leg, so the
+ *     line says where the promo went and does not claim why;
+ *   - a `refund` whose counterparty is a prize pool is a tournament refund,
+ *     and is named by its event when the event's name could be read.
+ * Every other leg keeps the category and counterparty it always printed.
+ */
+export const PROMO_RETURN_DESCRIPTION = 'Promo Principal Returned To Original Fund';
+export const PROMO_TICKET_RETURN_DESCRIPTION =
+  'Original Promotional Principal Returned To Original Fund';
+
+export const PROMO_RETURN_DESCRIPTIONS: ReadonlySet<string> = new Set([
+  PROMO_RETURN_DESCRIPTION,
+  PROMO_TICKET_RETURN_DESCRIPTION,
+]);
+
+const PROMO_SPONSOR_BY_STORAGE: Record<string, string> = {
+  'union_wallets.promo_wallet': 'The Union Promo Wallet',
+  'agents.promo_wallet_balance': 'An Agent Promo Wallet',
+  'clubs.promo_balance': 'The Club Promo Wallet',
+};
+
+export function isPromoReturnLeg(leg: StatementLeg): boolean {
+  return (
+    leg.category === 'reversal' && PROMO_RETURN_DESCRIPTIONS.has((leg.description || '').trim())
+  );
+}
+
+export interface StatementLegCopy {
+  /** The bold line: what happened. */
+  title: string;
+  /** The small line: where the chips came from or went, "From ..." / "To ...". */
+  route: string;
+}
+
+export function statementLegCopy(leg: StatementLeg, eventName?: string | null): StatementLegCopy {
+  const side = leg.direction === 'in' ? 'From ' : 'To ';
+  const event = titleCase((eventName || '').trim());
+  if (isPromoReturnLeg(leg)) {
+    const label = (leg.counterparty_label || '').trim();
+    const sponsor = PROMO_SPONSOR_BY_STORAGE[label];
+    if (leg.direction === 'out') {
+      return {
+        title: 'Promo Chips Returned To Sponsor',
+        route: `To ${sponsor || counterpartyLabel(leg)}`,
+      };
+    }
+    if (label === 'tournament_tickets.value') {
+      return {
+        title: 'Promo Chips Returned From Ticket',
+        route: 'From A Refunded Tournament Ticket',
+      };
+    }
+    return { title: 'Promo Chips Returned By A Member', route: `From ${counterpartyLabel(leg)}` };
+  }
+  const fromPrizePool = leg.counterparty_type === 'prize_liability';
+  return {
+    title:
+      (leg.category === 'refund' || leg.category === 'tournament_refund') &&
+      fromPrizePool &&
+      leg.direction === 'in'
+        ? 'Tournament Refund'
+        : categoryLabel(leg.category || ''),
+    route: fromPrizePool && event ? `${side}${event}` : `${side}${counterpartyLabel(leg)}`,
+  };
+}
+
+/** The legs whose small line can name an event: the prize pool is theirs. */
+function eventIdsToName(legs: readonly StatementLeg[], known: Record<string, string>): string[] {
+  const ids = new Set<string>();
+  for (const leg of legs) {
+    if (leg.counterparty_type === 'prize_liability' && leg.tournament_id) {
+      if (!(leg.tournament_id in known)) ids.add(leg.tournament_id);
+    }
+  }
+  return [...ids];
 }
 
 /** Every statement figure is exact to the cent (Dan 2026-11-13). */
@@ -544,6 +643,21 @@ interface Props {
   clubId?: string | null;
   pageSize?: number;
   title?: string;
+  /** #SmarterDesign (Dan 2026-11-27): print in the arena workspace's thin
+   *  chrome case instead of the painted riveted console. The Transaction
+   *  History page opts in (and so do the Tournament Payments under it); the
+   *  wallet and the Financials page keep the painted console. Frame only:
+   *  every figure, format and hook is the same either way. */
+  arena?: boolean;
+  /**
+   * A changed value re-reads the newest movements IN PLACE: new legs join the
+   * top, every page Load More already brought stays, and the balance and audit
+   * take the fresh answer. Remounting with a new key did the same read but
+   * dropped every loaded page and the scroll (2026-11-29). If the fresh page
+   * does not meet what is on screen (more new legs than one page), the
+   * statement is read again from the top so no movement is ever skipped.
+   */
+  refreshKey?: number;
 }
 
 interface BoundProps extends Props {
@@ -551,7 +665,17 @@ interface BoundProps extends Props {
   viewKey: string;
 }
 
-function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewKey }: BoundProps) {
+function ChipStatementRows({
+  scope,
+  clubId,
+  pageSize = 50,
+  title,
+  actorId,
+  viewKey,
+  arena = false,
+  refreshKey,
+}: BoundProps) {
+  const SpadeConsole = (arena ? ClubPageSection : PaintedConsole) as typeof ClubPageSection;
   const [statement, setStatement] = useState<Statement | null>(null);
   const [legs, setLegs] = useState<StatementLeg[]>([]);
   const [loading, setLoading] = useState(true);
@@ -584,8 +708,14 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
     [scope, clubId, pageSize, actorId]
   );
 
+  const firstReadSequence = useRef(0);
+  const firstReadSince = useCallback(
+    (sequenceAtStart: number) => firstReadSequence.current > sequenceAtStart,
+    []
+  );
   const loadFirst = useCallback(async () => {
     const request = ++requestSequence.current;
+    firstReadSequence.current = request;
     const current = () => requestSequence.current === request && isScopeCurrent();
     loadingMoreRef.current = false;
     setLoading(true);
@@ -648,10 +778,86 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
     }
   }, [statement, legs, load, isScopeCurrent]);
 
+  const statementRef = useRef<Statement | null>(null);
+  statementRef.current = statement;
+  const legsRef = useRef<StatementLeg[]>([]);
+  legsRef.current = legs;
+  const headRefreshOwedRef = useRef(false);
+  // Its own counter: a Load More started while a head read is on its way must
+  // not discard it, and a newer head read supersedes an older one. A full read
+  // from the top (loadFirst, scope change) still wins over both.
+  const headSequence = useRef(0);
+  const refreshHead = useCallback(async () => {
+    // A Load More in flight owns the cursor; the head read follows it.
+    if (loadingMoreRef.current) {
+      headRefreshOwedRef.current = true;
+      return;
+    }
+    if (!statementRef.current) {
+      // Nothing verified on screen (first read, or it failed): read it whole.
+      void loadFirst();
+      return;
+    }
+    const firstRead = requestSequence.current;
+    const request = ++headSequence.current;
+    const current = () =>
+      headSequence.current === request && !firstReadSince(firstRead) && isScopeCurrent();
+    const shown = legsRef.current;
+    try {
+      const s = await load(null);
+      if (!current()) return;
+      const identity = (leg: StatementLeg) => `${leg.id}:${leg.direction}`;
+      const freshLegs = s.legs || [];
+      if (shown.length > 0) {
+        const known = new Set(shown.map(identity));
+        if (!freshLegs.some((leg) => known.has(identity(leg)))) {
+          // More new legs than one page, or the journal no longer meets what
+          // is on screen: read from the top rather than leave a gap.
+          void loadFirst();
+          return;
+        }
+        setLegs((prev) => {
+          const onScreen = new Set(prev.map(identity));
+          const fresh = freshLegs.filter((leg) => !onScreen.has(identity(leg)));
+          if (fresh.length === 0) return prev;
+          return [...fresh, ...prev].sort((a, b) => (rowsAreOrdered(a, b) ? -1 : 1));
+        });
+        setStatement((prev) =>
+          prev
+            ? { ...s, legs: prev.legs, has_more: prev.has_more, next_cursor: prev.next_cursor }
+            : s
+        );
+      } else {
+        // An empty statement takes the fresh page whole, without a loading flash.
+        setStatement(s);
+        setLegs(freshLegs);
+      }
+    } catch (e) {
+      if (!current()) return;
+      // The statement on screen stays: it is the last verified read.
+      reportError(e, 'ChipStatement.refreshHead');
+    }
+  }, [load, loadFirst, isScopeCurrent, firstReadSince]);
+
+  useEffect(() => {
+    if (!loadingMore && headRefreshOwedRef.current) {
+      headRefreshOwedRef.current = false;
+      void refreshHead();
+    }
+  }, [loadingMore, refreshHead]);
+
+  const firstRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === undefined || refreshKey === firstRefreshKeyRef.current) return;
+    firstRefreshKeyRef.current = refreshKey;
+    void refreshHead();
+  }, [refreshKey, refreshHead]);
+
   useEffect(() => {
     const sequence = requestSequence;
     if (scope === 'club_treasury' && !clubId) {
       ++requestSequence.current;
+      ++headSequence.current;
       setLoading(false);
       setStatement(null);
       setLegs([]);
@@ -660,11 +866,45 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
       return;
     }
     void loadFirst();
+    const heads = headSequence;
     return () => {
       ++sequence.current;
+      ++heads.current;
       loadingMoreRef.current = false;
     };
   }, [loadFirst, scope, clubId]);
+
+  /* Event names for the prize-pool legs. A read that fails or returns nothing
+     leaves the line saying "A Prize Pool", exactly as before; an empty name is
+     remembered so the same event is not asked for again. */
+  const [eventNames, setEventNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = eventIdsToName(legs, eventNames);
+    if (ids.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      const found: Record<string, string> = Object.fromEntries(ids.map((id) => [id, '']));
+      try {
+        const { data, error: readError } = await supabase
+          .from('tournaments')
+          .select('id, name')
+          .in('id', ids);
+        if (!readError && Array.isArray(data)) {
+          for (const row of data) {
+            if (row && typeof row.id === 'string' && typeof row.name === 'string') {
+              found[row.id] = row.name;
+            }
+          }
+        }
+      } catch {
+        /* The line keeps its prize-pool wording. */
+      }
+      if (!cancelled && isScopeCurrent()) setEventNames((prev) => ({ ...found, ...prev }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [legs, eventNames, isScopeCurrent]);
 
   const audit = statement?.audit;
   const auditTone = useMemo(() => {
@@ -682,6 +922,7 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
   if (loading) {
     return (
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -699,6 +940,7 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
   if (denied) {
     return (
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -717,6 +959,7 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
   if (error || !statement) {
     return (
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -739,6 +982,7 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
   return (
     <>
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -817,33 +1061,34 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
           <div className="chip-statement__empty">No Chip Movements Yet.</div>
         ) : (
           <ol className="chip-statement__legs" aria-label="Chip Movements" tabIndex={0}>
-            {legs.map((leg) => (
-              <li
-                key={`${leg.id}:${leg.direction}`}
-                className={`chip-statement__leg chip-statement__leg--${leg.direction}`}
-              >
-                <div className="chip-statement__leg-main">
-                  <span className="chip-statement__leg-category">
-                    {categoryLabel(leg.category)}
-                  </span>
-                  <span
-                    className={`chip-statement__leg-amount chip-statement__leg-amount--${leg.direction}`}
-                  >
-                    {signedStatementChips(leg.direction, leg.amount)}
-                  </span>
-                </div>
-                <div className="chip-statement__leg-meta">
-                  <span>
-                    {leg.direction === 'in' ? 'From ' : 'To '}
-                    {counterpartyLabel(leg)}
-                  </span>
-                  <time dateTime={leg.at}>{when(leg.at)}</time>
-                </div>
-                {scope === 'player' && WEEKLY_RECEIPT_CATEGORIES.has(leg.category) && (
-                  <WeeklyRakebackReceipt ledgerId={leg.id} />
-                )}
-              </li>
-            ))}
+            {legs.map((leg) => {
+              const copy = statementLegCopy(
+                leg,
+                leg.tournament_id ? eventNames[leg.tournament_id] : null
+              );
+              return (
+                <li
+                  key={`${leg.id}:${leg.direction}`}
+                  className={`chip-statement__leg chip-statement__leg--${leg.direction}`}
+                >
+                  <div className="chip-statement__leg-main">
+                    <span className="chip-statement__leg-category">{copy.title}</span>
+                    <span
+                      className={`chip-statement__leg-amount chip-statement__leg-amount--${leg.direction}`}
+                    >
+                      {signedStatementChips(leg.direction, leg.amount)}
+                    </span>
+                  </div>
+                  <div className="chip-statement__leg-meta">
+                    <span>{copy.route}</span>
+                    <time dateTime={leg.at}>{when(leg.at)}</time>
+                  </div>
+                  {scope === 'player' && WEEKLY_RECEIPT_CATEGORIES.has(leg.category) && (
+                    <WeeklyRakebackReceipt ledgerId={leg.id} />
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
 
@@ -854,23 +1099,37 @@ function ChipStatementRows({ scope, clubId, pageSize = 50, title, actorId, viewK
         )}
 
         <footer className="chip-statement__footer">
-          Generated {when(statement.generated_at)} From The Chip Journal. Every Line Is A Journal
-          Leg; Nothing Is Summarised Away.
-          {scope === 'player' && (
-            <>
-              {' '}
-              The Balance Is Your Wallet Only: Chips Sitting On A Table Or In A Tournament Are Not
-              In It Until They Come Back, And Promo Chips Are A Separate Wallet.
-            </>
-          )}
+          <span>Generated {when(statement.generated_at)}</span>
+          {/* Explanations sit behind the "?" (Dan, 2026-10-17 and 2026-11-15). */}
+          <DataHelpTip label="How This Statement Works">
+            <p>
+              Read From The Chip Journal. Every Line Is A Journal Leg; Nothing Is Summarised Away.
+            </p>
+            {scope === 'player' && (
+              <p>
+                The Balance Is Your Wallet Only: Chips Sitting On A Table Or In A Tournament Are Not
+                In It Until They Come Back, And Promo Chips Are A Separate Wallet.
+              </p>
+            )}
+          </DataHelpTip>
         </footer>
       </SpadeConsole>
-      {scope === 'player' && <TournamentPaymentStatus clubId={clubId ?? null} />}
+      {scope === 'player' && (
+        <TournamentPaymentStatus clubId={clubId ?? null} arena={arena || undefined} />
+      )}
     </>
   );
 }
 
-export default function ChipStatement({ scope, clubId, pageSize = 50, title }: Props) {
+export default function ChipStatement({
+  scope,
+  clubId,
+  pageSize = 50,
+  title,
+  arena = false,
+  refreshKey,
+}: Props) {
+  const SpadeConsole = (arena ? ClubPageSection : PaintedConsole) as typeof ClubPageSection;
   const { user, isHydrating } = useAuthUser();
   const limit = Number.isFinite(pageSize) ? Math.min(200, Math.max(1, Math.trunc(pageSize))) : 50;
   const heading = titleCase(
@@ -882,6 +1141,7 @@ export default function ChipStatement({ scope, clubId, pageSize = 50, title }: P
   if (!user?.id) {
     return (
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -902,6 +1162,7 @@ export default function ChipStatement({ scope, clubId, pageSize = 50, title }: P
   if (scope === 'club_treasury' && !clubId) {
     return (
       <SpadeConsole
+        arena={arena || undefined}
         className="chip-statement"
         family="riveted"
         eyebrow="Club Arena"
@@ -927,6 +1188,8 @@ export default function ChipStatement({ scope, clubId, pageSize = 50, title }: P
       title={title}
       actorId={user.id}
       viewKey={viewIdentity}
+      arena={arena}
+      refreshKey={refreshKey}
     />
   );
 }

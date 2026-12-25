@@ -14,3 +14,7 @@ Archive woowoo-48h-audit-01BNteGYgf repairs/EMERG/CBET-DEFENCE.md: an opponent r
 
 - Evidence: NOT MET (development only; no grade run)
 - Replay: NOT RUN (no replay of audited decisions has been run for this option; bench grade per CRITERIA-CBET-DEFENCE.md sha256 cfb19103ab6d361891944b161c1d40519c1ceb6c6e1acf573e16e7d7dfb46586 is pending)
+
+## Off Status
+
+- Off status: needs a test. Raise against call on fresh PLO flop bets by people. Only a bench grade was declared.

@@ -1,0 +1,3 @@
+# tests/hold-any-chip-amount-switches-the-display.law.test.tsx
+
+Dan 2026-12-25: clicking any chip amount on the felt (stack, bet chips, action label, pot, side pot, total) switches every figure between chips and BB at once, and clicking again switches back. A 350 ms hold (Dan 2026-12-24) does the same while the finger is down. Both throw the one `show_stack_in_bb` setting. One press switches exactly once: the pot's own click never switches it back, and a hold's closing click does nothing. A press that closes the open bet-sizing panel switches nothing. A press never opens the Android long-press note, and never starts on a button, the hero's cards or a drag.

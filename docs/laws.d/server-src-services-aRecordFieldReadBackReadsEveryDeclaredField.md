@@ -1,0 +1,3 @@
+# server/src/services/aRecordFieldReadBackReadsEveryDeclaredField.law.test.ts
+
+The live read-back of the decision record (`scripts/ops/horse-decision-record-readback.mjs`) reads its field list from the record source (`HORSE_DECISION_RECORD_FIELD_PRESENCE`, mapped over every key of the entry), that list is exactly the declared entry fields, and its verdict is FAIL (exit 11) when a field declared `always` is stored on no decision since the boot (as on the build of 2026-12-20 1:00 PM, before #13805: `or` and `w` on 0), WATCH (10) under 99%, TOO FEW (14) under the minimum, else PASS (0); its SQL is one read-only SELECT returning counts only. A record-field PR is done only when this read-back passes on the first release that carries it.

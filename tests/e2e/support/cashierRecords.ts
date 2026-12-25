@@ -1,8 +1,8 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
 /** Observe the ledger read caused by this tab before classifying its result. */
-export async function openTradeRecord(page: Page, tablist: Locator): Promise<void> {
-  await Promise.all([
+export async function openTradeRecord(page: Page, tablist: Locator): Promise<Response> {
+  const [feed] = await Promise.all([
     page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -16,4 +16,16 @@ export async function openTradeRecord(page: Page, tablist: Locator): Promise<voi
     'false',
     { timeout: 30_000 }
   );
+  return feed;
+}
+
+/** Today can have zero entries while earlier dates still have receipts. */
+export function emptyTradeRecordMessage(filter: {
+  p_kind: string;
+  p_from: string | null;
+  p_person: string | null;
+}) {
+  return filter.p_kind === 'all' && filter.p_from === null && filter.p_person === null
+    ? 'No Transactions Recorded Yet.'
+    : 'No Transactions Match These Filters.';
 }

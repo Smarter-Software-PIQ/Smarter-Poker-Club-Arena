@@ -83,12 +83,16 @@ describe('the lobby board', () => {
     expect(club).toMatch(/LOBBY_TOURNAMENT_STATUSES = \[[^\]]*'BAGGED'/);
     expect(club).toMatch(/u === 'RUNNING' \|\| u === 'IN_PROGRESS' \|\| u === 'BAGGED'\) return 1/);
     const lobby = read('src/pages/tournament/TournamentLobbyPage.tsx');
-    expect(lobby).toMatch(/\.in\('status', \['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'\]\)/);
+    expect(lobby).toMatch(
+      /\.in\('status', \['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'\]\)/
+    );
     expect(lobby).toMatch(/tournament\.status === 'BAGGED'\s*\?\s*'bagged'/);
     const service = read('src/services/TournamentService.ts');
-    expect(service.match(/\.in\('status', \['REGISTERING', 'RUNNING', 'BAGGED'\]\)/g)).toHaveLength(
-      2
-    );
+    expect(
+      service.match(
+        /\.in\('status', \['REGISTERING', 'LATE_REG', 'LATE_REGISTRATION', 'RUNNING', 'BAGGED'\]\)/g
+      )
+    ).toHaveLength(2);
   });
 });
 
@@ -108,7 +112,7 @@ describe('other readers', () => {
     const src = read('src/pages/tournament/TournamentDetails.tsx');
     const bagged = src.indexOf('if (isBaggedStatus(tournament.status)) {');
     expect(bagged).toBeGreaterThan(0);
-    expect(bagged).toBeLessThan(src.indexOf("if (tournament.status === 'COMPLETED') {"));
+    expect(bagged).toBeLessThan(src.indexOf('if (closingStatus) {'));
     expect(bagged).toBeLessThan(src.indexOf('onClick={handleUnregister}'));
   });
 

@@ -10,7 +10,7 @@
  * - Help & feedback
  */
 
-import React, { lazy, Suspense, useState, useCallback, useRef, useEffect } from 'react';
+import React, { Suspense, useState, useCallback, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import './TableMenu.css';
 import { useSeatChangeVisibility } from '../../hooks/useSeatChangeVisibility';
@@ -19,6 +19,7 @@ import {
   SitOutIcon,
   RebuyIcon,
   HandHistoryIcon,
+  PlayerNotesIcon,
   LeaderboardIcon,
   SessionStatsIcon,
   SettingsIcon,
@@ -31,25 +32,26 @@ import { reportError } from '../../utils/errorReporter';
 import { isSoundAllowed } from '../../utils/soundGate';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { supabase } from '../../lib/supabase';
+import { invalidateOwnProfileCache } from '../../lib/ownProfile';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+} from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const TableStudio = lazy(() =>
+const TableStudio = lazyWithRetry(() =>
   import('./ThemeSettingsModal').then(({ ThemeSettingsModal }) => ({ default: ThemeSettingsModal }))
 );
 
 // ─── SVG Icons for Identity section ─── */
-const AvatarIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-    <circle cx="10" cy="7" r="4" stroke="currentColor" strokeWidth="1.5" fill="none" />
-    <path d="M2 18c0-3.3 3.6-6 8-6s8 2.7 8 6" stroke="currentColor" strokeWidth="1.5" fill="none" />
-  </svg>
-);
-
 const NameTagIcon = () => (
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
     <rect x="2" y="4" width="16" height="12" rx="2" stroke="currentColor" strokeWidth="1.5" />
@@ -80,7 +82,7 @@ export interface MenuAction {
   keepOpen?: boolean;
   /**
    * A switch's state, for assistive technology. Every `keepOpen` row is
-   * announced as a checkbox; when this is absent the row's ON badge decides.
+   * announced as a checkbox; when this is absent the row's On badge decides.
    */
   checked?: boolean;
 }
@@ -99,6 +101,8 @@ const SEAT_ONLY_ROWS = new Set([
   'rebuy',
   'addon',
   'auto-top-up',
+  'auto-tournament-rebuy',
+  'auto-tournament-addon',
   'leave-next-hand',
 ]);
 
@@ -173,6 +177,8 @@ export function createDefaultMenuSections(
     onRebuy?: () => void;
     onAutoTopUp?: () => void;
     onAddOn?: () => void;
+    onToggleAutoTournamentRebuy?: () => void;
+    onToggleAutoTournamentAddOn?: () => void;
     onSessionStats?: () => void;
     onSettings?: () => void;
     onToggleSounds?: () => void;
@@ -180,8 +186,11 @@ export function createDefaultMenuSections(
     /** Dan 2026-08-30: hamburger switch "Multi Table Profit Tracking" ON/OFF. */
     onToggleProfitTracking?: () => void;
     onHandHistory?: () => void;
+    /** Opens the viewer's private Notes Library (seated or watching). */
+    onPlayerNotes?: () => void;
     onLeaderboard?: () => void;
     onHelp?: () => void;
+    onCopyDisplayInfo?: () => void;
     onLeaveTable?: () => void;
     onLeaveTableNextHand?: () => void;
     /* `onChangeAvatar`, `onToggleAlias` and `aliasLabel` were declared here and
@@ -194,9 +203,11 @@ export function createDefaultMenuSections(
   state?: {
     standUpBBBadge?: string;
     straddleBadge?: string;
-    /** 'ON' while a leave is queued for the end of the hand. */
+    /** 'On' while a leave is queued for the end of the hand. */
     leaveNextHandBadge?: string;
     autoTopUpBadge?: string;
+    autoTournamentRebuyBadge?: string;
+    autoTournamentAddOnBadge?: string;
     isTournament?: boolean;
     soundsBadge?: string;
     vibrationsBadge?: string;
@@ -297,6 +308,30 @@ export function createDefaultMenuSections(
                     },
                   ]),
             ]),
+        ...(state?.isTournament && handlers.onToggleAutoTournamentRebuy
+          ? [
+              {
+                id: 'auto-tournament-rebuy',
+                label: 'Auto Rebuy',
+                icon: <RebuyIcon />,
+                badge: state.autoTournamentRebuyBadge,
+                keepOpen: true,
+                onClick: handlers.onToggleAutoTournamentRebuy,
+              },
+            ]
+          : []),
+        ...(state?.isTournament && handlers.onToggleAutoTournamentAddOn
+          ? [
+              {
+                id: 'auto-tournament-addon',
+                label: 'Auto Add-On',
+                icon: <AddOnIcon />,
+                badge: state.autoTournamentAddOnBadge,
+                keepOpen: true,
+                onClick: handlers.onToggleAutoTournamentAddOn,
+              },
+            ]
+          : []),
         ...(handlers.onOpenMarketplace
           ? [
               {
@@ -348,6 +383,19 @@ export function createDefaultMenuSections(
           icon: <HandHistoryIcon />,
           onClick: handlers.onHandHistory || (() => {}),
         },
+        /* PLAYER NOTES (2026-12-03): the Notes Library's only door was the hero
+           hub, which opens from the player's own seat. Somebody watching a
+           table had no way to read their notes back. */
+        ...(handlers.onPlayerNotes
+          ? [
+              {
+                id: 'player-notes',
+                label: 'Player Notes',
+                icon: <PlayerNotesIcon />,
+                onClick: handlers.onPlayerNotes,
+              },
+            ]
+          : []),
         {
           id: 'leaderboard',
           label: 'Leaderboard',
@@ -417,6 +465,16 @@ export function createDefaultMenuSections(
           icon: <HelpIcon />,
           onClick: handlers.onHelp || (() => {}),
         },
+        ...(handlers.onCopyDisplayInfo
+          ? [
+              {
+                id: 'copy-display-info',
+                label: 'Copy Display Info',
+                icon: <SettingsIcon />,
+                onClick: handlers.onCopyDisplayInfo,
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -479,7 +537,7 @@ export function TableMenu({
   // LAZY INITIALIZER (2026-08-28): the stored value was read one tick later
   // in an effect, so the menu's "Real Name / Username" badge flashed wrong on
   // mount. TablePage reads the very same key in its initializer — TableMenu
-  // now matches. (isVip stays async by design: entitlements are not cached
+  // now matches. (VIP stays async by design: entitlements are not cached
   // locally, see useHeaderDataStore's cosmetics note.)
   const [useRealName, setUseRealName] = useState(() => {
     try {
@@ -488,29 +546,24 @@ export function TableMenu({
       return false;
     }
   });
-  const [isVip, setIsVip] = useState(false);
+  const vip = useVIPStatus();
   const { user } = useAuthUser();
   const { settings: playerSettings, toggleSetting: togglePlayerSetting } = useUserTableSettings(
     user?.id
   );
-  const avatarUrl = useHeaderDataStore((s) => s.avatarUrl);
+  const arenaAvatarUrl = useHeaderDataStore((s) => s.arenaAvatarUrl);
+  const resolvedArenaAvatarUrl = getAvatarWithFallback(
+    arenaAvatarUrl,
+    user?.id || 'hero',
+    user?.username || 'Player',
+    36
+  );
   const prevOpenRef = useRef(false);
 
   useEffect(() => {
     const useReal = localStorage.getItem(STORAGE_KEYS.USE_REAL_NAME);
     if (useReal !== null) setUseRealName(useReal === 'true');
-    // Fetch VIP status once
-    if (user?.id) {
-      supabase
-        .from('profiles')
-        .select('is_vip, tier')
-        .eq('id', user.id)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data) setIsVip(data.is_vip || data.tier === 'vip' || false);
-        });
-    }
-  }, [user?.id]);
+  }, []);
 
   const handleUseRealNameToggle = () => {
     const newValue = !useRealName;
@@ -518,7 +571,6 @@ export function TableMenu({
 
     // Optimistic local storage update
     localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(newValue));
-    masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
 
     if (user?.id) {
       const updateRealName = async () => {
@@ -528,13 +580,19 @@ export function TableMenu({
             .update({ use_real_name: newValue } as any)
             .eq('id', user.id);
           if (error) throw error;
+          if (typeof invalidateOwnProfileCache === 'function') {
+            invalidateOwnProfileCache(user.id);
+          }
+          masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
         } catch (err: any) {
           reportError(err, 'TableMenu.Error_updating_use_real_name');
           localStorage.setItem(STORAGE_KEYS.USE_REAL_NAME, String(!newValue));
           setUseRealName(!newValue);
         }
       };
-      updateRealName();
+      void updateRealName();
+    } else {
+      masterBus.emit('SETTINGS_CHANGED', { setting: 'useRealName', value: newValue });
     }
   };
 
@@ -546,14 +604,13 @@ export function TableMenu({
         {
           id: 'avatar',
           label: 'Change Avatar',
-          icon: avatarUrl ? (
+          icon: (
             <img
-              src={avatarUrl}
+              src={resolvedArenaAvatarUrl}
               alt="Avatar"
               style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'contain' }}
+              onError={handleAvatarImageError}
             />
-          ) : (
-            <AvatarIcon />
           ),
           onClick: () => setShowAvatarGallery(true),
         },
@@ -617,7 +674,7 @@ export function TableMenu({
           id: 'auto-time-bank',
           label: 'Auto Time Bank',
           icon: <SettingsIcon />,
-          badge: playerSettings.auto_time_bank ? 'ON' : 'OFF',
+          badge: playerSettings.auto_time_bank ? 'On' : 'Off',
           keepOpen: true,
           onClick: () => void togglePlayerSetting('auto_time_bank'),
         },
@@ -627,7 +684,7 @@ export function TableMenu({
                 id: 'seat-change-visibility',
                 label: 'Seat Change',
                 icon: <SettingsIcon />,
-                badge: seatChangeVisible ? 'ON' : 'OFF',
+                badge: seatChangeVisible ? 'On' : 'Off',
                 keepOpen: true,
                 onClick: () => setSeatChangeVisible(!seatChangeVisible),
               },
@@ -819,12 +876,17 @@ export function TableMenu({
                          would have shared a stagger origin. */
                       const actionIndex =
                         sections.slice(0, sIdx).reduce((n, s) => n + s.actions.length, 0) + i;
+                      const isToggleItem =
+                        action.keepOpen &&
+                        (action.checked !== undefined ||
+                          action.badge === 'On' ||
+                          action.badge === 'Off');
                       return (
                         <button
                           key={action.id}
-                          role={action.keepOpen ? 'menuitemcheckbox' : 'menuitem'}
+                          role={isToggleItem ? 'menuitemcheckbox' : 'menuitem'}
                           aria-checked={
-                            action.keepOpen ? (action.checked ?? action.badge === 'ON') : undefined
+                            isToggleItem ? (action.checked ?? action.badge === 'On') : undefined
                           }
                           className={`table-menu__action ${action.danger ? 'table-menu__action--danger' : ''} ${action.disabled ? 'table-menu__action--disabled' : ''}`}
                           onClick={() => handleActionClick(action)}
@@ -868,12 +930,7 @@ export function TableMenu({
         showTableStudio &&
         createPortal(
           <Suspense fallback={null}>
-            <TableStudio
-              isOpen
-              onClose={() => setShowTableStudio(false)}
-              userId={user.id}
-              isVip={isVip}
-            />
+            <TableStudio isOpen onClose={() => setShowTableStudio(false)} userId={user.id} />
           </Suspense>,
           document.body
         )}
@@ -884,8 +941,9 @@ export function TableMenu({
           isOpen={showAvatarGallery}
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
-          currentAvatarUrl={avatarUrl || ''}
-          isVip={isVip}
+          currentAvatarUrl={arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
+          isVip={vip.isMember}
+          vipUnknown={!vip.known}
         />
       )}
     </div>

@@ -23,6 +23,8 @@ import { useWalletStore } from '../stores/useWalletStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useUserStore } from '../stores/useUserStore';
 import { realtimeChannelService } from '../services/RealtimeChannelService';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { bumpWalletMutationEpoch } from '../lib/walletLiveSync';
 import { supabase } from '../lib/supabase';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { reportError, reportWarning } from '../utils/errorReporter';
@@ -80,6 +82,10 @@ export type BusEventType =
   | 'WAITLIST_POSITION_CHANGED'
   | 'WAITLIST_CHANGED'
   | 'WAITLIST_SEAT_OFFERED'
+  | 'WAITLIST_SEAT_DEFERRED'
+  | 'WAITLIST_SEAT_DEFERRED_CLEARED'
+  | 'OPEN_WAITLIST_SEAT_TAB'
+  | 'WAITLIST_TRANSFER_LEAVE_TABLE'
   | 'SESSION_SUMMARY_DISMISSED'
   | 'ACHIEVEMENT_UNLOCKED'
   | 'MISSION_PROGRESS'
@@ -220,6 +226,7 @@ export type BusEventType =
   | 'WHEEL_SPIN_RESULT'
   | 'DAILY_RESET_AVAILABLE'
   | 'NOTIFICATION_DISMISSED'
+  | 'NOTIFICATION_PREFS_CHANGED'
   // Q3: Social, Messaging & Discovery events
   | 'USER_BLOCKED'
   | 'USER_UNBLOCKED'
@@ -294,6 +301,7 @@ export type BusEventType =
   | 'DATA_MUTATED'
   | 'CHAT_MESSAGE_RECEIVED'
   | 'TOURNAMENT_REGISTERED'
+  | 'TOURNAMENT_UNREGISTERED'
   | 'ANTI_CHEAT_FLAG_CREATED'
   | 'ANNOUNCEMENT_CREATED' // @deprecated: no emitters or subscribers — reserved for future use
   | 'CREDIT_UPDATED'
@@ -453,7 +461,7 @@ export interface BusPayloadMap {
   /** Dan 2026-11-01: the tournament LOBBY button sits in the top action bar's
    *  right corner (MultiTablePage's strip), so it asks the tournament table it
    *  is labelling, by id, to open the TournamentLobbyModal it owns. */
-  OPEN_TOURNAMENT_LOBBY: { tableId: string };
+  OPEN_TOURNAMENT_LOBBY: { tableId: string; tab?: string };
   /** Dan 2026-08-21: a seat could not be opened because the player is at
    *  the 4-table cap. TournamentAutoSeat turns this into the large popup. */
   TABLE_CAP_BLOCKED: { tableId: string };
@@ -466,8 +474,18 @@ export interface BusPayloadMap {
   REALTIME_DISCONNECTED: { channelName: string; reason?: string };
   SYSTEM_ERROR: { message: string; code?: string };
   HORSE_BUG_REPORT: Record<string, unknown>;
-  NOTIFICATION_READ: { notifId: string | null; allRead: boolean };
-  WAITLIST_POSITION_CHANGED: { tableId: string; position: number; tableName: string };
+  NOTIFICATION_READ: {
+    notifId: string | null;
+    allRead: boolean;
+    userId?: string;
+    source?: 'poker' | 'social';
+  };
+  WAITLIST_POSITION_CHANGED: {
+    tableId: string;
+    position: number;
+    tableName: string;
+    waitingCount?: number;
+  };
   /**
    * An EXCLUSIVE seat hold has just been granted to this player (Dan
    * 2026-08-30: sixty seconds to get to the seat). `holdExpiresAt` is an ISO
@@ -476,6 +494,36 @@ export interface BusPayloadMap {
    * restarting the clock at sixty.
    */
   WAITLIST_SEAT_OFFERED: { tableId: string; tableName: string; holdExpiresAt: string | null };
+  WAITLIST_SEAT_DEFERRED: {
+    tableId: string;
+    tableName?: string;
+    expiresAtMs: number;
+    sourceTableId: string;
+    offer: {
+      id: string;
+      tableId: string;
+      userId: string;
+      notifiedAt: string;
+      holdExpiresAt: string;
+    };
+  };
+  WAITLIST_SEAT_DEFERRED_CLEARED: {
+    tableId?: string;
+  };
+  OPEN_WAITLIST_SEAT_TAB: {
+    tableId: string;
+    offer: {
+      id: string;
+      tableId: string;
+      userId: string;
+      notifiedAt: string;
+      holdExpiresAt: string;
+    };
+  };
+  WAITLIST_TRANSFER_LEAVE_TABLE: {
+    sourceTableId: string;
+    destinationTableId: string;
+  };
   WAITLIST_CHANGED: void;
   SESSION_SUMMARY_DISMISSED: { tableId: string };
   ACHIEVEMENT_UNLOCKED: {
@@ -629,6 +677,8 @@ export interface BusPayloadMap {
     message: string;
     source?: string;
     durationMs?: number;
+    actionLabel?: string;
+    onAction?: () => void;
   };
   WS_METRICS: { reconnectDurationMs: number; totalReconnects: number; url: string };
   OFFLINE_QUEUE_METRICS: {
@@ -922,7 +972,14 @@ export interface BusPayloadMap {
    */
   ENTITLEMENTS_CHANGED: {
     userId: string;
-    category: 'time_bank' | 'throwable' | 'emote_pack' | 'table_skin' | 'avatar' | 'vip';
+    category:
+      | 'time_bank'
+      | 'throwable'
+      | 'emote_pack'
+      | 'table_skin'
+      | 'avatar'
+      | 'vip'
+      | 'table_feature';
     assetId?: string;
     quantity?: number;
     source:
@@ -939,7 +996,8 @@ export interface BusPayloadMap {
   DAILY_REWARD_CLAIMED: { amount: number; rewardType: string; streakDay: number };
   WHEEL_SPIN_RESULT: { segmentId: string; amount: number; type: string };
   DAILY_RESET_AVAILABLE: { date: string };
-  NOTIFICATION_DISMISSED: { notificationId: string };
+  NOTIFICATION_DISMISSED: { notificationId: string; userId?: string };
+  NOTIFICATION_PREFS_CHANGED: { userId: string; key: string; enabled: boolean };
   // Q3: Social, Messaging & Discovery payloads
   USER_BLOCKED: { userId: string; blockedUserId: string };
   USER_UNBLOCKED: { userId: string; unblockedUserId: string };
@@ -969,6 +1027,10 @@ export interface BusPayloadMap {
     secondsGranted: number;
     usesRemaining: number;
     totalRemaining: number;
+    /** The acting seat; sent at an anonymous table, where `playerId` is an alias. */
+    seat?: number;
+    /** True when `playerId` is a per-table alias, not an account id. */
+    anonymous?: boolean;
   };
   TIME_BANK_STOPPED: {
     tableId: string;
@@ -1144,6 +1206,12 @@ export interface BusPayloadMap {
     unionId?: string;
     userId?: string;
   };
+  TOURNAMENT_UNREGISTERED: {
+    tournamentId: string;
+    clubId?: string;
+    unionId?: string;
+    userId?: string;
+  };
   ANTI_CHEAT_FLAG_CREATED: { clubId: string; flagId?: string; severity?: string };
   ANNOUNCEMENT_CREATED: { clubId: string; action?: string };
   // Phase 4: Remaining native page event payloads
@@ -1166,6 +1234,26 @@ export interface BusPayloadMap {
     scopeId?: string;
     clubId?: string;
     userId?: string;
+    /**
+     * True when nothing is known to have changed: the tab came back into
+     * view, the network returned, or the account channel rejoined, so a
+     * signal may have been missed. Listeners re-read and clear caches; a
+     * mounted page is never thrown away for it (Dan 2026-11-29, the Player
+     * Management page "KEEPS RESETTING"). A real change from the database
+     * never carries it.
+     */
+    recheck?: true;
+    /**
+     * The players inside this viewer's scope in `clubId` changed: someone
+     * joined, left, or moved between agents somewhere below them (the
+     * database's `member_scope_changed`, sent to every upline). It always
+     * comes with `recheck`: it says nothing about the viewer's OWN access,
+     * which the club workspace re-verifies on the same signal and which
+     * restarts a private page only when the verified answer differs
+     * (ClubPrivateDataBoundary). Pages showing one player re-check access to
+     * that player at once; lists re-read on their floor (2026-12-01).
+     */
+    members?: true;
   };
   /**
    * The database opened a Lightning pool session for this player (a seated
@@ -1216,6 +1304,8 @@ export interface BusPayloadMap {
       | 'SIT_OUT'
       | 'STAND_UP_BB'
       | 'AUTO_TOP_UP'
+      | 'TOGGLE_AUTO_TOURNAMENT_REBUY'
+      | 'TOGGLE_AUTO_TOURNAMENT_ADD_ON'
       | 'TOGGLE_SOUNDS'
       | 'TOGGLE_VIBRATIONS'
       | 'TOGGLE_STRADDLE'
@@ -1235,7 +1325,17 @@ export interface BusPayloadMap {
       | 'INVITE_TO_GAME'
       | 'INVITE_ONLINE_FRIEND'
       /** Dan 2026-08-19: close a table's tab after the player leaves it. */
-      | 'CLOSE_TABLE_TAB';
+      | 'CLOSE_TABLE_TAB'
+      /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */
+      | 'COPY_DISPLAY_INFO'
+      /** 2026-12-11: open the active desktop table in an aspect-locked pop-out window. */
+      | 'POP_OUT_TABLE'
+      /** 2026-12-12: open the desktop keyboard shortcuts and controls sheet. */
+      | 'OPEN_DESKTOP_SHORTCUTS'
+      /** 2026-12-12: reset all desktop layout, size, preset, and hotkey overrides. */
+      | 'RESET_DESKTOP_LAYOUT'
+      /** 2026-12-13: force immediate display & card canvas re-sync without reloading. */
+      | 'FIX_DISPLAY';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };
@@ -1243,10 +1343,24 @@ export interface BusPayloadMap {
   HAMBURGER_TOGGLE: Record<string, unknown>;
   MENU_STATE_CHANGED: { isOpen: boolean };
   // Tournament break events
-  BREAK_START: { tournamentId: string; durationMinutes?: number; resumeAt?: string };
-  BREAK_END: { tournamentId: string };
-  TOURNAMENT_BREAK: { tournamentId: string; level?: number; durationMinutes?: number };
-  TOURNAMENT_BREAK_END: { tournamentId: string };
+  BREAK_START: {
+    tournamentId: string;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+    level?: number;
+    nextLevel?: number;
+  };
+  BREAK_END: { tournamentId: string; level?: number };
+  TOURNAMENT_BREAK: {
+    tournamentId: string;
+    level?: number;
+    nextLevel?: number;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+  };
+  TOURNAMENT_BREAK_END: { tournamentId: string; level?: number };
   // Satellite tournament completion
   SATELLITE_COMPLETE: {
     tournamentId: string;
@@ -1452,6 +1566,11 @@ class MasterBusCore {
        so ON then OFF inside 500ms is an ordinary thing to do. The second press
        must arrive. */
     'TABLE_MENU_ACTION',
+    // Notification read, dismiss, and mute-toggle transitions are explicit user
+    // actions (e.g. toggle mute ON/OFF/ON within 500ms) and must never be dropped.
+    'NOTIFICATION_READ',
+    'NOTIFICATION_DISMISSED',
+    'NOTIFICATION_PREFS_CHANGED',
   ];
 
   // Navigation belongs to the browser tab where the player requested it.
@@ -1460,6 +1579,10 @@ class MasterBusCore {
     'OPEN_LOBBY_TAB',
     'OPEN_HUB_TAB',
     'OPEN_OBSERVE_TABLE',
+    'OPEN_WAITLIST_SEAT_TAB',
+    'WAITLIST_SEAT_DEFERRED',
+    'WAITLIST_SEAT_DEFERRED_CLEARED',
+    'WAITLIST_TRANSFER_LEAVE_TABLE',
     'OPEN_MUST_MOVE_LOBBY',
     'OPEN_TOURNAMENT_LOBBY',
     /* A menu press is carried out by the table in the window it was pressed in.
@@ -1469,6 +1592,25 @@ class MasterBusCore {
        Settings travel between windows as SETTINGS_CHANGED, which carries the
        value and not a second press. */
     'TABLE_MENU_ACTION',
+  ]);
+
+  // Tab-local UI, transport, and telemetry events never cross tabs: broadcasting
+  // them opens menus/toasts in sibling tabs, inserts duplicate shell telemetry
+  // rows, and flashes foreground ConnectionStatusBars when background tabs sleep.
+  private static readonly LOCAL_ONLY_EVENTS = new Set<BusEventType>([
+    ...MasterBusCore.LOCAL_NAVIGATION_EVENTS,
+    'HAMBURGER_TOGGLE',
+    'MENU_STATE_CHANGED',
+    'TABLE_SETTINGS_OPEN',
+    'SHOW_TOAST',
+    'SHELL_STALENESS_CHECKED',
+    'SHELL_RELOADED',
+    'WS_CONNECTED',
+    'WS_DISCONNECTED',
+    'WS_RECONNECTING',
+    'WS_CONNECTION_FAILED',
+    'REALTIME_CONNECTED',
+    'REALTIME_DISCONNECTED',
   ]);
 
   // #4b Channel factory registry for auto-recovery
@@ -1562,7 +1704,7 @@ class MasterBusCore {
     if (typeof window !== 'undefined' && window.BroadcastChannel) {
       this.broadcastChannel = new BroadcastChannel('smarter-poker-master-bus');
       this.broadcastChannel.onmessage = (event) => {
-        if (event.data && event.data.type && event.data.payload) {
+        if (event.data && typeof event.data.type === 'string' && 'payload' in event.data) {
           // Re-emit local events received from other tabs, explicitly marking them as fromBroadcast
           this.emit(event.data.type, event.data.payload, true);
         }
@@ -1602,17 +1744,65 @@ class MasterBusCore {
     payload: K extends keyof BusPayloadMap ? BusPayloadMap[K] : unknown,
     fromBroadcast: boolean = false
   ): void {
-    if (fromBroadcast && MasterBusCore.LOCAL_NAVIGATION_EVENTS.has(type)) return;
+    if (fromBroadcast && MasterBusCore.LOCAL_ONLY_EVENTS.has(type)) return;
 
-    // Private account invalidations can also travel over this browser's shared
-    // BroadcastChannel. Refuse another account before any subscriber sees them.
-    if (['PROFILE_UPDATED', 'SETTINGS_UPDATED', 'DIAMOND_BALANCE_CHANGED'].includes(type)) {
-      const account = payload as { userId?: string; source?: string };
-      const privateProfile =
-        account.source === 'profile-account' || account.source === 'appearance-signal';
-      if (type !== 'PROFILE_UPDATED' || privateProfile) {
-        if (account.userId && account.userId !== useUserStore.getState().user?.id) return;
+    // Private account and wallet invalidations can also travel over this browser's
+    // shared BroadcastChannel. Refuse another account before any subscriber sees them.
+    if (
+      [
+        'PROFILE_UPDATED',
+        'SETTINGS_UPDATED',
+        'DIAMOND_BALANCE_CHANGED',
+        'BALANCE_UPDATED',
+        'WALLET_REFRESHED',
+        'CHIPS_ADDED',
+        'CHIPS_DISTRIBUTED',
+        'CHIPS_WITHDRAWN',
+        'NOTIFICATION_READ',
+        'NOTIFICATION_DISMISSED',
+        'NOTIFICATION_PREFS_CHANGED',
+      ].includes(type)
+    ) {
+      const account = payload as { userId?: string; source?: string } | null;
+      if (account && typeof account === 'object') {
+        const privateProfile =
+          account.source === 'profile-account' || account.source === 'appearance-signal';
+        if (type !== 'PROFILE_UPDATED' || privateProfile) {
+          const currentUserId =
+            typeof useUserStore.getState === 'function'
+              ? useUserStore.getState()?.user?.id
+              : undefined;
+          const isNotifEvent =
+            type === 'NOTIFICATION_READ' ||
+            type === 'NOTIFICATION_DISMISSED' ||
+            type === 'NOTIFICATION_PREFS_CHANGED';
+          if (fromBroadcast && isNotifEvent) {
+            // Cross-tab notification broadcasts must carry an explicit owner id
+            // matching this tab's signed-in account — fail closed if missing or mismatched.
+            if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
+          } else if (account.userId && account.userId !== currentUserId) {
+            if (currentUserId || !isNotifEvent) return;
+          }
+        }
       }
+    }
+
+    // Bump monotonic read-your-own-writes wallet epoch on local financial mutations
+    // so any pre-mutation background SELECT already in flight cannot overwrite state.
+    if (
+      !fromBroadcast &&
+      (type === 'CHIPS_ADDED' ||
+        type === 'CHIPS_DISTRIBUTED' ||
+        type === 'CHIPS_WITHDRAWN' ||
+        type === 'CASHOUT_REQUESTED' ||
+        type === 'CASHOUT_CANCELLED' ||
+        (type === 'DIAMOND_BALANCE_CHANGED' &&
+          (payload as { source?: string } | null)?.source !== 'profile-account'))
+    ) {
+      const currentUserId =
+        typeof useUserStore.getState === 'function' ? useUserStore.getState()?.user?.id : undefined;
+      const ownerId = (payload as { userId?: string } | null)?.userId ?? currentUserId ?? null;
+      bumpWalletMutationEpoch(ownerId);
     }
     const event: BusEvent<typeof payload> = {
       type,
@@ -1643,11 +1833,7 @@ class MasterBusCore {
     }
 
     // Phase 7: Cross-tab synchronization
-    if (
-      !fromBroadcast &&
-      !MasterBusCore.LOCAL_NAVIGATION_EVENTS.has(type) &&
-      this.broadcastChannel
-    ) {
+    if (!fromBroadcast && !MasterBusCore.LOCAL_ONLY_EVENTS.has(type) && this.broadcastChannel) {
       try {
         this.broadcastChannel.postMessage({ type, payload });
       } catch (e: any) {
@@ -1678,7 +1864,8 @@ class MasterBusCore {
     });
 
     // #9b: Forward critical events to Service Worker for background notifications
-    if (CRITICAL_EVENTS.includes(type)) {
+    // (originating tab only: sibling tabs receiving fromBroadcast must not fire duplicate OS alerts)
+    if (!fromBroadcast && CRITICAL_EVENTS.includes(type)) {
       if (IS_NATIVE_BUILD) {
         // The app has no service worker (App.tsx). The same events become
         // native local notifications, shown only while the app is in the
@@ -1738,8 +1925,13 @@ class MasterBusCore {
     });
 
     // When auth state changes, sync user data across stores
+    let lastAuthenticatedUserId: string | null = null;
     this.subscribe('AUTH_STATE_CHANGED', (event) => {
       const { userId, isAuthenticated } = event.payload;
+      const switchedAccount = Boolean(
+        isAuthenticated && userId && lastAuthenticatedUserId && lastAuthenticatedUserId !== userId
+      );
+      lastAuthenticatedUserId = isAuthenticated && userId ? userId : null;
       // Retire financial reads on every account event, including A→B→A before
       // React renders. Register here, after bus initialization, not in a store
       // that this module imports.
@@ -1747,6 +1939,15 @@ class MasterBusCore {
       realtimeChannelService.handleIdentityChange(isAuthenticated ? userId : null);
 
       if (isAuthenticated && userId) {
+        if (switchedAccount) {
+          // Cross-account switch without an intervening SIGNED_OUT: clear the
+          // prior account's Zustand stores synchronously before reading the new
+          // account so prior balances/memberships/table state cannot linger.
+          useClubStore.getState().reset();
+          useWalletStore.getState().reset();
+          useArenaStore.getState().reset();
+          useTableStore.getState().reset();
+        }
         // Load user-specific data
         useClubStore.getState().loadMemberships();
         useWalletStore.getState().refreshAll(userId);
@@ -1755,6 +1956,7 @@ class MasterBusCore {
         useClubStore.getState().reset();
         useWalletStore.getState().reset();
         useArenaStore.getState().reset();
+        useTableStore.getState().reset();
       }
     });
 
@@ -1869,6 +2071,10 @@ class MasterBusCore {
       clearInterval(this.healthCheckInterval);
       this.healthCheckInterval = null;
     }
+    this.pendingRecoveryTimers.forEach((timer) => clearTimeout(timer));
+    this.pendingRecoveryTimers.clear();
+    this.deferredWakeRecoveries.clear();
+    this.cleanupRecoveryWakeListeners?.();
 
     // Close cross-tab channel
     if (this.broadcastChannel) {
@@ -2048,6 +2254,94 @@ class MasterBusCore {
   // #4: CHANNEL HEALTH MONITOR — Auto-detect dead channels
   // ═══════════════════════════════════════════════════════════════════════════
 
+  private pendingRecoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private deferredWakeRecoveries = new Set<string>();
+  private cleanupRecoveryWakeListeners: (() => void) | null = null;
+
+  private armRecoveryWakeListeners(): void {
+    if (this.cleanupRecoveryWakeListeners || typeof window === 'undefined') return;
+    const flushDeferred = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const keys = [...this.deferredWakeRecoveries];
+      this.deferredWakeRecoveries.clear();
+      keys.forEach((key) => this.scheduleChannelRecovery(key));
+    };
+    window.addEventListener('online', flushDeferred);
+    window.addEventListener('pageshow', flushDeferred);
+    window.addEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    conn?.addEventListener?.('change', flushDeferred);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', flushDeferred);
+    }
+    this.cleanupRecoveryWakeListeners = () => {
+      window.removeEventListener('online', flushDeferred);
+      window.removeEventListener('pageshow', flushDeferred);
+      window.removeEventListener(NATIVE_RESUME_EVENT, flushDeferred);
+      conn?.removeEventListener?.('change', flushDeferred);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', flushDeferred);
+      }
+      this.cleanupRecoveryWakeListeners = null;
+    };
+  }
+
+  /**
+   * Event-driven recovery owned by MasterBus (single recovery loop): when an
+   * active channel reports CHANNEL_ERROR, TIMED_OUT, or CLOSED, schedule a
+   * jittered (~1.0-1.5s) eviction and factory resubscribe rather than waiting
+   * up to 30-60s for the periodic health sweep.
+   */
+  scheduleChannelRecovery(key: string): void {
+    if (!this.channelFactoryRegistry.has(key)) return;
+    this.armRecoveryWakeListeners();
+    if (
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      this.deferredWakeRecoveries.add(key);
+      return;
+    }
+    if (this.pendingRecoveryTimers.has(key)) return;
+    const delayMs = 1_000 + Math.round(Math.random() * 500);
+    const timer = setTimeout(() => {
+      this.pendingRecoveryTimers.delete(key);
+      if (
+        (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
+        this.deferredWakeRecoveries.add(key);
+        return;
+      }
+      const factory = this.channelFactoryRegistry.get(key);
+      if (!factory) return;
+      const current = this.channelRegistry.get(key);
+      const state = (current as any)?.state;
+      const retired = Boolean((current as any)?.__retiredByRealtimeFailure);
+      if (current && (state === 'joined' || state === 'joining') && !retired) return;
+      if (current) this.forceRemoveRegisteredChannel(key);
+      try {
+        factory();
+      } catch (e) {
+        reportError(e, 'MasterBus.Recovery_failed_for_key');
+      }
+    }, delayMs);
+    this.pendingRecoveryTimers.set(key, timer);
+  }
+
+  cancelChannelRecovery(key: string): void {
+    const timer = this.pendingRecoveryTimers.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.pendingRecoveryTimers.delete(key);
+    }
+    this.deferredWakeRecoveries.delete(key);
+  }
+
   /**
    * Periodically checks channel health. Removes channels in CLOSED or
    * CHANNEL_ERROR state from the registry to prevent stale references.
@@ -2056,12 +2350,19 @@ class MasterBusCore {
     if (this.healthCheckInterval) return; // Already running
 
     this.healthCheckInterval = setInterval(() => {
+      // Hidden background tabs have OS-throttled sockets; wait until visible
+      // rather than churning dead-channel recovery loops every 30s in the dark.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const deadChannels: string[] = [];
 
       this.channelRegistry.forEach((channel, key) => {
         const state = (channel as any).state;
-        if (state !== 'closed' && state !== 'errored') this.criticalDeadNoticed.delete(key);
-        if (state === 'closed' || state === 'errored') {
+        const retiredByFailure = Boolean((channel as any).__retiredByRealtimeFailure);
+        if (state !== 'closed' && state !== 'errored' && !retiredByFailure) {
+          this.criticalDeadNoticed.delete(key);
+        }
+        if (state === 'closed' || state === 'errored' || retiredByFailure) {
           console.warn(`[BUS HEALTH] Dead channel detected: "${key}" (state: ${state})`);
           deadChannels.push(key);
           // Emit REALTIME_DISCONNECTED so ConnectionIndicator shows offline
@@ -2073,19 +2374,19 @@ class MasterBusCore {
         // #4b: Auto-recovery — try to re-create via factory if registered
         const factory = this.channelFactoryRegistry.get(key);
         if (factory) {
-          this.removeRegisteredChannel(key);
+          // Evict dead channel regardless of refcount so factory() receives a
+          // fresh RealtimeChannel instead of the same dead zombie channel.
+          this.forceRemoveRegisteredChannel(key);
           console.debug(`[BUS HEALTH] Auto-recovering channel: "${key}"`);
           try {
             factory();
-            // Emit REALTIME_CONNECTED after successful recovery
-            this.emit('REALTIME_CONNECTED', { channelName: key });
           } catch (e) {
             reportError(e, 'MasterBus.Recovery_failed_for_key');
           }
         } else if (this.isCriticalChannelKey(key)) {
           this.noteCriticalChannelWithoutFactory(key);
         } else {
-          this.removeRegisteredChannel(key);
+          this.forceRemoveRegisteredChannel(key);
           console.warn(`[BUS HEALTH] No factory for "${key}" -- removed only`);
         }
       });
@@ -2201,6 +2502,7 @@ class MasterBusCore {
 
   /** Remove a channel factory */
   removeChannelFactory(key: string): void {
+    this.cancelChannelRecovery(key);
     this.channelFactoryRegistry.delete(key);
   }
 

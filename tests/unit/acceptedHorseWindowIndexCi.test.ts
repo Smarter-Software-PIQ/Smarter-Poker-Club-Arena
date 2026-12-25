@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { classifyChangedPaths } from '../../scripts/ci/classify-ci-changes.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const script = 'scripts/ci/test-accepted-horse-window-index-postgres.py';
 const migration = 'supabase/migrations/20261025210847_indexes_accepted_horse_window_reads.sql';
@@ -46,7 +47,7 @@ describe('accepted horse window index executes its required native PostgreSQL qu
     );
     expect(uploads).toHaveLength(1);
     expect(uploads[0]).toMatchObject({
-      uses: 'actions/upload-artifact@v4',
+      uses: pinned('actions/upload-artifact@v4'),
       with: { 'if-no-files-found': 'error' },
     });
     expect(uploads[0].if).toBe(

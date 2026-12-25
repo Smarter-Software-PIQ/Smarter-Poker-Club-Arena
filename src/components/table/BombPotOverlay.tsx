@@ -3,19 +3,8 @@
  *  BOMB POT OVERLAY — Cinematic cherry-bomb sequence
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * REBUILT 2026-08-20 against Dan's frame-by-frame capture of the competitor's
- * double-board PLO bomb pot; ART UPGRADE 2026-08-21 (Dan: "improve the graphics
- * and animations... use the bomb image from the throwables", "drop the actual
- * cherry bomb, have the wick burning and then it explodes, with the words BOMB
- * POT! exploding on the screen").
- *
- * The bomb is no longer a hand-drawn SVG — it is the SAME 3D render the
- * throwables catalog uses (`throwables/bomb.jpg` in the Supabase images
- * bucket), pulled through the existing transform helper at the 320px bucket
- * (~9 KB) and radially masked so its black studio backdrop disappears into
- * the felt. If that image fails for any reason the overlay keeps running with
- * a CSS-drawn fallback bomb — the sequence must never be the thing that breaks
- * a hand.
+ * Standalone owners choose the shell per cash game. Other tables use Midnight.
+ * The table event owns the timing, independently of image and settings reads.
  *
  * Phases (1x animation speed):
  *   1 DROP    (0 - 1.5s)   the cherry bomb falls from above the felt, growing
@@ -37,10 +26,13 @@
  * animation uses.
  */
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
-import { getThrowableImageUrl } from '../../services/ThrowableService';
+import { readBombFinish } from '../../services/BombFinishService';
+import { DEFAULT_FINISH, finishImage, type BombFinish } from '../../lib/bombFinish';
+import { reportError } from '../../utils/errorReporter';
+import { BombWick } from './BombWick';
 import { getAnimationSpeed } from '../../utils/animationSpeed';
 import { triggerScreenShake } from '../../utils/ScreenShake';
 import './BombPotOverlay.css';
@@ -49,8 +41,11 @@ import {
   TITLE_FALLBACK_TOP,
   type TitleAnchor,
 } from '../../lib/bombPotTitleAnchor';
+import { useTableScalerSize } from './tableScalerContext';
 
 interface BombPotOverlayProps {
+  clubId?: string | null;
+  gameId?: string | null;
   tableId: string;
   /**
    * IMPROVEMENT PASS 2026-08-20 (#175 multi-table gate): background tables
@@ -106,7 +101,12 @@ const TITLE_TEXT = 'BOMB POT!';
  * to measure (the table has not painted yet). It is above the old 42%, not
  * at it, so the failure mode is "a little high" and never "on the cards".
  */
-export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSounds = true }) => {
+export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({
+  tableId,
+  clubId,
+  gameId,
+  playSounds = true,
+}) => {
   const [phase, setPhase] = useState<BombPhase>('idle');
   const [anteAmount, setAnteAmount] = useState(0);
   const [doubleBoard, setDoubleBoard] = useState(false);
@@ -120,6 +120,7 @@ export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSou
   const containerRef = useRef<HTMLDivElement>(null);
   const titleBlockRef = useRef<HTMLDivElement>(null);
   const [titleAnchor, setTitleAnchor] = useState<TitleAnchor | null>(null);
+  const sharedScalerSize = useTableScalerSize();
 
   /**
    * Measure where the title may stand the instant the title phase renders,
@@ -129,9 +130,10 @@ export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSou
    */
   useLayoutEffect(() => {
     if (phase !== 'title') {
-      setTitleAnchor(null);
+      setTitleAnchor((prev) => (prev === null ? prev : null));
       return;
     }
+    let rafId: number | null = null;
     const measure = () => {
       const scope: ParentNode =
         containerRef.current?.closest('.table-page') ??
@@ -142,39 +144,60 @@ export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSou
       // re-measure on resize would then read band == height, set scale 1,
       // and climb back onto the seats.
       const blockH = titleBlockRef.current?.offsetHeight ?? 0;
-      setTitleAnchor(measureTitleAnchor(scope, blockH));
+      const next = measureTitleAnchor(scope, blockH);
+      setTitleAnchor((prev) => {
+        if (prev === next) return prev;
+        if (prev && next && prev.bottomPx === next.bottomPx && prev.scale === next.scale) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          measure();
+        });
+      } else {
+        measure();
+      }
     };
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [phase]);
+    window.addEventListener('resize', scheduleMeasure);
+    return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [phase, sharedScalerSize?.w, sharedScalerSize?.h]);
 
-  /**
-   * The throwables bomb render, sized through the transform endpoint. Resolved
-   * once — the helper caches, and this keeps the URL stable across renders so
-   * the browser does not re-fetch mid-sequence.
-   */
-  const bombArtUrl = useMemo(() => {
-    try {
-      return getThrowableImageUrl('bomb', 320);
-    } catch {
-      return '';
-    }
-  }, []);
-
-  /**
-   * Warm the image the moment the component mounts, not when the bomb pot
-   * fires. A cold fetch during the drop would show an empty square for the
-   * first frames of the most dramatic animation on the table.
-   */
+  const [finish, setFinish] = useState<BombFinish>(DEFAULT_FINISH);
+  const sequence = useRef(0);
+  const refresh = React.useCallback(() => {
+    const version = ++sequence.current;
+    if (!clubId || !gameId) return;
+    void readBombFinish(clubId, gameId)
+      .then((next) => {
+        if (version === sequence.current) setFinish(next);
+      })
+      .catch((error) => reportError(error, 'BombPotOverlay.finish'));
+  }, [clubId, gameId]);
   useEffect(() => {
-    if (!bombArtUrl) {
-      setArtFailed(true);
-      return;
-    }
-    const img = new Image();
-    img.onerror = () => setArtFailed(true);
-    img.src = bombArtUrl;
+    setFinish(DEFAULT_FINISH);
+    setArtFailed(false);
+    refresh();
+    return () => {
+      sequence.current++;
+    };
+  }, [refresh, tableId]);
+  const bombArtUrl = finishImage(finish);
+  useEffect(() => {
+    setArtFailed(false);
+    const image = new Image();
+    image.src = bombArtUrl;
   }, [bombArtUrl]);
 
   const clearTimers = () => {
@@ -184,6 +207,7 @@ export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSou
 
   useMasterBusSubscription('BOMB_POT_TRIGGERED', (payload: any) => {
     if (payload?.tableId !== tableId) return;
+    refresh();
     setAnteAmount(payload.anteAmount || 0);
     setDoubleBoard(payload.doubleBoard || false);
     setBoardCount(Number(payload.boardCount) || (payload.doubleBoard ? 2 : 1));
@@ -279,28 +303,13 @@ export const BombPotOverlay: React.FC<BombPotOverlayProps> = ({ tableId, playSou
               src={bombArtUrl}
               alt=""
               draggable={false}
-              onError={() => setArtFailed(true)}
+              onError={() =>
+                finish === DEFAULT_FINISH ? setArtFailed(true) : setFinish(DEFAULT_FINISH)
+              }
             />
           )}
 
-          {/* Burning wick: an outer flame body with a hot white core, both
-              flickering on their own cadence, plus sparks peeling upward. */}
-          <div className="bpo-wick">
-            <span className="bpo-wick-flame" />
-            <span className="bpo-wick-core" />
-            {Array.from({ length: 5 }).map((_, i) => (
-              <span
-                key={i}
-                className="bpo-wick-spark"
-                style={
-                  {
-                    '--spark-x': `${(i - 2) * 7}px`,
-                    animationDelay: `${i * 130}ms`,
-                  } as React.CSSProperties
-                }
-              />
-            ))}
-          </div>
+          <BombWick finish={finish} burning={phase === 'fuse'} />
         </div>
       )}
 

@@ -10,6 +10,7 @@ const { incrementalDevelopmentProfiles, incrementalDevelopmentSpec, buildIncreme
 const { makeFeatureAblationOwnHistory } = await import('./FeatureAblationHistory.js');
 const { horseObserverReadContextFromRequest } =
   await import('../engine/HorseObserverReadContext.js');
+// @reads-repository: the frozen stores are fixtures under tests/fixtures/.
 const { hydrateFrozenFeatureAblationStores } = await import('./FeatureAblationStores.js');
 const { enableBrainTelemetry } = await import('../engine/BrainTelemetry.js');
 const { HorseLogic } = await import('../engine/HorseLogic.js');

@@ -20,6 +20,7 @@ import {
   publicMemoryDomainFromRules,
 } from './HorsePublicMemoryDomain.ts';
 import { countLoggedHandMemoryDomain } from '../services/supabase/handMemoryDomainSignal.ts';
+import { anonymousHandRoster, anonymousSeatName } from './presentation/anonymousSeat.ts';
 import { drainFires, enableBrainTelemetry, noteFire } from './BrainTelemetry.ts';
 const readCurrent = (file) => fs.readFileSync(resolve(process.cwd(), 'src', file), 'utf8');
 const base = readCurrent('engine/ServerTableEngineBase.ts'),
@@ -63,22 +64,26 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     'dealtStacksFromAtomicCommit',
     'tournamentStackProofIsExact',
     'isLedgerInvariantRefusal',
+    'isDeterministicHandCommitSqlError',
+    'handRollbackRetryDelayMs',
   ].map((n) =>
     ha.statements
       .find((x) => ts.isFunctionDeclaration(x) && x.name?.text === n)
       .getText(ha)
       .replace(/^export /, '')
   );
-  const retry = ha.statements
-    .find(
-      (x) =>
-        ts.isVariableStatement(x) &&
-        x.declarationList.declarations.some(
-          (d) => d.name.getText(ha) === 'HAND_COMMIT_RETRY_DELAYS_MS'
+  const retry = ['HAND_COMMIT_RETRY_DELAYS_MS', 'HAND_ROLLBACK_RETRY_DELAYS_MS']
+    .map((name) =>
+      ha.statements
+        .find(
+          (x) =>
+            ts.isVariableStatement(x) &&
+            x.declarationList.declarations.some((d) => d.name.getText(ha) === name)
         )
+        .getText(ha)
+        .replace(/^export /, '')
     )
-    .getText(ha)
-    .replace(/^export /, '');
+    .join('\n');
   const context = {
     Error,
     Map,
@@ -90,7 +95,8 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     process: { env: {} },
     horseDailyRollupContract: async () => false,
     horseHoleCardsBasisContract: async () => false,
-    Math,
+    // The retry jitter at its floor, so every recorded wait is the exact base.
+    Math: Object.assign(Object.create(Math), { random: () => 0 }),
     Number,
     Boolean,
     String,
@@ -118,6 +124,15 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     // The extracted logHandHistory feeds the accepted hand to the opponent HUD store (fire and forget,
     // never throws); this VM models the commit boundary only, so the store is an inert receiver here.
     opponentHudOnAcceptedHand: () => {},
+    // ...and the same accepted hand to the player HUD's format and versus profiles (THE SMARTER HUD,
+    // 2026-12-03; off unless playerHud.rollout says otherwise, never throws).
+    playerHudOnAcceptedHand: () => {},
+    invalidateExactHorseOpponentProfilesCache: () => {},
+    // The extracted logHandHistory writes a hand's Horse option receipts after the commit (detached, never
+    // throws, only for a hand with a person and a count); this VM models the commit boundary only, so the
+    // gate and the writer are inert receivers here.
+    handWritesOptionReceipts: () => false,
+    writeHorseHandReceipts: async () => 0,
     // postHandTasks counts each settled hand's memory domain once (evidence only).
     noteFire,
     handStackBefore,
@@ -164,12 +179,20 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
       },
     },
     wakeHandProjection: async () => {},
+    // The extracted insertHandHistoryRow claims the hand envelope for this
+    // process before it wakes the drain; the VM has no drain, so it is inert.
+    claimLocalPostCommitEnvelope: () => {},
     getLiveHorseDecisionWorker: () => ({ observeCompletedHand: async () => {} }),
     readScopeOf: () => ({}),
     writeHandFacts: async () => ({ version: 2, facts: [{}], transfers: [] }),
     releaseHandFactsCapture: () => {},
     recordHorseHandReviews: async () => {},
     processHandPostCommitObligations: async () => ({ ok: true }),
+    // The extracted writer stores an anonymous table's roster with seat names
+    // (2026-12-02); the real helpers, so the VM writes what production writes.
+    anonymousHandRoster,
+    anonymousSeatName,
+    runWithEventDbPriority: (_priority, fn) => fn(),
   };
   const code = `${retry}\n${hfunctions.join('\n')}\nclass Probe {static isCurrentEngineFor(){return false;} ${methods.join('\n')} ${post}};const ServerTableEngineBase=Probe;globalThis.Probe=Probe;`;
   vm.runInNewContext(
@@ -224,7 +247,11 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
       small_blind: 1,
       big_blind: 2,
     },
-    timeBankEngine: { getUsesRemaining: () => 1, getRemainingSeconds: () => 10 },
+    timeBankEngine: {
+      getUsesRemaining: () => 1,
+      getPaidUsesRemaining: () => 1,
+      getRemainingSeconds: () => 10,
+    },
     engineLeaseAuthorityIsCurrent: () => true,
     isCurrentEngine: () => true,
     isTournamentTable: () => false,
@@ -383,11 +410,11 @@ test('first-attempt acceptance completes original F06 custody without a retry', 
   assert.equal(h.p.terminal, false);
   assert.deepEqual(h.finish, [['42', uuid]]);
 });
-test('two confirmed rollback retries exhaust with original permit retained', async () => {
+test('confirmed rollback retries exhaust with original permit retained', async () => {
   const h = harness([rollback()], { rootB: true });
   await assert.rejects(h.run());
-  assert.equal(h.calls.length, 3);
-  assert.deepEqual(h.sleeps, [250, 1000]);
+  assert.equal(h.calls.length, 8);
+  assert.deepEqual(h.sleeps, [250, 1000, 2000, 3000, 4000, 5000, 5000]);
   assert.equal(h.finish.length, 0);
   assert(h.p.f06CurrentPermit);
   assert.equal(h.p.terminal, true);
@@ -476,13 +503,13 @@ test('exhausted rollback reports zero mutable callback retry budget', async () =
   const alert = h.alerts.find((x) => x[1] === 'postHandTasks.hand_history_failed');
   assert.equal(alert[3].attempts, 1);
   assert.equal(alert[3].retry_budget, 0);
-  assert.equal(h.calls.length, 3);
+  assert.equal(h.calls.length, 8);
 });
 test('updated author budget assertions match candidate source and preserve leave budget', () => {
   const s = settlement,
     h = readCurrent('services/supabase/handHistory.ts');
   assert.doesNotMatch(s, /hand_history:\s*[1-9]/);
-  assert.match(h, /rollbackRetryDelays\s*=\s*\[250,\s*1_000\]/);
+  assert.match(h, /HAND_ROLLBACK_RETRY_DELAYS_MS[^=]*=\s*Object\.freeze\(\[\s*250,\s*1_000,/);
   assert.match(s, /STEP_RETRY[\s\S]{0,900}leave_pending:\s*2/);
   assert.match(s, /STEP_RETRY_BACKOFF_MS\s*=\s*\[250,\s*1_000\]/);
 });

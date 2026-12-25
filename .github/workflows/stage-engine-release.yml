@@ -21,7 +21,26 @@ name: Stage Exact Club Arena Engine Release
 # A missed date or failed owner never gains a retry. Changed release authority
 # is not a retry: the date belongs to the first run reserved under the release
 # controls the cutoff binds, and a run reserved under older controls refuses.
-run-name: ${{ github.event_name == 'repository_dispatch' && (github.event.action == 'prepare-daily-engine' && github.event.sender.type == 'User' && 'Original operator daily preparation' || 'Operator request outside election') || github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'push' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'success' && 'Automatic Backup daily reservation' || 'Backup completion outside election') || 'Daily engine reservation' }}
+#
+# The post-seal Backup (repository_dispatch, titled "Backup after seal
+# <run>-<attempt>") completes inside the next cycle's election window. Its
+# successful first-attempt completion on main is the same election trigger as
+# a push Backup's, under the same run title (O25, 2026-11-24), so every reader
+# of the election still names the same runs. No trigger is added: it is the
+# workflow_run subscription below.
+#
+# THE ELECTION NEEDS AN EVENT, NOT A CERTIFICATE (O32, 2026-11-26). A Backup
+# completion used to count only when the Backup succeeded. On 2026-11-26 the
+# 10:00 Chicago cycle had no owner: the only events inside its window were
+# the completions of two failed push Backups (Stage runs 45842790604 and
+# 45846574486), refused by that clause. Nothing downstream reads the Backup
+# that woke the run: the owner binds protected main at the cutoff and the
+# selector picks the newest certified commit or keeps serving and says so.
+# A first-attempt push Backup on main that failed or timed out now elects
+# exactly like one that succeeded, under the same run title. And every Stage
+# run looks back once (job cycle-look-back): a cycle whose election closed
+# with no owner is said on the cutover log and to the owner, never silent.
+run-name: ${{ github.event_name == 'repository_dispatch' && (github.event.action == 'prepare-daily-engine' && github.event.sender.type == 'User' && 'Original operator daily preparation' || 'Operator request outside election') || github.event_name == 'workflow_run' && ((github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'repository_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after keep-serving '))) && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out') && 'Automatic Backup daily reservation' || 'Backup completion outside election') || 'Daily engine reservation' }}
 on:
   repository_dispatch:
     types: [prepare-daily-engine]
@@ -64,13 +83,20 @@ permissions: {}
 
 jobs:
   detect:
-    if: (github.event_name != 'workflow_dispatch' || (inputs.request_engine_release && !inputs.request_database_break && github.ref == 'refs/heads/main')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'success'))
+    if: (github.event_name != 'workflow_dispatch' || (inputs.request_engine_release && !inputs.request_database_break && github.ref == 'refs/heads/main')) && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'repository_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after seal ')) || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.display_title, 'Backup after keep-serving '))) && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1 && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')))
     name: Prove Whether The Server Tree Changed
     runs-on: ubuntu-latest
     timeout-minutes: 315
+    # issues: write and statuses: read (O25, 2026-11-24) serve one thing: the
+    # owner's readiness comments on the cutover log issue, posted from inside
+    # its existing cutoff wait. statuses: read lets the read-only readiness
+    # check see backup-engine/certified. The admission step itself still only
+    # reads, and nothing here can write source or send a release event.
     permissions:
       contents: read
       actions: read
+      issues: write
+      statuses: read
     outputs:
       protected_sha: ${{ steps.cutoff.outputs.sha }}
       window_sha: ${{ steps.window_source.outputs.sha }}
@@ -88,7 +114,7 @@ jobs:
       # and silently strand that SHA. Every main push enters this read-only
       # detector; only the exact tree comparison may suppress the signal.
       - name: Checkout the exact protected-main push
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -105,7 +131,9 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/read-engine-prequalification.py
+            /scripts/release/three-hourly-readiness.py
             /server/scripts/engine-release-seal.py
+            /server/standby/standby-owners.sql
             /server/release/owner-maintenance-windows.json
             /server/release/activation-floor.json
 
@@ -120,7 +148,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           SENDER_TYPE: ${{ github.event.sender.type }}
-          PUSHED_AT: ${{ github.event.repository.pushed_at || '' }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
@@ -144,13 +171,33 @@ jobs:
           daily_date=''
           cutoff_epoch=''
           [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "::error::A daily reservation cannot be replayed."; exit 1; }
-          # Original event time selects one bounded reservation date. A delayed
-          # event cannot claim an expired date, and a rerun cannot reserve again.
+          # The run's own creation time selects one bounded reservation date. A
+          # delayed event cannot claim an expired date, and a rerun cannot
+          # reserve again.
+          #
+          # ONE CLOCK FOR THE CLAIM AND THE ELECTION (2026-11-23). A push used
+          # to judge itself by the push payload's repository.pushed_at while the
+          # election below judges every earlier run by its created_at, the only
+          # time it can see. Push run 45114163784 was pushed at 04:49:59Z and
+          # created at 04:50:01Z; the 01:00 Chicago cycle's reservation opened
+          # at 04:50:00Z. It found no window and prepared nothing, every later
+          # run deferred to it, and the cycle was never prepared. A push is now
+          # judged by its run's created_at like every other event, so a run the
+          # election counts is a run that claims. created_at is never earlier
+          # than the push, so this clock is the stricter one at the window end.
           moment=''
-          if [ "$EVENT_NAME" = schedule ] || [ "$EVENT_NAME" = workflow_run ] || { [ "$EVENT_NAME" = repository_dispatch ] && [ "$SENDER_TYPE" = User ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; }; then
-            moment=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at) || moment=''
-          elif [ "$EVENT_NAME" = push ]; then
-            moment="${PUSHED_AT:-}"
+          if [ "$EVENT_NAME" = schedule ] || [ "$EVENT_NAME" = push ] || [ "$EVENT_NAME" = workflow_run ] || { [ "$EVENT_NAME" = repository_dispatch ] && [ "$SENDER_TYPE" = User ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; }; then
+            # Three immediate attempts, no pause (O25, 2026-11-24): one failed
+            # read of this run's own record used to cost the whole cycle.
+            moment_read=false
+            for _ in 1 2 3; do
+              if moment=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at); then
+                moment_read=true
+                break
+              fi
+              moment=''
+            done
+            [ "$moment_read" = true ] || echo "::warning title=DAILY PREPARATION UNKNOWN::Could not read this run's own creation time; this run prepares nothing."
           fi
           window=''
           if [ -n "$moment" ]; then
@@ -212,8 +259,16 @@ jobs:
             # SERVING engine breaks on it. Until a release carrying the three-hourly
             # schedule seals, only the 04:00 anchor is prepared (fail closed).
             if [ "$cycle_hour" != 4 ]; then
-              serving_schedule=$(curl -fsS --max-time 15 -H 'Cache-Control:no-cache' https://engine.smarter.poker/health \
-                | jq -c '.maintenance.schedule // {}') || serving_schedule='{}'
+              # Three immediate attempts, no pause, 45 s at most (O25): a single
+              # failed read of /health no longer decides the cycle.
+              serving_schedule='{}'
+              for _ in 1 2 3; do
+                if schedule_read=$(curl -fsS --max-time 15 -H 'Cache-Control:no-cache' https://engine.smarter.poker/health \
+                  | jq -c '.maintenance.schedule // {}'); then
+                  serving_schedule="$schedule_read"
+                  break
+                fi
+              done
               if ! printf '%s' "$serving_schedule" | jq -e '.frequency == "three-hourly" and (.startHours == [1,4,7,10,13,16,19,22])' >/dev/null; then
                 echo "Cycle $daily_date is not yet a serving engine break (serving schedule: $serving_schedule); this run prepares nothing for it."
                 window=''
@@ -226,11 +281,32 @@ jobs:
             # the reservation/preparation interval owns the preparation; GitHub run ids only increase,
             # so "an earlier run in this window exists" is a lower id. A list
             # that cannot be read is UNKNOWN and prepares nothing (10.86).
+            #
+            # THE ELECTION AND THE CLAIM AGREE (O25, 2026-11-24). The election
+            # used to hand the cycle to the lowest earlier run id whatever that
+            # run did. A run whose own reads failed (its creation time, the
+            # serving schedule, the run list) claimed nothing and ended green,
+            # every later run still deferred to it, and the cycle had no owner:
+            # the shape of the 2026-11-23 01:00 loss, by another door. The
+            # election now reads what each earlier run did. A run that claims
+            # holds its job open until the cutoff, so an earlier run that
+            # finished green, first attempt, more than two minutes before the
+            # cutoff claimed nothing and is passed over. One that finished
+            # green later than that is asked through its own job record: only
+            # a detect job that finished green with its cutoff step skipped
+            # claimed nothing. Anything else keeps the cycle, as before: a run
+            # still going, a failed or cancelled one (a failed owner never
+            # gains a retry), a replayed one, an unreadable record, or more
+            # than five such questions. So a run is passed over only after it
+            # has finished without claiming, and it can never claim afterwards
+            # (a replay is refused above): two owners are impossible.
             verdict=unknown
             runs_file=$(mktemp "$RUNNER_TEMP/daily-reservations.XXXXXXXX")
-            trap 'rm -f -- "$runs_file"' EXIT
+            claims_dir=$(mktemp -d "$RUNNER_TEMP/daily-claims.XXXXXXXX")
+            trap 'rm -rf -- "$runs_file" "$claims_dir"' EXIT
             if gh api --paginate --slurp "repos/$REPO/actions/workflows/stage-engine-release.yml/runs?created=${window_start}..${window_end}&per_page=100" > "$runs_file"; then
-              verdict=$(RUNS_FILE="$runs_file" WINDOW_START="$window_start" WINDOW_END="$window_end" CUTOFF_EPOCH="$cutoff_epoch" python3 - <<'PYTHON'
+              for lookup in 1 2 3 4 5 6; do
+              verdict=$(RUNS_FILE="$runs_file" CLAIMS_DIR="$claims_dir" WINDOW_START="$window_start" WINDOW_END="$window_end" CUTOFF_EPOCH="$cutoff_epoch" python3 - <<'PYTHON'
           import importlib.util, json, os, re, sys
           from datetime import datetime
           def when(value):
@@ -267,6 +343,36 @@ jobs:
                   return reader.projection(sha, release_authority=True)
               except Exception:
                   return None
+          DETECT_JOB = "Prove Whether The Server Tree Changed"
+          CUTOFF_STEP = "Wait once for the reserved cutoff and bind protected source"
+          STOOD_DOWN_MARGIN = 120
+          def stood_down(run):
+              # "yes": finished without claiming. "no": keeps the cycle.
+              # "ask": only its own job record can tell.
+              if run.get("status") != "completed" or run.get("conclusion") != "success" or run.get("run_attempt") != 1:
+                  return "no"
+              try:
+                  finished = when(run["updated_at"]).timestamp()
+              except (KeyError, TypeError, ValueError, AttributeError):
+                  return "no"
+              if finished <= int(os.environ["CUTOFF_EPOCH"]) - STOOD_DOWN_MARGIN:
+                  return "yes"
+              record = os.path.join(os.environ.get("CLAIMS_DIR") or ".", f"{run['id']}.json")
+              if not os.environ.get("CLAIMS_DIR") or not os.path.isfile(record):
+                  return "ask"
+              try:
+                  with open(record, encoding="utf-8") as source:
+                      document = json.load(source)
+                  jobs = document["jobs"]
+                  if type(document.get("total_count")) is not int or document["total_count"] != len(jobs):
+                      return "no"
+                  detect = [job for job in jobs if job.get("name") == DETECT_JOB]
+                  if len(detect) != 1 or detect[0].get("status") != "completed" or detect[0].get("conclusion") != "success" or detect[0].get("run_attempt") != 1:
+                      return "no"
+                  waits = [step for step in detect[0]["steps"] if step.get("name") == CUTOFF_STEP]
+                  return "yes" if len(waits) == 1 and waits[0].get("status") == "completed" and waits[0].get("conclusion") == "skipped" else "no"
+              except Exception:
+                  return "no"
           try:
               me = int(os.environ["RUN_ID"])
               mine = authority(os.environ.get("GITHUB_SHA", ""))
@@ -300,8 +406,21 @@ jobs:
                           print(f"Earlier run {run['id']} reserved under other release controls; it cannot own this date.", file=sys.stderr)
                           continue
                       earlier.append(run["id"])
-              if earlier:
-                  print("false", min(earlier))
+              # Lowest id first: the first earlier run that did not stand down
+              # keeps the cycle.
+              by_id = {run["id"]: run for run in runs}
+              passed, keeper = [], None
+              for rid in sorted(earlier):
+                  state = stood_down(by_id[rid])
+                  if state == "yes":
+                      passed.append(rid)
+                      continue
+                  keeper = (state, rid)
+                  break
+              if passed:
+                  print(f"{len(passed)} earlier run(s) finished without claiming this cycle (first {passed[0]}); none of them owns it.", file=sys.stderr)
+              if keeper:
+                  print("ask" if keeper[0] == "ask" else "false", keeper[1])
               elif all(type(page.get("total_count")) is int and page["total_count"] <= len(runs) for page in pages):
                   print("true", me)
               else:
@@ -310,6 +429,14 @@ jobs:
               print("unknown -")
           PYTHON
               ) || verdict=unknown
+              [ "${verdict%% *}" = ask ] || break
+              asked="${verdict#ask }"
+              if ! [[ "$asked" =~ ^[1-9][0-9]*$ ]]; then verdict=unknown; break; fi
+              # Out of questions: that run keeps the cycle.
+              if [ "$lookup" = 6 ]; then verdict="false $asked"; break; fi
+              gh api "repos/$REPO/actions/runs/$asked/jobs?per_page=100" > "$claims_dir/$asked.json" \
+                || printf '{}' > "$claims_dir/$asked.json"
+              done
             fi
             read -r daily_preparation daily_owner <<< "$verdict"
             case "$daily_preparation" in
@@ -360,6 +487,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           THIS_RUN_ID: ${{ github.run_id }}
+          DAILY_PREPARATION: ${{ steps.admission.outputs.daily_preparation }}
+          LOG_ISSUE: '11599'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           # Admission already validated the exact finite owner dispatch. It
@@ -375,6 +505,66 @@ jobs:
           [ "$remaining" -le 18000 ] || { echo '::error::Reservation exceeds five hours.'; exit 1; }
           [[ "${LOOKBACK_SECONDS:-18000}" =~ ^[1-9][0-9]*$ ]] && [ "$remaining" -le "${LOOKBACK_SECONDS:-18000}" ] \
             || { echo '::error::Reservation exceeds its cycle lookback.'; exit 1; }
+          # EARLY WARNING (O25, 2026-11-24). The owner of the cycle says on the
+          # cutover log issue what the cycle will find, while there is still
+          # time to act: once when it reserves (ten minutes or more before the
+          # cutoff) and once 45 minutes before the cutoff when it reserved
+          # earlier than that. It is the same single wait, cut in two around
+          # the second comment: no job, trigger or timer is added, and the
+          # wait still ends at the cutoff because what is left is measured
+          # again after each comment. Reporting only: every command is bounded
+          # (185 s in all), every failure is swallowed, and "could not tell"
+          # is said as unknown. Never on a replay or a finite owner window.
+          readiness_note() {
+            local minutes="$1" cycle report line body
+            cycle=$(TZ=America/Chicago jq -nr --argjson cutoff "$CUTOFF_EPOCH" '$cutoff + 1800 | strflocaltime("%Y-%m-%d %H:%M %Z")') || return 0
+            timeout 45 git fetch --no-tags origin main >/dev/null 2>&1 || true
+            report=$(timeout 120 python3 -B scripts/release/three-hourly-readiness.py --repo "$REPO" --repo-dir . --json 2>/dev/null) || true
+            line=$(printf '%s' "$report" | jq -r --argjson cutoff "$CUTOFF_EPOCH" '
+              def short: (. // "unknown") | tostring | .[0:12];
+              def flat: (. // "") | tostring | gsub("[\\r\\n|]+"; " ") | .[0:240];
+              (.summary | flat) as $summary
+              | if .verdict == "READY" or .verdict == "AT_RISK" or .verdict == "IN_FLIGHT" or .verdict == "NO_CANDIDATE" then
+                  if (.schedule.preparationCutoffEpoch? // null) != $cutoff then
+                    "readiness unknown (the check read another cycle than this one)"
+                  elif .verdict == "READY" then
+                    "READY " + (.selectableSha | short)
+                  elif .verdict == "AT_RISK" then
+                    "AT RISK " + (.selectableSha | short) + ": " + $summary
+                  elif .verdict == "IN_FLIGHT" then
+                    ([.candidates[]? | select(.status == "PENDING") | select((.sha | short) as $s | $summary | contains($s + " is in flight"))][0]) as $c
+                    | if $c then "IN_FLIGHT " + ($c.sha | short) + " (" + ($c.reason | flat) + ")" else "IN_FLIGHT (" + $summary + ")" end
+                  elif (.git.totalCommitsSinceServing? // null) == 0 then
+                    "NO CHANGE: protected main is the serving engine " + (.git.servingSha | short)
+                  else
+                    (([.candidates[]? | select(.status == "DISQUALIFIED")][0]) // (.candidates[0]? // null)) as $c
+                    | "AT RISK: no certified candidate; newest refusal: " + (if $c then ($c.sha | short) + " " + ($c.reason | flat) else $summary end)
+                  end
+                else
+                  "readiness unknown" + (if $summary != "" then " (" + $summary + ")" else "" end)
+                end' 2>/dev/null) || line=''
+            [ -n "$line" ] || line='readiness unknown (the read-only readiness check gave no verdict)'
+            body=$(printf 'Cycle: %s | Readiness at T-%sm: %s\nStage: %s\n' "$cycle" "$minutes" "$line" "$RUN_URL")
+            if timeout 20 gh api --method POST "repos/$REPO/issues/$LOG_ISSUE/comments" -f body="$body" >/dev/null 2>&1; then
+              echo "Posted the T-${minutes}m readiness of cycle $cycle to issue #$LOG_ISSUE: $line"
+            else
+              echo "::notice::The T-${minutes}m readiness of cycle $cycle was not posted to issue #$LOG_ISSUE: $line"
+            fi
+            return 0
+          }
+          if [ "$remaining" -gt 0 ] && [ "${DAILY_PREPARATION:-}" = true ] && [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] && [[ "${LOG_ISSUE:-}" =~ ^[1-9][0-9]*$ ]]; then
+            if [ "$remaining" -ge 600 ]; then
+              readiness_note "$((remaining / 60))" || true
+              now=$(date +%s)
+              remaining=$((CUTOFF_EPOCH - now))
+            fi
+            if [ "$remaining" -gt 2700 ]; then
+              sleep "$((remaining - 2700))"
+              readiness_note 45 || true
+              now=$(date +%s)
+              remaining=$((CUTOFF_EPOCH - now))
+            fi
+          fi
           [ "$remaining" -le 0 ] || sleep "$remaining"
           now=$(date +%s)
           [ "$now" -ge "$CUTOFF_EPOCH" ] && [ "$now" -lt "$((CUTOFF_EPOCH + 1200))" ] || { echo '::error::Reserved preparation window missed.'; exit 1; }
@@ -432,7 +622,7 @@ jobs:
             || { echo "::error::Protected-main push did not provide one full lowercase commit SHA."; exit 1; }
 
           LATEST_REQUIRED=$(git log "$AFTER_SHA" -1 --format=%H -- \
-            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**')
+            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**')
           [[ "$LATEST_REQUIRED" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error::Could not resolve one engine-runtime commit from protected main."; exit 1; }
 
@@ -459,7 +649,7 @@ jobs:
              [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && \
              git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             if git diff --quiet "$BEFORE_SHA" "$AFTER_SHA" -- \
-              'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**'; then
+              'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**'; then
               RELEASE_REQUIRED=false
             fi
           else
@@ -621,13 +811,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout protected main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.window_sha || github.sha }}
           fetch-depth: 0
 
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -659,7 +849,7 @@ jobs:
 
       - name: Retain the database-only terminal receipt
         if: always() && github.event_name == 'workflow_dispatch' && inputs.request_database_break
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: database-maintenance-${{ github.run_id }}
           path: artifacts/database-maintenance/receipt.json
@@ -682,13 +872,14 @@ jobs:
       send: ${{ steps.freeze.outputs.send }}
       control: ${{ steps.freeze.outputs.control }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.detect.outputs.daily_preparation == 'true' || needs.detect.outputs.owner_window_id != ''
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           fetch-depth: 0
           sparse-checkout: |
             scripts/ci
+            scripts/release
             scripts/release
             server/scripts
             server/standby
@@ -733,9 +924,14 @@ jobs:
             echo "Selection kept serving $serving with deferred candidate(s): $deferred_summary"
             echo "::error title=Engine selection deferred candidate(s) (keep-serving)::Selection kept serving $serving; deferred: $deferred_summary"
           fi
+          if jq -e '.outcome == "keep-serving" and ((.refusedCandidates // []) | length > 0)' daily-selection.json >/dev/null; then
+            refused_summary=$(jq -r '[.refusedCandidates[] | "\((.sha // "unknown")[0:12]): \((.reason // "refused") | tostring | gsub("[\\r\\n]+"; " "))"] | join("; ")' daily-selection.json)
+            echo "Selection kept serving $serving with refused candidate(s): $refused_summary"
+            echo "::error title=Engine selection refused candidate(s) (keep-serving)::Selection kept serving $serving; refused: $refused_summary"
+          fi
       - name: Preserve the daily selection before offering the release
         if: always() && steps.freeze.outcome != 'skipped' && hashFiles('daily-selection.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ needs.detect.outputs.owner_window_id != '' && format('owner-engine-selection-{0}', needs.detect.outputs.owner_window_id) || format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
           path: daily-selection.json
@@ -779,6 +975,20 @@ jobs:
               else
                 echo "- **Deferred candidates:** none"
               fi
+              refused_count=$(jq -r '(.refusedCandidates // []) | length' daily-selection.json)
+              if [ "$refused_count" -gt 0 ]; then
+                echo "- **Refused candidates ($refused_count):**"
+                jq -r '.refusedCandidates[] | "  - `\((.sha // "unknown")[0:12])`: \((.reason // "refused") | tostring | gsub("[\\r\\n]+"; " "))"' daily-selection.json
+              else
+                echo "- **Refused candidates:** none"
+              fi
+              echo "- **Newer commits with no Backup certificate:** $(jq -r '(.uncertifiedCommits // 0) | tostring' daily-selection.json)"
+              if [ -f scripts/release/next-candidate-after-cycle.py ]; then
+                blocker_detail=$(python3 -B scripts/release/next-candidate-after-cycle.py detail --selection daily-selection.json 2>/dev/null | sed -n 's/^detail=//p' | head -1) || blocker_detail=''
+                if [ -n "$blocker_detail" ]; then
+                  echo "- **Blocking detail:** \`$blocker_detail\`"
+                fi
+              fi
             else
               echo "- **Selection artifact:** \`daily-selection.json\` not produced"
             fi
@@ -794,6 +1004,1190 @@ jobs:
               fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  cycle-look-back:
+    # EVERY CYCLE HAS AN OWNER OR SAYS SO (2026-11-26, O32). A cycle is
+    # prepared only by the run that claims it inside its election window, and
+    # a window with no push, no delivered schedule and no Backup completion
+    # leaves the cycle with no owner. Until now that was silent: on
+    # 2026-11-26 the 10:00 Chicago cycle had no selection, no line on the
+    # cutover log and no note to anybody.
+    # Every Stage run, whatever started it, looks back ONCE here (no trigger,
+    # timer or watcher is added; the job does not wait). For each scheduled
+    # cycle of the last 26 hours whose election has closed and that has no
+    # result on issue #11599 and no record on the outcome ledger, it replays
+    # the election from this workflow's run list and posts one line:
+    # NO OWNER (no run claimed it; said from the moment the window closes) or
+    # NO OUTCOME (a run held it and recorded nothing; said 30 minutes after
+    # the start). That line is the cycle's result, so later runs post
+    # nothing. A read that fails is "could not tell": nothing is posted.
+    # Decisions live in scripts/release/cycle-without-outcome.py.
+    # REPORTING ONLY: it never selects, dispatches, retries, certifies or
+    # advances a release, holds no secret, and cannot fail the run, because
+    # the election reads a failed earlier run as one that keeps its cycle.
+    if: github.ref == 'refs/heads/main' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Say So When A Cycle Had No Owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    outputs:
+      notes: ${{ steps.look.outputs.notes }}
+      gaps: ${{ steps.look.outputs.gaps }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            scripts/release/cycle-without-outcome.py
+            scripts/ci/cutover-outcome-ledger-seed.json
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      - name: Look back once over the cycles whose election has closed
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release/cycle-without-outcome.py run --repo "$REPO" \
+            --policy server/src/maintenance/maintenanceSchedulePolicy.json \
+            --seed scripts/ci/cutover-outcome-ledger-seed.json \
+            --run-id "$GITHUB_RUN_ID" --run-url "$RUN_URL" --out cycle-look-back.json --post
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f cycle-look-back.json ]; then
+            jq -r '(.announce[]? | "- **\(.label):** \(.verdict)"), (.unknown[]? | "- **\(.label):** could not tell (\(.why))")' \
+              cycle-look-back.json >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+  cycle-without-outcome-note:
+    # The owner's Messenger note for a cycle the look-back found without an
+    # owner or without a result (O32). It runs only when the look-back posted
+    # one, so the service-role key is not loaded on an ordinary run. One note
+    # per cycle, idempotent in the database (the same function and key as the
+    # owner run's own note: public.fn_ca_note_cycle_did_not_seal). Three
+    # immediate attempts, no pause. Its failure changes nothing else.
+    if: needs.cycle-look-back.outputs.notes != '' && github.ref == 'refs/heads/main' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Tell The Owner A Cycle Had No Owner
+    needs: cycle-look-back
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    environment: ci-main
+    permissions: {}
+    steps:
+      - name: Send one Messenger note per cycle
+        env:
+          NOTES: ${{ needs.cycle-look-back.outputs.notes }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS= read -r row; do
+            cycle=$(jq -r '.cycle // ""' <<< "$row")
+            if ! [[ "$cycle" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?$ ]]; then
+              echo "::warning title=CYCLE NOTE::An unreadable cycle was not sent."
+              failed=1
+              continue
+            fi
+            jq -c '{p_cycle: .cycle, p_note: .note}' <<< "$row" > note.json
+            answered=false
+            for _ in 1 2 3; do
+              if answer=$(curl -fsS --max-time 20 -X POST "$SUPABASE_URL/rest/v1/rpc/fn_ca_note_cycle_did_not_seal" \
+                -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+                -H 'Content-Type: application/json' --data @note.json); then
+                answered=true
+                echo "Cycle $cycle: $(jq -c '{sent, reason}' <<< "$answer" 2>/dev/null || echo answered)"
+                break
+              fi
+            done
+            if [ "$answered" != true ]; then
+              echo "::warning title=CYCLE NOTE UNKNOWN::The owner note for cycle $cycle could not be sent; the cutover log still holds the line."
+              failed=1
+            fi
+          done < <(jq -c '.[]' <<< "$NOTES")
+          exit "$failed"
+
+  cutover-log-keep-serving:
+    # KEEP-SERVING CYCLES ARE LOGGED TOO (2026-11-23, O20/D3).
+    # auto-deploy-hetzner.yml posts to issue #11599 when a receiver runs
+    # (SEALED, ALREADY-RELEASED or REFUSED), but when Stage selects
+    # keep-serving no receiver is dispatched and #11599 stayed silent.
+    # Reporting only: downloads the selection artifact, posts one keep-serving
+    # comment with the serving SHA, reason and deferred candidates, never
+    # dispatches, retries or advances a release, and its own failure changes
+    # nothing. Uses "Serving SHA:" (never "Sealed SHA:") so the receiver's
+    # previous-seal parser only reads real seals.
+    if: always() && needs.detect.outputs.admission_allowed == 'true' && needs.detect.outputs.daily_preparation == 'true' && needs.selection.result == 'success' && needs.selection.outputs.send != 'true' && github.run_attempt == 1
+    name: Post Keep-Serving Cycle To The Engine Cutover Log
+    needs: [detect, selection]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Download the daily selection artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
+          path: selection-artifact
+      - name: Comment once on the Engine cutover log issue
+        id: comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LOG_ISSUE: '11599'
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$LOG_ISSUE" =~ ^[1-9][0-9]*$ ]]
+          [ -f selection-artifact/daily-selection.json ] || { echo '::warning::daily-selection.json missing; skipping #11599 keep-serving log.'; exit 0; }
+          outcome=$(jq -r '.outcome // "unknown"' selection-artifact/daily-selection.json)
+          [ "$outcome" != selected ] || exit 0
+          serving=$(jq -r '.servingSha // "unknown"' selection-artifact/daily-selection.json)
+          reason=$(jq -r '(.reason // "no reason recorded") | gsub("[\\r\\n]+"; " ")' selection-artifact/daily-selection.json)
+          deferred=$(jq -r 'if ((.deferredCandidates // []) | length) == 0 then "(none)" else [.deferredCandidates[] | "\((.sha // "unknown")[0:12]): \(.reason // "deferred")" + (if (.detail // "") != "" then " (" + ((.detail | tostring) | gsub("[\\r\\n]+"; " ")) + ")" else "" end)] | join("; ") end' selection-artifact/daily-selection.json)
+          cycle=$(RELEASE_DATE="$RELEASE_DATE" python3 -c '
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          raw = os.environ["RELEASE_DATE"]
+          tz = ZoneInfo("America/Chicago")
+          if "T" in raw:
+              day, hour = raw.split("T", 1)
+              dt = datetime.strptime(f"{day} {hour}:00", "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+          else:
+              dt = datetime.strptime(f"{raw} 04:00", "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+          print(dt.strftime("%Y-%m-%d %H:%M %Z"))')
+          # THE SELECTOR NAMES WHAT IT REFUSED (2026-11-26): a newer commit whose
+          # Backup certificate failed, is pending, came too late or cannot be
+          # read is listed with its reason; commits with no certificate are counted.
+          refused=$(jq -r 'if ((.refusedCandidates // []) | length) == 0 then "(none)" else [.refusedCandidates[] | "\((.sha // "unknown")[0:12]): \((.reason // "refused") | tostring | gsub("[\\r\\n]+"; " "))"] | join("; ") end' selection-artifact/daily-selection.json)
+          uncertified=$(jq -r '(.uncertifiedCommits // 0) | tostring' selection-artifact/daily-selection.json)
+          body=$(printf 'Cycle: %s\nResult: KEEP-SERVING (the serving engine keeps running)\nServing SHA: `%s`\nReason: %s\nDeferred candidates: %s\nRefused candidates: %s\nNewer commits with no Backup certificate: %s\nStage: %s\n' \
+            "$cycle" "$serving" "$reason" "$deferred" "$refused" "$uncertified" "$RUN_URL")
+          gh api --method POST "repos/$REPO/issues/$LOG_ISSUE/comments" -f body="$body" >/dev/null
+          echo "Posted keep-serving cycle $cycle to issue #$LOG_ISSUE."
+
+  next-candidate-after-cycle:
+    # A CYCLE THAT DID NOT SEAL STARTS THE NEXT ONE (2026-11-25, O27).
+    # After a seal the receiver starts "Backup after seal", whose completion
+    # is the next cycle's election trigger (O24/O25). After a kept-serving
+    # cycle, or a selected cycle whose receiver did not seal, nothing did:
+    # GitHub delivered 8 of this workflow's 96 scheduled runs a day on
+    # 2026-11-24/25, so a cycle was prepared only if somebody pushed inside
+    # its window. On 2026-11-25 the 07:00 Chicago cycle kept serving and the
+    # 10:00 cycle had no Stage run at all.
+    # This owner run waits ONCE, to the cycle start + 25 minutes (after the
+    # post-cutover migration window opens at +10 and the nightly freeze
+    # releases at 04:15), reads live /health and, when the cycle did not
+    # seal, starts ONE Backup certification of main on a fresh copy, titled
+    # "Backup after keep-serving <cycle> <nonce>". A real certification
+    # takes about 71 minutes (plan 1, refresh 15, certify 55), so the
+    # certificate is written near start + 96m, 54 minutes before the next
+    # cutoff at start + 150m. It never selects, offers or advances a
+    # release; the next cycle's own election and certificate gates decide.
+    # Decisions live in scripts/release/next-candidate-after-cycle.py.
+    #
+    # O27b (2026-11-26). The dispatch is sent with the job token, and Backup
+    # refuses a job-token dispatch on every secret-holding job: run
+    # 45775146770 had refresh and certify skipped and still ended green.
+    # This job is therefore a trusted dispatch-intent sender
+    # (scripts/ci/dispatch-intent.mjs, operation backup-after-keep-serving):
+    # it records the exact intent as an artifact of this run BEFORE sending,
+    # Backup proves it before reading anything, and this job then reads the
+    # run it started and fails when its refresh job was skipped.
+    #
+    # WHO SENDS IT (2026-11-27, the estate App starts the next cycle). GitHub
+    # creates no workflow_run event for a run the job token started (nine of
+    # nine job-token Backup runs from 2026-11-24 to 2026-11-26 produced no
+    # listener run), so a Backup this job sent itself never started the next
+    # election. This job therefore decides, records and publishes the intent
+    # and sends nothing: the job start-backup-as-estate-app below sends the
+    # recorded body as the estate GitHub App, whose runs do raise
+    # workflow_run, and falls back to the job token when no App token can be
+    # had.
+    if: needs.detect.outputs.admission_allowed == 'true' && needs.detect.outputs.daily_preparation == 'true' && needs.detect.outputs.owner_window_id == '' && needs.selection.result == 'success' && github.run_attempt == 1 && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Start The Next Cycle When This One Did Not Seal
+    needs: [detect, selection]
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    # ci-main holds the service-role key the Messenger note uses (last step).
+    environment: ci-main
+    permissions:
+      actions: read
+      contents: read
+    # What the sending job needs: the decision, and the exact body the intent
+    # record printed (no secret: the nonce is in the Backup run's own title).
+    outputs:
+      did_not_seal: ${{ steps.next.outputs.did_not_seal }}
+      reason: ${{ steps.next.outputs.reason }}
+      nonce: ${{ steps.intent.outputs.nonce }}
+      dispatch_body: ${{ steps.intent.outputs.dispatch_body }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.protected_sha }}
+          sparse-checkout: |
+            scripts/release/next-candidate-after-cycle.py
+            scripts/ci/dispatch-intent.mjs
+          sparse-checkout-cone-mode: false
+      - name: Download the daily selection artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
+          path: selection-artifact
+      - name: Wait once for the cycle's installs, then start one Backup if it did not seal
+        id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+          SELECTED: ${{ needs.selection.outputs.send == 'true' }}
+        run: |
+          set -euo pipefail
+          plan=$(python3 -B scripts/release/next-candidate-after-cycle.py plan --cycle "$RELEASE_DATE")
+          wait=$(sed -n 's/^wait=//p' <<< "$plan")
+          [[ "$wait" =~ ^[0-9]+$ ]] || { echo "::error::No bounded wait for cycle $RELEASE_DATE ($plan)."; exit 1; }
+          echo "Waiting $wait s for cycle $RELEASE_DATE + 25 minutes."
+          sleep "$wait"
+          selection_serving=$(jq -r '.servingSha // ""' selection-artifact/daily-selection.json 2>/dev/null || true)
+          live=$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' https://engine.smarter.poker/health | jq -r '.releaseSha // ""') || live=unknown
+          verdict=$(python3 -B scripts/release/next-candidate-after-cycle.py decide --selected "$SELECTED" \
+            --selection-serving "$selection_serving" --live-serving "$live")
+          reason=$(sed -n 's/^reason=//p' <<< "$verdict")
+          if [ "$(sed -n 's/^dispatch=//p' <<< "$verdict")" != true ]; then
+            echo "Cycle $RELEASE_DATE: no Backup started ($reason)."
+            exit 0
+          fi
+          echo "did_not_seal=true" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+      # A job token cannot start trusted work: Backup admits this dispatch
+      # only as the exact intent recorded here, on this run attempt, once
+      # (scripts/ci/dispatch-intent.mjs, operation backup-after-keep-serving).
+      - name: Record the exact Backup intent before sending it
+        id: intent
+        if: steps.next.outputs.did_not_seal == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/dispatch-intent.mjs write --operation backup-after-keep-serving --dir "$RUNNER_TEMP/dispatch-intents" \
+            --input "after_cycle=$RELEASE_DATE" --input refresh=false > "$RUNNER_TEMP/keep-serving-intent.json"
+          jq -c .body "$RUNNER_TEMP/keep-serving-intent.json" > "$RUNNER_TEMP/keep-serving-dispatch.json"
+          jq -e --arg cycle "$RELEASE_DATE" \
+            '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and (.inputs.intent_nonce | test("^[0-9a-f]{32}$"))' \
+            "$RUNNER_TEMP/keep-serving-dispatch.json" >/dev/null
+          echo "nonce=$(jq -r .nonce "$RUNNER_TEMP/keep-serving-intent.json")" >> "$GITHUB_OUTPUT"
+          echo "dispatch_body=$(cat "$RUNNER_TEMP/keep-serving-dispatch.json")" >> "$GITHUB_OUTPUT"
+      - name: Publish the intent on this exact run attempt
+        if: steps.next.outputs.did_not_seal == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dispatch-intents-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dispatch-intents
+          if-no-files-found: error
+          retention-days: 7
+      - name: Tell the owner in Messenger that this cycle did not seal
+        # One plain line per cycle, idempotent in the database
+        # (public.fn_ca_note_cycle_did_not_seal, migration 20261126031810).
+        # No note when the cycle had nothing new to ship. Its failure never
+        # blocks the Backup the next job starts.
+        if: steps.next.outputs.did_not_seal == 'true'
+        continue-on-error: true
+        env:
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+          SELECTED: ${{ needs.selection.outputs.send == 'true' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          note=$(python3 -B scripts/release/next-candidate-after-cycle.py note --cycle "$RELEASE_DATE" \
+            --selected "$SELECTED" --selection selection-artifact/daily-selection.json | sed -n 's/^note=//p')
+          [ -n "$note" ] || { echo "Cycle $RELEASE_DATE had nothing new to ship; no note."; exit 0; }
+          jq -n --arg cycle "$RELEASE_DATE" --arg note "$note" '{p_cycle: $cycle, p_note: $note}' > note.json
+          curl -fsS --max-time 20 -X POST "$SUPABASE_URL/rest/v1/rpc/fn_ca_note_cycle_did_not_seal" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H 'Content-Type: application/json' --data @note.json
+          echo
+
+  start-backup-as-estate-app:
+    # THE ESTATE APP STARTS THE NEXT CYCLE (2026-11-27).
+    # WHY. The Backup that next-candidate-after-cycle used to send was started
+    # by the job token, and GitHub raises no workflow_run event for a run the
+    # job token started. So when nobody pushed inside the next cycle's
+    # election window, that Backup's completion created no Stage run and the
+    # cycle had no owner: the 10:00 Chicago cycles of 2026-11-25 and
+    # 2026-11-26 never ran. The only cover was a cron on the owner's Mac.
+    # WHAT. This job sends the body next-candidate-after-cycle recorded, and
+    # nothing else, as the estate GitHub App (smarter-poker-autopilot[bot]).
+    # A run the App starts raises workflow_run like a person's, and the
+    # election above already admits the completion of a first-attempt
+    # "Backup after keep-serving " run on main under the title "Automatic
+    # Backup daily reservation". No trigger, timer or election rule changes,
+    # and Backup proves the same intent record whoever sent it.
+    # The App key lives only in the main-only environment github-app-main, so
+    # this is its own job: next-candidate-after-cycle stays in ci-main for the
+    # Messenger note. The token is scoped to this repository and to
+    # actions: write, is used for the one POST, and every read uses the job
+    # token.
+    # FAIL-SAFE. The decision is already made when this job starts, so a
+    # missing App token never fails it: the mint step may fail (secret or
+    # variable missing, App uninstalled, GitHub unavailable) and the send then
+    # goes out with the job token exactly as before this change, said plainly
+    # in the log. That Backup still certifies; only its completion starts no
+    # election, which the operator fallback on the Mac
+    # (scripts/ops/cutover-operator-preparation.mjs) still covers. An App POST
+    # GitHub refuses falls back the same way unless the run already exists.
+    # THE RECORD DECIDES, NOT A JOB OUTPUT. GitHub drops a job output it takes
+    # for a secret, and a dropped did_not_seal or nonce would have skipped or
+    # failed this send. So the job runs whenever next-candidate-after-cycle
+    # succeeded, and its first step reads that job's published intent
+    # (dispatch-intents-<attempt> of this run): a record means the cycle did
+    # not seal and holds the nonce and the body; no record means nothing is
+    # sent, so a sealed cycle can never send. The outputs are only the
+    # second source, for a record that cannot be read.
+    if: needs.next-candidate-after-cycle.result == 'success' && github.run_attempt == 1 && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Start The Backup As The Estate App So Its Completion Elects
+    needs: [detect, next-candidate-after-cycle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: github-app-main
+    permissions:
+      actions: write
+    steps:
+      - name: Read the recorded intent to decide whether a Backup is owed
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+          OUT_DID_NOT_SEAL: ${{ needs.next-candidate-after-cycle.outputs.did_not_seal }}
+          OUT_NONCE: ${{ needs.next-candidate-after-cycle.outputs.nonce }}
+          OUT_BODY: ${{ needs.next-candidate-after-cycle.outputs.dispatch_body }}
+        run: |
+          set -euo pipefail
+          name="dispatch-intents-$GITHUB_RUN_ATTEMPT"
+          # How many intent artifacts this run attempt published: 0, 1 or unknown.
+          count=unknown
+          artifact=''
+          for _ in 1 2 3; do
+            if listing=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name&per_page=10" 2>/dev/null) &&
+              found=$(jq -r --arg n "$name" 'if (.artifacts | type) == "array" then [.artifacts[] | select(.name == $n and (.expired | not)) | .id] | "\(length) \(.[0] // "")" else empty end' <<< "$listing" 2>/dev/null) &&
+              [ -n "$found" ]; then
+              read -r count artifact <<< "$found" || true
+              break
+            fi
+            sleep 5
+          done
+          nonce=''
+          body=''
+          if [ "$count" = 1 ] && [[ "$artifact" =~ ^[1-9][0-9]*$ ]]; then
+            # Only data is read from the record: one JSON member, parsed by jq.
+            zip="$RUNNER_TEMP/keep-serving-intents.zip"
+            if gh api "repos/$REPO/actions/artifacts/$artifact/zip" > "$zip" 2>/dev/null &&
+              member=$(unzip -Z1 "$zip" 2>/dev/null) && [[ "$member" =~ ^[0-9a-f]{32}\.json$ ]] &&
+              record=$(unzip -p "$zip" "$member" 2>/dev/null | head -c 65536) &&
+              body=$(jq -ce --arg cycle "$RELEASE_DATE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg nonce "${member%.json}" '
+                select(.operation == "backup-after-keep-serving" and .senderRunId == $run and .senderRunAttempt == $attempt and .nonce == $nonce
+                  and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and ((.inputs | keys | length) == 2)) |
+                {ref: "main", inputs: {after_cycle: .inputs.after_cycle, refresh: .inputs.refresh, intent_run_id: .senderRunId, intent_run_attempt: .senderRunAttempt, intent_nonce: .nonce}}' <<< "$record" 2>/dev/null); then
+              nonce="${member%.json}"
+              echo "This run recorded a keep-serving intent ($nonce): cycle $RELEASE_DATE did not seal."
+            else
+              body=''
+              echo '::warning title=RECORDED INTENT UNREADABLE::This run published an intent artifact that could not be read back; the job outputs decide.'
+            fi
+          fi
+          if [ -z "$nonce" ] && [ "$OUT_DID_NOT_SEAL" = true ] && [[ "$OUT_NONCE" =~ ^[0-9a-f]{32}$ ]]; then
+            nonce="$OUT_NONCE"
+            body="$OUT_BODY"
+            echo "The job outputs say cycle $RELEASE_DATE did not seal (intent $nonce)."
+          fi
+          if [ -n "$nonce" ]; then
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            echo "nonce=$nonce" >> "$GITHUB_OUTPUT"
+            echo "body=$body" >> "$GITHUB_OUTPUT"
+          elif [ "$count" = 0 ]; then
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            echo "Cycle $RELEASE_DATE: this run recorded no keep-serving intent (the cycle sealed, or nothing was owed); nothing is sent."
+          else
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=KEEP-SERVING INTENT UNKNOWN::Could not tell whether this run recorded a keep-serving intent for cycle $RELEASE_DATE (artifacts: $count; did_not_seal output: '${OUT_DID_NOT_SEAL:-}'); nothing is sent."
+          fi
+      - name: Mint the estate App token for this one dispatch
+        id: app-token
+        if: steps.decide.outputs.send == 'true'
+        # Never fatal: the next step falls back to the job token.
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-actions: write
+      - name: Start one Backup of main and prove it is doing the work
+        # Runs whatever the mint step did (success() is true after a step
+        # that continues on error).
+        if: steps.decide.outputs.send == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+          INTENT_NONCE: ${{ steps.decide.outputs.nonce }}
+          DISPATCH_BODY: ${{ steps.decide.outputs.body }}
+          REASON: ${{ needs.next-candidate-after-cycle.outputs.reason || 'did not seal' }}
+        run: |
+          set -euo pipefail
+          [[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]] || { echo '::error::No recorded Backup intent.'; exit 1; }
+          if [ -z "$DISPATCH_BODY" ]; then
+            # GitHub drops a job output it takes for a secret. The body has
+            # five fixed fields, all known here; Backup still proves it
+            # against the recorded intent, so a wrong one is refused there.
+            echo '::warning title=RECORDED BODY NOT RECEIVED::The recorded dispatch body did not reach this job; it is rebuilt from the recorded cycle, run, attempt and nonce.'
+            DISPATCH_BODY=$(jq -cn --arg cycle "$RELEASE_DATE" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+              '{ref: "main", inputs: {after_cycle: $cycle, refresh: "false", intent_run_id: $run, intent_run_attempt: $attempt, intent_nonce: $nonce}}')
+          fi
+          printf '%s' "$DISPATCH_BODY" > "$RUNNER_TEMP/keep-serving-dispatch.json"
+          jq -e --arg cycle "$RELEASE_DATE" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and .inputs.intent_nonce == $nonce
+              and .inputs.intent_run_id == $run and .inputs.intent_run_attempt == $attempt and ((.inputs | keys | length) == 5) and ((keys | length) == 2)' \
+            "$RUNNER_TEMP/keep-serving-dispatch.json" >/dev/null
+          title="Backup after keep-serving $RELEASE_DATE $INTENT_NONCE"
+          sent_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          # One POST of the recorded body, with the token named by $1.
+          send() {
+            GH_TOKEN="$1" gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/keep-serving-dispatch.json" >/dev/null
+          }
+          # The run this dispatch started, read with the job token: "<id> <actor>".
+          started() {
+            gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=workflow_dispatch&per_page=30" |
+              jq -r --arg title "$title" --arg sent "$sent_at" \
+                '[.workflow_runs[] | select(.display_title == $title and .created_at >= $sent)][0] | if . == null then empty else "\(.id) \(.triggering_actor.login // .actor.login // "unknown")" end'
+          }
+          sender='the job token'
+          if [ -n "$APP_TOKEN" ]; then
+            if send "$APP_TOKEN"; then
+              sender='the estate App'
+            else
+              # A refused or failed App POST. GitHub may still have accepted it
+              # and list the run late, so look six times, five seconds apart,
+              # before sending again: the intent is honoured once, and a second
+              # run would go red for nothing.
+              seen=''
+              for _ in $(seq 1 6); do
+                sleep 5
+                seen=$(started || true)
+                [ -z "$seen" ] || break
+              done
+              if [ -n "$seen" ]; then
+                sender='the estate App'
+                echo "::warning title=ESTATE APP DISPATCH ANSWER LOST::GitHub answered the estate App dispatch with an error and started \"$title\" anyway; nothing is sent again."
+              else
+                echo "::warning title=ESTATE APP DISPATCH FAILED, JOB TOKEN FALLBACK::GitHub did not accept the estate App dispatch. Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+                send "$GH_TOKEN"
+              fi
+            fi
+          else
+            echo "::warning title=NO ESTATE APP TOKEN, JOB TOKEN FALLBACK::No estate App token could be minted (see the step above). Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+            send "$GH_TOKEN"
+          fi
+          backup_id=''
+          actor=unknown
+          for _ in $(seq 1 12); do
+            read -r backup_id actor <<< "$(started || true)" || true
+            [ -z "$backup_id" ] || break
+            sleep 5
+          done
+          [[ "$backup_id" =~ ^[1-9][0-9]*$ ]] \
+            || { echo "::error::GitHub accepted the dispatch but no \"$title\" run appeared; the next cycle has no fresh certificate from this run."; exit 1; }
+          # WHO STARTED IT, READ BACK (CLAUDE.md 10.86). Only a run GitHub
+          # records under the App's name raises workflow_run.
+          if [ "$actor" = 'smarter-poker-autopilot[bot]' ]; then
+            elects="Its completion starts the next cycle's election (started by $actor)."
+          else
+            elects="Its completion does not start the election (started by $actor: a job-token run fires no workflow_run)."
+            [ "$sender" != 'the estate App' ] || echo "::warning title=ESTATE APP RUN NOT ATTRIBUTED::The dispatch was sent as the estate App but GitHub records Backup run $backup_id as started by $actor."
+          fi
+          echo "Backup run $backup_id (\"$title\") was sent by $sender. $elects"
+          # NEVER GREEN FOR NOTHING (O27b). A run that appeared is not a run
+          # that works: 45775146770 appeared, skipped refresh and certify, and
+          # ended green. Read its refresh job once plan has finished (bounded,
+          # about four minutes). skipped = refused; an unreadable answer is
+          # "could not tell" and is said as a warning, never as success.
+          refresh=unknown
+          for _ in $(seq 1 24); do
+            jobs=$(gh api "repos/$REPO/actions/runs/$backup_id/jobs?per_page=100" 2>/dev/null) || jobs='{}'
+            refresh=$(jq -r '[.jobs[]? | select(.name == "refresh")][0] | if . == null then "unknown" elif .conclusion == "skipped" then "skipped" else "admitted" end' <<< "$jobs" 2>/dev/null) || refresh=unknown
+            [ "$refresh" = unknown ] || break
+            sleep 10
+          done
+          if [ "$refresh" = skipped ]; then
+            echo "::error title=KEEP-SERVING BACKUP REFUSED::Backup run $backup_id (\"$title\") skipped its refresh job: it certifies nothing, and its own outcome job reports the same."
+            exit 1
+          fi
+          [ "$refresh" = admitted ] || echo "::warning title=KEEP-SERVING BACKUP UNKNOWN::Could not read whether Backup run $backup_id started its refresh job; its own outcome job fails the run if it certifies nothing."
+          echo "Cycle $RELEASE_DATE did not seal ($REASON): Backup run $backup_id certifies main for the next cycle (refresh job: $refresh)."
+          { echo "### Next Cycle"; echo ""; echo "- $REASON: Backup run $backup_id (\`$title\`), sent by $sender, certifies main for the next cycle. $elects"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  next-election-evaluate:
+    # A QUIET CYCLE STILL STARTS THE NEXT ONE (2026-12-07).
+    # WHY. The Backup started after a cycle is meant to be the next cycle's
+    # election event, and it is one only when there is something to certify.
+    # "Backup after seal" with nothing ahead of the sealed build ends near
+    # start + 7m and a "Backup after keep-serving" that plans nothing ends
+    # near start + 26m; the next election window opens at start + 50m, so
+    # both elect nothing. GitHub delivers about four of this workflow's 96
+    # scheduled runs a day, which left a stretch with no push to one machine:
+    # the cron on the owner's Mac. On 2026-12-07 that Mac was off from 00:41
+    # to 10:09 Chicago, nothing merged between 04:26 and the 10:00 cutoff,
+    # and the 10:00 cycle had no owner.
+    # WHAT. The run that owns a cycle holds ONCE, until two minutes after
+    # the next election window opens, and looks. When no Stage run can own
+    # the next cycle yet and no Backup whose completion would elect is still
+    # running, the job below starts ONE Backup of main as the estate App,
+    # titled "Backup after keep-serving <cycle>". It plans nothing and ends
+    # in about a minute (or certifies main's newest build if one is
+    # waiting), and its completion is the event the election above already
+    # admits under the title "Automatic Backup daily reservation". No
+    # trigger, timer, election rule or reader changes: a cycle that has an
+    # owner now always gives the next cycle one.
+    # Decisions live in scripts/release/next-election-keeper.py. This job
+    # holds no secret, dispatches nothing and cannot fail the run.
+    if: needs.detect.outputs.admission_allowed == 'true' && needs.detect.outputs.daily_preparation == 'true' && needs.detect.outputs.owner_window_id == '' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Hold Until The Next Election Opens And See Whether It Has An Event
+    needs: [detect]
+    runs-on: ubuntu-latest
+    # The owner's detect job ends at the cutoff (start - 30m) and the next
+    # window opens at start + 50m: about 82 minutes of waiting, bounded at
+    # 100 by the script, plus the reads.
+    timeout-minutes: 115
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      send: ${{ steps.look.outputs.send }}
+      cycle: ${{ steps.look.outputs.cycle }}
+      next: ${{ steps.look.outputs.next }}
+      reason: ${{ steps.look.outputs.reason }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.detect.outputs.protected_sha }}
+          sparse-checkout: |
+            scripts/release/next-election-keeper.py
+            scripts/release/cycle-without-outcome.py
+            scripts/release/backup-step-helpers.py
+            scripts/release/gh-retry.sh
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      - name: Wait once for the next election window, then look for its event
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_DATE: ${{ needs.detect.outputs.daily_preparation_date }}
+        run: |
+          set -euo pipefail
+          policy=server/src/maintenance/maintenanceSchedulePolicy.json
+          say() { echo "$1"; { echo "### Next Election"; echo ""; echo "- $1"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          echo "send=false" >> "$GITHUB_OUTPUT"
+          [[ "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?$ ]] || { say "No cycle identity for this run ($RELEASE_DATE); nothing is held."; exit 0; }
+          plan=$(python3 -B scripts/release/next-election-keeper.py plan --cycle "$RELEASE_DATE" --policy "$policy") \
+            || { say "The election after $RELEASE_DATE could not be planned; nothing is held."; exit 0; }
+          if [ "$(sed -n 's/^hold=//p' <<< "$plan")" != true ]; then
+            say "Cycle $RELEASE_DATE: $(sed -n 's/^reason=//p' <<< "$plan")."
+            exit 0
+          fi
+          wait=$(sed -n 's/^wait=//p' <<< "$plan")
+          next=$(sed -n 's/^next=//p' <<< "$plan")
+          open=$(sed -n 's/^open=//p' <<< "$plan")
+          cutoff=$(sed -n 's/^cutoff=//p' <<< "$plan")
+          [[ "$wait" =~ ^[0-9]+$ && "$open" =~ ^[1-9][0-9]*$ && "$cutoff" =~ ^[1-9][0-9]*$ ]] || { say "No bounded wait for the election after $RELEASE_DATE; nothing is held."; exit 0; }
+          echo "Waiting $wait s for the election of $next to open."
+          sleep "$wait"
+          # Both lists are read with the job token. A list that cannot be
+          # read is left empty on disk, which the script reads as "could not
+          # tell", never as "nothing there".
+          stamp() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+          created="$(stamp "$open")..$(stamp "$((cutoff + 1200))")"
+          : > "$RUNNER_TEMP/stage-runs.json"
+          : > "$RUNNER_TEMP/backup-runs.json"
+          for _ in 1 2 3; do
+            if gh api "repos/$REPO/actions/workflows/stage-engine-release.yml/runs?branch=main&per_page=100&created=$created" > "$RUNNER_TEMP/stage-runs.json" 2>/dev/null; then break; fi
+            : > "$RUNNER_TEMP/stage-runs.json"
+            sleep 5
+          done
+          for _ in 1 2 3; do
+            if gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?branch=main&per_page=50" > "$RUNNER_TEMP/backup-runs.json" 2>/dev/null; then break; fi
+            : > "$RUNNER_TEMP/backup-runs.json"
+            sleep 5
+          done
+          verdict=$(python3 -B scripts/release/next-election-keeper.py decide --cycle "$RELEASE_DATE" --policy "$policy" \
+            --stage-runs "$RUNNER_TEMP/stage-runs.json" --backup-runs "$RUNNER_TEMP/backup-runs.json" --repo "$REPO") \
+            || { say "The election of $next could not be judged; nothing is sent."; exit 0; }
+          reason=$(sed -n 's/^reason=//p' <<< "$verdict")
+          if [ "$(sed -n 's/^send=//p' <<< "$verdict")" != true ]; then
+            say "Election of $next: no Backup started ($reason)."
+            exit 0
+          fi
+          say "Election of $next: $reason; one quiet Backup is owed."
+          {
+            echo "send=true"
+            echo "cycle=$RELEASE_DATE"
+            echo "next=$next"
+            echo "reason=$reason"
+          } >> "$GITHUB_OUTPUT"
+
+  next-election-dispatch:
+    # THE ONE SEND (2026-12-07). The App key lives only in the main-only
+    # environment github-app-main, so this is its own job and it checks out
+    # nothing. It sends one workflow_dispatch of backup-engine.yml on main
+    # with after_cycle and refresh=false, as the estate GitHub App
+    # (smarter-poker-autopilot[bot]): Backup trusts the App like a person
+    # when it cites no intent, and a run the App starts raises workflow_run.
+    # NO JOB-TOKEN FALLBACK. A run the job token starts raises no
+    # workflow_run event, so it could not start the election; without an App
+    # token nothing is sent and the log says so. The operator fallback on the
+    # owner's Mac (scripts/ops/cutover-operator-preparation.mjs) stays in
+    # place for that case. This job cannot fail the run.
+    if: needs.next-election-evaluate.result == 'success' && needs.next-election-evaluate.outputs.send == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Start One Quiet Backup As The Estate App So The Next Cycle Has An Owner
+    needs: [next-election-evaluate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    environment: github-app-main
+    permissions:
+      actions: read
+    steps:
+      - name: Mint the estate App token for this one dispatch
+        id: app-token
+        # Never fatal: without a token the next step sends nothing and says so.
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-actions: write
+      - name: Start one quiet Backup of main and read back who started it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          CYCLE: ${{ needs.next-election-evaluate.outputs.cycle }}
+          NEXT: ${{ needs.next-election-evaluate.outputs.next }}
+          REASON: ${{ needs.next-election-evaluate.outputs.reason }}
+        run: |
+          set -euo pipefail
+          [[ "$CYCLE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?$ ]] || { echo "::error::No cycle identity ($CYCLE); nothing is sent."; exit 1; }
+          if [ -z "$APP_TOKEN" ]; then
+            echo "::warning title=NO ESTATE APP TOKEN, NOTHING SENT::No estate App token could be minted (see the step above). A Backup the job token starts raises no workflow_run event and could not start the election of ${NEXT:-the next cycle}, so nothing is sent; a push, a delivered schedule or the operator fallback on the Mac must start it."
+            exit 0
+          fi
+          jq -cn --arg cycle "$CYCLE" '{ref: "main", inputs: {after_cycle: $cycle, refresh: "false"}}' > "$RUNNER_TEMP/quiet-dispatch.json"
+          jq -e --arg cycle "$CYCLE" '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and ((.inputs | keys | length) == 2) and ((keys | length) == 2)' \
+            "$RUNNER_TEMP/quiet-dispatch.json" >/dev/null
+          title="Backup after keep-serving $CYCLE"
+          sent_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          # The run this dispatch started, read with the job token: "<id> <actor>".
+          started() {
+            gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=workflow_dispatch&per_page=30" |
+              jq -r --arg title "$title" --arg sent "$sent_at" \
+                '[.workflow_runs[] | select(.display_title == $title and .created_at >= $sent)][0] | if . == null then empty else "\(.id) \(.triggering_actor.login // .actor.login // "unknown")" end'
+          }
+          accepted=true
+          GH_TOKEN="$APP_TOKEN" gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/quiet-dispatch.json" >/dev/null || accepted=false
+          # One POST only. A refused or lost answer is read back, never sent
+          # again: GitHub may have accepted it and list the run late.
+          backup_id=''
+          actor=unknown
+          for _ in $(seq 1 12); do
+            read -r backup_id actor <<< "$(started || true)" || true
+            [ -z "$backup_id" ] || break
+            sleep 5
+          done
+          if ! [[ "$backup_id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning title=QUIET BACKUP NOT STARTED::The estate App dispatch (accepted: $accepted) started no \"$title\" run; the election of ${NEXT:-the next cycle} still needs a push, a delivered schedule or the operator fallback on the Mac."
+            exit 0
+          fi
+          # WHO STARTED IT, READ BACK (CLAUDE.md 10.86). Only a run GitHub
+          # records under the App's name raises workflow_run.
+          if [ "$actor" = 'smarter-poker-autopilot[bot]' ]; then
+            elects="Its completion starts the election of ${NEXT:-the next cycle} (started by $actor)."
+          else
+            elects="Its completion may not start the election (GitHub records it as started by $actor)."
+            echo "::warning title=ESTATE APP RUN NOT ATTRIBUTED::The dispatch was sent as the estate App but GitHub records Backup run $backup_id as started by $actor."
+          fi
+          echo "Backup run $backup_id (\"$title\") started: $REASON. $elects"
+          { echo "### Next Election"; echo ""; echo "- $REASON: Backup run $backup_id (\`$title\`) started as the estate App. $elects"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+  cutover-outcome-record:
+    # A REPEATED CUTOVER REFUSAL CANNOT HIDE (2026-11-24, incident fix audit,
+    # CR1). From 11-18 the scheduled cutover kept serving cycle after cycle on
+    # the same refused gate; the daily miss was paged (EngineCutoverMissed) but
+    # nothing recorded which gate refused each cycle, and nothing failed when it
+    # refused again. This job, inside the same run (no watcher, no cron), turns
+    # this cycle's daily-selection.json into one record on a rolling ledger
+    # carried as the `cutover-outcome-ledger` artifact (the previous run's copy,
+    # or the committed Nov 18-24 seed), and fails naming the gate when this
+    # cycle and the previous one refused on the same gate. A seal, a selection
+    # or a different gate resets it; a ledger it cannot read fails as "could not
+    # tell". O32 (2026-11-26): the same record also writes the cycles this
+    # run's look-back found with no owner or no result (--gaps), so the ledger
+    # has no silent hole; a gap is neither a refusal nor a reset.
+    # It also opens one issue, because Stage runs four times an hour and
+    # the non-admitted runs finish green within minutes, so the red-main
+    # detector's latest-verdict rule would never see this failure. DETECTION
+    # ONLY: it never dispatches, retries, certifies or advances a release, and
+    # `signal` does not wait for it.
+    if: always() && needs.detect.outputs.admission_allowed == 'true' && needs.detect.outputs.daily_preparation == 'true' && needs.detect.outputs.owner_window_id == '' && needs.selection.result != 'skipped' && github.run_attempt == 1
+    name: Record The Cycle Outcome And Fail On A Repeated Refusal
+    needs: [detect, selection, cycle-look-back]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            scripts/ci
+            scripts/release
+      - name: Download this cycle's selection
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
+          path: selection-artifact
+      - name: Read the previous cycle's ledger
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
+          mkdir -p previous-ledger
+          # Newest unexpired ledger from an earlier run. An API failure is
+          # "could not tell" and fails this job; no ledger at all is the seed.
+          listing=$(gh_api_retry "repos/$REPO/actions/artifacts?name=cutover-outcome-ledger&per_page=30") || {
+            echo "::error title=Cutover outcome record could not tell::the artifact listing for cutover-outcome-ledger failed"; exit 2; }
+          id=$(jq -r --arg run "$GITHUB_RUN_ID" '[.artifacts[] | select(.expired | not) | select((.workflow_run.id | tostring) != $run)] | sort_by(.created_at) | reverse | .[0].id // empty' <<<"$listing")
+          if [ -z "$id" ]; then
+            echo "No earlier ledger artifact: seeding from scripts/ci/cutover-outcome-ledger-seed.json."
+            echo "path=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh_api_retry "repos/$REPO/actions/artifacts/$id/zip" > previous-ledger/ledger.zip || {
+            echo "::error title=Cutover outcome record could not tell::downloading ledger artifact $id failed"; exit 2; }
+          unzip -oq previous-ledger/ledger.zip -d previous-ledger
+          [ -s previous-ledger/cutover-outcome-ledger.json ] || {
+            echo "::error title=Cutover outcome record could not tell::ledger artifact $id holds no cutover-outcome-ledger.json"; exit 2; }
+          echo "Previous ledger: artifact $id."
+          echo "path=previous-ledger/cutover-outcome-ledger.json" >> "$GITHUB_OUTPUT"
+      - name: Record this cycle and check for a repeated refusal
+        id: record
+        env:
+          CYCLE: ${{ needs.detect.outputs.daily_preparation_date }}
+          PREVIOUS: ${{ steps.previous.outputs.path }}
+          GAPS: ${{ needs.cycle-look-back.outputs.gaps }}
+        run: |
+          set -uo pipefail
+          [ -f selection-artifact/daily-selection.json ] || {
+            echo "::error title=Cutover outcome record could not tell::this cycle produced no daily-selection.json"; exit 2; }
+          printf '%s' "${GAPS:-[]}" > look-back-gaps.json
+          python3 -B scripts/ci/cutover-outcome-ledger.py record \
+            --selection selection-artifact/daily-selection.json --cycle "$CYCLE" --run-id "$GITHUB_RUN_ID" \
+            --previous-ledger "$PREVIOUS" --seed scripts/ci/cutover-outcome-ledger-seed.json \
+            --gaps look-back-gaps.json \
+            --output cutover-outcome-ledger.json --verdict cutover-outcome-verdict.json
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f cutover-outcome-verdict.json ]; then
+            jq -r '"### Cycle outcome record", "",
+              "- **Cycle:** `\(.record.cycle // "?")` \(.record.outcome // (.couldNotTell // "?"))",
+              "- **Refused gate:** `\(.record.gate // "none")`",
+              "- **Same-gate streak:** \(.streak // 0)" + (if .repeated then " (FAILED: repeated refusal)" else "" end)' \
+              cutover-outcome-verdict.json >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          [ "$code" = 2 ] && exit 2
+          exit 0
+      - name: Carry the ledger to the next cycle
+        if: steps.record.outputs.code == '0' || steps.record.outputs.code == '3'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutover-outcome-ledger
+          path: |
+            cutover-outcome-ledger.json
+            cutover-outcome-verdict.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Open one issue naming the repeated gate, then fail
+        if: steps.record.outputs.code == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gate=$(jq -r .gate cutover-outcome-verdict.json)
+          title="Engine cutover refused twice on the same gate: $gate"
+          body=$(jq -r --arg run "$RUN_URL" '"The scheduled engine cutover refused on gate `\(.gate)` for \(.streak) consecutive cycles: \(.cycles | join(", ")).\n\nRefused candidates: \(.refusedShas | map((. // "unknown")[0:12]) | join(", "))\nNewest reason: \(.record.reason // "no reason recorded")\nStage run: \($run)\n\nDetection only: nothing was dispatched, retried or certified. The gate needs an owner; a seal or a different gate resets this check."' cutover-outcome-verdict.json)
+          existing=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number,title | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty') || existing=""
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body" >/dev/null
+            echo "Commented on #$existing."
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body" >/dev/null
+            echo "Opened: $title"
+          fi
+          echo "::error title=Engine cutover refused twice on the same gate: $gate::see $RUN_URL"
+          exit 1
+      - name: Fail the run on a repeated refusal even if the issue could not be opened
+        if: always() && steps.record.outputs.code == '3'
+        run: exit 1
+
+  # BOUNDED ACTIVE SELF-HEALING AT T-82m / T-45m READINESS GATES (Wave J/L, 2026-12-06).
+  # Split into read-only `readiness-rescue-evaluate` (no secrets, runs parallel
+  # with `detect` with persist-credentials: true so git fetch + blob:none lazy
+  # reads work on this private repo) and tiny `readiness-rescue-dispatch`
+  # (github-app-main secret exposure bounded to ~1m instead of 280m). Only acts
+  # when THIS run's `detect` job owns the cycle (entered the cutoff wait),
+  # readiness reports AT RISK with zero selectable candidate, zero active
+  # backup-engine.yml run targets main, >= 40 minutes remain before cutoff, and
+  # no rescue has been dispatched for this cycle yet (deduplicated per cycle via
+  # intent_nonce / dispatch-intent.mjs, max 1 rescue per cycle).
+  readiness-rescue-evaluate:
+    name: Evaluate At-Risk Readiness Gates For Bounded Backup Rescue
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'repository_dispatch' && github.event.action == 'prepare-daily-engine' && github.event.sender.type == 'User')) && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 280
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+    outputs:
+      rescue: ${{ steps.evaluate.outputs.rescue }}
+      cycle: ${{ steps.evaluate.outputs.cycle }}
+      gate: ${{ steps.evaluate.outputs.gate }}
+      wakeup_reason: ${{ steps.evaluate.outputs.wakeup_reason }}
+      nonce: ${{ steps.evaluate.outputs.nonce }}
+      dispatch_body: ${{ steps.evaluate.outputs.dispatch_body }}
+    steps:
+      - name: Checkout protected readiness and intent helpers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: true
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/dispatch-intent.mjs
+            /scripts/ci/read-engine-prequalification.py
+            /scripts/release/backup-step-helpers.py
+            /scripts/release/gh-retry.sh
+            /scripts/release/three-hourly-readiness.py
+            /server/scripts/engine-release-installed-migrations.py
+            /server/standby/schema-evidence.py
+            /server/standby/standby-owners.sql
+            /server/release/owner-maintenance-windows.json
+            /server/release/activation-floor.json
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Evaluate T-82m and T-45m readiness gates and record at most one rescue intent
+        id: evaluate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          THIS_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
+          # Bounded check (at most 12 looks, 5s apart = 60s) to confirm THIS run
+          # won the election and detect entered the cutoff wait. Non-owner runs
+          # finish detect in ~20-35s and exit cleanly here without waiting.
+          owner=no
+          for _ in $(seq 1 12); do
+            jobs_json=$(gh_api_retry "repos/$REPO/actions/runs/$THIS_RUN_ID/jobs?per_page=100" 2>/dev/null) || jobs_json=''
+            if [ -n "$jobs_json" ]; then
+              state=$(printf '%s' "$jobs_json" | jq -r '
+                [.jobs[]? | select(.name == "Prove Whether The Server Tree Changed")][0]
+                | if . == null then "pending"
+                  elif .status == "completed" then "completed"
+                  elif any(.steps[]?; .name == "Wait once for the reserved cutoff and bind protected source" and .status == "in_progress") then "owner"
+                  else "waiting" end' 2>/dev/null) || state=waiting
+              if [ "$state" = owner ]; then owner=yes; break; fi
+              if [ "$state" = completed ]; then owner=no; break; fi
+            fi
+            sleep 5
+          done
+          if [ "$owner" != yes ]; then
+            echo "This Stage run did not claim the cutoff wait (detect state: ${state:-unknown}); no readiness rescue needed."
+            echo "rescue=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          evaluate_gate() {
+            local gate_label="$1"
+            timeout 45 git fetch --no-tags origin main >/dev/null 2>&1 || true
+            local report cutoff_epoch now_epoch remaining cycle needs_rescue active existing_rescues
+            report=$(timeout 120 python3 -B scripts/release/three-hourly-readiness.py --repo "$REPO" --repo-dir . --json 2>/dev/null) || return 1
+            cutoff_epoch=$(printf '%s' "$report" | jq -r '.schedule.preparationCutoffEpoch // ""' 2>/dev/null) || cutoff_epoch=''
+            [[ "$cutoff_epoch" =~ ^[1-9][0-9]*$ ]] || return 1
+            now_epoch=$(date +%s)
+            remaining=$((cutoff_epoch - now_epoch))
+            echo "GATE_CUTOFF=$cutoff_epoch"
+            echo "GATE_REMAINING=$remaining"
+            # Require >= 40 minutes (2400s) before cutoff (T-30m) so Backup has runway.
+            if [ "$remaining" -lt 2400 ]; then
+              echo "Readiness gate $gate_label: only ${remaining}s (< 2400s / 40m) remain before cutoff; skipping rescue."
+              return 2
+            fi
+            needs_rescue=$(printf '%s' "$report" | jq -r '
+              if (.selectableSha // "") != "" then "no"
+              elif .verdict == "NO_CANDIDATE" and ((.git.totalCommitsSinceServing // 0) > 0) then "yes"
+              elif .verdict == "AT_RISK" then "yes"
+              else "no" end' 2>/dev/null) || needs_rescue=no
+            if [ "$needs_rescue" != yes ]; then
+              local v
+              v=$(printf '%s' "$report" | jq -r '.verdict // "UNKNOWN"' 2>/dev/null || echo UNKNOWN)
+              echo "Readiness gate $gate_label: verdict=$v (selectable=$(printf '%s' "$report" | jq -r '.selectableSha // "none"' 2>/dev/null)); no rescue needed."
+              return 1
+            fi
+            cycle=$(CUTOFF="$cutoff_epoch" python3 -B -c 'import os,runpy; m=runpy.run_path("scripts/ci/read-engine-prequalification.py"); print(m["cycle_identity"](int(os.environ["CUTOFF"])))' 2>/dev/null) || cycle=''
+            [[ "$cycle" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?$ ]] || return 1
+            local backup_runs_json
+            backup_runs_json=$(gh_api_retry "repos/$REPO/actions/workflows/backup-engine.yml/runs?branch=main&per_page=30" 2>/dev/null) || backup_runs_json=''
+            if [ -z "$backup_runs_json" ]; then
+              active=unreadable
+            else
+              active=$(printf '%s' "$backup_runs_json" | python3 -B scripts/release/backup-step-helpers.py filter-active-backup-runs --repo "$REPO" --count-only) || active=unreadable
+            fi
+            if ! [[ "$active" =~ ^[0-9]+$ ]] || [ "$active" -gt 0 ]; then
+              echo "Readiness gate $gate_label: active Backup runs on main = $active; skipping rescue."
+              return 1
+            fi
+            # Deduplicate per cycle: at most 1 readiness-rescue Backup run per cycle.
+            local since_iso
+            since_iso=$(date -u -d "@$((cutoff_epoch - 18000))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT00:00:00Z)
+            existing_rescues=$(gh_api_retry "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=workflow_dispatch&created=%3E%3D${since_iso}&per_page=50" 2>/dev/null \
+              | jq -r --arg prefix "Backup wakeup readiness-rescue:${cycle} " '[.workflow_runs[] | select(.display_title | startswith($prefix))] | length' 2>/dev/null) || existing_rescues=unreadable
+            if ! [[ "$existing_rescues" =~ ^[0-9]+$ ]] || [ "$existing_rescues" -gt 0 ]; then
+              echo "Readiness gate $gate_label: cycle $cycle already has $existing_rescues rescue run(s); skipping duplicate rescue."
+              return 2
+            fi
+            echo "RESCUE_CYCLE=$cycle"
+            return 0
+          }
+
+          rescue_cycle=''
+          rescue_gate=''
+          gate_cutoff=''
+          gate_remaining=''
+          gate1_out=$(evaluate_gate "initial" || true)
+          printf '%s\n' "$gate1_out"
+          rescue_cycle=$(printf '%s\n' "$gate1_out" | sed -n 's/^RESCUE_CYCLE=//p' | head -1)
+          gate_cutoff=$(printf '%s\n' "$gate1_out" | sed -n 's/^GATE_CUTOFF=//p' | head -1)
+          gate_remaining=$(printf '%s\n' "$gate1_out" | sed -n 's/^GATE_REMAINING=//p' | head -1)
+          if [ -n "$rescue_cycle" ]; then
+            rescue_gate="T-$(( ${gate_remaining:-0} / 60 ))m"
+          elif [[ "$gate_cutoff" =~ ^[1-9][0-9]*$ ]]; then
+            now_epoch=$(date +%s)
+            wait_to_45=$((gate_cutoff - 2700 - now_epoch))
+            if [ "$wait_to_45" -gt 0 ] && [ "$wait_to_45" -le 18000 ]; then
+              echo "Waiting ${wait_to_45}s until T-45m readiness gate before cutoff."
+              sleep "$wait_to_45"
+              gate2_out=$(evaluate_gate "T-45m" || true)
+              printf '%s\n' "$gate2_out"
+              rescue_cycle=$(printf '%s\n' "$gate2_out" | sed -n 's/^RESCUE_CYCLE=//p' | head -1)
+              [ -z "$rescue_cycle" ] || rescue_gate='T-45m'
+            fi
+          fi
+
+          if [ -z "$rescue_cycle" ]; then
+            echo "rescue=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          reason="readiness-rescue:$rescue_cycle"
+          node scripts/ci/dispatch-intent.mjs write --operation backup-readiness-rescue --dir "$RUNNER_TEMP/dispatch-intents-rescue" \
+            --input "wakeup_reason=$reason" --input refresh=false > "$RUNNER_TEMP/rescue-intent.json"
+          jq -c .body "$RUNNER_TEMP/rescue-intent.json" > "$RUNNER_TEMP/rescue-dispatch.json"
+          jq -e --arg reason "$reason" \
+            '.ref == "main" and .inputs.wakeup_reason == $reason and .inputs.refresh == "false" and (.inputs.intent_nonce | test("^[0-9a-f]{32}$"))' \
+            "$RUNNER_TEMP/rescue-dispatch.json" >/dev/null
+          echo "rescue=true" >> "$GITHUB_OUTPUT"
+          echo "cycle=$rescue_cycle" >> "$GITHUB_OUTPUT"
+          echo "gate=$rescue_gate" >> "$GITHUB_OUTPUT"
+          echo "wakeup_reason=$reason" >> "$GITHUB_OUTPUT"
+          echo "nonce=$(jq -r .nonce "$RUNNER_TEMP/rescue-intent.json")" >> "$GITHUB_OUTPUT"
+          echo "dispatch_body=$(cat "$RUNNER_TEMP/rescue-dispatch.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the readiness rescue intent on this exact run attempt
+        if: steps.evaluate.outputs.rescue == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dispatch-intents-rescue-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dispatch-intents-rescue
+          if-no-files-found: error
+          retention-days: 7
+
+  readiness-rescue-dispatch:
+    name: Dispatch One Bounded Backup Rescue Run
+    needs: [readiness-rescue-evaluate]
+    if: needs.readiness-rescue-evaluate.result == 'success' && needs.readiness-rescue-evaluate.outputs.rescue == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    environment: github-app-main
+    permissions:
+      actions: write
+    steps:
+      - name: Mint the estate App token for this one readiness rescue dispatch
+        id: app-token
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-actions: write
+
+      - name: Dispatch one bounded Backup rescue run for this at-risk cycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          CYCLE: ${{ needs.readiness-rescue-evaluate.outputs.cycle }}
+          GATE: ${{ needs.readiness-rescue-evaluate.outputs.gate }}
+          WAKEUP_REASON: ${{ needs.readiness-rescue-evaluate.outputs.wakeup_reason }}
+          INTENT_NONCE: ${{ needs.readiness-rescue-evaluate.outputs.nonce }}
+          DISPATCH_BODY: ${{ needs.readiness-rescue-evaluate.outputs.dispatch_body }}
+        run: |
+          set -euo pipefail
+          [[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]] || { echo '::error::No recorded rescue Backup intent.'; exit 1; }
+          [[ "$WAKEUP_REASON" =~ ^readiness-rescue:[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?$ ]] || { echo "::error::Invalid rescue wakeup_reason: $WAKEUP_REASON"; exit 1; }
+          if [ -z "$DISPATCH_BODY" ]; then
+            DISPATCH_BODY=$(jq -cn --arg reason "$WAKEUP_REASON" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+              '{ref: "main", inputs: {wakeup_reason: $reason, refresh: "false", intent_run_id: $run, intent_run_attempt: $attempt, intent_nonce: $nonce}}')
+          fi
+          printf '%s' "$DISPATCH_BODY" > "$RUNNER_TEMP/rescue-dispatch.json"
+          jq -e --arg reason "$WAKEUP_REASON" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '.ref == "main" and .inputs.wakeup_reason == $reason and .inputs.refresh == "false" and .inputs.intent_nonce == $nonce
+              and .inputs.intent_run_id == $run and .inputs.intent_run_attempt == $attempt and ((.inputs | keys | length) == 5) and ((keys | length) == 2)' \
+            "$RUNNER_TEMP/rescue-dispatch.json" >/dev/null
+          title="Backup wakeup $WAKEUP_REASON $INTENT_NONCE"
+          sent_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          send() {
+            GH_TOKEN="$1" gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/rescue-dispatch.json" >/dev/null
+          }
+          started() {
+            gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=workflow_dispatch&per_page=30" |
+              jq -r --arg title "$title" --arg sent "$sent_at" \
+                '[.workflow_runs[] | select(.display_title == $title and .created_at >= $sent)][0] | if . == null then empty else "\(.id) \(.triggering_actor.login // .actor.login // "unknown")" end'
+          }
+          sender='the job token'
+          if [ -n "$APP_TOKEN" ]; then
+            if send "$APP_TOKEN"; then
+              sender='the estate App'
+            else
+              seen=''
+              for _ in $(seq 1 6); do
+                sleep 5
+                seen=$(started || true)
+                [ -z "$seen" ] || break
+              done
+              if [ -n "$seen" ]; then
+                sender='the estate App'
+                echo "::warning title=ESTATE APP DISPATCH ANSWER LOST::GitHub answered the estate App dispatch with an error and started \"$title\" anyway; nothing is sent again."
+              else
+                echo "::warning title=ESTATE APP DISPATCH FAILED, JOB TOKEN FALLBACK::GitHub did not accept the estate App dispatch. Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+                send "$GH_TOKEN"
+              fi
+            fi
+          else
+            echo "::warning title=NO ESTATE APP TOKEN, JOB TOKEN FALLBACK::No estate App token could be minted (see the step above). Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+            send "$GH_TOKEN"
+          fi
+          backup_id=''
+          actor=unknown
+          for _ in $(seq 1 12); do
+            read -r backup_id actor <<< "$(started || true)" || true
+            [ -z "$backup_id" ] || break
+            sleep 5
+          done
+          if [ "$actor" = 'smarter-poker-autopilot[bot]' ]; then
+            elects="Its completion starts the next cycle's election (started by $actor)."
+          else
+            elects="Its completion does not start the election (started by $actor: a job-token run fires no workflow_run)."
+            [ "$sender" != 'the estate App' ] || echo "::warning title=ESTATE APP RUN NOT ATTRIBUTED::The dispatch was sent as the estate App but GitHub records Backup run $backup_id as started by $actor."
+          fi
+          if [[ "$backup_id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Readiness rescue ($GATE, cycle $CYCLE): Backup run $backup_id (\"$title\") started by $sender. $elects"
+            { echo "### Readiness Rescue"; echo ""; echo "- Cycle \`$CYCLE\` at \`$GATE\`: dispatched Backup run \`$backup_id\` (\`$title\`) via $sender. $elects"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          else
+            echo "::warning title=READINESS RESCUE RUN NOT YET LISTED::GitHub accepted the dispatch for \"$title\" via $sender, but the run was not listed within 60s."
+          fi
 
   signal:
     name: Dispatch The Exact Main SHA
@@ -836,9 +2230,28 @@ jobs:
             exit 0
           fi
           [[ "$OFFER_INTERVAL_SECONDS" =~ ^[1-9][0-9]*$ ]]
+          gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
           # An unreadable run list fails this step: an offer that cannot see
           # the lane it would join must not guess that the lane is empty.
-          RUNS=$(gh api \
+          RUNS=$(gh_api_retry \
             "repos/$REPO/actions/workflows/auto-deploy-hetzner.yml/runs?event=repository_dispatch&per_page=100")
           MINE=$(printf '%s' "$RUNS" | jq -c --arg title "Engine Release $REF_SHA" \
             '[.workflow_runs[] | select(.display_title == $title) | {id, status, created_at}]')

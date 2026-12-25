@@ -29,3 +29,24 @@ export function isClubMemberOwnerJoin(
     })
   );
 }
+
+export type ExpectedMemberUpdate = { clubId: string; userId: string; nickname: string };
+
+/** A topic carries the whole club. Count only the currently armed fixture write. */
+export function isExpectedMemberUpdate(
+  event: unknown,
+  payload: unknown,
+  expected: ExpectedMemberUpdate | null
+): boolean {
+  if (!expected || event !== 'postgres_changes' || !payload || typeof payload !== 'object')
+    return false;
+  const data = (payload as { data?: Record<string, unknown> }).data;
+  if (data?.schema !== 'public' || data.table !== 'club_members' || data.type !== 'UPDATE')
+    return false;
+  const row = data.record as Record<string, unknown> | undefined;
+  return (
+    row?.club_id === expected.clubId &&
+    row.user_id === expected.userId &&
+    row.nickname === expected.nickname
+  );
+}

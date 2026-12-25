@@ -1,3 +1,5 @@
+import { addOnBreakMs } from '../../../../server/src/tournament/addOnBreakLength';
+import { mayTakeSynchronizedBreak } from '../../../../server/src/tournament/breakEligibility';
 import type { Tournament } from '../../../types/database.types';
 import type { LobbyTournamentRow } from '../../lobby/lobbyEntries';
 import { lateRegEndMs } from '../../lobby/lateRegWindow';
@@ -25,11 +27,12 @@ export function tournamentEntryTerms(
   const status = String(t.status).toUpperCase();
   const finished = ['COMPLETED', 'CANCELLED'].includes(status);
   const window = tournamentEntryWindow(t);
+  const breakSeconds = addOnBreakMs(t, unitCents) / 1000;
   const rules: string[] = [];
   if (window.mode === 'levels') rules.push(`End Of Level ${window.cap}`);
   if (window.mode !== 'closed' && window.minutes) rules.push(`${window.minutes} Min After Start`);
   const rule = t.add_on_available
-    ? 'Through The End Of The 60-Second Add-On Period'
+    ? `Through The End Of The ${breakSeconds}-Second Add-On Period`
     : rules.join(' Or ') + (rules.length > 1 ? ' (Whichever Comes First)' : '');
   const live = ['RUNNING', 'IN_PROGRESS', 'LATE_REG', 'LATE_REGISTRATION'].includes(status);
   const closed =
@@ -74,7 +77,16 @@ export function tournamentEntryTerms(
   } else if (finished || t.prize_pool_finalized) {
     timing = 'Closed';
   } else {
-    timing = 'After The Last Entry Level And Current Hands Finish · 1 Min Break';
+    timing = `After The Last Entry Level And Current Hands Finish · ${breakSeconds === 60 ? '1 Min' : `${breakSeconds} Sec`} Break`;
   }
   return { lateRegistration, addon: 'Yes', cost, stack, timing };
+}
+
+/** Shared with the blind clock. A malformed format cannot confirm a schedule. */
+export function hourlyBreakSchedule(row: Tournament): 'hourly' | 'none' | 'unknown' {
+  try {
+    return mayTakeSynchronizedBreak(row) ? 'hourly' : 'none';
+  } catch {
+    return 'unknown';
+  }
 }

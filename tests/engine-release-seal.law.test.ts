@@ -19,6 +19,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GIT_HISTORY_FETCH_TIMEOUT_MS, requireGitHistory } from './helpers/requiredGitHistory';
 
 // Subprocess contract suite: these tests drive REAL child processes, so their
 // wall time scales with machine load, not with the code under test. vitest's
@@ -2065,7 +2066,11 @@ describe('every host mutation path obeys the durable release authority', () => {
     const heaps = [...dockerfile.matchAll(/^RUN .*--max-old-space-size=(\d+)/gm)].map((m) =>
       Number(m[1])
     );
-    expect(heaps).toEqual([1024]);
+    // 2026-12-16: 1152 (it was 1024). The emit on main finished at a 924 MiB
+    // limit and aborted at 922, with nothing left to cut from the program
+    // (scripts/ci/engine-emit-heap-headroom.mjs holds the measurement). It is
+    // still under two thirds of the builder, which is the rule below.
+    expect(heaps).toEqual([1152]);
     const limit = Number(/^BUILD_MEMORY_BYTES=(\d+)$/m.exec(imageBuilderSource)?.[1]);
     expect(limit).toBe(2048 * 1024 * 1024);
     // The builder stays bounded with no swap, and the heap leaves native and
@@ -2320,13 +2325,19 @@ describe('every host mutation path obeys the durable release authority', () => {
     }
   });
 
-  it('skips container-referenced engine images without force-removing images or deleting containers', () => {
+  it('skips container-referenced engine images without force-removing images or deleting non-scale containers', () => {
     expect(retention).toContain(
       "docker ps -a --no-trunc --format '{{.Image}}\\t{{.ID}}\\t{{.Status}}'"
     );
     expect(retention).toContain("docker container inspect -f '{{.Image}}'");
     expect(retention).not.toMatch(/docker\s+image\s+rm\s+[^\n]*(-f|--force)\b/);
-    expect(retention).not.toMatch(/docker\s+(container\s+)?rm\b/);
+    expect(retention).not.toMatch(/docker\s+(?:container\s+)?rm\s+[^\n]*(-f|--force)\b/);
+    // Only ancient (>7d, status=exited) ca-native-scale-* qualification containers may be retired.
+    const containerRmCalls = retention.match(/docker\s+(?:container\s+)?rm\b[^\n]*/g) ?? [];
+    expect(containerRmCalls).toHaveLength(1);
+    expect(containerRmCalls[0]).toContain('docker container rm "$s_cid"');
+    expect(retention).toContain("--filter status=exited --filter 'name=^/ca-native-scale-'");
+    expect(retention).toContain('if status != "exited" or running.lower() != "false":');
 
     const result = spawnSync(
       'python3',
@@ -2469,17 +2480,34 @@ describe('every host mutation path obeys the durable release authority', () => {
     expect(result.stderr).toContain('Ran 1 test');
   });
 
-  it('quarantines only the exact generated cache without weakening generation admission', () => {
-    const result = spawnSync('python3', ['-B', 'tests/operations/control-cache-quarantine.py'], {
-      cwd: ROOT,
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stderr).toContain('Ran 11 tests');
-    expect(result.stderr).not.toContain('skipped=');
-  }, 65_000);
+  it(
+    'quarantines only the exact generated cache without weakening generation admission',
+    () => {
+      // control-cache-quarantine.py bounds the real history OLD..origin/main and
+      // reads 41551479's trees from this checkout's object store.
+      requireGitHistory(ROOT, [
+        {
+          ancestor: '303d8cc7d38a97c3bcdc32a577b555232ad726bf',
+          ofOriginMain: true,
+          why: 'Q.OLD..origin/main in tests/operations/control-cache-quarantine.py',
+        },
+        {
+          commit: '41551479ba47a4f077d6ed83f1b388c2b068fdd3',
+          why: 'the prior supervisor installer tree read by tests/operations/control-cache-quarantine.py',
+        },
+      ]);
+      const result = spawnSync('python3', ['-B', 'tests/operations/control-cache-quarantine.py'], {
+        cwd: ROOT,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(result.stderr).toContain('Ran 11 tests');
+      expect(result.stderr).not.toContain('skipped=');
+    },
+    65_000 + 3 * GIT_HISTORY_FETCH_TIMEOUT_MS
+  );
 
   it('activates one complete control-plane generation atomically under the engine lock', () => {
     const lock = installer.indexOf('flock -w 600 9');
@@ -3001,6 +3029,7 @@ if [ "$1" = buildx ] && [ "$2" = build ]; then
       --label)
         case "$2" in
           org.opencontainers.image.revision=*) printf '%s' "$2" | cut -d= -f2- > "$STATE_DIR/revision" ;;
+          org.opencontainers.image.source=*) printf '%s' "$2" | cut -d= -f2- > "$STATE_DIR/source" ;;
           com.smarterpoker.engine.source-tree=*) printf '%s' "$2" | cut -d= -f2- > "$STATE_DIR/source-tree" ;;
           com.smarterpoker.engine.build-contract=*) printf '%s' "$2" | cut -d= -f2- > "$STATE_DIR/build-contract" ;;
           *) exit 3 ;;
@@ -3083,6 +3112,9 @@ sys.exit(int(os.environ.get('FAKE_GIT_ARCHIVE_FAILURE', '0')))
       expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
       expect(first.stdout).toContain('ENGINE_IMAGE_REUSED=false');
       expect(readFileSync(join(dockerState, 'source-tree'), 'utf8').trim()).toBe(serverTree);
+      expect(readFileSync(join(dockerState, 'source'), 'utf8').trim()).toBe(
+        'https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
+      );
       expect(readFileSync(join(dockerState, 'build-contract'), 'utf8').trim()).toBe(
         'clean-server-archive-v1'
       );

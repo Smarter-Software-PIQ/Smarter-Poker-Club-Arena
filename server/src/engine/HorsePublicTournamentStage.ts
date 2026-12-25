@@ -1,5 +1,8 @@
 import type { HandConfig } from '../types.js';
-import type { TournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import type {
+  TournamentBrainContext,
+  TournamentBrainContextSnapshot,
+} from '../services/TournamentBrainContext.js';
 
 // Public action nodes read only the public projection, never private Horse provenance.
 export type HorsePublicTournamentReader = () => Pick<
@@ -30,6 +33,10 @@ export type HorsePublicTournamentStage =
         | 'flags'
         | 'mystery_stage'
         | 'schema_version';
+      /** context_incomplete only: the context's own issue names, so a hand says which input was missing. */
+      issues?: readonly string[];
+      /** context_incomplete only: what the table publicly knows while the final figure cannot exist yet (see below). */
+      provisional?: HorsePublicProvisionalStage;
     }>
   | Readonly<{
       version: 1;
@@ -58,7 +65,175 @@ export type HorsePublicTournamentStage =
       mysteryBountyStage: 'none' | 'pending' | 'active' | 'complete';
       satellite: boolean;
       satelliteSeats: number;
+      /** Bounty events only (PKO, bounty, mystery; 2026-12-10). The bounty
+       * figures the decision context held at this action: without them a
+       * replay of a bounty event ran it as a regular event (finding of the
+       * NLH lane, docs/horse-root-causes.d/a-replayed-bounty-node-carried-no-bounty-figures.md).
+       * Absent on nodes recorded before the field existed: a replay must
+       * rebuild them (benchmark/ReplayBountyAsOf.ts) or refuse the node. */
+      bounty?: HorsePublicBountyFigures;
     }>;
+
+/**
+ * THE STAGE BEFORE ITS FINAL FIGURE EXISTS (satshort24, 2026-12-22; docs/horse-root-causes.d/
+ * a-satellite-hand-had-no-stage-until-entry-closed.md). A satellite's award plan is written when entry closes, 30 to 80
+ * minutes into play, so every hand before it was dealt with no public stage at all: 95,291 of 115,333 satellite hands, Dec 4-22. The other
+ * case is a hand running through the hourly break, whose level clock is paused.
+ *
+ * DECLARED, never passed off as final: `status` stays 'unavailable', so no reader that asks for a captured stage takes
+ * these numbers by accident. The seats are the ones the pool funds NOW (TournamentBrainContext.satelliteProvisionalPlan,
+ * the award materializer's own arithmetic). Entries only add to the pool, so they are the fewest seats the plan can give,
+ * and players left is today's field, not the final one. That is what every other tournament's stage already says while
+ * its entry is open. No in-the-money or bubble flag: with entry open nobody can be on the bubble yet.
+ */
+export type HorsePublicProvisionalStage = Readonly<{
+  rules: 'tournament-stage-provisional-v1';
+  format: 'mtt' | 'sng' | 'spin' | 'hu_sng';
+  entrants: number;
+  playersLeft: number;
+  spotsPaid: number;
+  currentLevel: number;
+  satellite: boolean;
+  satelliteSeats: number;
+  registrationOpen: boolean;
+  lateRegistrationOpen: boolean;
+  reentryOpen: boolean;
+  rebuyOpen: boolean;
+}>;
+/** The issues a stage can be declared provisional over: the final figure cannot exist yet, and all the rest is known. */
+const PROVISIONAL_STAGE_ISSUES: readonly string[] = [
+  'satellite_award_depth_unavailable',
+  'live_field_recovery_pending',
+  'level_timing_paused',
+];
+const UMBRELLA_ISSUE = 'TOURNAMENT_CONTEXT_INCOMPLETE';
+
+function provisionalStageOf(
+  c: TournamentBrainContext,
+  issues: readonly string[]
+): HorsePublicProvisionalStage | undefined {
+  if (issues.length === 0 || !issues.every((i) => PROVISIONAL_STAGE_ISSUES.includes(i)))
+    return undefined;
+  const needsPlan = issues.includes('satellite_award_depth_unavailable');
+  const plan = needsPlan ? c.satelliteProvisional : null;
+  if (needsPlan && (plan?.version !== 1 || !(plan.seats > 0))) return undefined;
+  const seats = plan ? plan.seats : c.satelliteSeats;
+  const spotsPaid = plan ? plan.paidLine : c.spotsPaid;
+  const counts = [c.entrants, c.playersLeft, spotsPaid, c.currentLevel, seats];
+  if (!counts.every((v) => Number.isSafeInteger(v) && v >= 0) || c.playersLeft < 1)
+    return undefined;
+  if (c.schemaVersion !== 1 || !['mtt', 'sng', 'spin', 'hu_sng'].includes(c.format))
+    return undefined;
+  const open = [c.registrationOpen, c.lateRegistrationOpen, c.reentryOpen, c.rebuyOpen];
+  if (![c.satellite, ...open].every((v) => typeof v === 'boolean')) return undefined;
+  return Object.freeze({
+    rules: 'tournament-stage-provisional-v1' as const,
+    format: c.format,
+    entrants: c.entrants,
+    playersLeft: c.playersLeft,
+    spotsPaid,
+    currentLevel: c.currentLevel,
+    satellite: c.satellite,
+    satelliteSeats: seats,
+    registrationOpen: c.registrationOpen,
+    lateRegistrationOpen: c.lateRegistrationOpen,
+    reentryOpen: c.reentryOpen,
+    rebuyOpen: c.rebuyOpen,
+  });
+}
+
+/** What a bounty event's decision reads about bounties, counted at capture.
+ * Heads are public (each seat's head is shown on the felt,
+ * seatBountyHeads.ts); they are recorded by seat, never by user id, and only
+ * for the seats dealt into this hand. */
+export type HorsePublicBountyFigures = Readonly<{
+  rules: 'tournament-bounty-public-v1';
+  /** share of the funded pools sitting in bounties (TournamentBrainContext) */
+  bountyFactor: number;
+  prizePoolCents: number;
+  bountyPoolCents: number;
+  /** mean live head per remaining player, cents */
+  meanBountyCents: number;
+  mysteryChestsLeft: number;
+  mysteryMeanCents: number;
+  mysteryTopCents: number;
+  mysteryTopLive: boolean;
+  /** [seat, head in cents], ascending seat, only seats whose head is > 0 */
+  headsBySeat: ReadonlyArray<readonly [number, number]>;
+}>;
+
+/** A dealt seat and the user on it, as the dealing layer holds them. */
+export type HorsePublicSeatIdentity = Readonly<{ seat: number; user_id: string }>;
+
+/** The bounty figures of a bounty event, or undefined (not a bounty event, or
+ * a figure the cache holds is not a finite non-negative number: then nothing
+ * is recorded and a replay treats the node as one it cannot price). */
+function captureBountyFigures(
+  c: Pick<TournamentBrainContextSnapshot, 'context'>['context'],
+  seated: ReadonlyArray<HorsePublicSeatIdentity> | undefined
+): HorsePublicBountyFigures | undefined {
+  if (!c || !(c.isPko || c.isBounty || c.isMysteryBounty)) return undefined;
+  const nums = [
+    c.bountyFactor,
+    c.prizePoolCents,
+    c.bountyPoolCents,
+    c.meanBountyCents,
+    c.mysteryChestsLeft,
+    c.mysteryMeanCents,
+    c.mysteryTopCents,
+  ];
+  if (!nums.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return undefined;
+  if (typeof c.mysteryTopLive !== 'boolean') return undefined;
+  const heads: Array<readonly [number, number]> = [];
+  const byUser = c.bountyByUser;
+  if (byUser && typeof byUser === 'object')
+    for (const p of seated ?? []) {
+      if (!Number.isSafeInteger(p.seat) || typeof p.user_id !== 'string') continue;
+      if (!Object.prototype.hasOwnProperty.call(byUser, p.user_id)) continue;
+      const head = Number(byUser[p.user_id]);
+      if (Number.isFinite(head) && head > 0) heads.push(Object.freeze([p.seat, head] as const));
+    }
+  heads.sort((a, b) => a[0] - b[0]);
+  return Object.freeze({
+    rules: 'tournament-bounty-public-v1' as const,
+    bountyFactor: c.bountyFactor,
+    prizePoolCents: c.prizePoolCents,
+    bountyPoolCents: c.bountyPoolCents,
+    meanBountyCents: c.meanBountyCents,
+    mysteryChestsLeft: c.mysteryChestsLeft,
+    mysteryMeanCents: c.mysteryMeanCents,
+    mysteryTopCents: c.mysteryTopCents,
+    mysteryTopLive: c.mysteryTopLive,
+    headsBySeat: Object.freeze(heads),
+  });
+}
+
+/** A context that is not complete: unavailable, with the missing inputs named and the declared provisional stage. */
+function incompleteStage(s: ReturnType<HorsePublicTournamentReader>): HorsePublicTournamentStage {
+  const base = {
+    version: 1 as const,
+    status: 'unavailable' as const,
+    reason: 'context_incomplete' as const,
+  };
+  try {
+    const named = [
+      ...new Set([
+        ...(Array.isArray(s.issues) ? s.issues : []),
+        ...(Array.isArray(s.context?.contextIssues) ? s.context.contextIssues : []),
+      ]),
+    ].filter((i) => i !== UMBRELLA_ISSUE && /^[a-z0-9_]{1,64}$/.test(i));
+    if (named.length === 0) return Object.freeze(base);
+    const provisional = s.context ? provisionalStageOf(s.context, named) : undefined;
+    return Object.freeze({
+      ...base,
+      issues: Object.freeze(named.slice(0, 8)),
+      ...(provisional ? { provisional } : {}),
+    });
+  } catch {
+    // Counting only: an unreadable field leaves the plain reason, it never refuses the action.
+    return Object.freeze(base);
+  }
+}
 
 /** Bounded public stage only. This is not a full Phase 7 utility context.
  * Never copy the cache's per-user wallets, recovery eligibility or stack maps.
@@ -66,7 +241,9 @@ export type HorsePublicTournamentStage =
  */
 export function captureHorsePublicTournamentStage(
   config: HandConfig,
-  read?: HorsePublicTournamentReader
+  read?: HorsePublicTournamentReader,
+  /** The dealt seats, for the public per-seat bounty heads (bounty events only). */
+  seated?: ReadonlyArray<HorsePublicSeatIdentity>
 ): HorsePublicTournamentStage {
   const unavailable = (
     reason: Extract<HorsePublicTournamentStage, { status: 'unavailable' }>['reason'],
@@ -97,7 +274,7 @@ export function captureHorsePublicTournamentStage(
     !Array.isArray(s.context.contextIssues) ||
     s.context.contextIssues.length
   )
-    return unavailable('context_incomplete');
+    return incompleteStage(s);
   const c = s.context;
   const count = (v: number) => Number.isSafeInteger(v) && v >= 0;
   // The first failing check is NAMED (2026-10-19): 29% of sampled tournament
@@ -160,6 +337,14 @@ export function captureHorsePublicTournamentStage(
     ((config.ante ?? 0) > 0 && c.anteType !== (config.bigBlindAnte ? 'big_blind' : 'per_player'))
   )
     return unavailable('hand_level_mismatch');
+  let bounty: HorsePublicBountyFigures | undefined;
+  try {
+    bounty = captureBountyFigures(c, seated);
+  } catch {
+    // Counting only: a figure that cannot be read leaves the node unpriced
+    // for a replay; it never refuses the stage or the action.
+    bounty = undefined;
+  }
   return Object.freeze({
     version: 1,
     status: 'captured',
@@ -187,5 +372,6 @@ export function captureHorsePublicTournamentStage(
     mysteryBountyStage: c.mysteryBountyStage,
     satellite: c.satellite,
     satelliteSeats: c.satelliteSeats,
+    ...(bounty ? { bounty } : {}),
   });
 }

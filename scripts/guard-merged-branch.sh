@@ -4,6 +4,14 @@
 # The pre-push hook passes the actual destination branch from Git's stdin, so
 # this guard never guesses from HEAD and has no bypass. An unreadable authority
 # fails closed: a successful but orphaned push is the defect being prevented.
+#
+# A branch is judged by ALL of its same-repository pull requests, not the
+# newest one. Any OPEN pull request makes it pushable (the push lands on that
+# PR) whatever closed or merged pull requests also name it; a branch whose pull
+# requests are all closed or merged is refused, named by the newest of them.
+# 2026-12-10: agent/plo-lead17/nlh-hu2 had OPEN #13089 and a duplicate #13090
+# created one second later and closed; judging only the highest number refused
+# a docs-only push to the open PR as "CLOSED pull request #13090".
 
 set -uo pipefail
 
@@ -58,7 +66,7 @@ GQL_QUERY='query($owner: String!, $repo: String!, $branch: String!) {
     pullRequests(
       headRefName: $branch
       states: [OPEN, CLOSED, MERGED]
-      first: 10
+      first: 100
       orderBy: { field: CREATED_AT, direction: DESC }
     ) {
       nodes {
@@ -77,6 +85,76 @@ GQL_RESP="$(GH_PAGER=cat gh api graphql \
   -f "repo=$REPO" \
   -f "branch=$BRANCH" \
   2>/dev/null || true)"
+
+# On macOS behind an HTTPS proxy injecting a custom CA bundle via
+# NODE_EXTRA_CA_CERTS / SSL_CERT_FILE, Go's crypto/x509 (used by `gh`) ignores
+# SSL_CERT_FILE and rejects the proxy certificate even though node/git trust it.
+# When that happens, query the exact same GraphQL endpoint through the proxy
+# using node fetch (which honors NODE_EXTRA_CA_CERTS and HTTPS_PROXY) and
+# `gh auth token` (still the single gh credential store, passed via stdin
+# rather than argv; still fail-closed).
+if [[ -z "$GQL_RESP" && -n "${NODE_EXTRA_CA_CERTS:-}" && -r "${NODE_EXTRA_CA_CERTS:-}" && -n "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
+  GH_AUTH_HEADER_TOKEN="$(gh auth token 2>/dev/null || true)"
+  if [[ -n "$GH_AUTH_HEADER_TOKEN" ]]; then
+    GQL_RESP="$(printf '%s' "$GH_AUTH_HEADER_TOKEN" | node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const token = readFileSync(0, "utf8").trim();
+if (!token) process.exit(1);
+const res = await fetch("https://api.github.com/graphql", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "Content-Type": "application/json",
+    "User-Agent": "club-arena-guard-merged-branch",
+  },
+  body: JSON.stringify({
+    query: process.argv[1],
+    variables: { owner: process.argv[2], repo: process.argv[3], branch: process.argv[4] },
+  }),
+  signal: AbortSignal.timeout(15000),
+});
+if (!res.ok) process.exit(1);
+process.stdout.write(await res.text());
+' "$GQL_QUERY" "$OWNER" "$REPO" "$BRANCH" 2>/dev/null || true)"
+  fi
+  unset GH_AUTH_HEADER_TOKEN
+fi
+
+# On macOS behind an HTTPS proxy injecting a custom CA bundle via
+# NODE_EXTRA_CA_CERTS / SSL_CERT_FILE, Go's crypto/x509 (used by `gh`) ignores
+# SSL_CERT_FILE and rejects the proxy certificate even though node/git trust it.
+# When that happens, query the exact same GraphQL endpoint through the proxy
+# using node fetch (which honors NODE_EXTRA_CA_CERTS and HTTPS_PROXY) and
+# `gh auth token` (still the single gh credential store, passed via stdin
+# rather than argv; still fail-closed).
+if [[ -z "$GQL_RESP" && -n "${NODE_EXTRA_CA_CERTS:-}" && -r "${NODE_EXTRA_CA_CERTS:-}" && -n "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
+  GH_AUTH_HEADER_TOKEN="$(gh auth token 2>/dev/null || true)"
+  if [[ -n "$GH_AUTH_HEADER_TOKEN" ]]; then
+    GQL_RESP="$(printf '%s' "$GH_AUTH_HEADER_TOKEN" | node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const token = readFileSync(0, "utf8").trim();
+if (!token) process.exit(1);
+const res = await fetch("https://api.github.com/graphql", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "Content-Type": "application/json",
+    "User-Agent": "club-arena-guard-merged-branch",
+  },
+  body: JSON.stringify({
+    query: process.argv[1],
+    variables: { owner: process.argv[2], repo: process.argv[3], branch: process.argv[4] },
+  }),
+  signal: AbortSignal.timeout(15000),
+});
+if (!res.ok) process.exit(1);
+process.stdout.write(await res.text());
+' "$GQL_QUERY" "$OWNER" "$REPO" "$BRANCH" 2>/dev/null || true)"
+  fi
+  unset GH_AUTH_HEADER_TOKEN
+fi
 
 VERDICT=""
 if [[ -n "$GQL_RESP" ]]; then
@@ -114,10 +192,16 @@ try {
       typeof p.headRepositoryOwner?.login === "string" &&
       p.headRepositoryOwner.login.toLowerCase() === headOwner
   );
+  // An OPEN pull request makes the branch pushable whatever closed or merged
+  // duplicates also name it (see the header comment); otherwise the newest PR rules.
+  const open=prs.filter((p) => p.state === "OPEN" && !p.mergedAt);
+  prs.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
+  open.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
   if (prs.length === 0) {
     console.log("NONE");
+  } else if (open.length > 0) {
+    console.log(`OPEN ${open[0].number ?? "unknown"}`);
   } else {
-    prs.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
     const pr=prs[0];
     const number=pr.number ?? "unknown";
     if (pr.mergedAt || pr.state === "MERGED") console.log(`MERGED ${number}`);
@@ -166,12 +250,20 @@ try {
     echo "[merged-branch guard] BLOCKED: GitHub did not identify the trusted destination repository." >&2
     exit 1
   fi
-  SLUG="$RESOLVED"
-  HEAD_OWNER="${SLUG%%/*}"
+  HEAD_OWNER="${RESOLVED%%/*}"
 
-  RESP="$(GH_PAGER=cat gh api -X GET "repos/$SLUG/pulls" \
-    -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=10 \
-    2>/dev/null || true)"
+  # A cloud session attached under the old owner name is refused the current one,
+  # although both are this repository (its immutable ID was just checked). So a
+  # refused read is asked once more under the name this remote was given; only
+  # the head filter needs the current owner. Refused twice still blocks.
+  RESP=""
+  for READ_SLUG in "$RESOLVED" "$SLUG"; do
+    if RESP="$(GH_PAGER=cat gh api -X GET "repos/$READ_SLUG/pulls" \
+      -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=100 2>/dev/null)"; then
+      break
+    fi
+    RESP=""
+  done
 
   if [[ -z "$RESP" ]]; then
     echo "[merged-branch guard] BLOCKED: GitHub CLI did not provide an authenticated verdict for '$BRANCH'." >&2
@@ -191,7 +283,10 @@ elif not prs:
     print("NONE")
 else:
     prs.sort(key=lambda p: p.get("number", 0), reverse=True)
-    pr = prs[0]
+    # An open pull request makes the branch pushable whatever closed or merged
+    # duplicates also name it; otherwise the newest PR rules.
+    open_prs = [p for p in prs if p.get("state") == "open" and not p.get("merged_at")]
+    pr = open_prs[0] if open_prs else prs[0]
     number = pr.get("number", "unknown")
     if pr.get("merged_at"):
         print(f"MERGED {number}")

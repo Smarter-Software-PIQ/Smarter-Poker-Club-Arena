@@ -1,7 +1,7 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import './LiveNowStrip.css';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
-import { generateAvatarSvg, sizedStorageUrl } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
 
@@ -18,6 +18,10 @@ import { titleCase } from '../../utils/titleCase';
  * downline. The rule lives in the server reader `ca_club_live_seats`
  * (migration 20261121153607), so the strip cannot be widened from here;
  * `scope="downline"` only labels it so the viewer can see what it covers.
+ *
+ * OPENED UP BY DEFAULT (Dan, 2026-12-21): the strip always opens expanded so
+ * seated players, their avatars and their tables are immediately visible, and
+ * collapses only when the viewer explicitly clicks the Live Now toggle.
  */
 export interface LiveNowStripProps {
   seats: readonly LiveSeat[];
@@ -43,58 +47,62 @@ const LiveNowStrip = memo(function LiveNowStrip({
   onWatch,
   scope = 'club',
 }: LiveNowStripProps) {
+  const [expanded, setExpanded] = useState(true);
   const players = firstSeatPerPlayer(seats);
-  if (players.length === 0) return null;
+  if (players.length === 0) {
+    if (!expanded) setExpanded(true);
+    return null;
+  }
   const downline = scope === 'downline';
   return (
     <section
       className="members-live-now"
       aria-label={downline ? 'Live Now, My Downline' : 'Live Now'}
       data-scope={scope}
+      data-expanded={expanded}
     >
       <h2 className="members-live-now__title">
-        Live Now
-        {downline && <span className="members-live-now__scope">My Downline</span>}
-        <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        <button
+          type="button"
+          className="members-live-now__toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          Live Now
+          {downline && <span className="members-live-now__scope">My Downline</span>}
+          <span className="members-live-now__count">{players.length.toLocaleString()}</span>
+        </button>
       </h2>
-      <div className="members-live-now__chips" role="list">
+      <ul className="members-live-now__chips" role="list">
         {players.map((seat) => {
           const name = seat.alias || seat.username || 'Player';
           const table = withStakes(titleCase(seat.name), titleCase(seat.stakes));
           return (
-            <button
-              key={seat.user_id}
-              type="button"
-              role="listitem"
-              className="members-live-now__chip"
-              onClick={() => onWatch(seat, { userId: seat.user_id, name })}
-              aria-label={`Watch ${name} At Table, ${titleCase(seat.name)}`}
-              title="Watch At Table"
-            >
-              <span className="members-live-now__avatar" aria-hidden="true">
-                {seat.avatar_url ? (
+            <li key={seat.user_id}>
+              <button
+                type="button"
+                className="members-live-now__chip"
+                onClick={() => onWatch(seat, { userId: seat.user_id, name })}
+                aria-label={`Watch ${name} At Table, ${titleCase(seat.name)}`}
+                title="Watch At Table"
+              >
+                <span className="members-live-now__avatar" aria-hidden="true">
                   <img
-                    src={sizedStorageUrl(seat.avatar_url, 48)}
+                    src={getAvatarWithFallback(seat.avatar_url, seat.user_id, name, 48)}
                     alt=""
                     loading="lazy"
-                    onError={(event) => {
-                      const image = event.currentTarget;
-                      image.onerror = null;
-                      image.src = generateAvatarSvg(seat.user_id, name);
-                    }}
+                    onError={handleAvatarImageError}
                   />
-                ) : (
-                  <span>{name[0]?.toUpperCase() ?? '?'}</span>
-                )}
-              </span>
-              <span className="members-live-now__text">
-                <span className="members-live-now__name">{name}</span>
-                <span className="members-live-now__table">{table}</span>
-              </span>
-            </button>
+                </span>
+                <span className="members-live-now__text">
+                  <span className="members-live-now__name">{name}</span>
+                  <span className="members-live-now__table">{table}</span>
+                </span>
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 });

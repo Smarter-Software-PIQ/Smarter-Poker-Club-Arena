@@ -145,6 +145,7 @@ export interface TournamentEntry {
   table_id?: string | null;
   /** Registration order source. May be absent on very old rows. */
   created_at?: string | null;
+  eliminated_at?: string | null;
   rebuys?: number;
   add_ons?: number;
   player_code?: string | null;
@@ -186,7 +187,7 @@ export interface TournamentTabProps {
    * unit off this with `tournamentRowUnitCents` rather than taking a separate
    * prop: one row, one asset, no way for the two to arrive disagreeing.
    */
-  tournament: Tournament & TournamentArenaEmbed;
+  tournament: Tournament & TournamentArenaEmbed & { final_table_triggered?: boolean | null };
   entries: TournamentEntry[];
   /** Page-owned immutable award evidence shared by result consumers. */
   satelliteAwards?: SatelliteAwardView;
@@ -194,6 +195,8 @@ export interface TournamentTabProps {
   blindLevels: NormalisedBlindLevel[];
   /** Signed-in player, for "your position" and hero highlighting. */
   currentUserId?: string;
+  /** Club on the opened lobby link, including a lobby embedded inside a table. */
+  viewerLinkClub?: string | null;
   /** True once this player holds an entry in this event. */
   isRegistered: boolean;
 
@@ -231,6 +234,10 @@ export interface TournamentTabProps {
 
   /** Switch tabs from inside a tab (Detail sends the ladder link to Rewards). */
   onOpenTab?: (tab: TabId) => void;
+  /** Explicit navigation through the same in-table lobby router as the page. */
+  onOpenEvent?: (id: string) => void;
+  /** Actively followed player when the lobby is opened from a spectated table. */
+  followedPlayer?: FollowTournamentPlayer | null;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

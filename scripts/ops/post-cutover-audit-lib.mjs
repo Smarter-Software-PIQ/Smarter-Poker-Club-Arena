@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { MIN_N as EXPLOIT_MIN_DECISIONS } from './horse-exploit-report-lib.mjs';
+import {
+  SWITCH_STATE_FILE,
+  buildSwitchStateSnapshotSql,
+  formatSwitchStateSnapshot,
+  snapshotFromRows,
+} from './horse-option-switch-lib.mjs';
 
 export const DEFAULT_HEALTH_URL = 'https://engine.smarter.poker/health';
 export const DEFAULT_COMPARE_HOURS = 1;
@@ -56,8 +63,12 @@ export function parseCliArgs(argv) {
   let healthUrl = DEFAULT_HEALTH_URL;
   let maxRegistryAgeSec = DEFAULT_MAX_REGISTRY_AGE_SEC;
   let supabaseWorkdir = null;
+  let dbUrlEnv = null;
   let json = false;
   let strictLatency = false;
+  let exploitSplitAt = null;
+  let strictExploit = false;
+  let strictRecords = false;
   let help = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -68,6 +79,17 @@ export function parseCliArgs(argv) {
       json = true;
     } else if (arg === '--strict-latency') {
       strictLatency = true;
+    } else if (arg === '--strict-exploit') {
+      strictExploit = true;
+    } else if (arg === '--strict-records') {
+      strictRecords = true;
+    } else if (arg === '--exploit-split-at') {
+      const next = args[++i];
+      if (!next)
+        throw new Error('--exploit-split-at requires an ISO instant such as 2026-11-24T04:00:00Z');
+      exploitSplitAt = validateExploitSplitAt(next);
+    } else if (arg.startsWith('--exploit-split-at=')) {
+      exploitSplitAt = validateExploitSplitAt(arg.slice('--exploit-split-at='.length));
     } else if (arg === '--expect-sha') {
       const next = args[++i];
       if (!next) throw new Error('--expect-sha requires a commit SHA argument');
@@ -98,6 +120,14 @@ export function parseCliArgs(argv) {
         throw new Error('--max-registry-age-sec must be a positive number');
       }
       maxRegistryAgeSec = next;
+    } else if (arg === '--db-url-env') {
+      const next = args[++i];
+      if (!next || !/^[A-Z_][A-Z0-9_]*$/.test(next)) {
+        throw new Error(
+          '--db-url-env requires the NAME of an environment variable holding a database URL'
+        );
+      }
+      dbUrlEnv = next;
     } else if (arg === '--supabase-workdir') {
       const next = args[++i];
       if (!next) throw new Error('--supabase-workdir requires a path argument');
@@ -115,10 +145,224 @@ export function parseCliArgs(argv) {
     healthUrl,
     maxRegistryAgeSec,
     supabaseWorkdir,
+    dbUrlEnv,
     json,
     strictLatency,
+    exploitSplitAt,
+    strictExploit,
+    strictRecords,
     help,
   };
+}
+
+/** Hours of hands before the split that the optional Horse exploit report compares against. */
+export const EXPLOIT_BEFORE_HOURS = 24;
+
+/**
+ * The BEFORE window is history: once the split has happened it can never gain a hand. A decisive cell that is
+ * short there (2026-12-16: 22 of the 50 PLO5 tournament heads-up river decisions in the 24 h before the cutover)
+ * was short for ever, and every re-run said "run again at +3 h". When the 24 h BEFORE window is short, the audit
+ * reads it once more over this many hours instead, so the comparison has a baseline that can fill.
+ */
+export const EXPLOIT_BEFORE_MAX_HOURS = 7 * 24;
+
+/**
+ * The AFTER window grows only while the audit is re-run, and the cutover after the next one replaces the build it
+ * judges. It is read up to this many hours after the split; from then on it is closed, and a cell still short is
+ * the final outcome "insufficient sample by <split + this>", never an open-ended "too few, run again".
+ */
+export const EXPLOIT_AFTER_DEADLINE_HOURS = 24;
+
+/** The decisions a decisive cell needs in each window (the exploit report's MIN_N). Never lowered to get a verdict. */
+export { EXPLOIT_MIN_DECISIONS };
+
+/** One instant as ISO UTC plus its America/Chicago wall time, the way the owner reads times. */
+export function chicagoStamp(ms) {
+  const iso = new Date(ms).toISOString();
+  const local = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  }).format(new Date(ms));
+  return `${iso} (${local})`;
+}
+
+/** The exploit windows for one split: BEFORE (24 h, or EXPLOIT_BEFORE_MAX_HOURS when widened) and AFTER (to now, capped). */
+export function exploitWindows(splitMs, nowMs, { widened = false } = {}) {
+  const deadlineMs = splitMs + EXPLOIT_AFTER_DEADLINE_HOURS * 3_600_000;
+  const beforeHours = widened ? EXPLOIT_BEFORE_MAX_HOURS : EXPLOIT_BEFORE_HOURS;
+  return {
+    splitAt: new Date(splitMs).toISOString(),
+    since: new Date(splitMs - beforeHours * 3_600_000).toISOString(),
+    until: new Date(Math.min(nowMs, deadlineMs)).toISOString(),
+    deadline: new Date(deadlineMs).toISOString(),
+    closed: nowMs >= deadlineMs,
+    beforeHours,
+  };
+}
+
+/** An ISO instant with an explicit zone (the exploit report refuses anything else). */
+export function validateExploitSplitAt(raw) {
+  const text = String(raw ?? '').trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/.test(text) ||
+    !Number.isFinite(Date.parse(text))
+  ) {
+    throw new Error(
+      '--exploit-split-at must be an ISO instant with a zone, such as 2026-11-24T04:00:00Z'
+    );
+  }
+  return text;
+}
+
+/**
+ * Optional step 7: scripts/ops/horse-exploit-report.mjs --split-at <cutover> --gate, read-only.
+ * Non-blocking by default: a finding (exit 1) is a warning, too few hands (exit 2) and a failed
+ * read are `unknown`. With --strict-exploit a finding or a failed read fails the audit; too few
+ * hands stays `unknown` (it is no answer either way).
+ */
+export function evaluateExploitReport(
+  result,
+  { strict = false, splitAt, since, until, deadline = null, closed = false, beforeHours = null } = {}
+) {
+  const exitCode = result?.exitCode ?? null;
+  const gateLine = result?.gateLine ?? null;
+  const thin = Array.isArray(result?.thin) ? result.thin : [];
+  const details = {
+    splitAt,
+    since,
+    until,
+    deadline,
+    beforeHours,
+    exitCode,
+    gateLine,
+    thin,
+    findings: result?.findings ?? [],
+    outcome: null,
+    outcomeLine: null,
+  };
+  const base = { name: 'horse_exploit_report', failures: [], warnings: [], details };
+  const finish = (status, outcome, outcomeLine, list = []) => {
+    details.outcome = outcome;
+    details.outcomeLine = outcomeLine;
+    if (status === 'fail') return { ...base, status, failures: list };
+    return { ...base, status, warnings: list };
+  };
+  if (exitCode === 0) return finish('pass', 'pass', 'OUTCOME: pass');
+  if (exitCode === 1) {
+    const msg = `the Horse exploit gate fired after ${splitAt} (a shown-air regression or a large theoretical jump at the change): rollback trigger (${gateLine ?? 'see the report'})`;
+    return finish(strict ? 'fail' : 'warn', 'finding', `OUTCOME: finding (${strict ? 'fail' : 'warning'})`, [
+      msg,
+    ]);
+  }
+  if (exitCode === 2) {
+    // Three distinct answers, never one open-ended "too few" (CLAUDE.md 10.86 rule 1). The 50 needed stays 50.
+    const short = thin.length
+      ? thin
+          .slice(0, 6)
+          .map(
+            (t) =>
+              `${t.game} ${t.mode} heads-up ${t.street} ${t.window === 1 ? 'before' : 'after'} ${t.n}/${t.needed ?? EXPLOIT_MIN_DECISIONS}`
+          )
+          .join('; ') + (thin.length > 6 ? '; ...' : '')
+      : (gateLine ?? 'exit 2');
+    const by = deadline ? chicagoStamp(Date.parse(deadline)) : null;
+    if (closed && by) {
+      return finish(
+        'warn',
+        'insufficient_sample',
+        `OUTCOME: insufficient sample by ${by}`,
+        [
+          `insufficient sample by ${by}: the windows closed short of ${EXPLOIT_MIN_DECISIONS} decisions per decisive cell (${short}); no verdict for the change at ${splitAt}`,
+        ]
+      );
+    }
+    return finish(
+      'unknown',
+      'pending',
+      `OUTCOME: pending, complete by ${by ?? 'unknown deadline'}`,
+      [
+        `too few Horse decisions so far to judge the change at ${splitAt} (${short}); the after window closes ${by ?? 'at an unknown time'}, then the outcome is final`,
+      ]
+    );
+  }
+  const msg = `horse-exploit-report did not answer (exit ${exitCode ?? 'none'}${result?.error ? `: ${result.error}` : ''})`;
+  return finish(strict ? 'fail' : 'unknown', 'unread', 'OUTCOME: could not tell (the report did not answer)', [
+    msg,
+  ]);
+}
+
+/**
+ * Check: the committed switch snapshot (docs/horse-option-switch-state.json in this checkout) holds the rows
+ * production holds. A write made through a private wrapper opens no records PR, so the snapshot went stale
+ * three times on 2026-11-24..26 (audits #197/#198, #199/#200) and was only noticed when someone happened to run
+ * `horse-option-switch.mjs records --dry-run`. The audit already reads the switch table after every cutover, so
+ * it says so here. A row in shadow is a watch in progress and is reported as such. Drift never fails the audit
+ * unless --strict-records: the engine is not affected by it, the records are.
+ */
+export function evaluateSwitchRecords({ committedText, liveRows, strict = false } = {}) {
+  const base = { name: 'switch_records', failures: [], warnings: [] };
+  let committed;
+  try {
+    committed = JSON.parse(String(committedText ?? ''));
+  } catch {
+    committed = null;
+  }
+  if (!committed || typeof committed !== 'object' || !committed.rows) {
+    return {
+      ...base,
+      status: 'unknown',
+      warnings: [`${SWITCH_STATE_FILE} could not be read in this checkout`],
+      details: null,
+    };
+  }
+  const live = snapshotFromRows(liveRows, null);
+  const strip = (s) => formatSwitchStateSnapshot({ ...s, asOfUtc: null });
+  const differing = [];
+  for (const option of new Set([...Object.keys(committed.rows), ...Object.keys(live.rows)])) {
+    const c = committed.rows[option]?.state ?? 'default';
+    const l = live.rows[option]?.state ?? 'default';
+    if (c !== l) differing.push({ option, committed: c, live: l });
+  }
+  differing.sort((x, y) => x.option.localeCompare(y.option));
+  const inShadow = Object.entries(live.rows)
+    .filter(([, r]) => r.state === 'shadow' || r.state === 'on_shadow')
+    .map(([option]) => option)
+    .sort();
+  const details = {
+    committedAuditMax: committed.auditMax ?? null,
+    liveAuditMax: live.auditMax,
+    differing,
+    inShadow,
+  };
+  if (strip(committed) === strip(live)) return { ...base, status: 'pass', details };
+  const msg =
+    `${SWITCH_STATE_FILE} holds audit max ${details.committedAuditMax ?? '?'}, production ${details.liveAuditMax ?? '?'}` +
+    (differing.length > 0
+      ? `; rows differ: ${differing.map((d) => `${d.option} ${d.committed} -> ${d.live}`).join(', ')}`
+      : '; the states agree, an audit id or time differs') +
+    (inShadow.length > 0
+      ? ` (${inShadow.join(', ')} in shadow: a watch in progress, record it when it settles)`
+      : '') +
+    '. Run: node scripts/ops/horse-option-switch.mjs records';
+  return strict
+    ? { ...base, status: 'fail', failures: [msg], details }
+    : { ...base, status: 'warn', warnings: [msg], details };
+}
+
+/**
+ * Pure. One read-only audit query as psql runs it against a database URL: the rows come back as one JSON array,
+ * the shape `supabase db query -o json` gives. The inner query is checked by assertReadOnlySql first, and the
+ * caller runs it with default_transaction_read_only=on, so a URL with write rights still cannot write.
+ */
+export function buildPsqlJsonSql(sql) {
+  const inner = assertReadOnlySql(sql).trim();
+  return assertReadOnlySql(`SELECT coalesce(json_agg(q), '[]'::json) FROM (${inner}) q`);
 }
 
 export function resolveLinkedSupabaseWorkdir({
@@ -210,9 +454,48 @@ ORDER BY option ASC
 `);
 }
 
-export function buildConfigAlarmsSql(compareHours) {
+/**
+ * Pure. The instant after which an alarm is this audit's to report, as a validated ISO string, or null.
+ *
+ * AN ALARM IS REPORTED ONCE, NOT ALL DAY (2026-12-13). public.horse_brain_telemetry counts each alarm per UTC day,
+ * with updated_at the time of its last fire. On 2026-12-13 Supabase restarted the database at 04:29 Chicago (a fast
+ * shutdown, about three minutes down); the engine could not read its option switches 16 times and said so. That is
+ * the alarm working. But every receipt for the rest of the day (07:00, 10:00, 13:00) counted the same 16 fires and
+ * read OVERALL FAIL for releases that went live after it, so a reader learned to ignore the line. A receipt now
+ * reports the alarms whose last fire is after the previous receipt on the cutover log: each fire is reported by the
+ * first receipt after it, and only that one. With no previous receipt it reads the whole window as before.
+ */
+export function validateAlarmsSince(since) {
+  if (since === null || since === undefined || since === '') return null;
+  const text = String(since);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(text) ||
+    Number.isNaN(Date.parse(text))
+  )
+    throw new Error(
+      `alarmsSince must be an ISO UTC instant such as 2026-12-13T13:30:01Z, got ${text}`
+    );
+  return new Date(Date.parse(text)).toISOString();
+}
+
+export function buildConfigAlarmsSql(compareHours, alarmsSince = null) {
   const hours = validateCompareHours(compareHours);
   const secs = Math.max(1, Math.round(hours * 3600));
+  const since = validateAlarmsSince(alarmsSince);
+  if (since)
+    return assertReadOnlySql(`
+SELECT
+  day::text AS day,
+  feature,
+  fires,
+  updated_at
+FROM public.horse_brain_telemetry
+WHERE feature LIKE 'option_switch_config_%'
+  AND fires > 0
+  AND updated_at > '${since}'::timestamptz
+ORDER BY updated_at DESC, feature ASC
+LIMIT 50
+`);
   return assertReadOnlySql(`
 SELECT
   day::text AS day,
@@ -420,6 +703,119 @@ export function evaluateLiveHealth(health, httpStatus = 200, { strictLatency = f
     }
   }
 
+  const rawGap =
+    health.nextHandGap &&
+    typeof health.nextHandGap === 'object' &&
+    !Array.isArray(health.nextHandGap)
+      ? health.nextHandGap
+      : null;
+  let nextHandGapDetails = null;
+  if (rawGap) {
+    const samples = Number(rawGap.samples ?? 0);
+    const restMs = Number(rawGap.restMs);
+    const slackMs = Number(rawGap.slackMs);
+    const p50Ms = rawGap.p50Ms != null ? Number(rawGap.p50Ms) : null;
+    const p90Ms = rawGap.p90Ms != null ? Number(rawGap.p90Ms) : null;
+    const maxMs = rawGap.maxMs != null ? Number(rawGap.maxMs) : null;
+    const over = Number(rawGap.over ?? 0);
+    const overPct =
+      Number.isFinite(samples) && samples > 0 && Number.isFinite(over)
+        ? Number(((over / samples) * 100).toFixed(2))
+        : 0;
+    const budgetMs = Number.isFinite(restMs) && Number.isFinite(slackMs) ? restMs + slackMs : null;
+    nextHandGapDetails = {
+      samples: Number.isFinite(samples) ? samples : 0,
+      restMs: Number.isFinite(restMs) ? restMs : null,
+      slackMs: Number.isFinite(slackMs) ? slackMs : null,
+      budgetMs,
+      p50Ms: p50Ms !== null && Number.isFinite(p50Ms) ? p50Ms : null,
+      p90Ms: p90Ms !== null && Number.isFinite(p90Ms) ? p90Ms : null,
+      maxMs: maxMs !== null && Number.isFinite(maxMs) ? maxMs : null,
+      over: Number.isFinite(over) ? over : 0,
+      overPct,
+    };
+    if (nextHandGapDetails.samples >= 20) {
+      if (
+        nextHandGapDetails.p90Ms !== null &&
+        nextHandGapDetails.budgetMs !== null &&
+        nextHandGapDetails.p90Ms > nextHandGapDetails.budgetMs
+      ) {
+        const msg =
+          `live /health nextHandGap p90=${nextHandGapDetails.p90Ms}ms exceeds budget ${nextHandGapDetails.budgetMs}ms` +
+          ` (samples=${nextHandGapDetails.samples}, over=${nextHandGapDetails.over}, max=${nextHandGapDetails.maxMs ?? '?'}ms)`;
+        warnings.push(msg);
+        if (strictLatency) failures.push(msg);
+      }
+      if (nextHandGapDetails.overPct > 5) {
+        const msg =
+          `live /health nextHandGap over-budget rate ${nextHandGapDetails.overPct}% exceeds 5%` +
+          ` (${nextHandGapDetails.over}/${nextHandGapDetails.samples}, p90=${nextHandGapDetails.p90Ms ?? '?'}ms)`;
+        warnings.push(msg);
+        if (strictLatency) failures.push(msg);
+      }
+    }
+  }
+
+  const rawBulkhead =
+    health.eventDbBulkhead &&
+    typeof health.eventDbBulkhead === 'object' &&
+    !Array.isArray(health.eventDbBulkhead)
+      ? health.eventDbBulkhead
+      : null;
+  let eventDbBulkheadDetails = null;
+  if (rawBulkhead) {
+    const events = Array.isArray(rawBulkhead.events) ? rawBulkhead.events : [];
+    const parkTimeoutsTotal = Number(rawBulkhead.parkTimeoutsTotal ?? 0);
+    const refusedFullTotal = Number(rawBulkhead.refusedFullTotal ?? 0);
+    const parkedTotal = Number(rawBulkhead.parkedTotal ?? 0);
+    const totalInFlight = Number(rawBulkhead.totalInFlight ?? 0);
+    let throttledEvents = 0;
+    let idleThrottledEvents = 0;
+    // The full per-event bound is the engine's own (a fraction of the PostgREST pool since 2026-12-13);
+    // 24 is only the bound of engines that do not report it.
+    const reportedMax = Number(rawBulkhead.maxPerEvent);
+    const fullBound = Number.isFinite(reportedMax) && reportedMax > 0 ? reportedMax : 24;
+    for (const ev of events) {
+      const limit = Number(ev?.limit);
+      if (Number.isFinite(limit) && limit < fullBound) {
+        throttledEvents++;
+        if (
+          Number(ev?.inFlight ?? 0) === 0 &&
+          Number(ev?.cooling ?? 0) === 0 &&
+          Number(ev?.parked ?? 0) === 0
+        ) {
+          idleThrottledEvents++;
+        }
+      }
+    }
+    eventDbBulkheadDetails = {
+      open: Boolean(rawBulkhead.open),
+      totalInFlight: Number.isFinite(totalInFlight) ? totalInFlight : 0,
+      parkedTotal: Number.isFinite(parkedTotal) ? parkedTotal : 0,
+      parkTimeoutsTotal: Number.isFinite(parkTimeoutsTotal) ? parkTimeoutsTotal : 0,
+      refusedFullTotal: Number.isFinite(refusedFullTotal) ? refusedFullTotal : 0,
+      throttledEvents,
+      idleThrottledEvents,
+    };
+    if (eventDbBulkheadDetails.parkTimeoutsTotal > 0) {
+      const msg = `live /health eventDbBulkhead.parkTimeoutsTotal=${eventDbBulkheadDetails.parkTimeoutsTotal} (expected 0)`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+    if (eventDbBulkheadDetails.refusedFullTotal > 0) {
+      const msg = `live /health eventDbBulkhead.refusedFullTotal=${eventDbBulkheadDetails.refusedFullTotal} (expected 0)`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+    if (eventDbBulkheadDetails.idleThrottledEvents > 0) {
+      const msg =
+        `live /health eventDbBulkhead has ${eventDbBulkheadDetails.idleThrottledEvents} idle throttled event(s)` +
+        ` (throttled=${eventDbBulkheadDetails.throttledEvents}, parkedTotal=${eventDbBulkheadDetails.parkedTotal})`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+  }
+
   return {
     name: 'live_health',
     status: failures.length === 0 ? 'pass' : 'fail',
@@ -437,6 +833,8 @@ export function evaluateLiveHealth(health, httpStatus = 200, { strictLatency = f
       resumeWavesComplete,
       liveHorseDecision: liveHorseDecisionDetails,
       liveHealthLatency,
+      nextHandGap: nextHandGapDetails,
+      eventDbBulkhead: eventDbBulkheadDetails,
     },
   };
 }
@@ -543,7 +941,7 @@ export function evaluateResetTraps(rows) {
   };
 }
 
-export function evaluateConfigAlarms(rows, compareHours) {
+export function evaluateConfigAlarms(rows, compareHours, alarmsSince = null) {
   const list = Array.isArray(rows) ? rows : [];
   const alarms = list
     .filter((row) => row && Number(row.fires) > 0)
@@ -558,7 +956,10 @@ export function evaluateConfigAlarms(rows, compareHours) {
     alarms.length > 0
       ? [
           `${alarms.length} option_switch_config_* alarm(s) found: ` +
-            alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', '),
+            alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', ') +
+            (alarmsSince
+              ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})`
+              : ''),
         ]
       : [];
 
@@ -568,6 +969,7 @@ export function evaluateConfigAlarms(rows, compareHours) {
     failures,
     details: {
       compareHours,
+      alarmsSince: validateAlarmsSince(alarmsSince),
       alarmCount: alarms.length,
       alarms,
     },
@@ -740,8 +1142,13 @@ export async function runPostCutoverAudit(options, deps) {
     healthUrl = DEFAULT_HEALTH_URL,
     maxRegistryAgeSec = DEFAULT_MAX_REGISTRY_AGE_SEC,
     strictLatency = false,
+    exploitSplitAt = null,
+    strictExploit = false,
+    strictRecords = false,
+    alarmsSince = null,
   } = options;
   validateCompareHours(compareHours);
+  validateAlarmsSince(alarmsSince);
   const validatedExpectShas = expectShas.map((s) => validateHexSha(s, 'expectSha'));
 
   const auditedAt = (deps.now ? new Date(deps.now()) : new Date()).toISOString();
@@ -804,8 +1211,8 @@ export async function runPostCutoverAudit(options, deps) {
   // 4. Zero config alarms in horse_brain_telemetry
   let configAlarmsCheck;
   try {
-    const rows = await queryDb(buildConfigAlarmsSql(compareHours));
-    configAlarmsCheck = evaluateConfigAlarms(rows, compareHours);
+    const rows = await queryDb(buildConfigAlarmsSql(compareHours, alarmsSince));
+    configAlarmsCheck = evaluateConfigAlarms(rows, compareHours, alarmsSince);
   } catch (err) {
     configAlarmsCheck = {
       name: 'zero_config_alarms',
@@ -892,6 +1299,70 @@ export async function runPostCutoverAudit(options, deps) {
     ancestryCheck,
     latencyCheck,
   ];
+
+  // 7. Optional: Horse exploit report across the cutover (read-only, non-blocking unless strict)
+  if (exploitSplitAt) {
+    const splitMs = Date.parse(validateExploitSplitAt(exploitSplitAt));
+    const nowMs = deps.now ? deps.now() : Date.now();
+    let window = exploitWindows(splitMs, nowMs);
+    const run = async (w) => {
+      try {
+        return await deps.runExploitReport({ splitAt: w.splitAt, since: w.since, until: w.until });
+      } catch (err) {
+        return { exitCode: null, error: err instanceof Error ? err.message : String(err) };
+      }
+    };
+    let result;
+    if (!(nowMs > splitMs)) {
+      result = { exitCode: null, error: 'the split instant is not in the past' };
+    } else if (typeof deps.runExploitReport !== 'function') {
+      result = { exitCode: null, error: 'no exploit report runner' };
+    } else {
+      result = await run(window);
+      // A short BEFORE window can never fill by waiting: read it once more over EXPLOIT_BEFORE_MAX_HOURS.
+      if (result?.exitCode === 2 && (result.thin ?? []).some((t) => t.window === 1)) {
+        const wide = exploitWindows(splitMs, nowMs, { widened: true });
+        const second = await run(wide);
+        if (second && second.exitCode !== null && second.exitCode !== undefined) {
+          window = wide;
+          result = second;
+        }
+      }
+    }
+    const { splitAt, since, until, deadline, closed, beforeHours } = window;
+    checks.push(
+      evaluateExploitReport(result, {
+        strict: strictExploit,
+        splitAt,
+        since,
+        until,
+        deadline,
+        closed,
+        beforeHours,
+      })
+    );
+  }
+  // 8. The committed switch records against the live rows (only when the caller can read the committed file;
+  // read-only, a warning unless strict)
+  if (typeof deps.readCommittedSwitchState === 'function') {
+    let recordsCheck;
+    try {
+      const committedText = deps.readCommittedSwitchState();
+      const liveRows = await queryDb(buildSwitchStateSnapshotSql().trim().replace(/;$/, ''));
+      recordsCheck = evaluateSwitchRecords({ committedText, liveRows, strict: strictRecords });
+    } catch (err) {
+      recordsCheck = {
+        name: 'switch_records',
+        status: 'unknown',
+        failures: [],
+        warnings: [
+          `the switch records could not be compared: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+        details: null,
+      };
+    }
+    checks.push(recordsCheck);
+  }
   const failedChecks = checks.filter((c) => c.status === 'fail');
   const overallStatus = failedChecks.length === 0 ? 'PASS' : 'FAIL';
 
@@ -938,6 +1409,18 @@ export function formatAuditReportText(report) {
           `          live /health 5m latency: total=${hl.totalDecisions} >100ms=${hl.over100msCount} (${hl.over100msPct}%) max=${hl.maxMs}ms topHotNode=${hl.topHotNode ?? 'none'} starvationAlert=${hl.starvationAlert}`
         );
       }
+      if (d.nextHandGap) {
+        const g = d.nextHandGap;
+        lines.push(
+          `          live /health nextHandGap: samples=${g.samples} p50=${g.p50Ms ?? '?'}ms p90=${g.p90Ms ?? '?'}ms max=${g.maxMs ?? '?'}ms over=${g.over} (${g.overPct}%) budget=${g.budgetMs ?? '?'}ms`
+        );
+      }
+      if (d.eventDbBulkhead) {
+        const b = d.eventDbBulkhead;
+        lines.push(
+          `          live /health eventDbBulkhead: inFlight=${b.totalInFlight} parkedTotal=${b.parkedTotal} timeouts=${b.parkTimeoutsTotal} refused=${b.refusedFullTotal} throttled=${b.throttledEvents} (idle=${b.idleThrottledEvents})`
+        );
+      }
     } else if (check.name === 'serving_registry_freshness' && check.details?.matchedRow) {
       const m = check.details.matchedRow;
       lines.push(
@@ -961,6 +1444,13 @@ export function formatAuditReportText(report) {
           );
         }
       }
+    } else if (check.name === 'horse_exploit_report' && check.details) {
+      const d = check.details;
+      lines.push(
+        `          split=${d.splitAt} window=${d.since}..${d.until} exit=${d.exitCode ?? 'none'}${d.gateLine ? ` ${d.gateLine}` : ''}`
+      );
+      if (d.outcomeLine) lines.push(`          ${d.outcomeLine}`);
+      for (const f of (d.findings ?? []).slice(0, 3)) lines.push(`          - ${f}`);
     } else if (check.name === 'latency_summary' && check.details) {
       const d = check.details;
       if (check.status === 'unknown') {

@@ -1,3 +1,5 @@
+import { normalizeCards } from '../utils/tableGeometry';
+import { enumToTitleCase } from '../utils/titleCase';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CARD DISPLAY HELPERS — pure
@@ -173,38 +175,41 @@ export function heroWinningHoleCardIndexes(
 }
 
 export const GAME_VARIANT_LABELS: Record<string, string> = {
-  NLH: "NO LIMIT HOLD'EM",
-  nlh: "NO LIMIT HOLD'EM",
-  PLO4: 'POT LIMIT OMAHA (4)',
-  plo4: 'POT LIMIT OMAHA (4)',
-  PLO5: 'POT LIMIT OMAHA (5)',
-  plo5: 'POT LIMIT OMAHA (5)',
-  PLO6: 'POT LIMIT OMAHA (6)',
-  plo6: 'POT LIMIT OMAHA (6)',
-  PLO8: 'PLO HI-LO (8+)',
-  plo8: 'PLO HI-LO (8+)',
-  SHORT_DECK: 'SHORT DECK 6+',
-  short_deck: 'SHORT DECK 6+',
-  FLH: "FIXED LIMIT HOLD'EM",
-  flh: "FIXED LIMIT HOLD'EM",
+  NLH: "No Limit Hold'em",
+  nlh: "No Limit Hold'em",
+  PLO4: 'Pot Limit Omaha (4)',
+  plo4: 'Pot Limit Omaha (4)',
+  PLO5: 'Pot Limit Omaha (5)',
+  plo5: 'Pot Limit Omaha (5)',
+  PLO6: 'Pot Limit Omaha (6)',
+  plo6: 'Pot Limit Omaha (6)',
+  PLO8: 'PLO Hi-Lo (8+)',
+  plo8: 'PLO Hi-Lo (8+)',
+  SHORT_DECK: 'Short Deck 6+',
+  short_deck: 'Short Deck 6+',
+  FLH: "Fixed Limit Hold'em",
+  flh: "Fixed Limit Hold'em",
   /* Owner ruling, November 14, 2026: the limit Omahas by their names. */
-  FLO4: 'OMAHA 4 CARD FIXED LIMIT',
-  flo4: 'OMAHA 4 CARD FIXED LIMIT',
-  FLO5: 'OMAHA 5 CARD FIXED LIMIT',
-  flo5: 'OMAHA 5 CARD FIXED LIMIT',
-  FLO6: 'OMAHA 6 CARD FIXED LIMIT',
-  flo6: 'OMAHA 6 CARD FIXED LIMIT',
-  FLO8: 'OMAHA 8o FIXED LIMIT',
-  flo8: 'OMAHA 8o FIXED LIMIT',
+  FLO4: 'Omaha 4 Card Fixed Limit',
+  flo4: 'Omaha 4 Card Fixed Limit',
+  FLO5: 'Omaha 5 Card Fixed Limit',
+  flo5: 'Omaha 5 Card Fixed Limit',
+  FLO6: 'Omaha 6 Card Fixed Limit',
+  flo6: 'Omaha 6 Card Fixed Limit',
+  FLO8: 'Omaha 8o Fixed Limit',
+  flo8: 'Omaha 8o Fixed Limit',
 
-  FLO: 'FIXED LIMIT OMAHA',
-  flo: 'FIXED LIMIT OMAHA',
-  MIXED: 'MIXED GAME',
-  mixed: 'MIXED GAME',
+  FLO: 'Fixed Limit Omaha',
+  flo: 'Fixed Limit Omaha',
+  MIXED: 'Mixed Game',
+  mixed: 'Mixed Game',
 };
 
+/* Title Case at the print site (2026-11-28): the table header used to shout
+   these through a CSS uppercase transform. An unknown variant key is a stored
+   enum, so it is spaced and Title Cased with its acronyms kept (PLO, NLH). */
 export function getGameVariantLabel(gameType: string): string {
-  return GAME_VARIANT_LABELS[gameType] || gameType.toUpperCase().replace(/_/g, ' ');
+  return GAME_VARIANT_LABELS[gameType] || enumToTitleCase(gameType.toLowerCase());
 }
 
 /**
@@ -311,13 +316,40 @@ export function heroCardsCollideWithBoard(
    The board check is last because it is the only one that can be true of a
    row that is otherwise perfectly legitimate - and when it is true, something
    upstream is already wrong and the strongest available evidence wins. */
+/**
+ * MAY THIS BOARD JUDGE THIS HOLDING? (2026-12-06)
+ *
+ * A board can only disprove a holding dealt from the same deck, which means
+ * the same hand. When both hands are known and the holding's is NEWER, the
+ * board on screen is the previous hand's, still on the felt because the
+ * snapshot that empties it has not been committed yet, and it cannot say
+ * anything about cards dealt after it was finished. Unknown (0) on either side
+ * keeps the board as evidence: physical proof is still the best there is.
+ */
+export function boardCanJudgeHolding(holdingHand: unknown, boardHand: unknown): boolean {
+  const holding = typeof holdingHand === 'number' && Number.isFinite(holdingHand) ? holdingHand : 0;
+  const board = typeof boardHand === 'number' && Number.isFinite(boardHand) ? boardHand : 0;
+  return !(holding > 0 && board > 0 && holding > board);
+}
+
 export type HeroCardRejection = 'wrong-table' | 'no-cards' | 'stale-hand' | 'collides-with-board';
 
 export type HeroCardVerdict = { ok: true } | { ok: false; reason: HeroCardRejection };
 
 const ACCEPTED: HeroCardVerdict = { ok: true };
 
+// Public card backs preserve positions. A private holding must prove every card.
+export function isPrivateHolding(raw: unknown): boolean {
+  if (!Array.isArray(raw) || raw.length < 2) return false;
+  const cards = normalizeCards(raw);
+  return (
+    cards.length === raw.length &&
+    new Set(cards.map(({ rank, suit }) => rank + suit)).size === cards.length
+  );
+}
+
 export function heroHoleCardsAreForThisHand(args: {
+  requirePrivateIdentity?: boolean;
   /** table_id on the row, when the source carries one. */
   rowTableId?: unknown;
   /** The table this component is rendering. */
@@ -326,12 +358,18 @@ export function heroHoleCardsAreForThisHand(args: {
   rowHandNumber?: unknown;
   /** The hand the client believes is live; 0 or undefined means "not known yet". */
   currentHandNumber?: unknown;
+  /**
+   * The hand the supplied `boards` belong to (the table state they were read
+   * from); 0 or undefined means "not known". See `boardCanJudgeHolding`.
+   */
+  boardHandNumber?: unknown;
   cards: ReadonlyArray<{ rank?: unknown; suit?: unknown } | null | undefined> | null | undefined;
   boards: ReadonlyArray<
     ReadonlyArray<{ rank?: unknown; suit?: unknown } | null | undefined> | null | undefined
   >;
 }): HeroCardVerdict {
-  const { rowTableId, tableId, rowHandNumber, currentHandNumber, cards, boards } = args;
+  const { rowTableId, tableId, rowHandNumber, currentHandNumber, boardHandNumber, cards, boards } =
+    args;
 
   /* Identity. The realtime channel is filtered server-side by table_id, so
      this can only fire if that filter is ever lost - a shared channel key, a
@@ -347,7 +385,9 @@ export function heroHoleCardsAreForThisHand(args: {
     return { ok: false, reason: 'wrong-table' };
   }
 
-  if (!Array.isArray(cards) || cards.length === 0) return { ok: false, reason: 'no-cards' };
+  if (args.requirePrivateIdentity && (!tableId || rowTableId !== tableId))
+    return { ok: false, reason: 'wrong-table' };
+  if (!Array.isArray(cards) || !isPrivateHolding(cards)) return { ok: false, reason: 'no-cards' };
 
   /* The hand. Only a row from an OLDER hand is refused. A row from a NEWER one
      is the next deal arriving before this client has processed HAND_STARTED,
@@ -360,6 +400,8 @@ export function heroHoleCardsAreForThisHand(args: {
     typeof currentHandNumber === 'number' && Number.isFinite(currentHandNumber)
       ? currentHandNumber
       : 0;
+  if (args.requirePrivateIdentity && (!Number.isSafeInteger(rowHand) || rowHand <= 0))
+    return { ok: false, reason: 'stale-hand' };
   if (rowHand > 0 && liveHand > 0 && rowHand < liveHand) {
     return { ok: false, reason: 'stale-hand' };
   }
@@ -377,7 +419,18 @@ export function heroHoleCardsAreForThisHand(args: {
      sent round the recovery poll. A hand that has not been dealt yet cannot
      collide with a board that is already finished; the hand check above
      already fails open on exactly this comparison, so the two now agree. */
-  const boardIsOlder = rowHand > 0 && liveHand > 0 && rowHand > liveHand;
+  /* AND UNLESS THE BOARD ITSELF SAYS IT IS OLDER (2026-12-06). The check
+     above compares the row with `liveHand`, but `liveHand` is a ref that
+     HAND_STARTED advances at once, while the board is read from table state
+     that only catches up when React commits the new hand. In that gap the row
+     and liveHand agree (rowHand == liveHand) and the board is still the
+     previous hand's, so a fresh deal sharing one card with it was refused:
+     14 refusals across 5 players in the 7 days to 2026-12-06, every one with
+     rowHand equal to liveHand, and on a lagging phone the hero sat with no
+     cards through their own decision. The board's own hand number settles it. */
+  const boardIsOlder =
+    (rowHand > 0 && liveHand > 0 && rowHand > liveHand) ||
+    !boardCanJudgeHolding(rowHand, boardHandNumber);
   if (!boardIsOlder && heroCardsCollideWithBoard(cards, ...boards)) {
     return { ok: false, reason: 'collides-with-board' };
   }

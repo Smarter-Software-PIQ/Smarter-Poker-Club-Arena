@@ -386,7 +386,7 @@ function git(args) {
 }
 function addedMigrations(base) {
   const mergeBase = git(['merge-base', base, 'HEAD']);
-  const changed = git(['diff', '--name-only', '--diff-filter=A', mergeBase, '--', DIR]).split('\n');
+  const changed = git(['diff', '--name-only', '--no-renames', '--diff-filter=A', mergeBase, '--', DIR]).split('\n');
   const untracked = git(['ls-files', '--others', '--exclude-standard', '--', DIR]).split('\n');
   return [...new Set([...changed, ...untracked])].filter((f) => f.endsWith('.sql'));
 }

@@ -39,7 +39,10 @@ const FLOOR = '20261114000000';
  * the reason (checked below: the version exists, is detected, and the reason
  * says what it does instead).
  */
-const READ_ONLY: Readonly<Record<string, string>> = {};
+const READ_ONLY: Readonly<Record<string, string>> = {
+  '20261214191500':
+    'VIP signup promo: the pre-flight checks that public.fn_promo_disburse exists (to_regprocedure) and the new renewal award calls it; its body is not touched.',
+};
 
 /** Real `WHERE version = '<v>'` lines of the contract; comments do not count. */
 const named = (version: string) =>

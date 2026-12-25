@@ -283,6 +283,12 @@ export class BombPotScheduler {
    */
   private anchorAdvancePending = false;
 
+  /** A deal can still be refused after evaluating the schedule. All state is
+   * scalar apart from the shared random source. Only publish a started copy. */
+  forPreparation(): BombPotScheduler {
+    return Object.assign(new BombPotScheduler(this.rng), this);
+  }
+
   /**
    * Call exactly once per hand, at the hand boundary, before HandConfig is
    * built. Advances all trigger clocks and returns whether THIS hand is a

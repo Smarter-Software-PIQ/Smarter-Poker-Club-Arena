@@ -65,10 +65,12 @@ export const CLUB_HOME_CACHE_PREFIX = 'club_home_cache_';
 export const CASHIER_RECOVERY_PREFIX = 'smarter-poker:cashier-transfer-recovery:v1';
 export {
   CASHIER_WALLET_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
 } from '../lib/financialJournalKeys';
 import {
   CASHIER_WALLET_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
 } from '../lib/financialJournalKeys';
 export const CASHIER_REQUEST_RECOVERY_PREFIX = 'smarter-poker:cashier-chip-request:v1';
@@ -80,6 +82,7 @@ export const UNRESOLVED_MONEY_JOURNAL_PREFIXES: readonly string[] = [
   CASHIER_WALLET_RECOVERY_PREFIX,
   UNION_WALLET_RECOVERY_PREFIX,
   DIAMOND_TRANSFER_RECOVERY_PREFIX,
+  CHIP_MINT_RECOVERY_PREFIX,
 ];
 
 type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
@@ -128,6 +131,7 @@ const USER_SCOPED_PREFIXES: string[] = [
   'dismissed_announcements_', // per-club dismissals
   'referral_', // per-club referral attribution
   STATS_CACHE_PREFIX, // PlayerStatsPage SWR payload: lifetime profit, sessions, hands
+  'ca-notif-cache:', // NotificationsPage account-scoped notification feed cache
   // CASHIER_RECOVERY_PREFIX, CASHIER_REQUEST_RECOVERY_PREFIX and
   // UNION_WALLET_RECOVERY_PREFIX are deliberately absent: see
   // UNRESOLVED_MONEY_JOURNAL_PREFIXES above. A sign-out must not forget an op id

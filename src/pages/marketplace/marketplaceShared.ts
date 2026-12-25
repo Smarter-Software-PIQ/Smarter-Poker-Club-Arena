@@ -31,6 +31,11 @@ import {
 import { leaveForHub } from '../../lib/openExternal';
 import { APP_BASE_URL, IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
 import { appNavigate } from '../../lib/routerBridge';
+import {
+  parseVipMenuOffer,
+  UNKNOWN_VIP_MENU_OFFER,
+  type VipMenuOffer,
+} from '../../lib/vipMenuOffer';
 
 /* ═══ Types ═══ */
 
@@ -370,7 +375,7 @@ export function isMarketplaceItemOwned(item: MarketplaceItem, entitlements: Enti
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
 
-export type MarketplacePurchaseChannel = 'vip-diamonds' | 'vip-card' | 'diamond-package-card';
+export type MarketplacePurchaseChannel = 'vip-card' | 'diamond-package-card';
 
 /**
  * A stable browser-session scope owns at most one unresolved request for an
@@ -530,6 +535,8 @@ export interface DiamondPackage {
   /** Integer cents from the same server-owned row used by checkout. */
   priceCents?: number;
   bonus: number;
+  /** Why this account gets this bonus, in the server's words. Copy only: `bonus` is the number. */
+  bonusLabel?: string;
   name: string;
   popular?: boolean;
   cardCheckoutReady?: boolean;
@@ -542,21 +549,23 @@ function exactUsdCents(value: unknown): number | null {
   return Number.isSafeInteger(cents) && Math.abs(value * 100 - cents) < 1e-8 ? cents : null;
 }
 
+/* Display copy only, never a payment. The bonus rules live in the database
+   (smarter_private.diamond_pack_bonus_terms); these are what a visitor sees. */
 const FALLBACK_DIAMOND_PACKAGES: DiamondPackage[] = [
   { id: 'micro', diamonds: 100, priceUsd: 1, bonus: 0, name: 'Micro' },
   { id: 'small', diamonds: 500, priceUsd: 5, bonus: 0, name: 'Small' },
   { id: 'medium', diamonds: 1000, priceUsd: 10, bonus: 0, name: 'Medium' },
-  { id: 'standard', diamonds: 2500, priceUsd: 25, bonus: 0, name: 'Standard' },
-  { id: 'large', diamonds: 5000, priceUsd: 50, bonus: 0, name: 'Large', popular: true },
-  { id: 'value', diamonds: 10000, priceUsd: 100, bonus: 500, name: 'Value' },
-  { id: 'premium', diamonds: 25000, priceUsd: 250, bonus: 1250, name: 'Premium' },
-  { id: 'whale', diamonds: 50000, priceUsd: 500, bonus: 2500, name: 'Whale' },
+  { id: 'standard', diamonds: 2500, priceUsd: 25, bonus: 125, name: 'Standard' },
+  { id: 'large', diamonds: 5000, priceUsd: 50, bonus: 500, name: 'Large', popular: true },
+  { id: 'value', diamonds: 10000, priceUsd: 100, bonus: 1000, name: 'Value' },
+  { id: 'premium', diamonds: 25000, priceUsd: 250, bonus: 2500, name: 'Premium' },
+  { id: 'whale', diamonds: 50000, priceUsd: 500, bonus: 5000, name: 'Whale' },
 ];
 
 /* ═══ VIP membership plans : mirrors VIP_MEMBERSHIP in WH diamondStoreData.js ═══ */
 
 export interface VipPlan {
-  /** key sent to /api/store/purchase-vip-with-diamonds */
+  /** The term's key: 'monthly' | 'yearly' | 'lifetime'. */
   planKey: 'monthly' | 'yearly' | 'lifetime' | null;
   /**
    * Plan id sent to create-checkout-session for Stripe. A non-null value only
@@ -567,13 +576,18 @@ export interface VipPlan {
   checkoutPlan: string | null;
   /** Server gate for terms whose complete card lifecycle is published. */
   cardCheckoutReady: boolean;
-  /** Server gate for terms whose Diamond debit and membership grant are published. */
+  /**
+   * Still sent by the World Hub catalog and still type-checked, but READ BY
+   * NOTHING: VIP is bought with money only (Dan, 2026-12-22). No surface may
+   * offer a Diamond payment for VIP whatever this says, so the catalog is
+   * accepted with either value. tests/vip-is-bought-with-money-only.law.test.ts.
+   */
   diamondCheckoutReady: boolean;
   id: string;
   name: string;
   period: string;
   priceUsd: number | null;
-  /** diamond price. Stripe plans: 100 diamonds per dollar (server-computed). */
+  /** The dollar price at 100 per dollar. A catalog contract field only; VIP is never sold for Diamonds. */
   priceDiamonds: number;
   features: string[];
   featured?: boolean;
@@ -598,8 +612,9 @@ const FALLBACK_VIP_PLANS: VipPlan[] = [
     priceDiamonds: 2000,
     features: [
       'All VIP Features, All Month',
-      'Daily + Monthly Diamond Bonuses',
-      'Time Bank, Offline Protection, Throwables',
+      'Daily Diamond Bonuses',
+      '20 Promo Chips And 500 Diamonds Every Paid Renewal',
+      'Rabbit Hunts, Time Banks, Throwables',
       'VIP Badge Across Smarter.Poker',
     ],
     featured: true,
@@ -1007,84 +1022,6 @@ export async function loadWalletInfo(
   return wallet;
 }
 
-export interface VipDiamondPurchaseReceipt {
-  success: true;
-  accountId: string;
-  requestId: string;
-  idempotent: boolean;
-  duplicate: boolean;
-  isVip: true;
-  plan: VipTier;
-  tier: VipTier;
-  cost: number;
-  daysAdded: number | null;
-  expiresAt: string | null;
-  newBalance: number;
-}
-
-const VIP_TERM_DAYS: Record<VipTier, number | null> = {
-  monthly: 30,
-  yearly: 365,
-  lifetime: null,
-};
-
-const VIP_ALLOWED_RESULT_TIERS: Record<VipTier, ReadonlySet<VipTier>> = {
-  monthly: new Set(['monthly', 'yearly']),
-  yearly: new Set(['yearly']),
-  lifetime: new Set(['lifetime']),
-};
-
-/** Accept only the exact receipt for the plan and cost the member confirmed. */
-export function verifiedVipDiamondPurchaseReceipt(
-  raw: unknown,
-  expected: {
-    accountId: string;
-    requestId: string;
-    plan: VipTier;
-    cost: number;
-  },
-  now = Date.now()
-): VipDiamondPurchaseReceipt | null {
-  const { accountId, requestId, plan, cost: expectedCost } = expected;
-  if (
-    !raw ||
-    typeof raw !== 'object' ||
-    !isUuid(accountId) ||
-    !isUuid(requestId) ||
-    !isNonNegativeSafeInteger(expectedCost) ||
-    expectedCost === 0
-  ) {
-    return null;
-  }
-  const receipt = raw as Partial<VipDiamondPurchaseReceipt>;
-  const resultingTier = receipt.tier;
-  if (
-    receipt.success !== true ||
-    receipt.accountId !== accountId ||
-    receipt.requestId !== requestId ||
-    receipt.isVip !== true ||
-    receipt.plan !== plan ||
-    typeof resultingTier !== 'string' ||
-    !VIP_TIERS.has(resultingTier as VipTier) ||
-    !VIP_ALLOWED_RESULT_TIERS[plan].has(resultingTier as VipTier) ||
-    receipt.cost !== expectedCost ||
-    !isNonNegativeSafeInteger(receipt.newBalance) ||
-    typeof receipt.duplicate !== 'boolean' ||
-    typeof receipt.idempotent !== 'boolean' ||
-    receipt.duplicate !== receipt.idempotent ||
-    receipt.daysAdded !== VIP_TERM_DAYS[plan]
-  ) {
-    return null;
-  }
-  if (plan === 'lifetime') {
-    if (receipt.expiresAt !== null) return null;
-  } else {
-    const expiryMillis = timestampMillis(receipt.expiresAt);
-    if (expiryMillis === null || (receipt.idempotent !== true && expiryMillis <= now)) return null;
-  }
-  return receipt as VipDiamondPurchaseReceipt;
-}
-
 interface StoreResponseFailure {
   responseReceived?: boolean;
   responsePath?: string;
@@ -1102,51 +1039,6 @@ function responseErrorCode(data: unknown): string | null {
     return typeof code === 'string' ? code : null;
   }
   return null;
-}
-
-/**
- * Only a received, route-matched pre-commit refusal can retire a Diamond VIP
- * request. A timeout, transport failure, 5xx, generic 409, or processing replay
- * keeps the same key because the debit may already have committed.
- */
-export function isVerifiedVipPurchasePrecommitRefusal(
-  error: unknown,
-  expected: { accountId: string; requestId: string }
-): boolean {
-  const failure = error as StoreResponseFailure;
-  if (!isUuid(expected?.accountId) || !isUuid(expected?.requestId)) return false;
-  if (failure?.checkoutPrecommitRefusal === true) return true;
-  if (
-    failure?.responseReceived !== true ||
-    failure.responsePath !== '/api/store/purchase-vip-with-diamonds'
-  ) {
-    return false;
-  }
-  const status = failure.status;
-  if (typeof status !== 'number' || !Number.isInteger(status)) return false;
-  const body = failure.data as {
-    success?: unknown;
-    accountId?: unknown;
-    requestId?: unknown;
-    code?: unknown;
-  } | null;
-  if (
-    !body ||
-    body.success !== false ||
-    body.accountId !== expected.accountId ||
-    body.requestId !== expected.requestId ||
-    ![400, 409].includes(status)
-  ) {
-    return false;
-  }
-  const code = responseErrorCode(failure.data);
-  return [
-    'ACTIVE_SUBSCRIPTION_EXISTS',
-    'CARD_CHECKOUT_EXISTS',
-    'ALREADY_LIFETIME',
-    'INSUFFICIENT_DIAMONDS',
-    'OFFER_PRICE_CHANGED',
-  ].includes(code || '');
 }
 
 /** A Card request is safe to rotate only when checkout creation did not occur. */
@@ -1236,15 +1128,132 @@ export interface SubscriptionCheckoutOfferConfirmation {
   quantity: 1;
   unitCents: number;
   totalCents: number;
+  /** Present only for the first-month offer: the amount due today. */
+  introCents?: number;
 }
 
-export interface VipDiamondOfferConfirmation {
-  version: 1;
-  accountId: string;
-  type: 'vip_diamonds';
-  currency: 'diamonds';
-  plan: 'monthly' | 'yearly' | 'lifetime';
-  cost: number;
+/**
+ * VIP FIRST MONTH FOR ONE DOLLAR (Dan, 2026-11-26): "the first month should be
+ * $1 and then $20 a month after that, they can cancel anytime, but all first
+ * month subscriptions are just a dollar."
+ *
+ * Mirrors src/lib/store/vipIntroOffer.mjs in the World Hub, which owns the
+ * terms and charges them. Monthly Card subscription only, once per account:
+ * yearly, Lifetime and a Diamond-funded month are unchanged. Whether an
+ * account qualifies is the server's answer (fetchVipIntroEligibility); the
+ * checkout route decides again and refuses when its answer differs.
+ */
+export const VIP_INTRO_OFFER = Object.freeze({
+  planKey: 'monthly' as const,
+  firstPeriodCents: 100,
+  regularCents: 2000,
+});
+
+/**
+ * The server's answer for this account, with the reason it gave when it gave
+ * one (for example 'verify_contact'). `eligible`: true = this account has
+ * never held a Card subscription, false = it has, null = unknown. A reason is
+ * only ever a short lower-case code; anything else is dropped.
+ */
+export interface VipIntroOfferStatus {
+  eligible: boolean | null;
+  reason: string | null;
+}
+
+export async function fetchVipIntroOfferStatus(
+  userId: string,
+  signal?: AbortSignal
+): Promise<VipIntroOfferStatus> {
+  const unknown: VipIntroOfferStatus = { eligible: null, reason: null };
+  if (!isUuid(userId)) return unknown;
+  try {
+    const body = await storeFetch<{
+      introOffer?: {
+        eligible?: unknown;
+        firstPeriodCents?: unknown;
+        regularCents?: unknown;
+        reason?: unknown;
+      };
+    }>('/api/store/vip-membership-status', { signal, expectedUserId: userId });
+    const offer = body?.introOffer;
+    if (
+      !offer ||
+      typeof offer.eligible !== 'boolean' ||
+      offer.firstPeriodCents !== VIP_INTRO_OFFER.firstPeriodCents ||
+      offer.regularCents !== VIP_INTRO_OFFER.regularCents
+    ) {
+      return unknown;
+    }
+    const reason =
+      typeof offer.reason === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(offer.reason)
+        ? offer.reason
+        : null;
+    return { eligible: offer.eligible, reason };
+  } catch {
+    return unknown;
+  }
+}
+
+/**
+ * The Sign Up For VIP row's answer for this account: the server's `menuOffer`
+ * (src/lib/vipMenuOffer.ts). Anything unreadable, including a signed-out or
+ * changed account, is the `unknown` state; it never throws.
+ */
+export async function fetchVipMenuOffer(
+  userId: string,
+  signal?: AbortSignal
+): Promise<VipMenuOffer> {
+  if (!isUuid(userId)) return UNKNOWN_VIP_MENU_OFFER;
+  try {
+    const body = await storeFetch<{ menuOffer?: unknown }>('/api/store/vip-membership-status', {
+      signal,
+      expectedUserId: userId,
+    });
+    return parseVipMenuOffer(body?.menuOffer);
+  } catch {
+    return UNKNOWN_VIP_MENU_OFFER;
+  }
+}
+
+/**
+ * The row's answer for a signed-out visitor: the public catalog says whether
+ * the $1 first month is on (its `vipIntroOffer` is the offer, null is the off
+ * switch). Signed out, nobody can say more, so the answer is intro, regular or
+ * unknown. Never throws.
+ */
+export async function fetchVisitorVipMenuOffer(signal?: AbortSignal): Promise<VipMenuOffer> {
+  try {
+    const res = await fetch('/api/club-arena/store-catalog', { signal });
+    if (!res.ok) return UNKNOWN_VIP_MENU_OFFER;
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || body.success !== true || !('vipIntroOffer' in body)) return UNKNOWN_VIP_MENU_OFFER;
+    const on = body.vipIntroOffer && typeof body.vipIntroOffer === 'object';
+    const terms = on ? (body.vipIntroOffer as Record<string, unknown>) : null;
+    if (terms && (terms.firstPeriodCents !== 100 || terms.regularCents !== 2000)) {
+      return UNKNOWN_VIP_MENU_OFFER;
+    }
+    return parseVipMenuOffer({
+      version: 1,
+      state: on ? 'intro' : 'regular',
+      firstPeriodCents: on ? 100 : 2000,
+      regularCents: 2000,
+      termEndsAt: null,
+      afterTermState: null,
+    });
+  } catch {
+    return UNKNOWN_VIP_MENU_OFFER;
+  }
+}
+
+/**
+ * true = the server says this account has never held a Card subscription,
+ * false = it has, null = unknown. Unknown shows and confirms the regular price.
+ */
+export async function fetchVipIntroEligibility(
+  userId: string,
+  signal?: AbortSignal
+): Promise<boolean | null> {
+  return (await fetchVipIntroOfferStatus(userId, signal)).eligible;
 }
 
 export type CheckoutOfferConfirmation =
@@ -1313,6 +1322,11 @@ function isCheckoutOfferConfirmation(
             'quantity',
             'unitCents',
             'totalCents',
+            ...(raw !== null &&
+            typeof raw === 'object' &&
+            Object.prototype.hasOwnProperty.call(raw, 'introCents')
+              ? ['introCents']
+              : []),
           ]
     )
   ) {
@@ -1335,7 +1349,12 @@ function isCheckoutOfferConfirmation(
       raw.quantity === 1 &&
       Number.isSafeInteger(raw.unitCents) &&
       Number(raw.unitCents) > 0 &&
-      raw.totalCents === raw.unitCents
+      (Object.prototype.hasOwnProperty.call(raw, 'introCents')
+        ? plan === VIP_INTRO_OFFER.planKey &&
+          raw.introCents === VIP_INTRO_OFFER.firstPeriodCents &&
+          raw.unitCents === VIP_INTRO_OFFER.regularCents &&
+          raw.totalCents === raw.introCents
+        : raw.totalCents === raw.unitCents)
     );
   }
 
@@ -1424,7 +1443,9 @@ export function diamondCheckoutOfferConfirmation(
 
 export function subscriptionCheckoutOfferConfirmation(
   userId: string,
-  plan: VipPlan
+  plan: VipPlan,
+  /** Pass true only when the server said this account gets the first-month offer. */
+  firstMonthOffer = false
 ): SubscriptionCheckoutOfferConfirmation | null {
   if (!plan || typeof plan !== 'object') return null;
   const planKey = plan.planKey;
@@ -1450,31 +1471,14 @@ export function subscriptionCheckoutOfferConfirmation(
     unitCents: Number(unitCents),
     totalCents: Number(unitCents),
   };
-  return isCheckoutOfferConfirmation(offer, 'subscription', userId) ? offer : null;
-}
-
-export function vipDiamondOfferConfirmation(
-  userId: string,
-  plan: VipPlan
-): VipDiamondOfferConfirmation | null {
-  const planKey = plan?.planKey;
-  if (
-    !isUuid(userId) ||
-    (planKey !== 'monthly' && planKey !== 'yearly' && planKey !== 'lifetime') ||
-    !Number.isSafeInteger(plan.priceDiamonds) ||
-    plan.priceDiamonds < 1 ||
-    plan.priceDiamonds > 100_000
-  ) {
-    return null;
+  if (firstMonthOffer) {
+    if (planKey !== VIP_INTRO_OFFER.planKey || Number(unitCents) !== VIP_INTRO_OFFER.regularCents) {
+      return null;
+    }
+    offer.introCents = VIP_INTRO_OFFER.firstPeriodCents;
+    offer.totalCents = VIP_INTRO_OFFER.firstPeriodCents;
   }
-  return {
-    version: 1,
-    accountId: userId,
-    type: 'vip_diamonds',
-    currency: 'diamonds',
-    plan: planKey,
-    cost: plan.priceDiamonds,
-  };
+  return isCheckoutOfferConfirmation(offer, 'subscription', userId) ? offer : null;
 }
 
 const STRIPE_CHECKOUT_SESSION_ID = /^cs_(?:test|live)_[A-Za-z0-9]{6,255}$/;
@@ -1648,10 +1652,15 @@ export function nativePurchaseRequestFor(
     const packageKey = typeof first.packageId === 'string' ? first.packageId : null;
     return packageKey ? { kind: 'diamonds', packageKey } : null;
   }
-  const plan = typeof first.plan === 'string' ? first.plan : '';
-  if (plan === 'vip-monthly') return { kind: 'vip', tier: 'monthly' };
-  if (plan === 'vip-yearly' || plan === 'vip-annual') return { kind: 'vip', tier: 'yearly' };
-  return null; // Lifetime is not a native store product; annual is a legacy yearly alias.
+  /* NO VIP TERM IS A STORE PRODUCT (2026-12-22). The store products for VIP
+     were seeded at $9.99 a month and $99.99 a year, against the ruling of $1
+     for the first month and then $20. The native app is not shipped and no
+     store sale was ever settled, so the two rows were removed from
+     public.iap_products and the database now allows a VIP store product only
+     at the ruled monthly $20. Until a store product at that price exists and
+     its first-month offer is built, the app has nothing to ask the store for:
+     a purchase here would charge the player and settle as unknown_product. */
+  return null;
 }
 
 /**
@@ -1664,7 +1673,7 @@ export function nativePurchaseRequestFor(
  */
 export const NATIVE_MARKETPLACE_PAYMENTS_READY = false;
 export const NATIVE_MARKETPLACE_PAYMENT_HOLD_MESSAGE =
-  'App Store Checkout Is Temporarily Unavailable. Use The Web Store Or Pay With Diamonds.';
+  'App Store Checkout Is Temporarily Unavailable. Use The Web Store.';
 
 export function isNativeMarketplaceRuntime(): boolean {
   // A native bundle must fail closed even during the startup window where the
@@ -2001,6 +2010,9 @@ const isDiamondPkg = (p: unknown): p is DiamondPackage =>
   Number.isSafeInteger((p as DiamondPackage).bonus) &&
   (p as DiamondPackage).bonus >= 0 &&
   Number.isSafeInteger((p as DiamondPackage).diamonds + (p as DiamondPackage).bonus) &&
+  (typeof (p as DiamondPackage).bonusLabel === 'undefined' ||
+    (typeof (p as DiamondPackage).bonusLabel === 'string' &&
+      (p as DiamondPackage).bonusLabel!.length <= 40)) &&
   (p as DiamondPackage).cardCheckoutReady === true &&
   (p as DiamondPackage).diamondCheckoutReady === false &&
   (typeof (p as DiamondPackage).popular === 'undefined' ||
@@ -2122,8 +2134,7 @@ function verifiedVipPlanList(raw: unknown): VipPlan[] | null {
         plan.checkoutPlan !== expected.checkoutPlan ||
         plan.priceUsd !== expected.priceUsd ||
         plan.priceDiamonds !== expected.priceDiamonds ||
-        plan.cardCheckoutReady !== expected.cardCheckoutReady ||
-        plan.diamondCheckoutReady !== true
+        plan.cardCheckoutReady !== expected.cardCheckoutReady
       );
     })
   ) {
@@ -2156,8 +2167,23 @@ export const FALLBACK_CATALOG: StoreCatalog = {
 
 let catalogCache: StoreCatalog | null = null;
 let catalogFetchedAt = 0;
+/** The pack bonus depends on who is asking, so one account's catalog is never another's. */
+let catalogAccount: string | null = null;
 /** Matches the route's s-maxage so a long-lived tab cannot show stale prices. */
 const CATALOG_TTL_MS = 300_000;
+
+/** The signed-in account, or null for a visitor. An unreadable session is a visitor's catalog. */
+async function catalogViewer(signal?: AbortSignal): Promise<{ id: string; token: string } | null> {
+  try {
+    const { data } = await readStoreAuthSession(signal);
+    const token = data?.session?.access_token;
+    const id = data?.session?.user?.id;
+    return token && id ? { id, token } : null;
+  } catch (err) {
+    if ((err as { name?: unknown })?.name === 'AbortError') throw err;
+    return null;
+  }
+}
 
 /**
  * Load the package/plan catalog from the server so displayed prices can never
@@ -2168,7 +2194,14 @@ export async function loadStoreCatalog(
   options: { force?: boolean; signal?: AbortSignal } = {}
 ): Promise<StoreCatalog> {
   if (options.signal?.aborted) throw checkoutAbortError();
-  if (!options.force && catalogCache && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) {
+  const viewer = await catalogViewer(options.signal);
+  const account = viewer?.id ?? null;
+  if (
+    !options.force &&
+    catalogCache &&
+    catalogAccount === account &&
+    Date.now() - catalogFetchedAt < CATALOG_TTL_MS
+  ) {
     return catalogCache;
   }
   try {
@@ -2177,6 +2210,8 @@ export async function loadStoreCatalog(
     // authorize a payment.
     const res = await fetch('/api/club-arena/store-catalog?strict=1', {
       signal: options.signal,
+      // Signed in, the server answers with this account's own pack bonus.
+      ...(viewer ? { headers: { Authorization: `Bearer ${viewer.token}` } } : {}),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -2204,6 +2239,7 @@ export async function loadStoreCatalog(
       fromServer: true,
     };
     catalogFetchedAt = Date.now();
+    catalogAccount = account;
     return catalogCache;
   } catch (err) {
     if ((err as { name?: unknown })?.name === 'AbortError') throw err;

@@ -205,8 +205,7 @@ export default function CashierClubSwitcher({ clubId, clubName }: CashierClubSwi
       // Literal targets, one per declared route, so check-route-targets can
       // match each of them against src/App.tsx.
       const destination = cashierDestination(location.pathname);
-      if (destination === 'cashier-classic') navigate(`/clubs/${slug}/cashier-classic`);
-      else if (destination === 'cashier/statements') navigate(`/clubs/${slug}/cashier/statements`);
+      if (destination === 'cashier/statements') navigate(`/clubs/${slug}/cashier/statements`);
       else navigate(`/clubs/${slug}/cashier`);
     },
     [closeMenu, currentClub, navigate, location.pathname]

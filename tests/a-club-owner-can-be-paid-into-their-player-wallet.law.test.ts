@@ -131,7 +131,8 @@ describe('no Club Bank screen picks the wallet from the role alone', () => {
     const modal = read('src/components/agent/ChipTransferModal.tsx');
     expect(modal).toContain('clubBankDestinationFor(recipientData.role, chosenWallet)');
     expect(modal).toContain('clubBankRecipientWallets(selectedRecipientData.role)');
-    expect(modal).toContain('p_destination: destination,');
+    expect(modal).toContain('cashierSendRoute(source, destination)');
+    expect(modal).toContain('p_destination: route.destination,');
     expect(modal).not.toContain(
       "const destination = canHoldAgentWallet(recipientData.role) ? 'agent_wallet' : 'player_wallet';"
     );

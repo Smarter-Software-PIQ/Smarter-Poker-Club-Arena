@@ -20,7 +20,7 @@
 #
 # It asserts SHAPE, not content: that a ruleset still has its rules and no
 # unexpected bypass actor, that a guard file is byte-identical everywhere it
-# exists, that Autopilot is not failing. It deliberately does not diff the
+# exists, that retired automation is off. It deliberately does not diff the
 # guards' text - that is what the pull request review is for. It answers one
 # question: is the thing we agreed on still true in every repo.
 #
@@ -31,6 +31,10 @@ set -uo pipefail
 HOME_REPO="${GITHUB_REPOSITORY:?}"
 TITLE="Estate integrity: a guard or a ruleset has drifted"
 
+# PepNationLab left this list on 2026-12-24. It is a separate business, not part
+# of Smarter.Poker, and this audit could not read it: neither account that owns
+# these repos lists it. Its one unreadable name had raised 17 findings and kept
+# the alarm red since 2026-10-22, so nobody read the alarm.
 REPOS=(
   Smarter-Poker-Club-Arena
   Smarter-Poker-World-Hub
@@ -38,7 +42,6 @@ REPOS=(
   commander-shared
   ${ESTATE_INJECT_REPO:+"$ESTATE_INJECT_REPO"}
   smarter-poker-workers
-  PepNationLab
 )
 
 # An agent temporarily added this synthetic check to Club Arena without user
@@ -49,13 +52,15 @@ FORBIDDEN_REQUIRED_CONTEXT='Stage B Release Freeze'
 
 # Files that must be byte-identical in every repo that has them. Each is a
 # guard the whole estate depends on behaving the same way everywhere.
+#
+# Two files left this list on 2026-12-24. queue-pr.sh only served autopilot,
+# which the owner retired. agent-open-pr.yml is each repo's own: five repos held
+# five versions on purpose (Club Arena's closed-commit rule, World Hub's
+# unfinished-work guard), each pinned by that repo's tests.
 SHARED_FILES=(
   AGENT-PLAYBOOK.md
   .agents/rules/00-agent-playbook.md
   .github/scripts/check-token.sh
-  .github/scripts/queue-pr.sh
-  .github/workflows/agent-autopilot.yml
-  .github/workflows/agent-open-pr.yml
   scripts/guard-shared-clone.sh
   scripts/guard-commit-identity.sh
   scripts/check-unpushed-work.sh
@@ -120,6 +125,24 @@ gh_ro() { estate_gh_read api "$@" 2>/dev/null; }
 
 echo "estate-integrity: checking ${#REPOS[@]} repos"
 
+# ── 0. Can this repo be read at all? ──────────────────────────────────────
+#
+# ONE UNREADABLE REPO IS ONE FINDING (2026-12-24). Every section below asks each
+# repo its own questions, so a repo that is gone, renamed or out of the token's
+# reach failed all of them, and some answers were wrong rather than missing: an
+# empty list read as "main is unprotected", a 404 as "this guard was deleted".
+# It is still a finding, because nothing about that repo is verified.
+READABLE=()
+for r in "${REPOS[@]}"; do
+  # The exit code decides: a refused read still prints its error on stdout.
+  if BRANCH=$(gh_ro "repos/Smarter-Poker/$r" --jq '.default_branch') && [ -n "$BRANCH" ]; then
+    READABLE+=("$r")
+  else
+    add "**$r** — COULD NOT READ this repository, so nothing about it is verified. Either it was renamed, moved or deleted, or the audit token lost access. If it left the estate on purpose, take it off REPOS in this script and say why."
+  fi
+done
+REPOS=(${READABLE[@]+"${READABLE[@]}"})
+
 # ── 1. Branch protection is still in force ────────────────────────────────
 for r in "${REPOS[@]}"; do
   RS=$(gh_ro "repos/Smarter-Poker/$r/rulesets")
@@ -135,7 +158,9 @@ for r in "${REPOS[@]}"; do
 
   FORBIDDEN_RULESETS=""
   PERM_BLIND=""
-  D=""
+  BYPASS_UNSEEN=""
+  IN_FORCE=""
+  IDLE=""
   while IFS= read -r RULESET_ID; do
     [ -n "$RULESET_ID" ] || continue
     RULESET_DETAIL=""
@@ -175,9 +200,17 @@ for r in "${REPOS[@]}"; do
     fi
     case "$MISSING" in
       "") ;;
-      "bypass_actors"|"rules"|"bypass_actors rules")
-        # Exactly the shape a non-admin caller gets. Reported once per repo,
-        # below, rather than once per ruleset.
+      "bypass_actors")
+        # GitHub shows `bypass_actors` only to a caller that could change the
+        # ruleset. Club Arena is read with an administration READ token, on
+        # purpose, so this one field is never there, while every rule is. This
+        # used to be reported with "rules" as one blindness, asking for a
+        # permission the token already had, and everything it COULD read went
+        # unchecked (2026-12-24). So: check all of that, and say plainly what
+        # was not checked. An audit is not given write access to close the gap.
+        ;;
+      "rules"|"bypass_actors rules")
+        # Exactly the shape a caller without Administration: Read gets.
         PERM_BLIND="$PERM_BLIND $RULESET_ID"
         continue
         ;;
@@ -186,7 +219,18 @@ for r in "${REPOS[@]}"; do
         continue
         ;;
     esac
-    [ "$RULESET_ID" = "$ID" ] && D="$RULESET_DETAIL"
+    # Only a ruleset that is ON and covers main protects main.
+    if printf '%s' "$RULESET_DETAIL" | jq -e '
+        def main: . == "~DEFAULT_BRANCH" or . == "~ALL" or . == "refs/heads/main";
+        .enforcement == "active"
+        and ((.conditions.ref_name.include // ["~ALL"]) | any(main))
+        and ((.conditions.ref_name.exclude // []) | any(main) | not)' >/dev/null 2>&1; then
+      IN_FORCE="$IN_FORCE$RULESET_DETAIL
+"
+      if [ "$MISSING" = bypass_actors ]; then BYPASS_UNSEEN="$BYPASS_UNSEEN $RULESET_ID"; fi
+    else
+      IDLE="$IDLE $RULESET_ID ($(printf '%s' "$RULESET_DETAIL" | jq -r '.enforcement'))"
+    fi
     if printf '%s' "$RULESET_DETAIL" | jq -e --arg context "$FORBIDDEN_REQUIRED_CONTEXT" \
       '[.rules[]? | select(.type=="required_status_checks") | .parameters.required_status_checks[]?.context] | index($context) != null' \
       >/dev/null 2>&1; then
@@ -201,16 +245,23 @@ for r in "${REPOS[@]}"; do
     add "**$r** — unauthorized required context \`$FORBIDDEN_REQUIRED_CONTEXT\` exists in ruleset(s):\`$FORBIDDEN_RULESETS\`. Remove it; synthetic release freezes are forbidden."
   fi
 
-  # The primary ruleset was validated in the all-ruleset pass above. Reusing
-  # that exact document avoids a second API read disagreeing with the verdict.
-  [ -n "$D" ] || continue
+  # WHAT PROTECTS MAIN IS EVERY ACTIVE RULESET THAT COVERS IT, ADDED TOGETHER,
+  # which is how GitHub applies them. Until 2026-12-24 this judged the FIRST one
+  # listed. Club Arena lists a switched-off "RELEASE FREEZE" first and two active
+  # ones after it, so the real protection was never looked at, and a bypass actor
+  # on any ruleset but the first would not have been seen in any repo.
+  if [ -z "$IN_FORCE" ]; then
+    # An unreadable or malformed ruleset has already been reported above.
+    [ -z "$IDLE" ] || add "**$r** — no branch ruleset is active on \`main\`:\`$IDLE\`. A ruleset that is disabled or in evaluate mode reports violations and blocks nothing."
+    continue
+  fi
+  D=$(printf '%s' "$IN_FORCE" | jq -sc '{rules: [.[].rules[]], bypass_actors: [.[].bypass_actors // [] | .[]]}')
 
-  ENF=$(printf '%s' "$D" | jq -r '.enforcement')
-  TYPES=$(printf '%s' "$D" | jq -r '[.rules[].type] | sort | join(",")')
-  NCHECKS=$(printf '%s' "$D" | jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | length')
+  ENF="active"
+  TYPES=$(printf '%s' "$D" | jq -r '[.rules[].type] | unique | join(",")')
+  NCHECKS=$(printf '%s' "$D" | jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique | length')
   BYPASS=$(printf '%s' "$D" | jq -c '.bypass_actors')
 
-  [ "$ENF" = "active" ] || add "**$r** — ruleset enforcement is \`$ENF\`, not \`active\`. A ruleset in evaluate mode reports violations and blocks nothing."
   case ",$TYPES," in *,non_fast_forward,*) ;; *) add "**$r** — no \`non_fast_forward\` rule. \`main\` can be rewound, which is how four commits already live in production were dropped on 2026-08-21." ;; esac
   case ",$TYPES," in *,deletion,*)        ;; *) add "**$r** — no \`deletion\` rule. \`main\` can be deleted." ;; esac
   case ",$TYPES," in *,pull_request,*)    ;; *) add "**$r** — no \`pull_request\` rule. Anyone can push straight to \`main\`, and no check has to pass first." ;; esac
@@ -221,7 +272,10 @@ for r in "${REPOS[@]}"; do
   if [ "$N_BYPASS" -gt 0 ]; then
     add "**$r** — has $N_BYPASS bypass actor(s): \`$BYPASS\`. No repo may have any. Remove it through a separately reviewed administration change; do not teach this audit to repair its own finding."
   fi
-  note "$r: enforcement=$ENF rules=[$TYPES] checks=$NCHECKS bypass=$N_BYPASS"
+  if [ -n "$BYPASS_UNSEEN" ]; then
+    N_BYPASS="NOT CHECKED (a read-only token is not shown bypass actors on$BYPASS_UNSEEN)"
+  fi
+  note "$r: enforcement=$ENF rules=[$TYPES] checks=$NCHECKS bypass=$N_BYPASS${IDLE:+ (not in force:$IDLE)}"
 done
 
 # ── 2. The shared guards are the same file everywhere ─────────────────────
@@ -314,9 +368,9 @@ RETIRED_PATHS=(
 VARIANTS_DIR=".github/estate-variants"
 
 DELIBERATE_VARIANTS=(
+  "AGENT-PLAYBOOK.md|Smarter-Poker-Club-Arena|Club Arena's playbook carries the engine release, Backup and Mac terminal directions, which are about Club Arena's engine and say nothing true in the other repos (recorded 2026-12-24)."
   ".husky/reference-transaction|Smarter-Poker-Club-Arena|Club Arena's copy is preventive and read-only ON PURPOSE. CLAUDE.md 10.12 forbids recovery machinery, and tests/unit/resetGuardCannotSaveTheWorktree.test.ts fails on any \`git update-ref\` or \`refs/wip\` inside this hook. The newer World Hub variant writes rescue refs and adds an AGENT_REF_GUARD_OK bypass, which CLAUDE.md 12 rule 3 separately forbids here. Do not copy it into Club Arena; it would ship a red test and a banned band-aid."
   ".husky/reference-transaction|Smarter-Poker-World-Hub|World Hub keeps its own hook ON PURPOSE, reviewed 2026-10-05 when every other shared guard in the estate converged on Club Arena's copy. Its scripts/git-safe-push.sh rebases and force-pushes under the announced AGENT_REF_GUARD_OK hatch, and its __tests__/ref-guard-tells-the-truth-about-origin.test.mjs asserts the refs/wip/orphan-guard snapshot; Club Arena's read-only hook would wedge the first and fail the second. The reviewed copy is stored at .github/estate-variants/Smarter-Poker-World-Hub/.husky/reference-transaction: if World Hub changes the hook, re-read it and update that copy in the same pull request."
-  ".github/workflows/agent-open-pr.yml|Smarter-Poker-Club-Arena|Club Arena moved to the split-privilege design in PR #4189 (2026-09-11): an unprivileged \`Agent Branch Proposal\` signal plus this trusted \`workflow_run\` consumer, which mints a short-lived GitHub App token and never holds a PAT. The rest of the estate converged on it on 2026-10-05. If a repo drifts from it again, converge it onto this one; do not reintroduce the create/push opener with its GH_PAT fallback, and do not take Club Arena back."
   ${ESTATE_INJECT_VARIANT_NOTE:+"$ESTATE_INJECT_VARIANT_NOTE"}
 )
 
@@ -452,6 +506,14 @@ for f in "${SHARED_FILES[@]}"; do
     # Matching: noted, and out of the agreement set. Not matching: a finding,
     # AND back into the comparison, so a stale record is never cover. A copy
     # this cannot hash is COULD NOT TELL and exempts nothing (10.86 rule 1).
+    # This repository's own deliberate variant IS its reviewed copy: it changes
+    # only through a pull request here. Storing a second copy beside it would
+    # turn every edit into an alarm.
+    if [ "$r" = "${HOME_REPO##*/}" ] && has_deliberate_note "$f" "$r"; then
+      note "$f: $r keeps its own copy on purpose ($D)"
+      EXEMPT=$((EXEMPT + 1))
+      continue
+    fi
     if VF=$(expected_variant_file "$f" "$r"); then
       if VD=$(shasum -a256 < "$VF" | cut -c1-12) && [[ "$VD" =~ ^[0-9a-f]{12}$ ]]; then
         if [ "$D" = "$VD" ]; then
@@ -508,79 +570,35 @@ $DELIB}"
   fi
 done
 
-# ── 3. Autopilot is alive ─────────────────────────────────────────────────
+# ── 3. Retired automation stays retired ───────────────────────────────────
 #
-# A DELETED WORKFLOW IS NOT A LIVE ONE (2026-09-23). `gh run list` happily
-# returns the last historical run of a workflow file that no longer exists, so
-# Diamond-Arena read `autopilot completed/success` on every run after its own
-# PR #64 deleted the file. "The last run succeeded" and "it still runs" are not
-# the same claim, and only the second one is what this section is asserting.
+# The owner retired autopilot on 2026-09-17: the agent that owns a pull request
+# merges it. This section used to assert the opposite, that autopilot was alive,
+# and it could not see the copies that had died: on 2026-12-02 GitHub began
+# refusing `pull_request_target` in public repositories, World Hub's and
+# Commander's copies failed to start on every pull request for three weeks, and
+# `startup_failure` was printed here as "active". The files are gone now, so the
+# only thing worth saying is that one is back.
 #
-# AND NEITHER IS A SWITCHED-OFF ONE (2026-10-02). That repair left the same
-# trap one level up (10.86 rule 4): `gh run list` returns the last historical
-# run of a workflow that is DISABLED just as happily as one that was deleted.
-# Measured 2026-10-02 - commander-shared, smarter-poker-workers and
-# PepNationLab each read `completed/failure`, and this section said of all three
-# "while it is red, pull requests stop being queued and the failure is silent
-# from the outside". Every clause of that was wrong. Their last runs were at
-# 2026-09-16T04:06/04:35/05:24Z and GitHub records all three workflows as
-# `disabled_manually`, set about an hour LATER and within eleven minutes of
-# each other - one deliberate, coordinated retirement, not three silent
-# failures. The September 17 owner instruction then wrote it down: a retired
-# autopilot "remain[s] inactive" and is a prerequisite for nothing (CLAUDE.md
-# 1.1, 1.2.5, 10.8 rule 3). A red run sixteen days ago is not what stopped that
-# queue, nothing is waiting on it, and there is no repair to ask anyone for.
-#
-# So the workflow's STATE is read FIRST, and a run conclusion is only allowed
-# to mean anything where the workflow can still run. The states are not one
-# fact: `disabled_manually` is somebody's decision, recorded by GitHub itself
-# at the moment they made it, while `disabled_inactivity` is nobody's - GitHub
-# switches a scheduled workflow off after 60 idle days - so that one IS drift
-# and gets said out loud. And a state that cannot be read is COULD NOT TELL,
-# never folded into on, off or green (10.86 rule 1).
+# The workflow's STATE is what counts: GitHub keeps listing the last run of a
+# workflow that was deleted or switched off.
+RETIRED_WORKFLOW=".github/workflows/agent-autopilot.yml"
 for r in "${REPOS[@]}"; do
-  if RETIRED_WHY=$(retired_reason ".github/workflows/agent-autopilot.yml" "$r"); then
-    note "$r: autopilot retired in that repo (recorded), so no liveness is claimed for it"
-    continue
-  fi
-
-  WF_STATE=$(gh_ro "repos/Smarter-Poker/$r/actions/workflows" \
-    --jq '.workflows[] | select(.path==".github/workflows/agent-autopilot.yml") | .state')
-  if [ $? -ne 0 ]; then
-    add "**$r** — COULD NOT TELL whether Agent Autopilot is switched on: reading that repo's workflow list failed. A last-run conclusion means nothing without it - a disabled workflow keeps reporting its final run for ever - so nothing is claimed here either way."
-    continue
+  # Asked by file name: Club Arena has almost 300 workflows, and one page of a
+  # list that does not hold the file reads exactly like a repo without it.
+  if ! WF_STATE=$(estate_gh_read api "repos/Smarter-Poker/$r/actions/workflows/${RETIRED_WORKFLOW##*/}" --jq '.state' 2>/dev/null); then
+    case "$WF_STATE" in
+      *'"status":"404"'*|*'"message":"Not Found"'*) WF_STATE="" ;;
+      *) add "**$r** — COULD NOT TELL whether the retired Agent Autopilot is switched on: reading its state failed and did not say Not Found."
+         continue ;;
+    esac
   fi
   WF_STATE=$(printf '%s' "$WF_STATE" | tr -d '[:space:]')
-
   case "$WF_STATE" in
-    active) ;;
-    "")
-      # Section 2 already raises the absence of a shared guard file, with the
-      # digest table saying which repos do have it. Saying it twice would teach
-      # people to skim. What this must not do is claim liveness for it.
-      note "$r: autopilot's workflow file is absent (section 2 reports the absence), so no liveness is claimed for it"
-      continue ;;
-    disabled_manually)
-      note "$r: autopilot is switched off there (disabled_manually), so no liveness is claimed for it - the September 17 owner instruction retires autopilot and makes it no delivery's prerequisite"
-      continue ;;
-    disabled_inactivity)
-      add "**$r** — Agent Autopilot's workflow state is \`disabled_inactivity\`, which nobody chose: GitHub switches a scheduled workflow off by itself after 60 idle days. It will not run again until somebody re-enables it, and its last run goes on reporting green or red as though it still did."
-      continue ;;
-    *)
-      # A fourth state this audit has never seen. It is not on, not off by
-      # anyone's decision, and not absent, so it is COULD NOT TELL (10.86
-      # rule 1) rather than quietly sorted into the nearest known case.
-      add "**$r** — COULD NOT TELL whether Agent Autopilot is switched on: its workflow state reads \`$WF_STATE\`, which this audit does not recognise. Nothing is claimed about its last run until somebody decides what that state means."
-      continue ;;
-  esac
-
-  C=$(estate_gh_read run list --repo "Smarter-Poker/$r" --workflow agent-autopilot.yml --limit 1 \
-        --json conclusion,status --jq '"\(.[0].status)/\(.[0].conclusion // "-")"' 2>/dev/null || echo "")
-  case "$C" in
-    ""|"null/-")   add "**$r** — Agent Autopilot is enabled and has never run. Nothing in that repo auto-merges, so every pull request waits for a human." ;;
-    completed/failure|completed/timed_out)
-                   add "**$r** — Agent Autopilot is enabled and its last run is \`$C\`. While it is red, pull requests stop being queued and the failure is silent from the outside." ;;
-    *)             note "$r: autopilot active, $C" ;;
+    ""|deleted)  note "$r: no autopilot, as the owner decided" ;;
+    disabled_*)  note "$r: autopilot is switched off there ($WF_STATE)" ;;
+    active)      add "**$r** — Agent Autopilot is switched on. The owner retired it on September 17: the agent that owns a pull request merges it. Delete \`$RETIRED_WORKFLOW\` there." ;;
+    *)           add "**$r** — COULD NOT TELL whether the retired Agent Autopilot is switched on: its state reads \`$WF_STATE\`, which this audit does not recognise." ;;
   esac
 done
 
@@ -661,10 +679,10 @@ echo "estate-integrity: ${#PROBLEMS[@]} problem(s)."
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}" 2>/dev/null
 
 if [ "${#PROBLEMS[@]}" -eq 0 ]; then
-  echo "OK — every repo has its ruleset, every shared guard is byte-identical, Autopilot is alive."
+  echo "OK — every repo has its ruleset, every shared guard is byte-identical, retired automation is off."
   if [ -n "${EXISTING:-}" ]; then
     gh_write "comment on #$EXISTING" issue comment "$EXISTING" --repo "$HOME_REPO" \
-      --body "Recovered. All ${#REPOS[@]} repos agree again: rulesets intact, shared guards byte-identical, Autopilot alive." || true
+      --body "Recovered. All ${#REPOS[@]} repos agree again: rulesets intact, shared guards byte-identical, retired automation off." || true
     gh_write "close #$EXISTING" issue close "$EXISTING" --repo "$HOME_REPO" || true
   fi
   exit 0

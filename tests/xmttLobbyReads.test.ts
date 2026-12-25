@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<any>,
   positions: [] as Array<any>,
   failure: null as unknown,
+  missingArt: false,
   count: undefined as number | null | undefined,
 }));
 vi.mock('../src/utils/unionScope', () => ({
@@ -23,7 +24,6 @@ vi.mock('../src/lib/supabase', () => ({
         'in',
         'not',
         'eq',
-        'ilike',
         'abortSignal',
         'order',
         'range',
@@ -34,6 +34,11 @@ vi.mock('../src/lib/supabase', () => ({
           return builder;
         };
       builder.then = (resolve: (value: any) => unknown) => {
+        if (state.missingArt && call.methods.select[0][0].includes('mtt_artwork'))
+          return Promise.resolve({
+            data: null,
+            error: { code: '42703', message: 'column tournaments.mtt_artwork does not exist' },
+          }).then(resolve);
         if (state.failure)
           return Promise.resolve({ data: null, error: state.failure, count: null }).then(resolve);
         if (table === 'tournament_waitlists') {
@@ -43,10 +48,8 @@ vi.mock('../src/lib/supabase', () => ({
             error: null,
           }).then(resolve);
         }
-        const filter = call.methods.ilike?.[0][1];
-        let matches = filter
-          ? state.rows.filter((row) => row.status.toLowerCase() === filter)
-          : state.rows;
+        const filter = call.methods.in?.find(([column]: any[]) => column === 'status')?.[1];
+        let matches = filter ? state.rows.filter((row) => filter.includes(row.status)) : state.rows;
         for (const [column, operator, value] of call.methods.not ?? []) {
           if (column !== 'id' || operator !== 'in') throw new Error('Unexpected exclusion');
           const excluded = new Set(value.slice(1, -1).split(','));
@@ -65,9 +68,10 @@ vi.mock('../src/lib/supabase', () => ({
 }));
 beforeEach(() => {
   state.calls = [];
+  state.missingArt = false;
   state.rows = Array.from({ length: 1201 }, (_, i) => ({
     id: `t-${i}`,
-    status: i % 2 ? 'COMPLETED' : 'Registering',
+    status: i % 2 ? 'COMPLETED' : 'REGISTERING',
   }));
   state.positions = [];
   state.failure = null;
@@ -75,6 +79,17 @@ beforeEach(() => {
 });
 const signal = () => new AbortController().signal;
 describe('bounded authoritative XMTT lobby reads', () => {
+  it('selects artwork on rows and retries only a missing art column with the same scope', async () => {
+    state.missingArt = true;
+    const result = await readXmttLobby('club', 'running', 50, signal());
+    expect(result.rows).toEqual([]);
+    const pages = state.calls.filter((c) => c.methods.range);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].methods.select[0][0]).toContain('mtt_artwork');
+    expect(pages[1].methods.select[0][0]).not.toContain('mtt_artwork');
+    for (const method of ['or', 'in', 'not', 'order', 'range'])
+      expect(pages[1].methods[method]).toEqual(pages[0].methods[method]);
+  });
   it('excludes the retired cohort from both rows and exact status counts', async () => {
     state.rows = [
       ...RETIRED_TOURNAMENT_IDS.map((id) => ({ id, status: 'RUNNING' })),
@@ -94,12 +109,16 @@ describe('bounded authoritative XMTT lobby reads', () => {
     expect(value.rows).toHaveLength(50);
     expect(value.total).toBe(1201);
     expect(value.counts).toEqual({ registering: 601, running: 0, completed: 600 });
-    expect(state.calls).toHaveLength(4);
+    expect(state.calls).toHaveLength(5);
     expect(state.calls.filter((c) => c.methods.range)).toHaveLength(1);
     for (const c of state.calls) {
       expect(c.methods.or).toEqual([['club_id.in.(club,union)']]);
-      expect(c.methods.in).toEqual([['tournament_type', ['MTT', 'XMTT']]]);
-      expect(c.methods.select[0][1].count).toBe('exact');
+      expect(c.methods.in[0]).toEqual(['tournament_type', ['MTT', 'XMTT']]);
+      if (c.methods.range) {
+        expect(c.methods.select[0][1]).toBeUndefined();
+      } else {
+        expect(c.methods.select[0][1]).toEqual({ count: 'exact', head: true });
+      }
     }
     const page = state.calls.find((c) => c.methods.range);
     expect(page.methods.order).toEqual([
@@ -108,7 +127,26 @@ describe('bounded authoritative XMTT lobby reads', () => {
     ]);
     expect(page.methods.range).toEqual([[0, 49]]);
   });
-  it('retains mixed-case status semantics and reads only the requested pages', async () => {
+  it('files every status the database allows under the filter it belongs to', async () => {
+    // tournaments_status_check, less CANCELLED: a late registering event was in none of them.
+    const statuses = [
+      'ANNOUNCED',
+      'REGISTERING',
+      'LATE_REG',
+      'RUNNING',
+      'COMPLETING',
+      'BAGGED',
+      'COMPLETED',
+      'CANCELLED',
+    ];
+    state.rows = statuses.map((status) => ({ id: status, status }));
+    const listed = async (filter: 'registering' | 'running' | 'completed') =>
+      (await readXmttLobby('club', filter, 50, signal())).rows.map((row) => row.id);
+    expect(await listed('registering')).toEqual(['ANNOUNCED', 'REGISTERING']);
+    expect(await listed('running')).toEqual(['LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED']);
+    expect(await listed('completed')).toEqual(['COMPLETED']);
+  });
+  it('reads only the requested pages of a filter', async () => {
     const value = await readXmttLobby('club', 'registering', 100, signal());
     expect(value.rows).toHaveLength(100);
     expect(value.total).toBe(601);

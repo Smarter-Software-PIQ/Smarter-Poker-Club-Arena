@@ -12,7 +12,8 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { Suspense, useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { ownProfile } from '../lib/ownProfile';
@@ -20,6 +21,7 @@ import { identityDNA } from '../core/IdentityDNA';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { readLocalSession } from '../lib/authUtils';
+import { copyToClipboard } from '../lib/copyToClipboard';
 /**
  * Push, 2026-08-27. This page used to call
  * `notificationService.requestPermission()`, which does nothing but await
@@ -59,17 +61,40 @@ import styles from './SettingsPage.module.css';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { ThemeSettingsModal } from '../components/table/ThemeSettingsModal';
-import AccountSurfaceHeader from '../components/account/AccountSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import PageBar from '../components/help/PageBar';
+import '../components/ops/ArenaOps.css';
 import { IS_NATIVE_BUILD, isNativePlatform } from '../lib/appBase';
 import { getAnalyticsConsent, setAnalyticsConsent } from '../lib/consent';
 import { persistAccountSettings } from '../lib/persistAccountSettings';
+import {
+  fetchMutedNotificationTypes,
+  listMutedNotificationTargets,
+  setNotificationTypeEnabled,
+  type NotificationMuteTarget,
+} from '../lib/notificationTypeMute';
 import {
   readSettingsPageCache,
   removeSettingsPageCache,
   retireLegacyGlobalSettingsPageCache,
   writeSettingsPageCache,
 } from '../lib/settingsPageCache';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  normalizeCode,
+  qrImageSrc,
+  safeOtpAuthUri,
+  unenrollVerifiedTotpFactor,
+  type MfaApi,
+} from '../lib/secondFactor/totp';
+
+const SecondFactorDialog = lazyWithRetry(() =>
+  import('../components/security/SecondFactorDialog').then((m) => ({
+    default: m.SecondFactorDialog,
+  }))
+);
 
 /**
  * The system share sheet (src/lib/native/share.ts). App build only, and a
@@ -84,6 +109,9 @@ async function shareOnNative(blob: Blob, filename: string, title: string): Promi
   const { nativeShareBlob } = await import('../lib/native/share');
   await nativeShareBlob(blob, filename, title);
 }
+
+/** The friendly name every Club Arena TOTP factor is enrolled under. */
+const TOTP_FRIENDLY_NAME = 'Club Arena Authenticator';
 
 const settingsSectionAnimationStyle = (index: number) => ({
   opacity: 0,
@@ -220,9 +248,39 @@ export default function SettingsPage() {
   useEffect(() => {
     hasChangesRef.current = false;
     setHasChanges(false);
+    setMutedPushTypes(new Set());
+    setUnmutingPushKey(null);
   }, [authUser?.id]);
   const [saving, setSaving] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
+  const [mutedPushTypes, setMutedPushTypes] = useState<Set<string>>(() => new Set());
+  const [unmutingPushKey, setUnmutingPushKey] = useState<string | null>(null);
+  const handleUnmutePushType = async (target: NotificationMuteTarget) => {
+    const local = readLocalSession();
+    const ownerId = authUser?.id || local?.userId;
+    const token = local && ownerId && local.userId === ownerId ? local.accessToken : null;
+    if (!ownerId || !token || unmutingPushKey) return;
+    setUnmutingPushKey(target.key);
+    try {
+      await setNotificationTypeEnabled(target.key, true, token);
+      if ((authUser?.id || readLocalSession()?.userId) !== ownerId) return;
+      setMutedPushTypes((prev) => {
+        const next = new Set(prev);
+        next.delete(target.key);
+        return next;
+      });
+      masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+        userId: ownerId,
+        key: target.key,
+        enabled: true,
+      });
+      toast.success(`Turned On ${target.label} Notifications`);
+    } catch {
+      toast.error('Could Not Update Notification Preference');
+    } finally {
+      setUnmutingPushKey(null);
+    }
+  };
   const saveTailRef = useRef<Promise<void>>(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -265,7 +323,6 @@ export default function SettingsPage() {
   };
   const [userEmail, setUserEmail] = useState<string>('');
   const [showThemeSettings, setShowThemeSettings] = useState(false);
-  const [isVip, setIsVip] = useState(false);
 
   // Account Action States
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -277,9 +334,12 @@ export default function SettingsPage() {
 
   // 2FA States
   const [show2FAModal, setShow2FAModal] = useState(false);
+  const [disable2FAStepUp, setDisable2FAStepUp] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [totpSecret, setTotpSecret] = useState<string>('');
   const [totpQRCode, setTotpQRCode] = useState<string>('');
+  const [totpUri, setTotpUri] = useState<string>('');
+  const [totpCopied, setTotpCopied] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [factorId, setFactorId] = useState<string>('');
 
@@ -297,18 +357,52 @@ export default function SettingsPage() {
   const emailDialogTitleId = useId();
   const passwordDialogTitleId = useId();
   const twoFactorDialogTitleId = useId();
+  /* The TOTP factor enrolled by "Enable" but not yet verified. Supabase keeps
+     an unverified factor until it is removed, and a second enroll with the
+     same friendly name is refused - so a cancelled setup used to lock the
+     player out of ever enabling 2FA again. */
+  const pending2FAFactorRef = useRef<string>('');
+
+  const closeEmailModal = () => {
+    setShowEmailModal(false);
+    setNewEmail('');
+  };
+  const closePasswordModal = () => {
+    setShowPasswordModal(false);
+    // Never leave a typed password sitting in state after the dialog closes.
+    setNewPassword('');
+    setConfirmPassword('');
+  };
+  const close2FAModal = () => {
+    setShow2FAModal(false);
+    setTotpSecret('');
+    setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
+    setVerificationCode('');
+    const pending = pending2FAFactorRef.current;
+    if (!pending) return;
+    pending2FAFactorRef.current = '';
+    setFactorId('');
+    // Best effort: Enable also clears stale unverified factors before enrolling.
+    void Promise.resolve()
+      .then(() => supabase.auth.mfa.unenroll({ factorId: pending }))
+      .catch((err) => reportError(err, 'SettingsPage.Failed_to_discard_pending_2FA'));
+  };
 
   useEffect(() => {
     if (!showEmailModal && !showPasswordModal && !show2FAModal) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setShowEmailModal(false);
-      setShowPasswordModal(false);
-      setShow2FAModal(false);
+      // A request in flight owns the dialog until it settles.
+      if (actionLoading) return;
+      if (showEmailModal) closeEmailModal();
+      if (showPasswordModal) closePasswordModal();
+      if (show2FAModal) close2FAModal();
     };
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [show2FAModal, showEmailModal, showPasswordModal]);
+  }, [show2FAModal, showEmailModal, showPasswordModal, actionLoading]);
 
   // Tab-based scroll navigation
   useEffect(() => {
@@ -363,7 +457,11 @@ export default function SettingsPage() {
     if (authUser?.id) {
       supabase.auth
         .getSession()
-        .then(({ data: { session } }) => {
+        .then(({ data: { session }, error: sessionError }) => {
+          if (sessionError) {
+            console.warn('[SettingsPage] Failed to fetch user session:', sessionError);
+            return;
+          }
           if (isMounted && session?.user?.email) setUserEmail(session.user.email);
         })
         .catch((e) => console.warn('[SettingsPage] Failed to fetch user session:', e));
@@ -387,29 +485,6 @@ export default function SettingsPage() {
     setSettings((current) => fromTableSettings(tableSettings, current));
   }, [authUser?.id, tableSettings]);
 
-  useEffect(() => {
-    if (!authUser?.id) {
-      setIsVip(false);
-      return;
-    }
-    let mounted = true;
-    supabase
-      .from('profiles')
-      .select('is_vip, tier')
-      .eq('id', authUser.id)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportError(error, 'SettingsPage.Vip_status_load_failed');
-          return;
-        }
-        if (mounted) setIsVip(data?.is_vip === true || data?.tier === 'vip');
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [authUser?.id]);
-
   /**
    * CROSS-DEVICE HYDRATION (2026-09-04). Every save wrote profiles.settings and
    * the three push columns, and NOTHING ever read them back: this page only
@@ -426,8 +501,21 @@ export default function SettingsPage() {
     if (!authUser?.id) return;
     let mounted = true;
     const ownerId = authUser.id;
+    // The push gate requires BOTH the legacy and per-type switches. Keep a
+    // delayed profile read or stale GET from undoing a more recent opt-out.
+    const revision = formEditRevisionRef.current;
+    const livePrefs = new Map<string, boolean>();
+    let mutedStarts = false;
+    const cacheReminder = (enabled: boolean) => {
+      const saved = readSettingsPageCache(ownerId);
+      if (saved) writeSettingsPageCache(ownerId, { ...saved, tournamentReminders: enabled });
+    };
+    const canHydrate = () =>
+      revision === formEditRevisionRef.current &&
+      !hasChangesRef.current &&
+      !readTableSettingIntent(ownerId, 'account-form');
     Promise.all([
-      supabase.from('profiles').select('settings').eq('id', ownerId).maybeSingle(),
+      ownProfile(ownerId).select('settings').maybeSingle(),
       supabase
         .from('user_notification_preferences')
         .select('tournament_reminders, friend_activity, club_updates')
@@ -445,23 +533,83 @@ export default function SettingsPage() {
       if (!serverSettings && !prefs) return;
       // An authoritative read may not replace controls the player touched
       // while it was in flight.
-      if (hasChangesRef.current || readTableSettingIntent(ownerId, 'account-form')) return;
+      if (!canHydrate()) return;
       const base = serverSettings
         ? fromTableSettings(tableSettingsRef.current, serverSettings)
         : settingsRef.current;
       const next = prefs
         ? {
             ...base,
-            tournamentReminders: prefs.tournament_reminders ?? base.tournamentReminders,
             friendAlerts: prefs.friend_activity ?? base.friendAlerts,
             clubActivity: prefs.club_updates ?? base.clubActivity,
           }
         : base;
-      writeSettingsPageCache(ownerId, next as unknown as Record<string, unknown>);
-      setSettings(next);
+      const hydrated = {
+        ...next,
+        tournamentReminders:
+          livePrefs.get('tournament_starting') ??
+          (!mutedStarts && (prefs?.tournament_reminders ?? base.tournamentReminders)),
+      };
+      writeSettingsPageCache(ownerId, hydrated as unknown as Record<string, unknown>);
+      setSettings(hydrated);
     });
+    // Also hydrate canonical per-type push mutes so Settings can re-enable
+    // anything muted from NotificationsPage / NotificationDropdown.
+    const localSession = readLocalSession();
+    const hydrateToken =
+      localSession && localSession.userId === ownerId ? localSession.accessToken : null;
+    if (hydrateToken) {
+      void fetchMutedNotificationTypes(hydrateToken)
+        .then((muted) => {
+          if (!mounted || (readLocalSession()?.userId && readLocalSession()?.userId !== ownerId))
+            return;
+          for (const [key, enabled] of livePrefs) {
+            if (enabled) muted.delete(key);
+            else muted.add(key);
+          }
+          mutedStarts = muted.has('tournament_starting');
+          setMutedPushTypes(muted);
+          if (canHydrate()) {
+            if (mutedStarts) cacheReminder(false);
+            setSettings((prev) => ({
+              ...prev,
+              settlementAlerts: !muted.has('cashier') && prev.settlementAlerts,
+              achievementNotifications: !muted.has('achievement') && prev.achievementNotifications,
+              tournamentReminders: !mutedStarts && prev.tournamentReminders,
+              friendAlerts: !muted.has('friend_request') && prev.friendAlerts,
+              clubActivity: !muted.has('club_announcement') && prev.clubActivity,
+            }));
+          }
+        })
+        .catch(() => {
+          /* best-effort hydration */
+        });
+    }
+    const unsubMutePrefs =
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+            if (event?.payload?.userId !== ownerId || !event?.payload?.key) return;
+            const { key, enabled } = event.payload;
+            livePrefs.set(key, enabled);
+            if (
+              key === 'tournament_starting' &&
+              !hasChangesRef.current &&
+              !readTableSettingIntent(ownerId, 'account-form')
+            ) {
+              cacheReminder(enabled);
+              setSettings((prev) => ({ ...prev, tournamentReminders: enabled }));
+            }
+            setMutedPushTypes((prev) => {
+              const next = new Set(prev);
+              if (event.payload.enabled) next.delete(event.payload.key);
+              else next.add(event.payload.key);
+              return next;
+            });
+          })
+        : () => {};
     return () => {
       mounted = false;
+      unsubMutePrefs();
     };
   }, [authUser?.id]);
 
@@ -490,6 +638,7 @@ export default function SettingsPage() {
     const unsub2 = masterBus.subscribeDebounced(
       'PROFILE_UPDATED',
       (event) => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         if (event.payload.userId && event.payload.userId !== authUser?.id) return;
         getAuthUser().then(({ data }) => {
           if (isMounted && data?.user?.email) setUserEmail(data.user.email);
@@ -519,17 +668,24 @@ export default function SettingsPage() {
         /* parse error */
       }
     }
+    const expectedOwner = authUser?.id;
     getAuthUser().then(({ data }) => {
-      if (data?.user?.email) setUserEmail(data.user.email);
+      if (data?.user?.email && (!expectedOwner || data.user.id === expectedOwner)) {
+        setUserEmail(data.user.email);
+      }
     });
   });
 
   // Account Actions
   const handleChangeEmail = async () => {
-    if (!newEmail || !newEmail.includes('@')) return;
+    const candidate = newEmail.trim();
+    if (!candidate || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate)) {
+      toast.error('Please Enter A Valid Email Address');
+      return;
+    }
     setActionLoading(true);
     try {
-      const { error } = await supabase.auth.updateUser({ email: newEmail });
+      const { error } = await supabase.auth.updateUser({ email: candidate });
       if (error) throw error;
       setShowEmailModal(false);
       setNewEmail('');
@@ -629,13 +785,19 @@ export default function SettingsPage() {
         // .eq('player_id', user.id) returned an error/empty for every export.
         // Players live in the JSONB players array — use contains().
         supabase
-          .from('hand_history')
+          .from('hand_history_for_viewer')
           .select(
             'id, hand_number, game_variant, small_blind, big_blind, pot_size, community_cards, winners, players, created_at'
           )
           .contains('players', JSON.stringify([{ userId: user.id }]))
           .limit(100),
       ]);
+
+      // Verify all four queries succeeded before emitting a personal data archive;
+      // otherwise a failed query silently produces an incomplete export.
+      const exportError =
+        profiles.error || wallets.error || achievements.error || handHistory.error;
+      if (exportError) throw exportError;
 
       const exportData = {
         exportDate: new Date().toISOString(),
@@ -679,11 +841,11 @@ export default function SettingsPage() {
   } | null>(null);
 
   const handleConfirmAction = async () => {
-    if (!confirmAction) return;
+    if (!confirmAction || actionLoading) return;
     const actionType = confirmAction.type;
-    setConfirmAction(null);
 
     if (actionType === 'delete-account') {
+      // The dialog stays mounted with its spinner until the request settles.
       setActionLoading(true);
       try {
         /* Until 2026-09-04 this button signed the player out, cleared two
@@ -695,6 +857,7 @@ export default function SettingsPage() {
            server success signs the player out; a refusal is shown verbatim
            and the account stays exactly as it was. */
         const sessionRes = await supabase.auth.getSession();
+        if (sessionRes.error) throw sessionRes.error;
         const token = sessionRes.data?.session?.access_token;
         if (!token) throw new Error('Sign in again before closing your account.');
         const res = await fetch('/api/auth/delete-account', {
@@ -729,21 +892,32 @@ export default function SettingsPage() {
             ? err.message
             : 'The account could not be closed. Please try again.'
         );
+      } finally {
+        setActionLoading(false);
+        setConfirmAction(null);
       }
-      setActionLoading(false);
     } else if (actionType === 'disable-2fa') {
       setActionLoading(true);
       try {
         const { error } = await supabase.auth.mfa.unenroll({ factorId });
-        if (error) throw error;
+        if (error) {
+          if (/aal2/i.test(String(error.message || ''))) {
+            setConfirmAction(null);
+            setDisable2FAStepUp(true);
+            return;
+          }
+          throw error;
+        }
         setTwoFactorEnabled(false);
         setFactorId('');
         toast.success('Two-factor authentication disabled.');
       } catch (err) {
         reportError(err, 'SettingsPage.Failed_to_disable_2FA');
         toast.error('Failed to disable 2FA. Please try again.');
+      } finally {
+        setActionLoading(false);
+        setConfirmAction(null);
       }
-      setActionLoading(false);
     } else if (actionType === 'reset-settings') {
       /* A RESET DOES NOT REACH INTO WHAT THE PLAYER BOUGHT (2026-09-05).
          This was `setSettings(DEFAULT_SETTINGS)`, and DEFAULT_SETTINGS.cardBack
@@ -756,6 +930,7 @@ export default function SettingsPage() {
          Everything else genuinely is a preference and resets. */
       const next = { ...DEFAULT_SETTINGS, cardBack: settingsRef.current.cardBack };
       commitPreferenceSelection(next, Object.keys(DEFAULT_SETTINGS) as Array<keyof UserSettings>);
+      setConfirmAction(null);
     }
   };
 
@@ -784,40 +959,46 @@ export default function SettingsPage() {
   };
 
   // 2FA Handlers
-  const check2FAStatus = async () => {
-    try {
-      const {
-        data: { user },
-      } = await getAuthUser();
-      if (!user) return;
-
-      const { data: factors } = await supabase.auth.mfa.listFactors();
-      const totpFactor = factors?.totp?.find((f) => f.status === 'verified');
-      setTwoFactorEnabled(!!totpFactor);
-      if (totpFactor) setFactorId(totpFactor.id);
-    } catch (err) {
-      reportError(err, 'SettingsPage.Failed_to_check_2FA_status');
-    }
-  };
-
   const handleEnable2FA = async () => {
+    if (actionLoading) return;
     setActionLoading(true);
     try {
+      /* Clear any unverified Club Arena factor left by an earlier cancelled or
+         interrupted setup first; Supabase refuses a second enroll under the
+         same friendly name, which locked the player out of 2FA for good. */
+      const { data: existing, error: listError } = await supabase.auth.mfa.listFactors();
+      if (listError) throw listError;
+      const stale = (existing?.all ?? []).filter(
+        (f) =>
+          f.factor_type === 'totp' &&
+          f.status === 'unverified' &&
+          f.friendly_name === TOTP_FRIENDLY_NAME
+      );
+      for (const factor of stale) {
+        const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
+        if (unenrollError) throw unenrollError;
+      }
+
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
-        friendlyName: 'Club Arena Authenticator',
+        friendlyName: TOTP_FRIENDLY_NAME,
       });
       if (error) throw error;
 
+      pending2FAFactorRef.current = data.id;
       setTotpSecret(data.totp.secret);
       setTotpQRCode(data.totp.qr_code);
+      setTotpUri(safeOtpAuthUri((data.totp as { uri?: string }).uri));
+      setTotpCopied(false);
       setFactorId(data.id);
+      setVerificationCode('');
       setShow2FAModal(true);
     } catch (err) {
       reportError(err, 'SettingsPage.Failed_to_enable_2FA');
       toast.error('Failed to set up 2FA. Please try again.');
+    } finally {
+      setActionLoading(false);
     }
-    setActionLoading(false);
   };
 
   const handleVerify2FA = async () => {
@@ -836,15 +1017,47 @@ export default function SettingsPage() {
       });
       if (verifyError) throw verifyError;
 
+      pending2FAFactorRef.current = '';
       setTwoFactorEnabled(true);
       setShow2FAModal(false);
       setVerificationCode('');
+      setTotpSecret('');
+      setTotpQRCode('');
+      setTotpUri('');
+      setTotpCopied(false);
       toast.success('Two-factor authentication enabled!');
     } catch (err) {
       reportError(err, 'SettingsPage.Failed_to_verify_2FA');
       toast.error('Invalid verification code. Please try again.');
     }
     setActionLoading(false);
+  };
+
+  const handleCopy2FASecret = async () => {
+    const copied = await copyToClipboard(totpSecret);
+    if (copied) {
+      setTotpCopied(true);
+      toast.success('Key copied to clipboard.');
+    } else {
+      toast.error('Copy unavailable. Select the key above.');
+    }
+  };
+
+  const handleDisable2FAStepUpDone = async (token: string | null) => {
+    setDisable2FAStepUp(false);
+    if (!token) return;
+    setActionLoading(true);
+    try {
+      await unenrollVerifiedTotpFactor(supabase.auth.mfa as unknown as MfaApi);
+      setTwoFactorEnabled(false);
+      setFactorId('');
+      toast.success('Two-factor authentication disabled.');
+    } catch (err) {
+      reportError(err, 'SettingsPage.Failed_to_disable_2FA');
+      toast.error('Failed to disable 2FA. Please try again.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleDisable2FA = () => {
@@ -857,10 +1070,66 @@ export default function SettingsPage() {
     });
   };
 
-  // Check 2FA status on mount
+  // Check 2FA status per signed-in account and reset security modal drafts on switch
   useEffect(() => {
-    check2FAStatus();
-  }, []);
+    let active = true;
+    setTwoFactorEnabled(false);
+    setFactorId('');
+    pending2FAFactorRef.current = '';
+    setTotpSecret('');
+    setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
+    setVerificationCode('');
+    setShow2FAModal(false);
+    setDisable2FAStepUp(false);
+    setShowEmailModal(false);
+    setShowPasswordModal(false);
+    setNewEmail('');
+    setNewPassword('');
+    setConfirmPassword('');
+    if (!authUser?.id)
+      return () => {
+        active = false;
+      };
+    const expectedId = authUser.id;
+    void (async () => {
+      try {
+        const {
+          data: { user },
+        } = await getAuthUser();
+        if (!active || !user || user.id !== expectedId) return;
+
+        const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+        if (!active) return;
+        if (factorsError) {
+          reportError(factorsError, 'SettingsPage.Failed_to_check_2FA_status');
+          return;
+        }
+        const totpFactor = factors?.totp?.find((f) => f.status === 'verified');
+        setTwoFactorEnabled(!!totpFactor);
+        setFactorId(totpFactor ? totpFactor.id : '');
+      } catch (err) {
+        if (active) reportError(err, 'SettingsPage.Failed_to_check_2FA_status');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id]);
+
+  // Hold NewVersionBanner auto-reload while editing settings or security modals.
+  const hasActiveSettingsWork = Boolean(
+    hasChanges ||
+    saving ||
+    actionLoading ||
+    showEmailModal ||
+    showPasswordModal ||
+    show2FAModal ||
+    disable2FAStepUp ||
+    showThemeSettings
+  );
+  useEffect(() => (hasActiveSettingsWork ? holdUnsavedWork() : undefined), [hasActiveSettingsWork]);
 
   // Does THIS device hold a push subscription? Not "did the OS dialog get
   // accepted at some point", which is the question the old code asked.
@@ -997,6 +1266,13 @@ export default function SettingsPage() {
   };
 
   const updateSetting = <K extends keyof UserSettings>(key: K, value: UserSettings[K]) => {
+    if (key === 'fourColorDeck' && settingsRef.current.colorBlindDeck) {
+      commitPreferenceSelection(
+        { ...settingsRef.current, fourColorDeck: Boolean(value), colorBlindDeck: false },
+        ['fourColorDeck', 'colorBlindDeck']
+      );
+      return;
+    }
     commitPreferenceSelection({ ...settingsRef.current, [key]: value }, [key]);
   };
 
@@ -1135,6 +1411,46 @@ export default function SettingsPage() {
             .upsert({ user_id: ownerId, ...notificationPatch }, { onConflict: 'user_id' });
           if (notifErr) throw notifErr;
         }
+        // Synchronize canonical push_type_prefs so Settlement Alerts, Achievements,
+        // and any previously muted categories genuinely take effect & can be re-enabled.
+        const pushTypeMap: Partial<Record<keyof UserSettings, string[]>> = {
+          settlementAlerts: ['cashier'],
+          achievementNotifications: ['achievement'],
+          tournamentReminders: ['tournament_starting', 'late_reg_closing'],
+          friendAlerts: ['friend_request', 'friend_accept', 'new_follow'],
+          clubActivity: ['club_announcement'],
+        };
+        const pushUpdates: Array<[string, boolean]> = [];
+        for (const key of keys) {
+          const mappedKeys = pushTypeMap[key];
+          if (!mappedKeys) continue;
+          const enabledVal = Boolean(settingsToPersist[key]);
+          for (const typeKey of mappedKeys) pushUpdates.push([typeKey, enabledVal]);
+        }
+        if (pushUpdates.length > 0) {
+          const local = readLocalSession();
+          const token = local && local.userId === ownerId ? local.accessToken : null;
+          if (!token && keys.includes('tournamentReminders'))
+            throw new Error('Sign In To Sync Tournament Reminders');
+          if (token) {
+            const pushResults = await Promise.allSettled(
+              pushUpdates.map(async ([typeKey, enabledVal]) => {
+                await setNotificationTypeEnabled(typeKey, enabledVal, token);
+                if (readLocalSession()?.userId === ownerId) {
+                  masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+                    userId: ownerId,
+                    key: typeKey,
+                    enabled: enabledVal,
+                  });
+                }
+              })
+            );
+            const firstFailure = pushResults.find((r) => r.status === 'rejected');
+            if (firstFailure?.status === 'rejected') {
+              throw firstFailure.reason;
+            }
+          }
+        }
         confirmTableSettingIntent(ownerId, 'account-form', intentId);
       }
 
@@ -1213,14 +1529,23 @@ export default function SettingsPage() {
   };
 
   return (
-    <StandardContentLayout className={styles.page}>
-      <AccountSurfaceHeader
+    <StandardContentLayout className={`${styles.page} arena-workspace`}>
+      {/* #SmarterDesign (Dan 2026-11-27): the chrome mast carries the title and
+          the chrome "?", whose panel holds the page description; the live
+          sync line rides under it. */}
+      <ArenaWorkspaceHeader
+        area="control"
         title="Control Room"
-        description="Sound, Table Display, Alerts, Device Access, Identity Security And Account Data. Preferences Apply And Save Automatically When Selected."
+        summary="Sound, Table Display, Alerts, Device Access, Identity Security And Account Data. Preferences Apply And Save Automatically When Selected."
+      />
+      <PageBar
+        titleAs={false}
+        showHelp={false}
+        title="Control Room"
         status={hasChanges ? 'Changes Pending' : 'Systems Synced'}
       />
 
-      <nav className={styles.controlIndex} aria-label="Settings Sections">
+      <nav className={`${styles.controlIndex} arena-switch`} aria-label="Settings Sections">
         {[
           { id: 'audio' as const, label: 'Audio', ref: audioRef },
           { id: 'display' as const, label: 'Table & Display', ref: appearanceRef },
@@ -1231,7 +1556,9 @@ export default function SettingsPage() {
           <button
             type="button"
             key={item.id}
-            className={activeSettingsSection === item.id ? styles.controlIndexActive : ''}
+            className={
+              activeSettingsSection === item.id ? `${styles.controlIndexActive} active` : ''
+            }
             onClick={() => jumpToSection(item.id, item.ref)}
           >
             {item.label}
@@ -1239,13 +1566,15 @@ export default function SettingsPage() {
         ))}
       </nav>
 
-      <div className={styles.headerActions} aria-live="polite">
+      <div className={`${styles.headerActions} arena-case arena-ops-case`} aria-live="polite">
         <span className={styles.changeState}>
           {hasChanges
             ? 'Choices Are Saved On This Device. Account Sync Is Pending.'
             : 'All Visible Controls Are Saved.'}
         </span>
-        <div>
+        <div
+          className={`${styles.syncKeys} arena-switch${hasChanges && syncFailed ? ' arena-ops-primary' : ''}`}
+        >
           {hasChanges && syncFailed && (
             <button
               className={styles.saveButton}
@@ -1263,10 +1592,14 @@ export default function SettingsPage() {
 
       <div className={styles.content}>
         {/* Audio Settings */}
-        <section ref={audioRef} className={styles.section} style={settingsSectionAnimationStyle(0)}>
-          <h2>Audio</h2>
+        <section
+          ref={audioRef}
+          className={`${styles.section} arena-case arena-ops-case`}
+          style={settingsSectionAnimationStyle(0)}
+        >
+          <h2 className="arena-section-title">Audio</h2>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Sound Effects</span>
               <span className={styles.settingDesc}>Play Sounds For Actions And Events</span>
@@ -1278,7 +1611,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Sound Volume</span>
             </div>
@@ -1294,18 +1627,18 @@ export default function SettingsPage() {
         {/* Display Settings */}
         <section
           ref={appearanceRef}
-          className={styles.section}
+          className={`${styles.section} arena-case arena-ops-case`}
           style={settingsSectionAnimationStyle(1)}
         >
-          <h2>Table &amp; Display</h2>
+          <h2 className="arena-section-title">Table &amp; Display</h2>
           <ActionControllerSettings />
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Theme</span>
             </div>
             <select
-              className={styles.select}
+              className={`${styles.select} arena-ops-well`}
               value={settings.theme}
               aria-label="Theme"
               onChange={(e) => updateSetting('theme', e.target.value as UserSettings['theme'])}
@@ -1316,7 +1649,7 @@ export default function SettingsPage() {
             </select>
           </div>
 
-          <div className={`${styles.settingRow} ${styles.studioRow}`}>
+          <div className={`${styles.settingRow} ${styles.studioRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingEyebrow}>Appearance Suite</span>
               <span className={styles.settingLabel}>Table Studio</span>
@@ -1324,16 +1657,18 @@ export default function SettingsPage() {
                 Tables, Backgrounds, Buttons And Card Backs In One Live Studio
               </span>
             </div>
-            <button
-              type="button"
-              className={styles.studioButton}
-              onClick={() => setShowThemeSettings(true)}
-            >
-              Open Studio
-            </button>
+            <div className={`${styles.rowKeys} arena-switch arena-ops-primary`}>
+              <button
+                type="button"
+                className={styles.studioButton}
+                onClick={() => setShowThemeSettings(true)}
+              >
+                Open Studio
+              </button>
+            </div>
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Four-Color Deck</span>
               <span className={styles.settingDesc}>
@@ -1341,16 +1676,30 @@ export default function SettingsPage() {
               </span>
             </div>
             <Toggle
-              checked={settings.fourColorDeck}
+              checked={settings.fourColorDeck && !settings.colorBlindDeck}
               onChange={(v) => updateSetting('fourColorDeck', v)}
               label="Four-Color Deck"
+            />
+          </div>
+
+          <div className={`${styles.settingRow} arena-ledger-row`}>
+            <div className={styles.settingInfo}>
+              <span className={styles.settingLabel}>Color-Blind Safe Deck</span>
+              <span className={styles.settingDesc}>
+                High-Contrast Suits With Distinct Geometric Letter Badges
+              </span>
+            </div>
+            <Toggle
+              checked={settings.colorBlindDeck}
+              onChange={(v) => updateSetting('colorBlindDeck', v)}
+              label="Color-Blind Safe Deck"
             />
           </div>
 
           {/* Dan 2026-08-28: "add a toggle... in the Club Arena settings to
               turn the ticker on or off." Same stored setting the in-table
               panel writes, so either surface flips the live bar. */}
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Announcement Ticker</span>
               <span className={styles.settingDesc}>
@@ -1364,12 +1713,12 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Animation Speed</span>
             </div>
             <select
-              className={styles.select}
+              className={`${styles.select} arena-ops-well`}
               value={settings.animationSpeed}
               aria-label="Animation Speed"
               onChange={(e) =>
@@ -1382,7 +1731,7 @@ export default function SettingsPage() {
             </select>
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Show Pot Odds</span>
               <span className={styles.settingDesc}>Display Pot Odds During Your Action</span>
@@ -1398,15 +1747,18 @@ export default function SettingsPage() {
         {/* Notifications */}
         <section
           ref={notificationsRef}
-          className={styles.section}
+          className={`${styles.section} arena-case arena-ops-case`}
           style={settingsSectionAnimationStyle(4)}
         >
-          <h2>Notifications</h2>
+          <h2 className="arena-section-title">Notifications</h2>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Tournament Reminders</span>
-              <span className={styles.settingDesc}>Notify Before Registered Tournaments Start</span>
+              <span className={styles.settingDesc}>
+                Start Alerts At 15 And 2 Minutes For Registered Events. Also Controls Late
+                Registration Alerts. Requires Push On This Device.
+              </span>
             </div>
             <Toggle
               checked={settings.tournamentReminders}
@@ -1415,7 +1767,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Club Activity</span>
               <span className={styles.settingDesc}>New Tables, Tournaments, And Announcements</span>
@@ -1427,7 +1779,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Achievement Unlocked</span>
             </div>
@@ -1438,7 +1790,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Friend Alerts</span>
               <span className={styles.settingDesc}>Friend Requests, Status Changes</span>
@@ -1450,7 +1802,7 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Settlement Alerts</span>
               <span className={styles.settingDesc}>Chip Settlement And Transfer Notifications</span>
@@ -1462,6 +1814,39 @@ export default function SettingsPage() {
             />
           </div>
 
+          {(() => {
+            const mutedTargets = listMutedNotificationTargets(mutedPushTypes);
+            if (mutedTargets.length === 0) return null;
+            return (
+              <div
+                className={`${styles.settingRow} arena-ledger-row`}
+                data-testid="settings-muted-push-types"
+              >
+                <div className={styles.settingInfo}>
+                  <span className={styles.settingLabel}>Turned Off Notification Types</span>
+                  <span className={styles.settingDesc}>
+                    You Do Not Receive These. Turn One Back On Any Time.
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {mutedTargets.map((target: NotificationMuteTarget) => (
+                      <button
+                        key={target.key}
+                        type="button"
+                        className={styles.actionButton}
+                        disabled={unmutingPushKey === target.key}
+                        onClick={() => void handleUnmutePushType(target)}
+                      >
+                        {unmutingPushKey === target.key
+                          ? `Turning On ${target.label}...`
+                          : `Turn On ${target.label}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Push. The description states what is true of THIS device, and the
             button is reachable in every state: an iPhone that has not been
             installed to the Home Screen gets the instruction rather than a
@@ -1469,7 +1854,7 @@ export default function SettingsPage() {
             subscribed device can turn it back off. The previous version had
             no off switch at all, so a player who enabled push had no way to
             change their mind from inside the app. */}
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Push Notifications</span>
               <span className={styles.settingDesc}>
@@ -1485,21 +1870,25 @@ export default function SettingsPage() {
               </span>
             </div>
             {pushEnabled ? (
-              <button
-                className={styles.actionButton}
-                onClick={handleDisablePush}
-                disabled={pushLoading || pushTesting}
-              >
-                {pushLoading ? 'Turning Off...' : 'Turn Off'}
-              </button>
+              <div className={`${styles.rowKeys} arena-switch`}>
+                <button
+                  className={styles.actionButton}
+                  onClick={handleDisablePush}
+                  disabled={pushLoading || pushTesting}
+                >
+                  {pushLoading ? 'Turning Off...' : 'Turn Off'}
+                </button>
+              </div>
             ) : (
-              <button
-                className={styles.actionButton}
-                onClick={handleEnablePush}
-                disabled={pushLoading || !isWebPushSupported()}
-              >
-                {pushLoading ? 'Enabling...' : 'Enable'}
-              </button>
+              <div className={`${styles.rowKeys} arena-switch`}>
+                <button
+                  className={styles.actionButton}
+                  onClick={handleEnablePush}
+                  disabled={pushLoading || !isWebPushSupported()}
+                >
+                  {pushLoading ? 'Enabling...' : 'Enable'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -1508,20 +1897,22 @@ export default function SettingsPage() {
             device that never enrolled, a test that fails would say nothing the
             row above has not already said. */}
           {pushEnabled && (
-            <div className={styles.settingRow}>
+            <div className={`${styles.settingRow} arena-ledger-row`}>
               <div className={styles.settingInfo}>
                 <span className={styles.settingLabel}>Send A Test Notification</span>
                 <span className={styles.settingDesc}>
                   Check That Alerts Actually Reach This Device
                 </span>
               </div>
-              <button
-                className={styles.actionButton}
-                onClick={handleTestPush}
-                disabled={pushTesting || pushLoading}
-              >
-                {pushTesting ? 'Sending...' : 'Send Test'}
-              </button>
+              <div className={`${styles.rowKeys} arena-switch`}>
+                <button
+                  className={styles.actionButton}
+                  onClick={handleTestPush}
+                  disabled={pushTesting || pushLoading}
+                >
+                  {pushTesting ? 'Sending...' : 'Send Test'}
+                </button>
+              </div>
             </div>
           )}
         </section>
@@ -1529,31 +1920,35 @@ export default function SettingsPage() {
         {/* Account */}
         <section
           ref={securityRef}
-          className={styles.section}
+          className={`${styles.section} arena-case arena-ops-case`}
           style={settingsSectionAnimationStyle(6)}
         >
-          <h2>Identity Security</h2>
+          <h2 className="arena-section-title">Identity Security</h2>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Email</span>
               <span className={styles.settingDesc}>{userEmail || 'Loading...'}</span>
             </div>
-            <button className={styles.actionButton} onClick={() => setShowEmailModal(true)}>
-              Change
-            </button>
+            <div className={`${styles.rowKeys} arena-switch`}>
+              <button className={styles.actionButton} onClick={() => setShowEmailModal(true)}>
+                Change
+              </button>
+            </div>
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Password</span>
             </div>
-            <button className={styles.actionButton} onClick={() => setShowPasswordModal(true)}>
-              Change
-            </button>
+            <div className={`${styles.rowKeys} arena-switch`}>
+              <button className={styles.actionButton} onClick={() => setShowPasswordModal(true)}>
+                Change
+              </button>
+            </div>
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Two-Factor Authentication</span>
               <span className={styles.settingDesc}>
@@ -1563,50 +1958,59 @@ export default function SettingsPage() {
               </span>
             </div>
             {twoFactorEnabled ? (
-              <button
-                className={styles.dangerButton}
-                onClick={handleDisable2FA}
-                disabled={actionLoading}
-              >
-                {actionLoading ? 'Disabling...' : 'Disable'}
-              </button>
+              <div className={`${styles.rowKeys} arena-switch`}>
+                <button
+                  className={styles.dangerButton}
+                  onClick={handleDisable2FA}
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? 'Disabling...' : 'Disable'}
+                </button>
+              </div>
             ) : (
-              <button
-                className={styles.actionButton}
-                onClick={handleEnable2FA}
-                disabled={actionLoading}
-              >
-                {actionLoading ? 'Setting Up...' : 'Enable'}
-              </button>
+              <div className={`${styles.rowKeys} arena-switch`}>
+                <button
+                  className={styles.actionButton}
+                  onClick={handleEnable2FA}
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? 'Setting Up...' : 'Enable'}
+                </button>
+              </div>
             )}
           </div>
 
           {/* The one door out. It was only in the hamburger; a security
               section without a sign-out control sends a player hunting. */}
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Sign Out</span>
               <span className={styles.settingDesc}>End This Session On This Device</span>
             </div>
-            <button
-              type="button"
-              className={styles.actionButtonSecondary}
-              onClick={handleSignOut}
-              disabled={actionLoading}
-            >
-              Sign Out
-            </button>
+            <div className={`${styles.rowKeys} arena-switch`}>
+              <button
+                type="button"
+                className={styles.actionButtonSecondary}
+                onClick={handleSignOut}
+                disabled={actionLoading}
+              >
+                Sign Out
+              </button>
+            </div>
           </div>
         </section>
 
         {/* Danger Zone */}
-        <section ref={dangerRef} className={`${styles.section} ${styles.dangerZone}`}>
-          <h2>Account Data &amp; Closure</h2>
+        <section
+          ref={dangerRef}
+          className={`${styles.section} ${styles.dangerZone} arena-case arena-ops-case`}
+        >
+          <h2 className="arena-section-title">Account Data &amp; Closure</h2>
 
           {/* THE APP: product analytics is opt-in (src/lib/consent.ts). The
               web's analytics are unchanged, so the switch only exists here. */}
           {IS_NATIVE_BUILD && (
-            <div className={styles.settingRow}>
+            <div className={`${styles.settingRow} arena-ledger-row`}>
               <div className={styles.settingInfo}>
                 <span className={styles.settingLabel}>Share Usage Analytics</span>
                 <span className={styles.settingDesc}>
@@ -1624,34 +2028,38 @@ export default function SettingsPage() {
             </div>
           )}
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Export Data</span>
               <span className={styles.settingDesc}>Download All Your Data And Hand Histories</span>
             </div>
-            <button
-              className={styles.actionButtonSecondary}
-              onClick={handleExportData}
-              disabled={actionLoading}
-            >
-              {actionLoading ? 'Exporting...' : 'Export'}
-            </button>
+            <div className={`${styles.rowKeys} arena-switch`}>
+              <button
+                className={styles.actionButtonSecondary}
+                onClick={handleExportData}
+                disabled={actionLoading}
+              >
+                {actionLoading ? 'Exporting...' : 'Export'}
+              </button>
+            </div>
           </div>
 
-          <div className={styles.settingRow}>
+          <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Close Account</span>
               <span className={styles.settingDesc}>
                 Permanently Delete Your Account. Settle Every Club Balance First
               </span>
             </div>
-            <button
-              className={styles.dangerButton}
-              onClick={handleDeleteAccount}
-              disabled={actionLoading}
-            >
-              {actionLoading ? 'Working...' : 'Close Account'}
-            </button>
+            <div className={`${styles.rowKeys} arena-switch`}>
+              <button
+                className={styles.dangerButton}
+                onClick={handleDeleteAccount}
+                disabled={actionLoading}
+              >
+                {actionLoading ? 'Working...' : 'Close Account'}
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -1660,7 +2068,7 @@ export default function SettingsPage() {
       {showEmailModal && (
         <div
           className={styles.modalOverlay}
-          onClick={(e) => e.target === e.currentTarget && setShowEmailModal(false)}
+          onClick={(e) => !actionLoading && e.target === e.currentTarget && closeEmailModal()}
         >
           <div
             className={styles.modal}
@@ -1684,7 +2092,11 @@ export default function SettingsPage() {
               autoFocus
             />
             <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={() => setShowEmailModal(false)}>
+              <button
+                className={styles.cancelBtn}
+                disabled={actionLoading}
+                onClick={closeEmailModal}
+              >
                 Cancel
               </button>
               <button
@@ -1703,7 +2115,7 @@ export default function SettingsPage() {
       {showPasswordModal && (
         <div
           className={styles.modalOverlay}
-          onClick={(e) => e.target === e.currentTarget && setShowPasswordModal(false)}
+          onClick={(e) => !actionLoading && e.target === e.currentTarget && closePasswordModal()}
         >
           <div
             className={styles.modal}
@@ -1742,7 +2154,11 @@ export default function SettingsPage() {
               <p style={{ color: '#ef4444', fontSize: '0.85rem' }}>Passwords Don't Match</p>
             )}
             <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={() => setShowPasswordModal(false)}>
+              <button
+                className={styles.cancelBtn}
+                disabled={actionLoading}
+                onClick={closePasswordModal}
+              >
                 Cancel
               </button>
               <button
@@ -1766,7 +2182,7 @@ export default function SettingsPage() {
       {show2FAModal && (
         <div
           className={styles.modalOverlay}
-          onClick={(e) => e.target === e.currentTarget && setShow2FAModal(false)}
+          onClick={(e) => !actionLoading && e.target === e.currentTarget && close2FAModal()}
         >
           <div
             className={styles.modal}
@@ -1780,7 +2196,7 @@ export default function SettingsPage() {
             {totpQRCode && (
               <div style={{ textAlign: 'center', margin: '1rem 0' }}>
                 <img
-                  src={totpQRCode}
+                  src={qrImageSrc(totpQRCode)}
                   alt="2FA QR Code"
                   style={{ maxWidth: '200px', borderRadius: '8px' }}
                 />
@@ -1790,28 +2206,53 @@ export default function SettingsPage() {
             <p style={{ fontSize: '0.85rem', color: '#9ca3af' }}>
               Or Enter This Secret Manually:{' '}
               <code
-                style={{ background: '#1f2937', padding: '0.25rem 0.5rem', borderRadius: '4px' }}
+                style={{
+                  background: '#1f2937',
+                  padding: '0.25rem 0.5rem',
+                  borderRadius: '4px',
+                  wordBreak: 'break-all',
+                }}
               >
                 {totpSecret}
               </code>
             </p>
+
+            <div className={styles.modalActions} style={{ marginBottom: '0.75rem' }}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => void handleCopy2FASecret()}
+              >
+                {totpCopied ? 'Copied' : 'Copy Key'}
+              </button>
+              {totpUri && (
+                <a className={styles.cancelBtn} href={totpUri} style={{ textDecoration: 'none' }}>
+                  Open Authenticator App
+                </a>
+              )}
+            </div>
 
             <input
               aria-label="Six-Digit Authenticator Code"
               type="text"
               placeholder="Enter 6-Digit Code"
               value={verificationCode}
-              onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(e) => setVerificationCode(normalizeCode(e.target.value))}
               className={styles.input}
-              style={{ textAlign: 'center', fontSize: '1.5rem', letterSpacing: '0.5rem' }}
-              maxLength={6}
+              style={{
+                textAlign: 'center',
+                fontSize: '1.5rem',
+                letterSpacing: '0.5rem',
+                textIndent: '0.5rem',
+              }}
+              maxLength={12}
               inputMode="numeric"
               autoComplete="one-time-code"
               autoFocus
             />
 
             <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={() => setShow2FAModal(false)}>
+              <button className={styles.cancelBtn} disabled={actionLoading} onClick={close2FAModal}>
                 Cancel
               </button>
               <button
@@ -1826,12 +2267,25 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {/* Step-up dialog when disabling a verified 2FA factor from an aal1 session */}
+      {disable2FAStepUp &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <Suspense fallback={null}>
+            <SecondFactorDialog
+              mfa={supabase.auth.mfa as unknown as MfaApi}
+              purpose="step-up"
+              onDone={(token) => void handleDisable2FAStepUpDone(token)}
+            />
+          </Suspense>,
+          document.body
+        )}
+
       {/* Confirm Modal */}
       <ThemeSettingsModal
         isOpen={showThemeSettings}
         onClose={() => setShowThemeSettings(false)}
         userId={authUser?.id || ''}
-        isVip={isVip}
       />
 
       <ConfirmModal
@@ -1841,7 +2295,7 @@ export default function SettingsPage() {
         variant={confirmAction?.variant || 'default'}
         confirmText={confirmAction?.type === 'delete-account' ? 'Close My Account' : 'Confirm'}
         onConfirm={handleConfirmAction}
-        onCancel={() => setConfirmAction(null)}
+        onCancel={() => !actionLoading && setConfirmAction(null)}
         loading={actionLoading}
       />
     </StandardContentLayout>

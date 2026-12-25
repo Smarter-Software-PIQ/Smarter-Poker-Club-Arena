@@ -18,7 +18,7 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
 
 vi.mock('../../src/services/VIPService', () => ({
   VIP_MONTHLY_ALLOWANCES: {},
-  FEATURE_PRICING: { emoji_pack: { cost: 250 } },
+  featureCost: () => 250,
   vipService: {
     checkFeatureAccess: mocks.checkFeatureAccess,
     purchaseFeature: mocks.purchaseFeature,
@@ -110,7 +110,9 @@ describe('Emoji Picker Account Isolation', () => {
 
     await waitFor(() => expect(onSelectB).toHaveBeenCalledWith('🤑'));
     expect(onCloseB).toHaveBeenCalledTimes(1);
-    expect(mocks.info).toHaveBeenCalledWith('250 Diamonds Charged For The Emoji Pack.');
+    expect(mocks.info).toHaveBeenCalledWith('250 Diamonds Charged For The Emoji Pack.', {
+      vital: true,
+    });
     expect(mocks.emit).toHaveBeenCalledWith('ENTITLEMENTS_CHANGED', {
       userId: 'account-b',
       category: 'emote_pack',

@@ -61,3 +61,7 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 ## Rollback
 
 If enabled, run `horse-option-switch.mjs set fixedLimitRiverStrongHandLeads off --rollback` (`fn_ca_horse_option_switch_set('fixedLimitRiverStrongHandLeads', 'off', '<actor>', '<reason>')`) to restore the base brain within ~30s; zero data migration needed.
+
+## Off Status
+
+- Off status: dead. Inert: at most 1 changed pair in 20,000 against every scripted opponent.

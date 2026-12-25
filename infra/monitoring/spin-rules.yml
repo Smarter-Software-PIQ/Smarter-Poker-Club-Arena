@@ -392,3 +392,52 @@ groups:
             result. A drawn or played game requires its continuation or
             settlement authority.
           runbook: 'docs/runbooks/spin-unfilled-backlog.md'
+
+      # FAST-FAIL ON DETERMINISTIC SPIN BOOKING REFUSALS (2026-11-24, incident
+      # 3c817b04-bc3a-4bc5-aa43-b2eee257584d). When fn_spin_book_entry refused
+      # seat 3 with three_paid_seats_required, boards looped every 12 seconds
+      # for 2.4 hours before SpinFleetProducingNothing finally paged past the
+      # 8400s ladder envelope. Watching unexpected seat-first booking RPC
+      # refusals (excluding ordinary horse four-table-cap refusals) catches a
+      # broken Spin booking door in two minutes with the exact reason label.
+      - alert: SpinSeatFirstBookingRefusedRepeatedly
+        expr: sum by (reason) (increase(poker_spin_seat_first_booking_refused_total[5m])) >= 3 unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 2m
+        labels:
+          severity: critical
+          component: spin
+        annotations:
+          summary: 'Spin seat-first booking refused {{ $value | printf "%.0f" }} times in 5m (reason={{ $labels.reason }})'
+          description: |
+            fn_seat_horse_in_seat_first_game raised an unexpected Spin booking
+            refusal at least three times in five minutes (excluding ordinary
+            four-table horse-capacity refusals). Check engine logs for
+            TournamentRecurring.seat_first_seat_rpc_failed and inspect
+            fn_spin_book_entry / fn_sync_seat_first_player_count for the named
+            reason.
+          runbook: 'docs/runbooks/spin-unfilled-backlog.md'
+
+      # THE RESERVE MUST NEVER HOLD EVERY FREE HORSE (2026-12-25, alerts 463839
+      # and 463835). A flat 2,500 prime-time reserve held back a 1,000-horse
+      # fleet from 01:45Z, and the first word of it was SpinFleetProducingNothing
+      # 75 minutes later. The counters record only asks that had a free horse,
+      # so silence (nobody asked, or nobody was free) cannot fire this. One
+      # answered ask in the window clears it; a thin pool is answered between
+      # refusals. 20m plus 10m is still inside a Spin's first rung.
+      - alert: HorseReserveHoldsEveryFreeHorse
+        expr: (increase(poker_horse_reserve_asks_total{outcome="withheld_all"}[20m]) > 5 unless on () increase(poker_horse_reserve_asks_total{outcome="offered"}[20m]) > 0) unless on () max_over_time(poker_maintenance_break_active[6m]) == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: spin
+        annotations:
+          summary: 'Horses are free, but the cash-room reserve has kept every one of them from Spins and tournaments for 20 minutes'
+          description: |
+            Every horse-only fill ask in the last 20 minutes had a free horse
+            and the cash-room reserve kept all of them. Read cashRoomReserveSlots
+            (server/src/services/cashRoomReserve.ts): the reserve is two seats
+            per live cash table plus each Lightning game's floor, less the cash
+            seats taken. If it is larger than the horses on shift, a floor or
+            the table count is wrong. A board with a person in it is not held
+            back by this reserve.
+          runbook: 'docs/runbooks/spin-unfilled-backlog.md'

@@ -1,0 +1,15 @@
+---
+group: PLO6
+options: [plo6RiverBluffIsPricedOnPeopleFoldsV2]
+guards: [aPlo6RiverBluffV2PricesWhatItBets.law.test.ts]
+---
+
+### plo6RiverBluffIsPricedOnPeopleFoldsV2 (PR pending, plo6-river-v2 2026-12-08)
+
+Owner order 2026-12-08 2:44 PM CST: PLO6 Horse play is audited and improved fully; this supersedes the 2026-11-19 "PLO6 never" notes for this option.
+
+- Symptom: the one grade of v1 (`plo6RiverBluffIsPricedOnPeopleFolds`, PR #12995, bars sha cf67e9e5) failed two pre-written bars: B6, 89 of 6,811 added bets (3 nodes) bet an amount no row had priced (48.55 priced, 48.5 bet); B4b, against a player who calls every bet the option bluffed and lost, -0.905 +/- 0.425 bb/100 pooled (-2.1 SE, limit -1 SE). Its people fold cells also counted each answer once, so a cell was one dominant player's habit wherever it was read.
+- Why and how: (1) v1 priced `omahaCardImpactAmounts` and legalized only the winner; the engine's legalizer rounds a stack-capped amount down to the chip unit, so the bet left the priced set. The PLO4/PLO5 opening rules it was ported from legalize the same way and nothing compared the bet with the priced row. (2) v1 moved people's fold by his record with `omahaFoldMultiplierOnPeople` at k = 75.9 answers (the river prior strength of `OMAHA_STRONG_HAND_CHECK_FOLD_PRIOR_OPPS`, measured on the pooled population, Horses included), so his record had to reach tens of answers before it could outweigh the population; a station was bluffed while his record built up. The prior strength was a population constant, not the uncertainty of one player. (3) v1's fit (`plo6-river-bluff-fit.mjs`) summed answers per cell, so a player with 61% of the answers was 61% of the population; the dominance refusal then refused every PLO6 cell and fell back to a PLO5 table fit the same way (PLO5 answers are 74% one player).
+- Fix: `HorsePlo6RiverBluffV2.ts` (default OFF): (1) every candidate is legalized first, only legal amounts are priced, and the bet is re-legalized and must equal the priced row or nothing changes; (2) his relative fold multiplier is the precision-weighted combination of the measured between-player spread (relative sd of per-player multipliers, each player once) and his answers, and the bluff is priced at the lower 0.75 bound (bet only when P(bluff beats check) >= 0.75); (3) `scripts/ops/plo6-river-bluff-v2-fit.mjs` fits each cell as the mean over players of folds / equilibrium folds, refuses dominated cells (top1 > 1/3, top3 > 2/3, under 5 players), and the engine reads PLO6 -> PLO4+PLO5 -> PLO4 -> PLO5 -> equilibrium (today: PLO4 cells).
+- Guard: `aPlo6RiverBluffV2PricesWhatItBets.law.test.ts`. Proven to fail with each fix removed: pricing raw candidates (fix 1 test fails), v1's k = 75.9 record weight (fix 2 test fails), answer-counted fit (fix 3 test fails), wiring removed (the real-node test fails); `plo6-river-v2/out/mutationsA.log`.
+- Gap (open): no PLO6 people fold cell qualifies (13 players, top1 0.61), so PLO4 people's per-player folds stand in for PLO6; his record is the generic river-aggression answer count (no size or line split).

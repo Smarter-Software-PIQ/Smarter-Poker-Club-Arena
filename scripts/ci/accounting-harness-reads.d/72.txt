@@ -1,0 +1,12 @@
+scripts/ci/fixtures/deleted-weekly-routing/authority-and-triggers.sql
+scripts/ci/fixtures/hand-submission-disposal/world.sql
+scripts/ci/fixtures/hand-submission/current-lease-claims-20260918.json
+scripts/ci/test_native_supabase_export.py
+scripts/qualification/fixtures/horse-cash-november/guarantee-proof.sql
+scripts/qualification/plo-lightning-lifecycle/pool-integration.py
+supabase/migrations/20260914110751_cash_game_waitlist_cancellation_releases_its_offers.sql
+supabase/migrations/20261011051848_deleted_account_custody_takes_bank_locks_without_waiting.sql
+supabase/migrations/20261102153439_horse_attendance_targets_serialize_funded_registrations.sql
+supabase/migrations/20261114163238_test_accounts_and_extra_members_leave_the_poker_arena.sql
+tests/fixtures/club-weekly-summary/legacy.sql
+tests/fixtures/weekly-scheduler-timing/captured-cron-prerequisites.sql

@@ -1,19 +1,35 @@
 import { useCallback, useMemo } from 'react';
 import { useAuthUser } from './useAuthUser';
 import { readMemberPromoPlayThrough } from '../services/PromoPlayThroughService';
+import { readClubMinCashoutSetting } from '../lib/clubMinCashout';
+import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { useRequestedPromoRead } from './useRequestedPromoRead';
 
-export function useMemberPromoPlayThrough(clubId: string | null, userIds: readonly string[]) {
+export function useMemberPromoPlayThrough(
+  clubId: string | null,
+  userIds: readonly string[],
+  includeCashoutMinimum = false
+) {
   const { user } = useAuthUser();
   const ids = JSON.stringify([...new Set(userIds)].sort());
   const allowedIds = useMemo<readonly string[]>(() => JSON.parse(ids), [ids]);
   const read = useCallback(
-    (requestedIds: readonly string[], signal: AbortSignal) =>
-      readMemberPromoPlayThrough(clubId!, requestedIds, signal),
-    [clubId]
+    async (requestedIds: readonly string[], signal: AbortSignal) => {
+      const [members, minimum] = await Promise.all([
+        readMemberPromoPlayThrough(clubId!, requestedIds, signal),
+        includeCashoutMinimum
+          ? runWithRequestDeadline(
+              (requestSignal) => readClubMinCashoutSetting(clubId!, requestSignal),
+              { signal }
+            ).catch(() => null)
+          : null,
+      ]);
+      return { members, minCashout: minimum?.minCashout ?? null };
+    },
+    [clubId, includeCashoutMinimum]
   );
   const { result, request } = useRequestedPromoRead(
-    JSON.stringify([clubId, user?.id, ids]),
+    JSON.stringify([clubId, user?.id, ids, includeCashoutMinimum]),
     read,
     'useMemberPromoPlayThrough.read'
   );
@@ -28,7 +44,8 @@ export function useMemberPromoPlayThrough(clubId: string | null, userIds: readon
     if (clubId && user?.id && allowedIds.length) return request(allowedIds);
   }, [clubId, user?.id, allowedIds, request]);
   return {
-    members: result?.value ?? undefined,
+    members: result?.value?.members,
+    minCashout: result?.value?.minCashout ?? null,
     requested: result !== null,
     requestedIds: result?.input ?? [],
     loading: result?.loading ?? false,
