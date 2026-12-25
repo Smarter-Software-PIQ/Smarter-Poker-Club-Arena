@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { classifyChangedPaths } from '../../scripts/ci/classify-ci-changes.mjs';
+import { classifyChangedPaths, engineSuiteChanged } from '../../scripts/ci/classify-ci-changes.mjs';
 import {
   engineRelatedVerdict,
   relatedServerTests,
@@ -130,19 +130,21 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
   it('the shards are admitted for a server path and feed a required aggregate that fails closed', () => {
     const shards = job('server_shards');
     expect(shards).toContain("needs.changes.result != 'success' ||");
-    expect(shards).toContain("needs.changes.outputs.server == 'true'");
+    expect(shards).toContain("needs.changes.outputs.engine == 'true'");
     for (const path of [
       'server/src/engine/HorseLogic.ts',
       'server/src/engine/HorseOptionSwitch.ts',
       'server/src/services/anything/new.ts',
     ]) {
       expect(classifyChangedPaths([path]).server, path).toBe(true);
+      expect(engineSuiteChanged([path]), path).toBe(true);
     }
     const aggregate = job('server');
     expect(aggregate).toContain('name: Server Engine (typecheck + tests)');
     expect(parse(ci).jobs.server.needs).toEqual([
       'changes',
       'server_shards',
+      'server_repository_readers',
       'accounting_postgres',
       'native_qualification_image',
       'server_dockerfile_smoke',

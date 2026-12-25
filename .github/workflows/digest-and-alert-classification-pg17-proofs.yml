@@ -16,8 +16,9 @@ on:
       - scripts/ci/test-digest-cash-residual-alerts-and-cron-freeze.py
       - scripts/ci/test-reliability-alert-classification-hardening.py
       - scripts/ci/fixtures/reliability-controller-production-objects.sql
-      - supabase/migrations/20261124152017_fix_digest_cash_residual_alert_proofs_and_cron_freeze.sql
-      - supabase/migrations/20261125022248_classify_remaining_alerts_and_backfill_unclassified_incident.sql
+      # The classification proof installs every later migration that adds a class
+      # row, so any migration can break it (#14344 did, and merged green).
+      - supabase/migrations/**
       - infra/monitoring/*.yml
       - tests/digest-cash-residual-alert-proofs-and-cron-freeze.law.test.ts
       - tests/every-emitted-alert-has-a-reliability-class.law.test.ts
