@@ -36,6 +36,9 @@ import {
 import { SpadeConsole } from '../../../../src/components/console/SpadeConsole';
 import { ClubPageSection } from '../../../../src/components/club/ClubPageSection';
 import { CashierActionForm } from '../../../../src/components/wallet/CashierActions';
+import { CashierDialogFrame } from '../../../../src/components/wallet/CashierDialogFrame';
+import DiamondWalletModal from '../../../../src/components/wallet/DiamondWalletModal';
+import PlayerWalletModal from '../../../../src/components/wallet/PlayerWalletModal';
 import trade from '../../../../src/pages/CashierTradePage.module.css';
 import classic from '../../../../src/pages/CashierPage.module.css';
 import { ANSWER_DELAY_MS, CLUB_ID, FIXTURE_USER_ID, UNION_ID } from './supabaseStub';
@@ -297,6 +300,10 @@ const popups: Record<string, () => ReactElement> = {
   ),
   'chip-mint': () => <ChipMintModal isOpen onClose={no} clubId={CLUB_ID} />,
   'wallet-cashier': () => <WalletCashierModal isOpen onClose={no} clubId={CLUB_ID} role="owner" />,
+  'diamond-wallet': () => <DiamondWalletModal isOpen cashierDialog onClose={no} />,
+  'diamond-send': () => <DiamondWalletModal isOpen onClose={no} />,
+  'union-send': () => popups['union-wallet'](),
+  'player-wallet': () => <PlayerWalletModal isOpen onClose={no} clubId={CLUB_ID} />,
   'chip-transfer': () => <ChipTransferModal isOpen onClose={no} clubId={CLUB_ID} />,
   'union-wallet': () => (
     <UnionWalletModal
@@ -365,16 +372,44 @@ popups['seat-buy-in'] = () => (
 popups['trade-dialog'] = () => (
   <div className={trade.page}>
     <div className={trade.modalOverlay}>
-      <div className={`${trade.consoleDialog} sc-held`} role="dialog">
-        <SpadeConsole
+      <div
+        className={`${trade.consoleDialog} ${trade.formDialog}`}
+        data-popup-chassis="none"
+        role="dialog"
+      >
+        <CashierActionForm
           onClose={no}
+          eyebrow="Funding Request"
           title="Request Chips"
-          foot="plates"
+          pill="Ready"
           plates={plates('Send Request')}
-          className={trade.console}
+          className={trade.actionForm}
         >
-          {facts(16)}
-        </SpadeConsole>
+          <div className={trade.glass}>{facts(16)}</div>
+        </CashierActionForm>
+      </div>
+    </div>
+  </div>
+);
+/* The held Cashier dialog with more rows than any screen has room for. */
+popups['cashier-dialog'] = () => (
+  <div className={trade.page}>
+    <div className={trade.modalOverlay}>
+      <div
+        className={`${trade.consoleDialog} ${trade.formDialog} sc-held`}
+        data-popup-chassis="none"
+        role="dialog"
+      >
+        <CashierDialogFrame
+          onClose={no}
+          eyebrow="Diamond Wallet"
+          title="Send Diamonds"
+          pill="Friends"
+          help="Fixture Help"
+          plates={plates('Buy Diamonds')}
+        >
+          {facts(24)}
+        </CashierDialogFrame>
       </div>
     </div>
   </div>
@@ -425,7 +460,27 @@ popups['cashier-confirm-send'] = () => (
     </div>
   </div>
 );
+/** Waits for a control the popup prints late, then presses it. */
+const press = (find: () => HTMLElement | undefined) => {
+  const t = setInterval(() => {
+    const el = find();
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    clearInterval(t);
+    el.click();
+  }, 40);
+  setTimeout(() => clearInterval(t), 3000);
+};
+const button = (text: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
 const after: Record<string, () => void> = {
+  'diamond-wallet': () => <DiamondWalletModal isOpen cashierDialog onClose={no} />,
+  'diamond-send': () => press(() => button('Send Diamonds')),
+  'union-send': () => {
+    press(() =>
+      [...document.querySelectorAll('button')].find((b) => /Fixture/.test(b.textContent ?? ''))
+    );
+    press(() => button('Send Out'));
+  },
   'confirm-dialog': () =>
     void confirmDialog({
       title: 'Send Chips',

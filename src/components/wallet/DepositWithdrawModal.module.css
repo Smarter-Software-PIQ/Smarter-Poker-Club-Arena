@@ -300,3 +300,124 @@
     animation: none;
   }
 }
+
+/* ── On the Cashier dialog: ledger rows, a well and chrome keys ─────────── */
+.modal .steps {
+  gap: 18px;
+  padding: 0;
+}
+
+.modal .step {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.modal .row {
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 5px 9px;
+  border: 4px solid transparent;
+  border-image: var(--cashier-row) 13 / 6px stretch;
+  background: var(--cashier-well);
+  box-shadow: none;
+}
+
+.modal :is(.value, .total) {
+  font-size: 19px;
+  text-shadow: none;
+}
+
+.modal .meta {
+  font-size: 15px;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+
+.modal .block {
+  gap: 6px;
+  padding: 8px 4px 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.modal .steplist {
+  gap: 6px;
+  padding-left: 20px;
+}
+
+.modal .steplist li {
+  font-size: 14px;
+}
+
+.modal .headline {
+  font-size: 20px;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.modal .error {
+  font-size: 15px;
+}
+
+.modal :is(.amountInput, .textInput) {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 10px !important;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  box-shadow: none !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
+}
+
+.modal .amountInput {
+  font-size: 26px;
+}
+
+.modal .textInput {
+  font-size: 16px;
+}
+
+.modal :is(.amountInput, .textInput)::placeholder {
+  color: #b3c7dc;
+}
+
+.modal .quickAmounts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.modal :is(.quick, .doneBtn) {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 4px solid transparent !important;
+  border-image: var(--cashier-key) 11 / 5px stretch !important;
+  background: var(--cashier-well) !important;
+  color: #dce5ef !important;
+  -webkit-text-fill-color: currentcolor;
+  font:
+    700 15px/1.15 'Rajdhani',
+    'Roboto Condensed',
+    sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.modal .quick[aria-pressed='true'] {
+  border-image-source: var(--cashier-lit) !important;
+  background: #0044ac !important;
+  color: #fff !important;
+}
+
+.modal .quick {
+  font-size: 17px;
+}
