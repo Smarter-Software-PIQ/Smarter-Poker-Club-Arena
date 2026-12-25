@@ -396,21 +396,19 @@ describe('omahaMultiwayCheckedToBetVerdict is priced, not classed', () => {
     ]);
   });
   it('a larger bet is continued less and a stronger hand continues more (measured curves, continuous)', () => {
-    for (const street of ['flop', 'turn', 'river'])
-      for (const horse of [false, true]) {
-        expect(omahaMwContinueShare(street, horse, 1, 0.3)).toBeLessThan(
-          omahaMwContinueShare(street, horse, 0.33, 0.3)
-        );
-        expect(omahaMwContinueShare(street, horse, 0.5, 0.05)).toBeGreaterThan(
-          omahaMwContinueShare(street, horse, 0.5, 0.6)
-        );
-        expect(
-          Math.abs(
-            omahaMwContinueShare(street, horse, 0.5, 0.3) -
-              omahaMwContinueShare(street, horse, 0.5001, 0.3001)
-          )
-        ).toBeLessThan(1e-3);
-      }
+    for (const street of ['flop', 'turn', 'river']) {
+      expect(omahaMwContinueShare(street, 1, 0.3)).toBeLessThan(
+        omahaMwContinueShare(street, 0.33, 0.3)
+      );
+      expect(omahaMwContinueShare(street, 0.5, 0.05)).toBeGreaterThan(
+        omahaMwContinueShare(street, 0.5, 0.6)
+      );
+      expect(
+        Math.abs(
+          omahaMwContinueShare(street, 0.5, 0.3) - omahaMwContinueShare(street, 0.5001, 0.3001)
+        )
+      ).toBeLessThan(1e-3);
+    }
   });
 });
 

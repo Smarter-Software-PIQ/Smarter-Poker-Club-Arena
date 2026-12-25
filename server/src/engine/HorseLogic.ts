@@ -1105,7 +1105,7 @@ import {
   omahaRaiseNeedsNutsScope,
 } from './HorseOmahaTurnRiverRaiseNeedsNuts.js';
 import {
-  omahaOpponentKindOf,
+  omahaPeopleReferenceFor,
   omahaPricedModeOf,
   withOmahaPricedMode,
 } from './HorseOmahaPricedMode.js';
@@ -23698,12 +23698,12 @@ function omahaFacingBetEvCount(
         // omahaFacingBetValueShareIsMeasured: the bettor's street record and kind, read once.
         let measured: OmahaFacingBetEvAnswer['measured'] | undefined;
         let measuredG = 1;
-        let measuredKind: ReturnType<typeof omahaOpponentKindOf> = null;
+        let measuredKind: ReturnType<typeof omahaPeopleReferenceFor> = null;
         if (spotIn && valueShareMeasured) {
           measured = { read: false, ranged: false, factor: 1 };
           try {
             const bettor = (gs.players ?? []).find((p) => p.seat === spotIn!.bettorSeat);
-            measuredKind = bettor ? omahaOpponentKindOf(gs, bettor.user_id) : null;
+            measuredKind = omahaPeopleReferenceFor(bettor?.user_id);
             // his street record is opponent memory: read only with the mind on
             const counters =
               mind && bettor && measuredKind ? omahaMeasuredBettorRecord(bettor.user_id) : null;
@@ -24664,16 +24664,8 @@ function omahaFacingBetEvCount(
           let pairedRiverActed = false;
           // omahaPairedBoardRiverIsPriced (default off): a nut-class straight or flush on a paired river,
           // heads-up against the first bet, is priced on his line-conditioned range.
-          // A person's bet only: the river frequencies are measured on people.
-          if (
-            verdict &&
-            pairedRiverPriced &&
-            !isTournamentMode(gs) &&
-            omahaOpponentKindOf(
-              gs,
-              (gs.players ?? []).find((p) => p.seat === spot.bettorSeat)?.user_id
-            ) === 'person'
-          ) {
+          // The river frequencies are measured on people and price every bettor's bet.
+          if (verdict && pairedRiverPriced && !isTournamentMode(gs)) {
             const priced = omahaPairedRiverPricedOver(
               spot,
               verdict,
@@ -24690,13 +24682,13 @@ function omahaFacingBetEvCount(
               pairedRiverActed = true;
             }
           }
-          // omahaFacingBetValueIsRangeRelative (default off): on the river, heads-up against a person's
+          // omahaFacingBetValueIsRangeRelative (default off): on the river, heads-up against a
           // first bet, his bets are his measured betting range on this board, not a share of all holdings.
-          // omahaFacingBetValueShareIsMeasured: a person's heads-up first turn or river bet is priced on his
+          // omahaFacingBetValueShareIsMeasured: a heads-up first turn or river bet is priced on his
           // line-conditioned range weighted by the measured density of people's bets, tilted by his street
           // record. It takes the place of omahaFacingBetValueIsRangeRelative (the same river density, untilted).
           let measuredActed = false;
-          if (verdict && valueShareMeasured && !pairedRiverActed && measuredKind === 'person') {
+          if (verdict && valueShareMeasured && !pairedRiverActed && measuredKind) {
             const ranged = omahaFacingBetMeasuredRangeOver(
               spot,
               verdict,
@@ -24718,11 +24710,7 @@ function omahaFacingBetEvCount(
             valueRangeRelative &&
             !pairedRiverActed &&
             !measuredActed &&
-            !isTournamentMode(gs) &&
-            omahaOpponentKindOf(
-              gs,
-              (gs.players ?? []).find((p) => p.seat === spot.bettorSeat)?.user_id
-            ) === 'person'
+            !isTournamentMode(gs)
           ) {
             const ranged = omahaFacingBetValueRangeOver(
               spot,

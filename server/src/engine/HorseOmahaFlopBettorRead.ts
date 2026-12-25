@@ -217,7 +217,7 @@ export function omahaFlopBettorRangeFactor(ratio: number, slope: number, shares:
  * cells asked, both factors are exactly 1.
  *
  * @param counters  his street record as the decision carries it (the counters HorseMind.omahaStreetReadOf answers)
- * @param kind      who plays the seat (HorseOmahaPricedMode.omahaOpponentKindOf)
+ * @param kind      the population the prior is measured on (HorseOmahaPricedMode.omahaPeopleReferenceFor)
  * @param texture   the flop's texture (HorseOmahaStreetRead.flopTextureOf)
  * @param line      the flop cell of this bet; null for a raise
  * @param shares    the verdict's value share plus non-value share for this bet and line

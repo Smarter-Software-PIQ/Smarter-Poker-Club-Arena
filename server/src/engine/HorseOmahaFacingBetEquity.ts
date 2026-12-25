@@ -209,7 +209,9 @@ export function omahaFacingEquityBettorShift(
 /** The facing-a-person's-wager spot, or null outside the rule's scope. */
 export function omahaFacingEquitySpot(
   player: SeatPlayer,
-  gs: HorseGameStateV2
+  gs: HorseGameStateV2,
+  /** THE LIVENESS FALLBACK ONLY (live, so its fix is behind an option of its own): no price against a Horse's wager */
+  onlyAPersonsWager = false
 ): OmahaFacingEquitySpot | null {
   try {
     const variant = String(gs.gameVariant ?? '').toLowerCase();
@@ -258,8 +260,9 @@ export function omahaFacingEquitySpot(
     const faced = v81StreetWager(gs.actionHistory, street, bets, gs.pot);
     if (!faced || faced.bettorSeat === player.seat) return null;
     const bettor = gs.players.find((p) => p.seat === faced.bettorSeat);
-    // A person's wager only: the calibration is measured against persons.
-    if (!bettor || bettor.is_folded || bettor.is_horse !== false) return null;
+    // The calibration is measured on people and prices every bettor's wager (whoever he is).
+    if (!bettor || bettor.is_folded) return null;
+    if (onlyAPersonsWager && bettor.is_horse !== false) return null;
     const opponents = gs.players.filter(
       (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
     ).length;
@@ -600,7 +603,7 @@ export function omahaFacingEquityAdmitsCall(
  */
 export function omahaFallbackPricedCall(player: SeatPlayer, gs: HorseGameStateV2): number | null {
   try {
-    const spot = omahaFacingEquitySpot(player, gs);
+    const spot = omahaFacingEquitySpot(player, gs, true);
     if (!spot) return null;
     const verdict = omahaFacingEquityVerdict(spot, player.cards ?? [], gs.communityCards ?? []);
     return verdict !== null && verdict.call && spot.paid > 0 ? spot.paid : null;
