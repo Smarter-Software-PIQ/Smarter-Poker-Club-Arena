@@ -1,0 +1,25 @@
+/* Needs Attention on the table-management board (20261217215729). The
+   workspace's error and body inks (#SmarterDesign section 2.8); no new frame. */
+.md-attention {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.md-attention__title {
+  color: #ff5b6e;
+  font:
+    800 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.md-attention__body {
+  color: #dce5ef;
+  font:
+    600 12px/1.3 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}

@@ -2685,6 +2685,76 @@ describe('logHandHistory - a hand logged without its public memory domain is cou
     expect(missingDelta(missing)).toEqual({ 'tournament|false|absent': 1 });
   });
 
+  it('the lifetime profile writer is handed a TOURNAMENT hand with what the showdown revealed, unmucked only (rejam38)', async () => {
+    // Requirement (e) of the shown re-jam record: at the moment the profile writer runs (opponentHudOnAcceptedHand,
+    // after the authoritative commit) the accepted row of a tournament hand carries the showdown list and the
+    // revealed holdings, and the record's one card input (ShowdownReveal) reads the unmucked entry and no other.
+    const { setOpponentHudStoreForTest } = await import('../OpponentHudStore.js');
+    const { showdownRevealOf } = await import('../../engine/opponentRecord/ShowdownReveal.js');
+    const tournamentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const handed: Record<string, unknown>[] = [];
+    setOpponentHudStoreForTest({
+      onAcceptedHand: (row: unknown) => {
+        handed.push(row as Record<string, unknown>);
+        return 0;
+      },
+    } as never);
+    try {
+      atomicRpcResults = [
+        {
+          data: {
+            success: true,
+            atomic_hand_commit: true,
+            history_id: historyId,
+            written: { u1: 118, u2: 80 },
+            tournament_id: tournamentId,
+            tournament_players_synced: true,
+            tournament_player_count: 2,
+            tournament_player_user_ids: ['u1', 'u2'],
+            tournament_player_chips: [
+              { user_id: 'u1', chips: 118 },
+              { user_id: 'u2', chips: 80 },
+            ],
+          },
+          error: null,
+        },
+      ];
+      await logHandHistory({
+        ...identityParams(),
+        tournamentId,
+        publicMemoryDomain: null,
+        showdownResults: [
+          {
+            userId: 'u1',
+            handRanking: 1,
+            handName: 'Pair',
+            kickers: [],
+            holeCards: [
+              { rank: '7', suit: 'hearts' },
+              { rank: '2', suit: 'clubs' },
+            ],
+          },
+        ],
+        showdownReveal: [
+          { user_id: 'u1', seat: 1, reveal_order: 0, mucked: false, hand_name: 'Pair' },
+          { user_id: 'u2', seat: 2, reveal_order: 1, mucked: true },
+        ],
+      });
+      expect(handed).toHaveLength(1);
+      const row = handed[0]!;
+      expect(row.tournament_id).toBe(tournamentId);
+      expect(row.id).toBe(historyId);
+      const reveal = showdownRevealOf(row);
+      expect([...reveal.keys()]).toEqual(['u1']);
+      expect(reveal.get('u1')).toEqual([
+        { rank: '7', suit: 'hearts' },
+        { rank: '2', suit: 'clubs' },
+      ]);
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+  });
+
   it('a tournament hand names the serving engine build too (aHandNamesTheEngineBuildThatDealtIt)', async () => {
     const sha = 'fe09'.repeat(10);
     const tournamentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';

@@ -38,6 +38,7 @@ import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { readCashierMintScope } from '../services/cashierMintScope';
+import { countInactiveMembers } from '../services/clubInactivity';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -159,7 +160,6 @@ interface ClubMemberRow {
   user_id: string;
   is_active?: boolean;
   role: string;
-  last_active_at?: string | null;
 }
 interface ProfileRow {
   id: string;
@@ -2313,10 +2313,7 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
           { data: tables, error: tablesErr },
           { data: anns, error: annsErr },
         ] = await Promise.all([
-          supabase
-            .from('club_members')
-            .select('user_id, is_active, role, last_active_at')
-            .eq('club_id', uuid),
+          supabase.from('club_members').select('user_id, is_active, role').eq('club_id', uuid),
           supabase.from('tables').select('id, current_players, status').or(gamesScope),
           supabase.from('club_announcements').select('id').eq('club_id', uuid),
         ]);
@@ -2330,15 +2327,12 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
         const recommendations: Recommendation[] = [];
 
         // Check player engagement
-        const inactive = mems.filter((m: ClubMemberRow) => {
-          if (!m.last_active_at) return true;
-          return Date.now() - new Date(m.last_active_at).getTime() > 7 * 86400000;
-        });
-        if (inactive.length > mems.length * 0.3) {
+        const { inactive, total } = await countInactiveMembers(uuid, 7);
+        if (inactive > total * 0.3) {
           recommendations.push({
             severity: 'warning',
             title: 'High Inactivity',
-            desc: `${inactive.length} of ${mems.length} members inactive for 7+ days. Consider a re-engagement campaign.`,
+            desc: `${inactive} of ${total} members inactive for 7+ days. Consider a re-engagement campaign.`,
           });
         }
 
