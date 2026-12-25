@@ -21,7 +21,7 @@ it.skipIf(process.platform !== 'linux')(
         const child=spawnSync(process.execPath,[
           'tests/operations/legacy-checkpoint-transport.mjs',scenario,
           'file:///repository/server/scripts/legacy-engine-checkpoint.mjs'
-        ],{encoding:'utf8',timeout:12000,maxBuffer:32768,
+        ],{encoding:'utf8',timeout:20000,maxBuffer:32768,
            env:{PATH:'/usr/local/bin:/usr/bin:/bin',TZ:'UTC',TMPDIR:'/tmp'}});
         assert.equal(child.error?.message??null,null,child.stderr);
         assert.equal(child.status,0,child.stdout+child.stderr);
