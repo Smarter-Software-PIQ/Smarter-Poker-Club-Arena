@@ -36,11 +36,17 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
-          fetch-depth: 0
+          # ONE COMMIT (2026-12-25). fetch-depth 0 fetched the history of every
+          # branch head, 1,579 of them: 19 of this job's 28 seconds on every
+          # publication, in front of the build and all sixteen test runners
+          # (66 runs measured). The proof below asks Git nothing until both
+          # origins already serve this exact target; only then does
+          # publisher-client-singleflight.mjs fetch the target's own ancestry
+          # for the producer controls, the shard plan and the base check.
+          fetch-depth: 1
           filter: blob:none
           persist-credentials: false
-          # Admission imports only this source closure. Full Git history remains
-          # available for immutable producer controls, shard plans and ancestry.
+          # Admission imports only this source closure.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/publisher-client-singleflight.mjs
