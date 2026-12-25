@@ -41,7 +41,9 @@ export function unreachableExitReads(block: { at: number; lines: string[] }): nu
     const code = line.replace(/(^|\s)#.*$/, '').trim();
     if (/^set \+[a-z]*e/.test(code)) errexit = false;
     else if (/^set -[a-z]*e/.test(code)) errexit = true;
-    if (errexit && /^(?:if |elif |\[|test |case ).*\$\?/.test(code)) bad.push(block.at + i);
+    // Only the condition: `if x; then y; return $?; fi` reads y's own code.
+    const condition = code.split(/;\s*(?:then|do)\b/)[0]!;
+    if (errexit && /^(?:if |elif |\[|test |case ).*\$\?/.test(condition)) bad.push(block.at + i);
   });
   return bad;
 }
@@ -56,6 +58,8 @@ describe('a workflow step reads the exit code it asks for', () => {
       '      - run: |\n          set +e\n          node check.mjs\n          if [ $? -eq 3 ]; then\n'
     );
     expect(unreachableExitReads(off[0]!)).toEqual([]);
+    const own = runBlocks('      - run: |\n          if [ -x x ]; then x; return $?; fi\n');
+    expect(unreachableExitReads(own[0]!)).toEqual([]);
   });
 
   it('holds in every workflow', () => {
