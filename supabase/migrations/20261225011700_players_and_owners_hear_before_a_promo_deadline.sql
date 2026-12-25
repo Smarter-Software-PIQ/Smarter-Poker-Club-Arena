@@ -7,7 +7,7 @@
 -- One claimed row per notice makes each of these go out once.
 --
 -- @replaces-md5: public.fn_ca_promo_only_heater_scan(integer)=c96ae713d95c60a23f92d2ebb93f01ae
--- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=1d10828048782367db79d9cb834071a4
+-- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=bb610f75a23270b788836c2d634a46ef
 -- @replaces-md5: public.fn_notify_overdue_cashouts(integer,integer)=47e296511acd4da23aa32311bb95b89c
 -- @live-proof: to_regclass('public.ca_promo_rule_notices') IS NOT NULL AND position('fn_ca_promo_send_rule_notices' in (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.fn_ca_promo_expire_principal(integer)'))) > 0
 
@@ -397,7 +397,11 @@ BEGIN
   SELECT g.club_id INTO scope_club
     FROM public.ca_promo_play_through_grants g
    WHERE g.closed_at IS NULL
-     AND g.expires_at <= clock_timestamp()
+     AND (g.expires_at <= clock_timestamp()
+       -- CRUMBS_20261224: a promo all but lost never keeps its whole fee bill.
+       OR (g.remaining <= 1 AND g.granted_at <= clock_timestamp() - interval '1 hour'
+            AND g.amount - g.remaining - COALESCE((SELECT sum(u.chips) FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = g.id), 0) >= g.amount * 0.75
+            AND NOT EXISTS (SELECT 1 FROM public.ca_promo_principal_custody x WHERE x.grant_id = g.id AND x.amount > 0 AND x.kind NOT IN ('player_wallet', 'agent_wallet'))))
      AND EXISTS (
        SELECT 1 FROM public.ca_promo_principal_custody c
         WHERE c.grant_id = g.id AND c.amount > 0 AND c.kind IN ('player_wallet', 'agent_wallet')
@@ -431,7 +435,10 @@ BEGIN
         FROM public.ca_promo_play_through_grants g
        WHERE g.club_id = scope_club
          AND g.closed_at IS NULL
-         AND g.expires_at <= clock_timestamp()
+         AND (g.expires_at <= clock_timestamp()
+           OR (g.remaining <= 1 AND g.granted_at <= clock_timestamp() - interval '1 hour'
+            AND g.amount - g.remaining - COALESCE((SELECT sum(u.chips) FROM public.ca_promo_unlock_receipts u WHERE u.grant_id = g.id), 0) >= g.amount * 0.75
+            AND NOT EXISTS (SELECT 1 FROM public.ca_promo_principal_custody x WHERE x.grant_id = g.id AND x.amount > 0 AND x.kind NOT IN ('player_wallet', 'agent_wallet'))))
          AND EXISTS (
            SELECT 1 FROM public.ca_promo_principal_custody c
             WHERE c.grant_id = g.id AND c.amount > 0 AND c.kind IN ('player_wallet', 'agent_wallet')
@@ -443,19 +450,19 @@ BEGIN
   PERFORM public.fn_ca_promo_lock_grant_funds(COALESCE(grants, ARRAY[]::uuid[]));
 
   FOR r IN
-    SELECT g.id, g.club_id, g.user_id, g.remaining, c.kind
+    SELECT g.id, g.club_id, g.user_id, g.remaining, c.kind, g.expires_at <= clock_timestamp() AS expired
       FROM public.ca_promo_play_through_grants g
       JOIN public.ca_promo_principal_custody c ON c.grant_id = g.id
      WHERE g.id = ANY(grants)
        AND g.closed_at IS NULL
-       AND g.expires_at <= clock_timestamp()
        AND c.amount > 0
        AND c.kind IN ('player_wallet', 'agent_wallet')
      ORDER BY g.user_id, g.granted_at, g.id, c.kind
   LOOP
     PERFORM public.fn_ca_promo_play_through_settle(r.club_id, r.user_id);
     amount_returned := amount_returned + public.fn_ca_promo_return_principal(
-      r.id, r.kind, 'expired', NULL, 'expiry:' || r.kind || ':' || r.remaining::text
+      r.id, r.kind, CASE WHEN r.expired THEN 'expired' ELSE 'returned' END, NULL,
+      CASE WHEN r.expired THEN 'expiry:' ELSE 'crumb:' END || r.kind || ':' || r.remaining::text
     );
     n := n + 1;
   END LOOP;

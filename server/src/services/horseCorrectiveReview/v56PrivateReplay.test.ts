@@ -11,6 +11,7 @@ import {
 } from './v56PrivateReplay.js';
 import { correctiveFixture, HAND_KEY } from './fixture.test-support.js';
 import { bindHorseDecisionToCommittedHand } from '../../engine/HorseDecisionHandBinding.js';
+import { WAIT_BUDGET_MS } from '../../testing/waitBudget.js';
 const request = () => ({
   version: 1,
   sourceRelease: 'a'.repeat(40),
@@ -213,7 +214,7 @@ describe('finite direct operator lifecycle', () => {
       ['--import', 'tsx', 'src/scripts/horseV56PrivateReplay.ts'],
       {
         cwd: process.cwd(),
-        timeout: 5000,
+        timeout: WAIT_BUDGET_MS,
         encoding: 'utf8',
         env: {
           PATH: process.env.PATH,

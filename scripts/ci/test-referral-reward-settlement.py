@@ -13,6 +13,8 @@ MIGRATION = ROOT / 'supabase/migrations/20261222202526_every_referral_reward_wai
 SAVED = next((ROOT / 'supabase/migrations').glob('*_a_saved_signup_referral_is_recorded_by_every_settling_event.sql'))
 # The friend and the referrer are told what the bonus waits for.
 REMIND = next((ROOT / 'supabase/migrations').glob('*_an_unverified_friend_and_their_referrer_are_told_to_verify.sql'))
+# Only a player is told about a bonus (owner, 2026-12-24).
+PLAYERS = next((ROOT / 'supabase/migrations').glob('*_the_referral_bonus_waiting_notice_is_for_players_only.sql'))
 BEFORE = ROOT / 'scripts/ci/fixtures/referral-reward/live-before.sql'
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='ref-rw-'))
@@ -95,7 +97,9 @@ CREATE TABLE auth.users(id uuid PRIMARY KEY, email_confirmed_at timestamptz, raw
 CREATE TABLE profiles(id uuid PRIMARY KEY, username text, alias text, phone text, email text, phone_verified boolean,
   email_verified boolean, referred_by uuid, diamonds integer DEFAULT 0, diamond_balance integer DEFAULT 0,
   diamond_multiplier numeric DEFAULT 1, is_vip boolean DEFAULT false, vip_tier text, vip_expires_at timestamptz, updated_at timestamptz, player_number text);
-CREATE TABLE club_members(club_id uuid, user_id uuid, status text, chip_balance numeric, promo_balance numeric);
+CREATE TABLE club_members(club_id uuid, user_id uuid, status text, chip_balance numeric, promo_balance numeric,
+  role text DEFAULT 'player');
+CREATE TABLE clubs(id uuid, owner_id uuid); CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE referrals(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), referrer_id uuid, referee_id uuid UNIQUE,
   referral_code_used varchar, status varchar DEFAULT 'pending', reward_claimed_referrer boolean DEFAULT false,
   reward_claimed_referee boolean DEFAULT false, created_at timestamptz DEFAULT now(), completed_at timestamptz);
@@ -118,7 +122,8 @@ CREATE FUNCTION smarter_private.signup_record_referrer(p uuid) RETURNS uuid LANG
 CREATE FUNCTION fn_club_membership_lock(uuid) RETURNS void LANGUAGE sql AS 'SELECT';
 CREATE FUNCTION fn_club_invite_is_exempt(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
 CREATE FUNCTION smarter_private.remove_blocked_invite_placement(uuid,uuid,uuid) RETURNS void LANGUAGE sql AS 'SELECT';
-CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, type text, title text, message text, data jsonb, action_url text);
+CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, type text, title text, message text, data jsonb, action_url text,
+  created_at timestamptz DEFAULT now());
 CREATE FUNCTION fn_player_display_name(p uuid) RETURNS text LANGUAGE sql AS 'SELECT username FROM profiles WHERE id = p';
 CREATE TABLE fixtures(id uuid);
 CREATE FUNCTION fn_ca_is_fixture_account(p uuid) RETURNS boolean LANGUAGE sql AS 'SELECT EXISTS(SELECT 1 FROM fixtures WHERE id = p)';
@@ -342,6 +347,39 @@ try:
         r = run(PSQL, f'SET ROLE {role}; SELECT fn_send_referral_verification_reminders()')
         check(f'{role} cannot send them', 'permission denied' in r.stderr)
     q('SET ROLE service_role; SELECT fn_send_referral_verification_reminders()')
+    # 2026-12-24: the bonus notice is for player referrers only.
+    def waits_on(by):
+        u = person(); claim(u, by)
+        return u
+
+    chief = person(phone=True); q(f"UPDATE club_members SET role='super_agent' WHERE user_id='{chief}'")
+    f = waits_on(chief); remind()
+    check('BEFORE: a super agent is told about a bonus', 'Before You Get Your Bonus' in told(chief) and told(f) == PHONE)
+    q(PLAYERS.read_text())
+    staff = {}
+    for role in ('owner', 'co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'):
+        staff[role] = person(phone=True)
+        q(f"UPDATE club_members SET role='{role}' WHERE user_id='{staff[role]}'")
+    staff['agent of another club'] = person(phone=True)
+    q(f"INSERT INTO club_members VALUES('{OTHER}','{staff['agent of another club']}','active',0,0,'agent')")
+    staff['club owner on record'] = person(phone=True)
+    q(f"INSERT INTO clubs VALUES('{OTHER}','{staff['club owner on record']}')")
+    staff['union owner on record'] = person(phone=True)
+    q(f"INSERT INTO unions VALUES('{OTHER}','{staff['union owner on record']}')")
+    friends = {k: waits_on(u) for k, u in staff.items()}
+    player, former = person(phone=True), person(phone=True)
+    q(f"INSERT INTO club_members VALUES('{OTHER}','{former}','suspended',0,0,'agent')")
+    mine, theirs = waits_on(player), waits_on(former)
+    check('only the two player referrers are counted', remind() == {'friends': 11, 'referrers': 2})
+    for k, u in staff.items():
+        check(f'no bonus notice for: {k}; their friend is still asked', told(u) == '' and told(friends[k]) == PHONE, told(u))
+    check('a player referrer is still told', told(player) == f'{name(mine)} Needs To Verify Their Phone Number Before You Get Your Bonus.')
+    check('someone who left an agent role is a player', name(theirs) in told(former))
+    q(f"UPDATE club_members SET role='player' WHERE user_id='{staff['agent']}'")
+    check('nobody is told late when a role changes', remind() == {'friends': 0, 'referrers': 0} and told(staff['agent']) == '')
+    for role in ('anon', 'authenticated'):
+        r = run(PSQL, f"SET ROLE {role}; SELECT fn_send_referral_verification_reminders()")
+        check(f'{role} still cannot send them', 'permission denied' in r.stderr)
     print(f'referral reward settlement: {passed} checks passed')
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(work / 'd'), '-m', 'immediate', 'stop'], capture_output=True)

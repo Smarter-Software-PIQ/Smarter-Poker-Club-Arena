@@ -4,12 +4,11 @@
 -- @live-proof: COALESCE((SELECT i.indisvalid AND i.indisready FROM pg_index i WHERE i.indexrelid = to_regclass('public.idx_chip_ledger_player_claw_backs')), false)
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chip_ledger_player_claw_backs
-  ON public.chip_ledger (club_id, from_entity_id)
+  ON public.chip_ledger (club_id, from_entity_id, created_at)
   INCLUDE (amount)
   WHERE from_type = 'player_wallet'
-    AND to_type IN ('agent_wallet', 'club_treasury')
-    AND category IN ('club_bank_claim', 'transfer')
-    AND amount > 0
+    AND to_type IN ('club_treasury', 'agent_wallet')
+    AND category IN ('club_bank_claim', 'agent_claim', 'cashier_claim_back', 'transfer')
     AND COALESCE(status, 'posted') = 'posted';
 
 BEGIN;

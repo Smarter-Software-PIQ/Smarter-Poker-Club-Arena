@@ -15,7 +15,7 @@
 -- @replaces-md5: public.fn_ca_my_cashout_timeline(uuid,integer)=96e5466cf9fca9c1715460e24b0fc6d9
 -- @live-proof: EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cashout_requests' AND column_name = 'payout_opens_at') AND to_regprocedure('public.fn_ca_promo_payout_opens_at(timestamp with time zone)') IS NOT NULL
 -- @nullable: cashout_requests.payout_opens_at
--- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=ddb41a4c9664610232fa8cf5eaf0c59b
+-- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=d62a10374e504b63a8621f36da71029c
 -- @replaces-md5: public.fn_ca_promo_cashout_requests_trigger()=11c5a1fa6d43a7bb789e2f3702205375
 
 BEGIN;
@@ -686,6 +686,12 @@ DECLARE
   v_lifetime_rake numeric := 0;
   v_promo_granted numeric := 0;
   v_cluster jsonb;
+  v_deposits numeric := 0;
+  v_paid_total numeric := 0;
+  v_paid_count integer := 0;
+  v_used numeric := 0;
+  v_opens_at timestamptz;
+  v_multiplier numeric;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_signed_in');
@@ -726,6 +732,20 @@ BEGIN
     FROM public.ca_promo_play_through_grants g
    WHERE g.club_id = p_club_id AND g.user_id = p_player_id;
 
+  -- WHAT_A_CASHOUT_MAY_PAY_20261224: the same rules the cashout itself is held to.
+  v_deposits := public.fn_ca_net_deposits(p_club_id, p_player_id);
+  SELECT COALESCE(sum(cr.amount) FILTER (WHERE cr.status IN ('approved', 'completed')), 0),
+         count(*) FILTER (WHERE cr.status IN ('approved', 'completed')),
+         COALESCE(sum(cr.amount) FILTER (WHERE cr.status IN ('approved', 'completed', 'pending')), 0)
+    INTO v_paid_total, v_paid_count, v_used
+    FROM public.cashout_requests cr
+   WHERE cr.club_id = p_club_id AND cr.player_id = p_player_id;
+  SELECT CASE WHEN v_promo_granted > 0 THEN pr.created_at + make_interval(days => COALESCE(s.promo_only_min_account_age_days, 14)) END,
+         COALESCE(s.promo_only_max_cashout_multiplier, 10)
+    INTO v_opens_at, v_multiplier
+    FROM public.profiles pr LEFT JOIN public.ca_promo_only_policy s ON s.id
+   WHERE pr.id = p_player_id;
+
   v_cluster := CASE WHEN v_is_promo_only
     THEN public.fn_ca_promo_cluster_matches(p_player_id)
     ELSE jsonb_build_object('matched', false, 'match_count', 0, 'signals', '[]'::jsonb)
@@ -751,6 +771,11 @@ BEGIN
     'lifetime_rake', v_lifetime_rake,
     'promo_granted_total', v_promo_granted,
     'payout_schedule', CASE WHEN v_is_promo_only THEN '15th_of_month' ELSE 'standard' END,
+    'net_deposits', round(v_deposits, 2),
+    'cashouts_paid_total', round(v_paid_total, 2),
+    'cashouts_paid_count', v_paid_count,
+    'cashout_opens_at', v_opens_at,
+    'promo_cap_remaining', CASE WHEN v_is_promo_only THEN GREATEST(round(v_promo_granted * v_multiplier - v_used, 2), 0) END,
     'payout_opens_at', COALESCE(
       (SELECT cr.payout_opens_at FROM public.cashout_requests cr
         WHERE cr.club_id = p_club_id AND cr.player_id = p_player_id AND cr.status = 'pending' LIMIT 1),

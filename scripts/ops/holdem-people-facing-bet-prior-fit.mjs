@@ -5,7 +5,12 @@
  * No Limit"). Feeds server/src/engine/HorseHoldemFacingBetPeoplePriorTables.json (HorseHoldemFacingBetPeoplePrior.ts,
  * option holdemRiverFacingBetPriorIsPeopleMeasured).
  *
- *   fit --in <dir[,dir...]> --out <tables.json> --version <label>
+ *   fit --in <dir[,dir...]> --out <tables.json> --version <label> [--each-person-once]
+ *
+ * --each-person-once (holdemfb24, 2026-12-21; the table of holdemRiverFacingBetPriorIsRecentPeopleMeasured): every
+ * RIVER cell is the mean of its bettors' own region shares, each person one unit, and the table records
+ * cellPeople[key] = [people, the largest person's share of the cell's bets]. Without the flag the output is
+ * byte-identical to before (the live table's reproduction).
  *
  * Input: folders of *.ndjson.gz chunks of the Hold'em hand audit's own SELECT (horse-hand-audit-holdem-lib.mjs
  * buildHandsSql, peopleOnly, mode all): public actions, and hole cards ONLY of hands shown at showdown (mucked = false).
@@ -268,6 +273,8 @@ function main() {
     if (spread) for (let g = 0; g < spread.length; g++) c[g] += spread[g];
     else c[region]++;
   };
+  const eachPersonOnce = argv.includes('--each-person-once');
+  const perPersonCells = {};
   const seen = new Set();
   const perShown = new Map();
   const perTurn = new Map();
@@ -333,8 +340,34 @@ function main() {
         for (const fmt of r.fmt === 'cash' ? ['cash', 'any'] : ['any'])
           for (const size of [r.size, 'all'])
             for (const ln of [r.line, 'all'])
-              for (const pt of [r.pot, 'all']) add(`river|${fmt}|${size}|${ln}|${pt}`, r.region);
+              for (const pt of [r.pot, 'all']) {
+                const key = `river|${fmt}|${size}|${ln}|${pt}`;
+                if (eachPersonOnce) {
+                  const m = (perPersonCells[key] ??= new Map());
+                  const c = m.get(r.uid) ?? REGION_FROM.map(() => 0);
+                  c[r.region]++;
+                  m.set(r.uid, c);
+                } else add(key, r.region);
+              }
       }
+  // --each-person-once (holdemfb24, 2026-12-21): a river cell is the MEAN of its bettors' own region shares, each
+  // person one unit (his bets in the cell spread over a weight of 1), so the cell's count is its number of people;
+  // cellPeople records [people, the largest person's share of the cell's bets] for the reader's one-person rule.
+  const cellPeople = {};
+  if (eachPersonOnce)
+    for (const [key, m] of Object.entries(perPersonCells)) {
+      const c = REGION_FROM.map(() => 0);
+      let bets = 0;
+      let top = 0;
+      for (const v of m.values()) {
+        const n = v.reduce((a, b) => a + b, 0);
+        bets += n;
+        top = Math.max(top, n);
+        for (let g = 0; g < c.length; g++) c[g] += v[g] / n;
+      }
+      cells[key] = c;
+      cellPeople[key] = [m.size, +(top / bets).toFixed(3)];
+    }
   const sorted = {};
   for (const key of Object.keys(cells).sort()) sorted[key] = cells[key].map((v) => +v.toFixed(3));
   const out = {
@@ -352,6 +385,16 @@ function main() {
     regions: { from: REGION_FROM, top: TOP_REGIONS, mucked: MUCKED_REGION },
     sizes: { 'a<40': [0, 0.4], 'b40-70': [0.4, 0.7], 'c70-110': [0.7, 1.1], 'd>110': [1.1, null] },
     ownShown: shownStrengthOf(perShown),
+    ...(eachPersonOnce
+      ? {
+          eachPersonOnce: true,
+          cellPeople: Object.fromEntries(
+            Object.keys(cellPeople)
+              .sort()
+              .map((k) => [k, cellPeople[k]])
+          ),
+        }
+      : {}),
     turn: { ...turn, bettors: turnBettors.size },
     ownShownTurn: shownStrengthOf(perTurn),
     cells: sorted,

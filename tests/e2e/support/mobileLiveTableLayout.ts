@@ -1,3 +1,4 @@
+import { TOO_FEW_SEATED } from './cashTableThinned';
 import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { AVATAR_CROWN_TOP } from '../../../src/components/table/avatarCrownBounds';
@@ -185,10 +186,7 @@ export async function certifyMobileLiveTableLayout(
           throw error;
         });
       const measured = await read();
-      expect(
-        measured.occupied,
-        'Mobile proof requires actual occupied seats'
-      ).toBeGreaterThanOrEqual(2);
+      expect(measured.occupied, TOO_FEW_SEATED).toBeGreaterThanOrEqual(2);
       console.log(`MOBILE_LIVE_TABLE_LAYOUT ${JSON.stringify(measured)}`);
       await attachMobileProof(
         testInfo,

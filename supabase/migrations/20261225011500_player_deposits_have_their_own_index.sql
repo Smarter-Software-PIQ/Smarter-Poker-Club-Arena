@@ -7,8 +7,8 @@
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_chip_ledger_player_deposits
   ON public.chip_ledger (club_id, to_entity_id, created_at)
-  INCLUDE (amount)
-  WHERE to_type = 'player_wallet'
+  INCLUDE (amount, to_type, from_type, from_entity_id)
+  WHERE to_type IN ('player_wallet', 'agent_wallet')
     AND category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
     AND amount > 0
     AND COALESCE(status, 'posted') = 'posted';

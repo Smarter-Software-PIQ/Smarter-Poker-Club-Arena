@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaPeoplePriorTurnAddNeedsHisOwnShownBets (do not edit by hand)",
+  "option": "omahaPeoplePriorTurnAddNeedsHisOwnShownBets",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_people_prior_turn_add_own_record_kept",
+      "omaha_people_prior_turn_add_own_record_refused"
+    ],
+    "prefixes": ["omaha_people_prior_turn_add_own_record_refused"],
+    "unlessOn": []
+  }
+}

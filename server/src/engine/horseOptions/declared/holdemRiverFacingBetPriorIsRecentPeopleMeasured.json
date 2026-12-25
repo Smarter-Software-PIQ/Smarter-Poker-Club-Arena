@@ -1,0 +1,76 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemRiverFacingBetPriorIsRecentPeopleMeasured",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-24 worker holdemfb24 2026-12-21: the live holdemRiverFacingBetPriorIsPeopleMeasured price (NLH cash table and Lightning, one board, heads-up at the bet, facing the river's FIRST bet, the brain's fold becomes a call when the call's value clears its error) read on people's RECENT river first bets: HorseHoldemFacingBetPeoplePriorRecentTables.json, refitted on a rolling 14-day window by the repository fit, each person counted once, a river cell read only with at least 5 people and no person above 0.30 of its bets (else its parent). The bettor's own shown river bets are read as the live price reads them. Default off (read === true); when on it supersedes the live table (the live path is skipped). Never folds a call, never raises, prices nothing facing a raise; tournaments and every other game untouched. Reads no other option's switch.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_river_recent_people_prior_call",
+        "consumer": "HorseLogic.holdemRiverFacingBetOnRecentPeople (holdemRiverFacingBetPriorIsRecentPeopleMeasured)",
+        "note": "default-off holdemRiverFacingBetPriorIsRecentPeopleMeasured: a heads-up NLH cash river fold facing the first bet became a call on people's recent river bets (each person once) and the bettor's own shown record",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_recent_people_prior_fold_stands",
+        "consumer": "HorseLogic.holdemRiverFacingBetOnRecentPeople (holdemRiverFacingBetPriorIsRecentPeopleMeasured)",
+        "note": "default-off holdemRiverFacingBetPriorIsRecentPeopleMeasured: the fold was priced and the call did not clear its error; the fold stands",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_recent_people_prior_own_record_read",
+        "consumer": "HorseLogic.holdemRiverFacingBetOnRecentPeople (holdemRiverFacingBetPriorIsRecentPeopleMeasured)",
+        "note": "default-off holdemRiverFacingBetPriorIsRecentPeopleMeasured: the bettor's own shown river bets of this line and size were read",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_recent_people_prior_unpriced",
+        "consumer": "HorseLogic.holdemRiverFacingBetOnRecentPeople (holdemRiverFacingBetPriorIsRecentPeopleMeasured)",
+        "note": "default-off holdemRiverFacingBetPriorIsRecentPeopleMeasured: the spot could not be priced (cards, price or legality) and the decision passed through untouched",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_river_recent_people_prior_call"]
+  },
+  "costLaw": "engine/aHoldemRiverFacingBetPriorIsRecentPeopleMeasured.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_river_recent_people_prior_call"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_river_facing_bet_prior_is_recent_people_measured",
+      "variant": "nlh",
+      "pairs": 6000,
+      "a": { "holdemRiverFacingBetPriorIsRecentPeopleMeasured": true },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecent.ts": "the default-off recent people river prior (PLO lead-24 holdemfb24, 2026-12-21, holdemRiverFacingBetPriorIsRecentPeopleMeasured): the live river facing-bet chain read on people's recent river first bets, each person counted once, cells under 5 people or with one person over 0.30 of their bets refused for their parent; pure, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json": "the rolling people-only river first-bet table behind HorseHoldemFacingBetPeoplePriorRecent.ts (scripts/ops/holdem-people-facing-bet-prior-fit.mjs --each-person-once, run by scripts/ops/horse-measured-table-refit.mjs --table holdem-facing-bet-people-prior-recent)"
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json": {
+      "options": ["holdemRiverFacingBetPriorIsRecentPeopleMeasured"],
+      "whose": "people",
+      "measures": "people's FIRST bets of a heads-up NLH river (the bettor a person; cards shown at showdown, a hand mucked at showdown counted lower middle), by size, line and pot type, each person counted once (a cell is the mean of its bettors' own region shares; cellPeople records people and the largest person's share of bets)",
+      "fitWindow": {
+        "from": "2026-12-07",
+        "to": "2026-12-21",
+        "recorded": "the table's source.from / source.to; declared before the fit in the holdemfb24 LOG (2026-12-07 06:00Z .. 2026-12-21 18:00Z); rolling 14 days, refitted with horse-measured-table-refit.mjs --rolling-days 14"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit counts no bet by a Horse (holdem-people-facing-bet-prior-fit.mjs riverFirstBetOf)",
+      "playChangedBy": ["^holdemRiverFacingBet", "^holdemFacingBet"],
+      "fit": "holdem-facing-bet-people-prior-recent",
+      "drift": "holdem-facing-bet-people-prior-recent"
+    }
+  }
+}
