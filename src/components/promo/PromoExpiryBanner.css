@@ -7,8 +7,7 @@
   margin: 8px 0 10px;
   padding: 10px 14px;
   border: 1px solid rgb(134 218 255 / 35%);
-  border-radius: 8px;
-  background: linear-gradient(180deg, #0d2238 0%, #091727 100%);
+  background: #091727;
   color: var(--sd-silver, #bdd0e2);
   font-family: Inter, system-ui, sans-serif;
 }
@@ -59,13 +58,8 @@
   min-height: 44px;
   min-width: 88px;
   padding: 0 14px;
-  border: 1px solid rgb(134 218 255 / 55%);
-  border-radius: 6px;
-  background: linear-gradient(
-    var(--sd-cobalt-top, #087cfa),
-    var(--sd-cobalt-mid, #0044ac) 55%,
-    var(--sd-cobalt-deep, #002b68)
-  );
+  border: 1px solid var(--sd-cobalt-top, #087cfa);
+  background: var(--sd-cobalt-mid, #0044ac);
   color: var(--sd-white, #f4f8ff);
   font:
     800 12px/1 'Roboto Condensed',
@@ -81,7 +75,6 @@
   min-width: 44px;
   padding: 0 12px;
   border: 1px solid rgb(134 218 255 / 35%);
-  border-radius: 6px;
   background: #12273b;
   color: var(--sd-silver, #bdd0e2);
   font:
