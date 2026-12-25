@@ -10,7 +10,7 @@ Built 2026-11-19 by lane RIVER-BLOCK (helper of the PLO/WooWoo successor, lead s
 
 Hold'em (NLH) and PLO4/PLO5 cash (table cash and Lightning; **PLO6 is explicitly excluded in source** at `HorseRiverNoBlockerBet.ts` via `[4, 5].includes(vi.holeCount)` per owner ruling 2026-11-19 8:26 PM Chicago), one board, high only, not fixed limit, not All-In-Or-Fold, not a bomb pot; tournaments excluded. On the river, with nothing to call, when the Horse's final decision of the wager_rules node is a bet smaller than the threshold share of the pot (`RIVER_NO_BLOCKER_BET_MIN_SHARE` in `server/src/engine/HorseRiverNoBlockerBet.ts`: PLO 40%, hold'em 25%), the bet becomes:
 
-- priced (PLO4/PLO5 heads-up inside the card-impact scope, `HorseOmahaCardImpact.ts`): the check against the cheapest legal bet at or over the threshold, on the card-impact model with the measured response of his kind (`omahaSmallBetCurve`, where the variant is measured); the higher expected value wins and a tie checks;
+- priced (PLO4/PLO5 heads-up inside the card-impact scope, `HorseOmahaCardImpact.ts`): the check against the cheapest legal bet at or over the threshold, on the card-impact model with people's measured response, the same curve for every opponent (`omahaSmallBetCurve`, where the variant is measured; since 2026-12-25 the opponent's person / Horse label is never read: `docs/horse-root-causes.d/the-river-no-blocker-bet-chose-its-price-by-who-is-a-person.md`); the higher expected value wins and a tie checks;
 - not priceable (hold'em, multiway, PLO outside the card-impact scope): the check, except a hand holding the river nuts by a hole card (`hasRiverNuts` with private value), which bets the threshold size.
 
 Never the turn or an earlier street, never an all-in, never a bet already at or over the threshold. Off or unset: byte-identical (same decision, same random draws, no receipt).
@@ -85,4 +85,4 @@ If enabled, run `horse-option-switch.mjs set horseRiverNoBlockerBet off --rollba
 
 ## Off Status
 
-- Off status: needs a test. A count of today's Horse river bets under 40% of the pot, then small bet, larger bet and check priced on fresh hands with a person. It was built for the owner's order of 2026-11-19 16:47 against river blocker bets, and only omahaSmallBetIsPriced was switched off for it.
+- Off status: needs a test. Small bet, larger bet and check priced on fresh hands with a person (grade job sweep41/B/horseRiverNoBlockerBet; its priced PLO verdict read the opponent's person / Horse label until 2026-12-25, so no earlier read counts). Count of 2026-12-11 to 2026-12-25 in cash hands with a person: 71 of 585 PLO4/PLO5 Horse river first bets were under 40% of the pot, 89 of 1,407 hold'em ones under 25%. It was built for the owner's order of 2026-11-19 16:47 against river blocker bets, and only omahaSmallBetIsPriced was switched off for it.
