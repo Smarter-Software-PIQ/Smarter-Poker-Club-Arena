@@ -50,6 +50,7 @@ import { evidenceDigest } from '../../services/horseCorrectiveReview/authority.j
 import { classifyTournamentRiverSnapshot } from '../../services/horseCorrectiveReview/kernelTournamentEligibility.js';
 // @ts-expect-error maintained host control JavaScript
 import * as census from '../../../../scripts/ci/horse-turn-census-proof.mjs';
+import { WAIT_BUDGET_MS } from '../waitBudget.js';
 const api = {
   ...records,
   ...binding,
@@ -283,7 +284,11 @@ function sanitize(f: any, out: any) {
       'import json,runpy,sys\nm=runpy.run_path(sys.argv[1]);d=json.loads(sys.stdin.read());print(json.dumps(m["sanitize_original_turn_gap_result"](d["result"],d["input"])))',
       resolve('../scripts/ci/inspect-tournament-refill.py'),
     ],
-    { input: JSON.stringify({ input: f.input, result: out }), encoding: 'utf8', timeout: 5000 }
+    {
+      input: JSON.stringify({ input: f.input, result: out }),
+      encoding: 'utf8',
+      timeout: WAIT_BUDGET_MS,
+    }
   );
 }
 for (const action of ['fold', 'check', 'call', 'bet', 'raise', 'all_in'])
@@ -387,7 +392,7 @@ it('routes exact v7 metadata through the existing encoder and rejects private/du
         '--encode-reference-cases',
         source,
       ],
-      { input: JSON.stringify(input), encoding: 'utf8', timeout: 5000 }
+      { input: JSON.stringify(input), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
     );
   const good = run(f.input);
   expect(good.status, good.stderr).toBe(0);
@@ -913,7 +918,11 @@ it('uses the existing child transport with the v7 installed API and strict sanit
       resolve('../scripts/ci/inspect-tournament-refill.py'),
       resolve('../scripts/ci/horse-tournament-predicate-proof.mjs'),
     ],
-    { input: JSON.stringify({ input: f.input, result: out }), encoding: 'utf8', timeout: 5000 }
+    {
+      input: JSON.stringify({ input: f.input, result: out }),
+      encoding: 'utf8',
+      timeout: WAIT_BUDGET_MS,
+    }
   );
   expect(r.status, r.stderr).toBe(0);
   expect(JSON.parse(r.stdout)).toEqual(out);
@@ -1184,7 +1193,7 @@ function fleetPython(
         code,
       resolve('../scripts/ci/inspect-tournament-refill.py'),
     ],
-    { input: JSON.stringify({ input: f.input, result }), encoding: 'utf8', timeout: 5000 }
+    { input: JSON.stringify({ input: f.input, result }), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
   );
 }
 it('fleet slice binds accepted source and keeps dormant Horse and missing memory unobserved', () => {

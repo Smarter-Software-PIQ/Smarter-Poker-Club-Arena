@@ -51,6 +51,8 @@ const HORSE_OWN = [
 const SHOWN = [
   'server/scripts/holdem-closing-raise-fit/pull.sql',
   'scripts/ops/horse-exploit-fold-price.mjs',
+  // a Horse's own class on every hand; a person's through the one condition
+  'server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql',
   'server/scripts/holdem-tournament-opener-reraise-fit/opener-reraise-export.sql',
   'server/scripts/holdem-tournament-rejam-range-fit/rejam-range-export.sql',
 ];

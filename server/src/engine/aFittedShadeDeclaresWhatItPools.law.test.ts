@@ -35,8 +35,10 @@ const UNTESTED = [
 ];
 /** On main before this law, their poolings never tested. By name, so no later table can take a freed place. */
 const LEGACY_TABLES = [
+  'src/engine/HorseAllInOrFoldRanges.data.ts',
   'src/engine/HorseHoldemCashFourBetRanges.json',
   'src/engine/HorseHoldemCashTurnWagerRanges.json',
+  'src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json',
   'src/engine/HorseHoldemFirstInShortStackPrice.data.ts',
   'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
   'src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts',

@@ -12,6 +12,11 @@ import json, os, pathlib, re, shutil, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SELF = next((ROOT / 'supabase/migrations').glob('*_owners_earn_no_referral_rake_and_notices_arrive.sql'))
+# Referral notices reach player referrers only (owner, 2026-12-24).
+ASKS = next((ROOT / 'supabase/migrations').glob('*_the_referral_bonus_waiting_notice_is_for_players_only.sql'))
+PLAYERS = next((ROOT / 'supabase/migrations').glob('*_an_unverified_referral_notice_reaches_player_referrers_only.sql'))
+# The later migration that stops a failed notice undoing a payment, run whole.
+GUARD = next((ROOT / 'supabase/migrations').glob('*_a_referral_notice_never_stops_a_payout.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='oer-', dir='/tmp'))
 owner = []
@@ -55,6 +60,7 @@ CREATE TABLE profiles(id uuid PRIMARY KEY, username text, phone_ok boolean, emai
 CREATE TABLE clubs(id uuid PRIMARY KEY, name text, owner_id uuid, union_id uuid, asset text, chip_treasury numeric, updated_at timestamptz);
 CREATE TABLE club_members(club_id uuid, user_id uuid, status text, role text, invited_by uuid, chip_balance numeric DEFAULT 0 CHECK (chip_balance < 9999),
   joined_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz);
+CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE agents(club_id uuid, user_id uuid, status text);
 CREATE TABLE ca_club_rake_daily_user(club_id uuid, user_id uuid, day date, rake_cents bigint);
 CREATE TABLE accounting_tournament_fee_sources(club_id uuid, player_id uuid, rake_credit numeric);
@@ -71,7 +77,7 @@ CREATE TABLE chip_ledger(id uuid DEFAULT gen_random_uuid(), performed_by uuid, f
   union_id uuid, description text, idempotency_key text UNIQUE, metadata jsonb, pre_from_balance numeric, post_from_balance numeric, pre_to_balance numeric, post_to_balance numeric);
 CREATE TABLE wallet_transactions(id uuid DEFAULT gen_random_uuid(), user_id uuid, wallet_type text, type text, amount numeric, category text, description text, related_entity_id uuid, balance_after numeric);
 CREATE TABLE financial_alerts(severity text, source text, message text, context jsonb, resolved boolean DEFAULT false, resolved_at timestamptz, resolution text);
-CREATE TABLE notifications(user_id uuid, type text, title text, message text, link text, data jsonb);
+CREATE TABLE notifications(user_id uuid REFERENCES profiles(id), type text, title text, message text, link text, data jsonb);
 CREATE FUNCTION fn_raise_notification(u uuid,t text,ti text,m text,l text DEFAULT NULL,d jsonb DEFAULT '{{}}') RETURNS void LANGUAGE sql AS $$INSERT INTO notifications VALUES(u,t,ti,m,l,d)$$;
 CREATE FUNCTION fn_club_invite_notify(u uuid,t text,ti text,m text,l text,d jsonb) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF t IS DISTINCT FROM 'club_invite_joined' THEN RETURN; END IF; END$$;
 CREATE FUNCTION smarter_private.user_email_and_phone_verified(u uuid) RETURNS TABLE(phone_verified boolean,email_verified boolean,fully_verified boolean)
@@ -162,6 +168,45 @@ try:
     r = monday()
     check('the next run pays what the failure left owed, and closes the alert', bal(GOAT) == 4 and alerts() == 0, r)
     check('every chip that left the treasury is in a wallet', treasury() + float(q('SELECT sum(chip_balance) FROM club_members')) == 1000)
+
+    # 6. 2026-12-24: only a player referrer is told a friend must verify.
+    def friend_of(up, n):
+        q(f"INSERT INTO profiles VALUES('{U(n)}','new{n}',false,false); INSERT INTO club_members(club_id,user_id,status,role,invited_by) VALUES('{CLUB}','{U(n)}','active','player','{up}')")
+    batch = lambda limit=250: int(q(f'SELECT smarter_private.notify_unverified_referrals_batch({limit})'))
+    batch()
+    q(f"UPDATE club_members SET role='super_agent' WHERE user_id='{ROGUE}'")
+    friend_of(ROGUE, 100)
+    check('BEFORE: a super agent is told', batch() == 1 and notes(ROGUE, 'referral_phone_unverified') == 1)
+    asks = re.search(r'CREATE FUNCTION smarter_private\.referral_notice_is_for_player[\s\S]*?\$fn\$[\s\S]*?\$fn\$;', ASKS.read_text()).group(0)
+    q(asks + PLAYERS.read_text())
+    staff = {}
+    for i, role in enumerate(('co_owner', 'admin', 'super_agent', 'agent', 'sub_agent')):
+        staff[role] = U(200 + i)
+        q(f"INSERT INTO profiles VALUES('{U(200 + i)}','{role}',true,true); INSERT INTO club_members(club_id,user_id,status,role) VALUES('{CLUB}','{U(200 + i)}','active','{role}')")
+        friend_of(staff[role], 300 + i)
+    friend_of(BOSS, 400); friend_of(MEG, 401)
+    heard = notes(MEG, 'referral_phone_unverified')
+    check('people who are never told do not use up the limit', batch(1) == 1 and notes(MEG, 'referral_phone_unverified') == heard + 1)
+    check('nothing is left to send', batch() == 0)
+    for role, u in staff.items():
+        check(f'no notice for: {role}, by the hourly run or any other door', int(q(f"SELECT count(*) FROM notifications WHERE user_id='{u}'")) == 0
+              and q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{u}','{KID}','verified_unlock')") == 'f')
+    check('nor for the owner', q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{BOSS}','{KID}','phone_unverified')") == 'f')
+
+    q(GUARD.read_text())
+    # 7. A notice never decides a payment. invited_by has no foreign key and
+    # notifications.user_id does: one deleted upline used to undo the whole run.
+    ghost, orphan = U(99), U(98)
+    q(f"INSERT INTO profiles VALUES('{orphan}','orphan',false,false); INSERT INTO club_members(club_id,user_id,status,role,invited_by) VALUES('{CLUB}','{orphan}','active','player','{ghost}'); INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{FRIEND}','2026-12-28',1000)")
+    before = bal(MEG) + bal(FRIEND)
+    r = monday()
+    check('a deleted upline stops nobody being paid', r['settled'] == 1 and r['failed'] == 0 and bal(MEG) + bal(FRIEND) == before + 2, r)
+    check('a notice that cannot be delivered is not recorded as sent', q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{ghost}','{orphan}','phone_unverified')") == 'f'
+          and q(f"SELECT count(*) FROM club_referral_verification_notices WHERE upline_id='{ghost}'") == '0')
+    q(f"ALTER TABLE notifications ADD CONSTRAINT broken CHECK (type <> 'referral_rakeback_paid') NOT VALID; INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{FRIEND}','2026-12-29',1000)")
+    before = bal(MEG) + bal(FRIEND)
+    r = monday()
+    check('a payout whose notice fails is still paid', r['settled'] == 1 and r['failed'] == 0 and bal(MEG) + bal(FRIEND) == before + 2, r)
     print(f'owners earn no referral rake: {passed} checks passed')
 finally:
     run(owner + [PG / 'pg_ctl', '-D', work / 'd', '-m', 'immediate', 'stop'])

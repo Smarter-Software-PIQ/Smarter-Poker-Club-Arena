@@ -680,3 +680,15 @@ export function omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot: {
     spot.behind === 0
   );
 }
+
+/**
+ * omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default OFF; PLO lead-25 worker plo28, 2026-12-24): whether the
+ * bettor's OWN record carries a turn call the people-measured share adds. The share blends the pooled people cell with
+ * his shown bets of this street, size and line at OMAHA_PEOPLE_PRIOR_RECORD_BETS pseudo-bets; from that many shown bets
+ * on, his own bets outweigh the pool. Under it the added call rests on the pool alone, and on the known-card control
+ * (Horse-only hands, Dec 16-22 2026) such added turn calls held equity .294 against a price of .311 and realised
+ * -23.4 +/- 8.0 bb each (n 105). A count of his own public shown bets: the same for every bettor, no identity.
+ */
+export function omahaPeoplePriorTurnAddIsCarriedByHisRecord(shown: number): boolean {
+  return Number.isFinite(shown) && shown >= OMAHA_PEOPLE_PRIOR_RECORD_BETS;
+}

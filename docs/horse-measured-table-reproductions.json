@@ -917,6 +917,75 @@
         }
       ],
       "note": "2026-12-22 satshort24: the committed samples were built from 264 satellites and 27,052 hands read through the SQL connector, then rebuilt from a second pull of the whole window by the pull kind's own SQL (72 six-hour pages): both samples byte-identical, and the fit gives this table"
+    },
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json": {
+      "fit": "holdem-facing-bet-people-prior-recent",
+      "generator": "scripts/ops/holdem-people-facing-bet-prior-fit.mjs",
+      "window": {
+        "from": "2026-12-07T06:00:00.000Z",
+        "to": "2026-12-21T18:00:00.000Z"
+      },
+      "windowHow": "declared before the fit (holdemfb24 LOG, 2026-12-21 12:04 PM Chicago): Dec 7 00:00 .. Dec 21 12:00 Chicago; fitted by horse-measured-table-refit.mjs --table holdem-facing-bet-people-prior-recent on that window (--each-person-once) and reproduced with --reproduce on a second run",
+      "storedSha256": "03bfb5698888bcabdce73776cf2bd16eca85721aab220e08453f3c09aefcf10b",
+      "status": "reproduced",
+      "cells": 258,
+      "equal": 258,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 258,
+          "equal": 258,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
+    "src/engine/HorseAllInOrFoldRanges.data.ts": {
+      "fit": "all-in-or-fold-ranges",
+      "generator": "server/scripts/holdem-all-in-or-fold-ranges-fit/fit.py",
+      "window": {
+        "from": "2026-11-06T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the generated header: every All-In-Or-Fold hand on file at 2026-12-22",
+      "storedSha256": "f997c74d053d0c4c567295b46cf6d1dbbdf7494389da4f3690e9b87a846601c5",
+      "status": "reproduced",
+      "cells": 504,
+      "equal": 504,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "first in",
+          "cells": 207,
+          "equal": 207,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "over one",
+          "cells": 243,
+          "equal": 243,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        },
+        {
+          "part": "over two or more",
+          "cells": 54,
+          "equal": 54,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22 aof24: built from the whole window read through the SQL connector; the pull kind's own SQL returned the same rows for one full hour of play (2,214 hands of 2026-12-21, 0 differences), and the fit run twice on the pages gives this table"
     }
   }
 }

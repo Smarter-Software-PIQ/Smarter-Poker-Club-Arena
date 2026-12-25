@@ -482,8 +482,8 @@
       "sha256": "0c3c357e106b6daf5461587e707e63d47260837870a7fb423d2f4fdd00b339bd"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 156787,
-      "sha256": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6"
+      "bytes": 156804,
+      "sha256": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3410,6 +3410,21 @@
         "current": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6",
         "previousBytes": 153327,
         "currentBytes": 153723
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "whatChangedFetchesCommitsWithoutTrees_20261224": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs only in the `What changed` job of ci.yml, whose checkout fetches commits without trees (filter: tree:0 instead of blob:none) and whose comment above that line says why. Its commands, permissions, sparse paths, full commit history and admission outputs are unchanged, and the accounting job is byte for byte the same. No accounting command, assertion, matrix, deadline, admission, historical result or certification changed; source identity only, no financial recertification.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6",
+        "current": "72d1ca72f696ec3c80b19ec3dd0ca8928081e9cb81ed15cacde4fbfac0a107e0",
+        "previousBytes": 156787,
+        "currentBytes": 156804
       }
     ],
     "financialRecertification": false,

@@ -52,6 +52,19 @@ it('leaves the owner out of the Monday run, the club page and the notices', () =
   );
 });
 
+it('tells only a player referrer that a friend must verify (Dan, 2026-12-24)', () => {
+  const door = latest('smarter_private.notify_upline_verification_status');
+  const gate = door.indexOf(
+    'IF NOT smarter_private.referral_notice_is_for_player(p_upline_id) THEN RETURN false'
+  );
+  expect(gate).toBeGreaterThan(-1);
+  expect(gate).toBeLessThan(door.indexOf('INSERT INTO'));
+  // The hourly run skips them too, or they would fill its limit every hour.
+  const run = latest('smarter_private.notify_unverified_referrals_batch');
+  expect(run).toContain('referral_notice_is_for_player(cm.invited_by)');
+  expect(run).toContain('referral_notice_is_for_player(ra.inviter_id)');
+});
+
 it('sends no referral notice through the function that drops them', () => {
   const senders = [...bodies].filter(
     ([name, body]) =>
@@ -66,4 +79,15 @@ it('never lets the Monday payout fail in silence', () => {
   const run = latest('smarter_private.settle_club_referral_rake_monday');
   expect(run).toContain('public.fn_platform_frozen()');
   expect(run).toMatch(/IF v_failed > 0 THEN INSERT INTO public\.financial_alerts/);
+});
+
+it('never lets a notice decide whether a referral payout happens', () => {
+  const pay = latest('smarter_private.settle_one_club_referrer_rake');
+  const notices = pay.match(/PERFORM public\.fn_raise_notification\(/g) ?? [];
+  const guarded = pay.match(/BEGIN PERFORM public\.fn_raise_notification\(/g) ?? [];
+  expect(notices.length).toBe(2);
+  expect(guarded.length).toBe(notices.length);
+  expect(latest('smarter_private.notify_upline_verification_status')).toContain(
+    'EXCEPTION WHEN OTHERS'
+  );
 });

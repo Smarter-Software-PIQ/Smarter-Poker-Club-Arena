@@ -116,7 +116,7 @@ in `lightning_cluster_drain` / `lightning_cluster_control`.
 
 ## prime_time_taper
 
-**Means:** during the organic wind-down (`01:00–02:00` Sun–Thu, `02:00–03:00` Fri–Sat), either the pool collapsed immediately to 0 players within 10 minutes of taper start, or more than 2 Horses remained stranded 30+ minutes after taper ended with 0 humans and no dwell active. Warning (key `lightning_prime_time_taper:<game>`), raised by `fn_cash_lightning_taper_health` inside `fn_lightning_prime_time_check`; closes automatically on the next healthy read.
+**Means:** during the organic wind-down (`01:00–02:00` Sun–Thu, `02:00–03:00` Fri–Sat), either the pool collapsed immediately to 0 players within 10 minutes of taper start, or more than 2 players whose sessions began before the taper ended are still seated 15+ minutes after it, with 0 humans and no dwell active. Horses who sat down again after closing are not counted (2026-12-24): they may start these games at any hour. Warning (key `lightning_prime_time_taper:<game>`), raised by `fn_cash_lightning_taper_health` inside `fn_lightning_prime_time_check`; closes automatically on the next healthy read.
 
 **Queries:**
 

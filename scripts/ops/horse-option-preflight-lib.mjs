@@ -194,6 +194,14 @@ export function exportedBlock(text, name) {
 const quoted = (option) => new RegExp(`['"\`]${esc(option)}['"\`]`);
 const keyed = (option) => new RegExp(`(^|[\\s{,])['"]?${esc(option)}['"]?\\s*:`, 'm');
 
+/** A name the registry holds off-only by pattern (OFF_ONLY_PATTERNS: a blind steal, All-In-Or-Fold), 2026-12-22. */
+export function heldByPattern(sw, option) {
+  const at = sw.indexOf('const OFF_ONLY_PATTERNS');
+  if (at < 0) return false;
+  const block = sw.slice(at, sw.indexOf('\n];', at));
+  return [...block.matchAll(/^\s*\/(.+)\/([a-z]*),\s*$/gm)].some((m) => new RegExp(m[1], m[2]).test(option));
+}
+
 /** What the tree says about the option's registration, legacy lists and declaration together. */
 export function registrationFacts(tree, option) {
   const sw = tree.read(PATHS.switch) ?? '';
@@ -202,7 +210,7 @@ export function registrationFacts(tree, option) {
   const lists = {};
   for (const l of ['ON', 'OFF', 'CODE'])
     lists[l] = quoted(option).test(exportedBlock(sw, `OPTION_SWITCH_RELEASE_DEFAULT_${l}`));
-  const offOnly = keyed(option).test(exportedBlock(sw, 'OPTION_SWITCH_OFF_ONLY'));
+  const offOnly = keyed(option).test(exportedBlock(sw, 'OPTION_SWITCH_OFF_ONLY')) || heldByPattern(sw, option);
   const flag = new RegExp(`flag\\(\\s*['"]${esc(option)}['"]\\s*,\\s*(['"\`])([\\s\\S]*?)\\1`).exec(
     ledger
   );
@@ -726,6 +734,8 @@ export function checkActedReceipts(tree, option, facts = registrationFacts(tree,
   const file = declared ? `${PATHS.actedReceiptsDir}/${option}.json` : PATHS.actedReceipts;
   const text = tree.read(file);
   const gen = 'cd server && npx tsx scripts/gen-horse-option-acted-receipts.ts (then --check)';
+  if (text === null && declared && facts.offOnly)
+    return result('acted-receipts', T, PASS, `no ${file} (held off-only: it never acts)`);
   if (text === null) return result('acted-receipts', T, FAIL, `no ${file}`, `Generate it: ${gen}.`, [file]);
   let dups;
   try {

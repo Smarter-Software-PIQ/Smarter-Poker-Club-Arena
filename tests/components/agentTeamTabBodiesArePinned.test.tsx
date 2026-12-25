@@ -464,13 +464,13 @@ describe('the Payouts tab keeps every figure, word, region and control', () => {
           "figures": [
             "3",
             "8h Ago",
-            "SLA >24h",
+            "Waiting Over 24 Hours",
             "18,400.50",
             "8h Ago",
-            "SLA >24h",
+            "Waiting Over 24 Hours",
             "1,234,567",
             "8h Ago",
-            "SLA >24h",
+            "Waiting Over 24 Hours",
             "250.25",
           ],
           "hooks": [
@@ -487,7 +487,7 @@ describe('the Payouts tab keeps every figure, word, region and control', () => {
         "regions": [
           "h2||",
         ],
-        "text": "Agent Desk Pending Cashouts 3 Refresh Fractional 8h Ago SLA >24h 18,400.50 Chips Note For Agent Please send tonight Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Whole 8h Ago SLA >24h 1,234,567 Chips Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Escalated 8h Ago SLA >24h 250.25 Chips Verified Breakdown Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.",
+        "text": "Agent Desk Pending Cashouts 3 Refresh Fractional 8h Ago Waiting Over 24 Hours 18,400.50 Chips Note For Agent Please send tonight Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Whole 8h Ago Waiting Over 24 Hours 1,234,567 Chips Verified Breakdown Approve Cashout Reject Send To Notice Board Union/Admin Rescue Escalate Approval Transfers The Verified Hold Into Your Agent Wallet. Rejection Returns The Verified Hold To The Player. Escalated 8h Ago Waiting Over 24 Hours 250.25 Chips Verified Breakdown Sent To Notice Board. Only The Owner, CO-Owner Or Admin Can Decide This Request. Approval Transfers The Held Chips To The Club Bank.",
       }
     `);
   });

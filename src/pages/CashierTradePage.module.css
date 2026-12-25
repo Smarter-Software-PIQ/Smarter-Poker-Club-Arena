@@ -3174,6 +3174,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
   :is(
     .entryInput,
     .entrySelect,
+    .glass > input,
     .entryRow .walletSelect,
     .claimReturnChoice select,
     input[type='search']
@@ -3268,6 +3269,39 @@ summary.ticketGroupTitle::-webkit-details-marker {
 .actionForm .claimReturnChoice,
 .actionForm .claimRow > button {
   grid-column: 1 / -1;
+}
+
+.actionForm :is(.receiptAmount, .receiptFacts) :global(.sc-label) {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+}
+
+.actionForm .receiptAmount {
+  padding: 8px 4px;
+}
+
+.actionForm .receiptAmount strong {
+  font-size: clamp(24px, 7vw, 35px);
+  text-shadow: none;
+}
+
+.actionForm .receiptFacts {
+  gap: 4px;
+}
+
+.actionForm .receiptFacts > div {
+  gap: 12px;
+  padding: 6px 9px;
+  border: 4px solid transparent;
+  border-image: url('../components/lobby/console-art/chrome-row.webp') 13 / 6px stretch;
+  background: #081625;
+  box-shadow: none;
+}
+
+.actionForm .receiptFacts dd {
+  font-size: 15px;
+  text-shadow: none;
 }
 
 .actionForm .modalActions {

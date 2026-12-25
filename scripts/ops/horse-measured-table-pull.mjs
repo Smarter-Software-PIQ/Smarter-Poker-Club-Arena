@@ -141,6 +141,16 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 12,
     cards: 'shown',
   },
+  'nlh-all-in-or-fold': {
+    what: "every NLH tournament hand dealt All-In-Or-Fold: stacks and posts before the first decision, the answers in order, a Horse's own class and a person's only where he showed it, mucked = false (server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-all-in-or-fold-ranges-fit/all-in-or-fold-ranges-export.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: unwrap('j'),
+    pageHours: 1,
+    cards: 'shown',
+  },
   'nlh-tournament-preflop': {
     what: 'NLH tournament hands, 3+ dealt: preflop public nodes and shown cards (server/scripts/holdem-tournament-raise-defence-export.sql)',
     sql: (a, b) =>

@@ -13,7 +13,7 @@
  * component that renders it.
  */
 import type { MouseEventHandler, ReactNode, Ref } from 'react';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { CashierWorkspace } from './CashierWorkspace';
 import './WalletDesk.css';
 import './WalletCashierModal.css';
@@ -72,7 +72,7 @@ export function WalletDesk({
       <>
         <div
           ref={deskRef}
-          className="cbc-panel wcm ac-popup"
+          className="cbc-panel wcm ac-popup sc-held"
           role="dialog"
           aria-modal="true"
           aria-label={ariaLabel}
@@ -81,17 +81,16 @@ export function WalletDesk({
           inert={covered}
           aria-hidden={covered || undefined}
         >
-          <SpadeConsole
-            as="div"
-            crest="flat"
-            eyebrow={typeof line === 'string' ? line : undefined}
+          <CashierDialogFrame
+            help="Your Diamond Balance And Every Diamond Movement. Send Diamonds To A Friend Or Buy More Below."
+            eyebrow={typeof line === 'string' ? line : name}
             title={name}
             onClose={onClose}
             closeDisabled={closeDisabled}
-            plates={{ primary, secondary }}
+            plates={primary && secondary ? { primary, secondary } : undefined}
           >
             {children}
-          </SpadeConsole>
+          </CashierDialogFrame>
         </div>
         {sheet}
       </>

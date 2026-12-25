@@ -273,6 +273,21 @@ describe('a referral reward waits for a verified member, and is really paid (202
     );
   });
 
+  it('tells only a player referrer about the bonus (2026-12-24)', () => {
+    const tell = latest('public.fn_send_referral_verification_reminders');
+    const gate = tell.indexOf(
+      'CONTINUE WHEN NOT smarter_private.referral_notice_is_for_player(r.referrer_id)'
+    );
+    // After the friend is asked, before the referrer's notice is written.
+    expect(gate).toBeGreaterThan(tell.indexOf("'Complete Your Verification'"));
+    expect(tell.indexOf("'Your Referral Bonus Is Waiting'")).toBeGreaterThan(gate);
+    const who = latest('smarter_private.referral_notice_is_for_player');
+    // Any role but player, in any club, and anyone who owns a club or a union.
+    expect(who).toMatch(/COALESCE\(m\.role, 'player'\) NOT IN \('player', 'member'\)/);
+    expect(who).toMatch(/public\.clubs c WHERE c\.owner_id = p_user_id/);
+    expect(who).toMatch(/public\.unions u WHERE u\.owner_id = p_user_id/);
+  });
+
   it('lets no browser write a referral', () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f >= '20261222202526');
     const all = files.map((f) => readFileSync(join(DIR, f), 'utf8')).join('\n');
