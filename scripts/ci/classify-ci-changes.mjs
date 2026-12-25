@@ -844,10 +844,10 @@ function classifyPaths(paths, serverReadsClientPath) {
   const devMatches = (pattern) => devPaths.some((p) => pattern.test(p));
   return {
     src:
-      matches(CSS_BEAT_DEAL) ||
       broadClient ||
       cashLobbyBrowser ||
       paths.some(cssBeatInput) ||
+      matches(CSS_BEAT_DEAL) ||
       buildProvenance ||
       buildGate ||
       matches(/^src\//),
