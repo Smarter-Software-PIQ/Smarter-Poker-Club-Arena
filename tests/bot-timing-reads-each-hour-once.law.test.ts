@@ -152,7 +152,10 @@ describe('the bot-timing check reads each finished hour once', () => {
     const first = scan();
     expect(first).toMatchObject({ hours_read: 2, hours_kept: 0, hours_pending: true });
     let last = first;
-    for (let i = 0; i < 20 && last.hours_pending; i++) last = scan();
+    // In the first five minutes of an hour the hour that just ended is read but
+    // not kept, so a pass fills one older hour, not two: 23 of them need 23 passes.
+    // At most 20 passes failed whenever CI started here on the hour (2026-12-24 18:00Z).
+    for (let i = 0; i < 30 && last.hours_pending; i++) last = scan();
     expect(last.hours_pending).toBe(false);
     expect(last.hands_scanned).toBe(600);
   });
