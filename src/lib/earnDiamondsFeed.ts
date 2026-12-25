@@ -174,7 +174,12 @@ export type EarnOffer = {
   id: string;
   provider: string;
   title: string;
+  /** Short, for the card. */
   description: string;
+  /** Everything the partner says, terms included, for the open task. */
+  details?: string;
+  /** The feed's signature over this offer's reward, handed back when it starts. */
+  listingProof?: string;
   image: string;
   partnerImage?: string;
   category: MicroTaskOfferCategory;
@@ -593,6 +598,12 @@ export function isMilestonePaid(
   return paidMilestones.includes(milestone.title);
 }
 
+/** Time filters and sorts earn their place once partners state times: a tenth of the tasks. */
+export function timesAreStated(offers: readonly EarnOffer[]): boolean {
+  const timed = offers.filter((offer) => !offer.featured && offer.estimatedMinutes !== null).length;
+  return timed > 0 && timed * 10 >= offers.length;
+}
+
 /**
  * Deterministic adjacent-card hero art de-duplication (pure FNV-1a hashing).
  * Ensures no two consecutive cards share the exact same hero image URL when
@@ -708,7 +719,11 @@ export function describeMicroTaskFallback(params: {
   featured: boolean;
 }): string {
   if (params.featured) {
-    return 'Answer a 5-minute poker player profile survey to earn 1,000 Diamonds, unlock tailored tasks, and earn 10 bonus chips per verified friend referral.';
+    // The server states the survey's length, so this names none.
+    return (
+      params.description ||
+      'Answer our poker player profile survey to earn 1,000 Diamonds, unlock tailored tasks, and earn 10 bonus chips per verified friend referral.'
+    );
   }
   const rawDesc = params.description
     .replace(/<[^>]+>/g, ' ')
@@ -894,6 +909,8 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     provider: text(raw.provider) || (featured ? 'smarterpoker' : ''),
     title,
     description,
+    ...(text(raw.details) ? { details: text(raw.details) } : {}),
+    ...(text(raw.listingProof) ? { listingProof: text(raw.listingProof) } : {}),
     image: text(raw.image || raw.imageUrl || raw.image_url),
     ...(partnerImg ? { partnerImage: partnerImg } : {}),
     category,
@@ -952,9 +969,14 @@ function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
   };
 }
 
+const OWN_PROVIDERS = new Set(['smarterpoker', 'smarter']);
+
 function computeCanClaimMissing(raw: Record<string, unknown>, startedAt: string): boolean {
   if (raw.claimSubmitted === true || raw.claim_submitted === true) return false;
-  if (raw.canClaimMissing === true || raw.can_claim_missing === true) return true;
+  // Our own survey pays on the spot: no partner is late with it.
+  if (OWN_PROVIDERS.has(text(raw.provider).toLowerCase())) return false;
+  const answer = raw.canClaimMissing ?? raw.can_claim_missing;
+  if (typeof answer === 'boolean') return answer;
   if (!startedAt) return false;
   const ts = Date.parse(startedAt);
   if (!Number.isFinite(ts)) return false;
@@ -1067,7 +1089,10 @@ export function readLocalStartedMicroTasks(userId?: string): EarnInProgressOffer
     if (!Array.isArray(parsed)) return [];
     const emptyMap = new Map<string, EarnOffer>();
     return parsed
-      .map((entry) => normalizeInProgressOffer(entry, emptyMap))
+      .map((entry) =>
+        // Stored when the task was opened, so its age is worked out again now.
+        normalizeInProgressOffer({ ...entry, canClaimMissing: undefined }, emptyMap)
+      )
       .filter((item): item is EarnInProgressOffer => item !== null);
   } catch {
     return [];
@@ -1089,7 +1114,7 @@ export function rememberStartedMicroTask(
     category: offer.category,
     categoryLabel: offer.categoryLabel,
     startedAt,
-    canClaimMissing: computeCanClaimMissing({}, startedAt),
+    canClaimMissing: computeCanClaimMissing({ provider: offer.provider }, startedAt),
     claimSubmitted: false,
     image: offer.image,
     clickUrl: offer.clickUrl,
@@ -1434,25 +1459,20 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
 function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
-  const completedCount = finiteNumber(raw.completedCount ?? raw.completed_count);
-  const pendingCount = finiteNumber(raw.pendingCount ?? raw.pending_count);
-  const chipsEarned = finiteNumber(raw.chipsEarned ?? raw.chips_earned);
-  const totalReferrals = finiteNumber(raw.totalReferrals ?? raw.total_referrals);
-  if (
-    completedCount === null &&
-    pendingCount === null &&
-    chipsEarned === null &&
-    totalReferrals === null
-  ) {
+  // The names loadReferralProgress in the World Hub feed sends.
+  const completedCount = finiteNumber(raw.verifiedCount);
+  const totalReferrals = finiteNumber(raw.totalInvited);
+  const chipsEarned = finiteNumber(raw.chipsPaid);
+  if (completedCount === null && chipsEarned === null && totalReferrals === null) {
     return null;
   }
   const completed = Math.max(0, Math.floor(completedCount ?? 0));
-  const pending = Math.max(0, Math.floor(pendingCount ?? 0));
+  const total = Math.max(completed, Math.floor(totalReferrals ?? 0));
   return {
     completedCount: completed,
-    pendingCount: pending,
+    pendingCount: total - completed,
     chipsEarned: Math.max(0, Math.floor(chipsEarned ?? 0)),
-    totalReferrals: Math.max(0, Math.floor(totalReferrals ?? completed + pending)),
+    totalReferrals: total,
   };
 }
 
@@ -1596,7 +1616,9 @@ export async function readEarnDiamondsFeed(
       offers: [],
       inProgressOffers: [],
       completedOffers: [],
-      error: message || 'Micro Tasks Could Not Be Loaded',
+      // A server code is for us, not for the player.
+      error:
+        message && !/^[A-Z0-9_]+$/i.test(message) ? message : 'Micro Tasks Could Not Be Loaded',
     };
   }
   const bundle = readEarnFeedBundle(payload, {
@@ -1634,8 +1656,8 @@ export async function recordMicroTaskStart(
         event: 'start',
         title: offer.title,
         category: offer.category,
-        claimedMinutes: offer.estimatedMinutes,
-        listedDiamonds: offer.payoutDiamonds,
+        // The server reads the reward itself; it takes no amount from here.
+        listingProof: offer.listingProof,
         repeatable: offer.repeatable,
       }),
     });

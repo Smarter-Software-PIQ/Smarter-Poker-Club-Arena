@@ -143,7 +143,7 @@ describe('the rebuild runs again on reconnect', () => {
   });
 
   it('and the effect actually depends on that token', () => {
-    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync\]/);
+    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync, askForSeatsAgain\]/);
   });
 
   it('an unreadable seat list prunes nothing', () => {

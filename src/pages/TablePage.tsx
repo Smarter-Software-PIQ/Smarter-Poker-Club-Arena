@@ -795,7 +795,11 @@ import SpectatorBadge from '../components/table/SpectatorBadge';
 // FIX 194: HandStrengthIndicator REMOVED — not allowed for live online gameplay
 // import HandStrengthIndicator from '../components/table/HandStrengthIndicator';
 import { horseBugReporter } from '../services/HorseBugReporter';
-import { useUserTableSettings } from '../hooks/useUserTableSettings';
+import {
+  STACK_DISPLAY_KEYS,
+  stackDisplayKey,
+  useUserTableSettings,
+} from '../hooks/useUserTableSettings';
 import {
   NATIVE_PAUSE_EVENT,
   NATIVE_RESUME_EVENT,
@@ -891,7 +895,7 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
-import { useHoldToSwitchChipDisplay } from '../hooks/useHoldToSwitchChipDisplay';
+import { useChipDisplaySwitch, useChipDisplayTip } from '../hooks/useChipDisplaySwitch';
 import HitRunCountPill from '../components/table/HitRunCountPill';
 import {
   useBigWinRestarted,
@@ -12047,10 +12051,17 @@ function LiveTablePage({
     toggleSetting: toggleV8Setting,
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
-  /* Dan 2026-12-25: click (or hold) any chip amount on the felt to switch chips / BB. */
-  const holdToSwitchChipDisplay = useHoldToSwitchChipDisplay(
-    () => void toggleV8Setting('show_stack_in_bb')
-  );
+  /* Dan 2026-12-25: cash and tournaments each keep their own chips / BB choice,
+     and a click (or hold) on any chip amount at the table switches this one. */
+  const bbKey = stackDisplayKey(Boolean(tableState.isTournament || tableState.tournamentId));
+  const showStacksInBB = v8Settings[bbKey];
+  const chipDisplaySwitch = useChipDisplaySwitch({
+    showBB: showStacksInBB,
+    askFirst: v8Settings.confirm_bb_switch,
+    active: isVisible,
+    onSwitch: () => void toggleV8Setting(bbKey),
+    onStopAsking: () => void toggleV8Setting('confirm_bb_switch'),
+  });
   autoTimeBankPreferenceRef.current = v8SettingsLoading ? undefined : v8Settings.auto_time_bank;
   /* The live value behind the inbound reaction/throwable gate (see
      emojiEnabledRef). While the row is still loading the cached value from
@@ -12338,7 +12349,7 @@ function LiveTablePage({
   const shareAppearance = {
     faceDeck: v8Theme.faceDeckId,
     showAvatars: v8Settings.show_avatars,
-    showStackInBB: v8Settings.show_stack_in_bb,
+    showStackInBB: showStacksInBB,
     skin: tableSkinId,
     background: tableBackgroundId,
     buttonSkin: personalButton,
@@ -26875,7 +26886,18 @@ function LiveTablePage({
     Boolean(tableState.tournamentId),
     safeBB(tableState.blinds, 0)
   );
-  const effectiveShowStackInBB = v8Settings.show_stack_in_bb && seatBigBlind > 0;
+  const effectiveShowStackInBB = showStacksInBB && seatBigBlind > 0;
+  useChipDisplayTip({
+    userId: userId !== 'guest' ? userId : null,
+    showBB: showStacksInBB,
+    ready:
+      isActive &&
+      isVisible &&
+      !v8SettingsLoading &&
+      v8Settings.confirm_bb_switch &&
+      seatBigBlind > 0 &&
+      !heroPromptedToAct,
+  });
   const engineHudSnapshot = useMemo(
     () => extractTournamentEngineHudSnapshot(engineSnapshot as EngineSnapshot | null),
     [engineSnapshot]
@@ -30768,7 +30790,7 @@ function LiveTablePage({
         void handleActivateTimeBank();
       }
     },
-    onToggleDisplayBB: () => toggleV8Setting('show_stack_in_bb'),
+    onToggleDisplayBB: () => toggleV8Setting(bbKey),
     spacebarCheckFold: desktopPrefs.spacebarCheckFold,
     onSpacebarCheckFold: () => void handleActionPanelAction(canCheckRightNow() ? 'check' : 'fold'),
     /* Every action key runs the SAME function the on-screen button runs.
@@ -34032,8 +34054,8 @@ function LiveTablePage({
                  blind, one setting, every number on the felt follows it. */
               bigBlind={seatBigBlind}
               displayMode={effectiveShowStackInBB ? 'bb' : 'chips'}
-              showChipsFallbackLabel={v8Settings.show_stack_in_bb && !effectiveShowStackInBB}
-              onToggleDisplayMode={() => toggleV8Setting('show_stack_in_bb')}
+              showChipsFallbackLabel={showStacksInBB && !effectiveShowStackInBB}
+              onToggleDisplayMode={() => toggleV8Setting(bbKey)}
               collectTo={potCollectTo}
               /* Dan 2026-08-20: live bets still in front of players — shown as
                  a second thin pill under the POT pill; they merge into the pot
@@ -36572,6 +36594,7 @@ function LiveTablePage({
         keeps identical geometry (.table-page__stage is display: contents).
       */}
       {/* Bible V8 §11.1: emoji_enabled gate — skips reactions overlay entirely. */}
+      {chipDisplaySwitch.prompt}
       {v8Settings.emoji_enabled && (
         <TableErrorBoundary componentName="TableReactions">
           <TableReactions
@@ -36590,7 +36613,7 @@ function LiveTablePage({
   const tablePage = (
     <div
       ref={pageRootRef}
-      {...holdToSwitchChipDisplay}
+      {...chipDisplaySwitch.handlers}
       /* `--embedded` (Dan 2026-08-23: "+ does not create the action box for
          that game"). `.table-page` is `position: fixed; inset: 0; z-index:
          1100` because as a ROUTE it is the whole screen. Inside
@@ -38053,11 +38076,14 @@ function LiveTablePage({
            * was the only one that inverted instead. Compare against the current
            * value so an idempotent update stays idempotent.
            */
-          if (
-            settingsUpdate.showStackInBB !== undefined &&
-            settingsUpdate.showStackInBB !== v8Settings.show_stack_in_bb
-          ) {
-            toggleV8Setting('show_stack_in_bb');
+          // Only Reset To Defaults sends this, and it resets both choices.
+          for (const key of STACK_DISPLAY_KEYS) {
+            if (
+              settingsUpdate.showStackInBB !== undefined &&
+              settingsUpdate.showStackInBB !== v8Settings[key]
+            ) {
+              toggleV8Setting(key);
+            }
           }
           if (settingsUpdate.sitOutNextHand !== undefined && !sitOutRequestInFlightRef.current) {
             const wanted = settingsUpdate.sitOutNextHand;

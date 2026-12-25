@@ -354,7 +354,7 @@ test.describe('Hamburger Menu — Settings Toggles', () => {
     await expect(tableSettingsRow).toBeVisible({ timeout: 5000 });
     await tableSettingsRow.click();
 
-    const bbToggle = page.getByRole('switch', { name: 'Show Stack In Big Blinds' }).first();
+    const bbToggle = page.getByRole('switch', { name: 'Cash Games In Big Blinds' }).first();
     await expect(bbToggle).toBeVisible();
     await bbToggle.click();
     await page.waitForTimeout(200);

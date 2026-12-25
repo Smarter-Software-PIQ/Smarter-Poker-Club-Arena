@@ -34,3 +34,10 @@ export function closeStillHolds(
 ): boolean {
   return row.leave_pending === true || now < closed.trustSeatAt;
 }
+
+/** How long to wait before asking for the player's seats again after `failures`
+ *  unanswered reads in a row: 3 s, 6 s, 9 s ... never slower than 30 s, and it
+ *  never gives up, because a player still seated has no other way back. */
+export function seatRetryDelay(failures: number): number {
+  return Math.min(3_000 * Math.max(1, failures), 30_000);
+}

@@ -19,6 +19,63 @@ export const MEASURED_TABLES_SCHEMA = 'horse-measured-tables/v1';
 /** Whose play a table's cells count. people: people's own actions or hands; people-answering: people's answers to a
  *  wager by anyone (a Horse release changes the wagers they face); horses: the Horses' own play; pooled: people and
  *  Horses in the same cells; mixed: people's and Horses' play in separate parts of one file. */
+/** Whose play ONE PART of a mixed table counts (pooled39, 2026-12-25): a part is never itself mixed. */
+export const MEASURED_PART_WHOSE = Object.freeze([
+  'people',
+  'people-answering',
+  'horses',
+  'pooled',
+]);
+/**
+ * Problems with the `parts` of a table record ([] when valid or absent). A `mixed` table holds people's and Horses'
+ * play in separate parts of one file; `parts` says which part is whose. A part that holds both in the same cells is
+ * `pooled`, and law F of aFittedShadeDeclaresWhatItPools then asks for the test that the two play alike. A table whose
+ * parts are all kept apart names where its fit keeps them apart (keptApartBy: { file, pattern }), which that law reads.
+ */
+export function measuredPartsProblems(path, rec) {
+  const at = `measured table ${path}`;
+  if (!rec || rec.parts === undefined) {
+    return rec && rec.keptApartBy !== undefined
+      ? [`${at}: keptApartBy belongs to a table that declares its parts`]
+      : [];
+  }
+  const p = [];
+  if (rec.whose !== 'mixed')
+    p.push(`${at}: only a mixed table declares parts (whose is ${rec.whose})`);
+  if (!Array.isArray(rec.parts) || rec.parts.length < 2)
+    return [...p, `${at}: parts lists at least two parts, each { what, whose }`];
+  for (const x of rec.parts) {
+    if (!x || typeof x !== 'object' || !isText(x.what))
+      p.push(`${at}: a part says what it holds (at least ${MIN_TEXT} characters)`);
+    if (!x || !MEASURED_PART_WHOSE.includes(x.whose))
+      p.push(`${at}: a part's whose is one of ${MEASURED_PART_WHOSE.join(', ')}`);
+  }
+  const whose = rec.parts.map((x) => x?.whose);
+  const pooled = whose.includes('pooled');
+  if (
+    !pooled &&
+    !(whose.some((w) => w === 'people' || w === 'people-answering') && whose.includes('horses'))
+  )
+    p.push(`${at}: a mixed table with no pooled part has a people part and a Horse part`);
+  const k = rec.keptApartBy;
+  if (!pooled) {
+    if (!k || typeof k !== 'object' || typeof k.file !== 'string' || !isText(k.pattern, 8))
+      p.push(
+        `${at}: a mixed table with no pooled part names where its fit keeps people and Horses apart (keptApartBy: { file, pattern })`
+      );
+    else {
+      if (k.file.startsWith('/') || k.file.includes('..'))
+        p.push(`${at}: keptApartBy.file is a repository path`);
+      try {
+        new RegExp(k.pattern);
+      } catch {
+        p.push(`${at}: keptApartBy.pattern is not a valid pattern`);
+      }
+    }
+  } else if (k !== undefined)
+    p.push(`${at}: a table with a pooled part is not kept apart (no keptApartBy)`);
+  return p;
+}
 export const MEASURED_WHOSE = Object.freeze([
   'people',
   'people-answering',
@@ -121,6 +178,7 @@ export function measuredTableProblems(path, rec) {
         `${at}: a table of ${rec.whose} play names the options that change that play (playChangedBy); only a people table may list none`
       );
   }
+  p.push(...measuredPartsProblems(path, rec));
   if (rec.drift !== undefined && typeof rec.drift !== 'string')
     p.push(
       `${at}: drift names the drift-read adapter (scripts/ops/horse-measured-table-drift-lib.mjs)`
