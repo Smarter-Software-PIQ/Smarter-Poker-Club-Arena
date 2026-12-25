@@ -75,6 +75,18 @@ waits on the same lock in arrival order, behind at most the purchases in
 flight. People's add-ons in the cut-off breaks of December 14 and 15 took 376
 to 1,057 ms; the two people who did not add on sent no purchase request.
 
+**December 24, Nightly 35K: 113 of 621 unserved at 146 ms a purchase.** Two causes were left, and neither is the
+number in flight:
+
+- **Promo fees were added up inside the lane.** A buyer who holds promo chips needs a fee total no older than two
+  hours. 16 of 21 sampled players had none, and each sum (about 170 ms) held up the whole field. Since `20261225055423`
+  the engine has them added up from the start of the last hands, outside the lane (`readyAddOnFees`,
+  `fn_ca_ready_tournament_addon_fees`). It moves no chips; if it is late, the purchase adds up its own.
+- **The lane stood idle between batches**, about 20 of 88 seconds. Two batches are now in flight, so one is always
+  waiting when the other commits (`BATCH_HORSE_ADD_ON_IN_FLIGHT`).
+
+The `ADD-ON BREAK:` log line ends with the seconds the field took.
+
 The add-on cannot start earlier: the function refuses any add-on before
 `addon_period_started_at`, for people and Horses alike, and the engine's first
 purchase is already made 1.0 to 1.8 seconds after it.
