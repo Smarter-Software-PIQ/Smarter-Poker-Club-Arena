@@ -55,8 +55,7 @@ describe.each(HOOKS)('%s', (file) => {
     expect(emits.length, 'no SETTINGS_CHANGED emits found — did the file move?').toBeGreaterThan(0);
     for (const body of emits) {
       expect(body, `an emit without an origin cannot be distinguished from a peer's`).toMatch(
-        // A save made outside any mounted hook names itself, so every hook follows it.
-        /origin:\s*(?:originIdRef\.current|'saveUserTableSetting')/
+        /origin:\s*originIdRef\.current/
       );
     }
   });
