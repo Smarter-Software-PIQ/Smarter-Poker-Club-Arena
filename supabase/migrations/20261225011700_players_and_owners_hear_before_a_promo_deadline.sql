@@ -121,13 +121,16 @@ BEGIN
          GROUP BY c.club_id, c.user_id
         HAVING bool_and(c.kind = 'player_wallet' AND g.club_id = c.club_id)
       ), due AS (
-        SELECT h.*, GREATEST(v_from, h.granted_at,
-                 (SELECT max(l.created_at) FROM public.chip_ledger l
-                   WHERE l.club_id = h.club_id AND l.from_entity_id = h.user_id AND l.from_type = 'player_wallet'),
-                 (SELECT max(l.created_at) FROM public.chip_ledger l
-                   WHERE l.club_id = h.club_id AND l.to_entity_id = h.user_id AND l.to_type = 'player_wallet'))
-               + make_interval(days => v_days) AS due_at
+        SELECT h.*, GREATEST(v_from, h.granted_at, spent.at, received.at) + make_interval(days => v_days) AS due_at
           FROM held h
+          LEFT JOIN LATERAL (
+            SELECT l.created_at AS at FROM public.chip_ledger l
+             WHERE l.club_id = h.club_id AND l.from_entity_id = h.user_id AND l.from_type = 'player_wallet'
+             ORDER BY l.created_at DESC LIMIT 1) spent ON true
+          LEFT JOIN LATERAL (
+            SELECT l.created_at AS at FROM public.chip_ledger l
+             WHERE l.club_id = h.club_id AND l.to_entity_id = h.user_id AND l.to_type = 'player_wallet'
+             ORDER BY l.created_at DESC LIMIT 1) received ON true
       )
       SELECT d.*, CASE WHEN d.due_at <= v_now + interval '48 hours' THEN 'idle_48h' ELSE 'idle_7d' END AS kind
         FROM due d
@@ -900,14 +903,7 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-for: public.fn_ca_promo_job_watch
-DO $probe$
-BEGIN
-  PERFORM public.fn_ca_promo_job_watch();
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- @probe-exempt: public.fn_ca_promo_job_watch reads the live cron history and may raise an incident; tests/promo-only-payout-date.law.test.ts runs it both ways
 -- @probe-for: public.fn_ca_promo_step_failed
 DO $probe$
 BEGIN
