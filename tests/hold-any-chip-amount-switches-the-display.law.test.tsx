@@ -1,0 +1,226 @@
+/**
+ * Dan 2026-12-24: "HOLD DOWN ANY CHIP AMOUNT ON THE TABLE AND IT INSTANTLY
+ * CHANGES ANY CHIPS TO BB'S OR CLICK TO HOLD AGAIN, AND IT CONVERTS INSTANTLY
+ * TO TOTAL CHIPS."
+ *
+ * Driven through the real SeatSlot and PotDisplay, because the traps are in
+ * how the hold meets them: the pot already switches on a tap (a hold must not
+ * switch twice), a seat has its own tap and its own right-click note, and the
+ * bet chips cannot be touched at all (pointer-events: none).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { useState } from 'react';
+import { act, cleanup, createEvent, fireEvent, render } from '@testing-library/react';
+import SeatSlot from '../src/components/table/SeatSlot';
+import { PotDisplay } from '../src/components/table/PotDisplay';
+import { CHIP_HOLD_MS, useHoldToSwitchChipDisplay } from '../src/hooks/useHoldToSwitchChipDisplay';
+
+const seatTap = vi.fn();
+const note = vi.fn();
+const control = vi.fn();
+
+function Felt() {
+  const [bb, setBB] = useState(false);
+  const flip = () => setBB((v) => !v);
+  const hold = useHoldToSwitchChipDisplay(flip);
+  return (
+    <div className="table-page" {...hold}>
+      <div className="table-scaler">
+        <SeatSlot
+          seatNumber={2}
+          player={{
+            id: 'v',
+            name: 'villain',
+            avatar: '',
+            stack: 200,
+            status: 'active',
+            isHero: false,
+            showCards: false,
+          }}
+          position={null}
+          isActive={false}
+          lastAction="raise"
+          lastBetAmount={12}
+          bigBlind={2}
+          showStackInBB={bb}
+          onAction={seatTap}
+          onQuickNote={note}
+        />
+        <PotDisplay
+          mainPot={150}
+          sidePots={[{ id: 's', amount: 40, eligiblePlayers: ['v'] }]}
+          bigBlind={2}
+          displayMode={bb ? 'bb' : 'chips'}
+          onToggleDisplayMode={flip}
+        />
+        <button className="fold-button" onClick={control}>
+          Call 6
+        </button>
+      </div>
+      <button className="outside">Call 6</button>
+    </div>
+  );
+}
+
+/* jsdom lays nothing out, so each figure is given its own box. */
+const BOXES: [string, number][] = [
+  ['.seat__stack', 100],
+  ['.seat__bet-chips[data-wager-kind="chips"]', 200],
+  ['.seat__action', 300],
+  ['.pot-display__main', 400],
+  ['.pot-display__side-pot', 500],
+  ['.pot-display__total', 600],
+];
+const setup = () => {
+  const { container } = render(<Felt />);
+  for (const [selector, top] of BOXES) {
+    const el = container.querySelector(selector)!;
+    expect(el, selector).toBeTruthy();
+    el.getBoundingClientRect = () => new DOMRect(100, top, 60, 20);
+  }
+  const $ = (s: string) => container.querySelector(s) as HTMLElement;
+  return {
+    $,
+    shown: () => [
+      $('.seat__stack').textContent,
+      $('.cp-amount').textContent,
+      $('.seat__action').textContent,
+      $('.pot-display__main').textContent,
+      $('.pot-display__side-pot-amount').textContent,
+      $('.pot-display__total').textContent,
+    ],
+  };
+};
+const point = (y: number, over = {}) => ({
+  clientX: 130,
+  clientY: y,
+  pointerId: 1,
+  isPrimary: true,
+  button: 0,
+  ...over,
+});
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+const letGo = (el: Element, y: number) => {
+  fireEvent.pointerUp(el, point(y));
+  fireEvent.click(el, { detail: 1 });
+};
+const hold = (el: Element, y: number) => {
+  fireEvent.pointerDown(el, point(y));
+  wait(CHIP_HOLD_MS);
+  letGo(el, y);
+};
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+describe('holding a chip amount switches every figure on the felt', () => {
+  it.each(BOXES)('hold %s: all BB, hold again: all chips', (_selector, top) => {
+    const { $, shown } = setup();
+    const seat = $('.seat');
+    const chips = shown();
+    expect(chips.join(' ')).not.toContain('BB');
+    // The seat is the target, as in a browser where the bet chips are untouchable.
+    hold(seat, top + 10);
+    for (const text of shown()) expect(text).toContain('BB');
+    hold(seat, top + 10);
+    expect(shown()).toEqual(chips);
+  });
+
+  it('switches while the finger is still down', () => {
+    const { $, shown } = setup();
+    fireEvent.pointerDown($('.seat'), point(110));
+    wait(CHIP_HOLD_MS - 1);
+    expect(shown()[0]).not.toContain('BB');
+    wait(1);
+    expect(shown()[0]).toContain('BB');
+  });
+});
+
+describe('a hold never does a second thing', () => {
+  it('on the pot it does not also count as the tap that switches back', () => {
+    const { $, shown } = setup();
+    hold($('.pot-display__main'), 410);
+    expect(shown()[3]).toContain('BB');
+  });
+
+  it('on a seat it runs neither the seat tap nor the Android long-press note', () => {
+    const { $, shown } = setup();
+    const seat = $('.seat');
+    fireEvent.pointerDown(seat, point(110));
+    wait(CHIP_HOLD_MS);
+    const menu = createEvent.contextMenu(seat);
+    fireEvent(seat, menu);
+    letGo(seat, 110);
+    expect(shown()[0]).toContain('BB');
+    expect(menu.defaultPrevented).toBe(true);
+    expect(note).not.toHaveBeenCalled();
+    expect(seatTap).not.toHaveBeenCalled();
+  });
+});
+
+describe('everything that is not a hold is left alone', () => {
+  it('a tap on the pot still switches once and a tap on a seat still taps', () => {
+    const { $, shown } = setup();
+    fireEvent.pointerDown($('.pot-display__main'), point(410));
+    letGo($('.pot-display__main'), 410);
+    expect(shown()[3]).toContain('BB');
+    fireEvent.pointerDown($('.seat'), point(110));
+    letGo($('.seat'), 110);
+    expect(seatTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('a right-click still opens the note', () => {
+    const { $ } = setup();
+    fireEvent.pointerDown($('.seat'), point(110, { button: 2 }));
+    fireEvent.contextMenu($('.seat'));
+    expect(note).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drag, a cancelled touch, a second finger and empty felt do not switch', () => {
+    const { $, shown } = setup();
+    const seat = $('.seat');
+    fireEvent.pointerDown(seat, point(110));
+    fireEvent.pointerMove(seat, point(130));
+    wait(1000);
+    fireEvent.pointerDown(seat, point(110));
+    fireEvent.pointerCancel(seat, point(110));
+    wait(1000);
+    fireEvent.pointerDown(seat, point(110));
+    fireEvent.pointerDown(seat, point(110, { pointerId: 2, isPrimary: false }));
+    wait(1000);
+    fireEvent.pointerDown(seat, point(900));
+    wait(1000);
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+
+  it('a control on or off the felt is never held, and its click always lands', () => {
+    const { $, shown } = setup();
+    hold($('.fold-button'), 110);
+    hold($('.outside'), 110);
+    expect(control).toHaveBeenCalledTimes(1);
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+});
+
+it('the table throws the one stack-display setting from the hold', () => {
+  const page = readFileSync(resolve(__dirname, '../src/pages/TablePage.tsx'), 'utf8');
+  expect(page).toMatch(
+    /useHoldToSwitchChipDisplay\(\s*\(\) => void toggleV8Setting\('show_stack_in_bb'\)\s*\)/
+  );
+  expect(page).toMatch(/ref=\{pageRootRef\}\s*\{\.\.\.holdToSwitchChipDisplay\}/);
+});
+
+it('a pot figure never breaks onto a second line, in chips or BB', () => {
+  // .pot-area is zero wide, so a breakable "410 BB" stacked and doubled the pill.
+  const css = readFileSync(resolve(__dirname, '../src/components/table/PotDisplay.css'), 'utf8');
+  expect(css).toMatch(
+    /\.pot-display__amount,\s*\.pot-display__side-pot-amount,\s*\.pot-display__total-amount \{\s*white-space: nowrap;/
+  );
+  expect(css).not.toMatch(/white-space:\s*normal|overflow-wrap:\s*anywhere/);
+});

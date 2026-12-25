@@ -888,6 +888,7 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
+import { useHoldToSwitchChipDisplay } from '../hooks/useHoldToSwitchChipDisplay';
 import HitRunCountPill from '../components/table/HitRunCountPill';
 import {
   useBigWinRestarted,
@@ -12043,6 +12044,10 @@ function LiveTablePage({
     toggleSetting: toggleV8Setting,
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
+  /* Dan 2026-12-24: hold any chip amount on the felt to switch chips / BB. */
+  const holdToSwitchChipDisplay = useHoldToSwitchChipDisplay(
+    () => void toggleV8Setting('show_stack_in_bb')
+  );
   autoTimeBankPreferenceRef.current = v8SettingsLoading ? undefined : v8Settings.auto_time_bank;
   /* The live value behind the inbound reaction/throwable gate (see
      emojiEnabledRef). While the row is still loading the cached value from
@@ -36581,6 +36586,7 @@ function LiveTablePage({
   const tablePage = (
     <div
       ref={pageRootRef}
+      {...holdToSwitchChipDisplay}
       /* `--embedded` (Dan 2026-08-23: "+ does not create the action box for
          that game"). `.table-page` is `position: fixed; inset: 0; z-index:
          1100` because as a ROUTE it is the whole screen. Inside
