@@ -16,8 +16,8 @@
 --     lane waits for that line, so the order of locks stays one-way.
 -- @replaces-md5: public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)=4fb1efabc14c8cefd9030ddf044a3e1e
 -- @replaces-md5: public.fn_close_tournament_addon_period(uuid,text)=d5e0ba63cb0540f4fbfa5b84563b7ca4
--- @live-proof: position('fn_ca_addon_was_asked_in_time' in pg_get_functiondef('public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) > 0
--- @live-proof: position('ca:tournament-rebuy-lane:v1:' in pg_get_functiondef('public.fn_close_tournament_addon_period(uuid,text)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)'::regprocedure)) = '9b314911999c681b20bd7bbf561021c4'
+-- @live-proof: md5(pg_get_functiondef('public.fn_close_tournament_addon_period(uuid,text)'::regprocedure)) = 'c85656de7e6244ba23ccb6261ee40b1b'
 -- @live-proof: NOT has_table_privilege('authenticated', 'public.tournament_addon_orders', 'SELECT') AND NOT has_function_privilege('authenticated', 'public.fn_ca_order_tournament_horse_addons(uuid,uuid[])', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_order_tournament_horse_addons(uuid,uuid[])', 'EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -132,6 +132,7 @@ BEGIN
   SELECT * INTO v_t
     FROM public.tournaments
    WHERE id=p_tournament_id
+   -- @lifecycle-exclusive-lock: the pool closes for good here; the same lock since 20261025030526.
    FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'reason','not_found'); END IF;
   IF v_t.addon_period_started_at IS NULL OR v_t.addon_period_ends_at IS NULL THEN

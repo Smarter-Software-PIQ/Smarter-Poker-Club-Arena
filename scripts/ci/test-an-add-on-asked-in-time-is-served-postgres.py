@@ -70,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix='in-time-', dir='/tmp') as d:
         served, _ = five_in_line()
         check(served < 5, f'before: the line cost {5 - served} of 5 people an add-on they asked for in time')
         c.psql(MIG.replace('4fb1efabc14c8cefd9030ddf044a3e1e', c.val(was % 'process_tournament_rebuy(uuid,uuid,text,numeric,numeric,integer,text)')))
+        check(c.val(was % 'fn_close_tournament_addon_period(uuid,text)') == 'c85656de7e6244ba23ccb6261ee40b1b', 'the close installed is the one declared')
         served, closed = five_in_line()
         check(served == 5 and closed == 0, 'after: all five are served')
         check(c.val('SELECT (SELECT at FROM closed) > max(at) FROM bought') == 't', 'and the pool closes behind them')

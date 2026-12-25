@@ -433,7 +433,6 @@ export function addOnHorsesOutOfTime(
   return Math.max(0, eligible - answered) + closed;
 }
 
-
 /** What a held bag refusal records beside its reason: the refusal's own facts,
  *  or the rolled-back statement's code and message. Never a credential. */
 function stageRefusalFacts(outcome: StageRpcOutcome): Record<string, unknown> {
@@ -5056,9 +5055,11 @@ export abstract class TournamentManagerBase {
     // Recorded beside the first purchases, never in front of them.
     let passIsOver = false;
     if (this.useBatchHorseAddOns()) {
-      void this.orderAddOns(horseRows.map((h) => h.id)).then((until) => {
-        if (!passIsOver) this.addOnOrdersOpenUntilMs = until;
-      });
+      void this.orderAddOns(horseRows.map((h) => h.id))
+        .then((until) => {
+          if (!passIsOver) this.addOnOrdersOpenUntilMs = until;
+        })
+        .catch((error) => reportError(error, 'TournamentManagerBase.addon_order_failed'));
     }
     const mayContinue = () => {
       const nowMs = Date.now();
@@ -11602,7 +11603,11 @@ export abstract class TournamentManagerBase {
    * Needs Attention. Written once per hold; a failed write is reported, never
    * retried on a timer (the in-memory hold stands either way).
    */
-  private recordStageBlockOnce(stageNo: number, reason: string, facts: Record<string, unknown>): void {
+  private recordStageBlockOnce(
+    stageNo: number,
+    reason: string,
+    facts: Record<string, unknown>
+  ): void {
     const generation = this.getTournamentLeaseGeneration();
     if (!generation) return;
     void this.trackLifecycleJob(
