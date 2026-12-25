@@ -90,6 +90,8 @@ describe('observation-only', () => {
     expect(jobs.measure.permissions).toEqual({
       contents: 'read',
       actions: 'read',
+      checks: 'read',
+      statuses: 'read',
       'pull-requests': 'read',
     });
     expect(jobs.store.permissions).toEqual({ contents: 'write' });
@@ -142,6 +144,12 @@ describe('observation-only', () => {
       );
   });
 
+  it('a failed command inside a pipe fails its step, so a lost record is red and not silent', () => {
+    // GitHub's default shell has no pipefail: `node ... | tee` alone reports tee's success.
+    for (const step of steps)
+      if (/\|/.test(String(step.run ?? ''))) expect(step.run).toMatch(/^set -euo pipefail$/m);
+  });
+
   it('writes one branch, forward only', () => {
     expect(STORE_BRANCH).toBe('push-to-live-records');
     const store = code('scripts/ci/push-to-live-store.mjs');
@@ -187,7 +195,7 @@ describe('the budgets exist and the alert is informational', () => {
       ALERT_SOURCE,
       ALERT_NAME,
     });
-    expect(jobs.alert.if).toBe("needs.measure.outputs.alert == 'true'");
+    expect(jobs.alert.if).toMatch(/^needs\.measure\.outputs\.alert == 'true' && !\(/);
   });
 
   it('is declared informational where every alert producer declares its resolve path', () => {

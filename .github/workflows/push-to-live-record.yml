@@ -46,6 +46,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
+      statuses: read
       pull-requests: read
     outputs:
       records: ${{ steps.measure.outputs.records }}
@@ -106,12 +108,15 @@ jobs:
       # Every line is validated again before it is stored. The push is never
       # forced and names only refs/heads/push-to-live-records.
       - name: Append, never rewrite
-        run: node scripts/ci/push-to-live-record.mjs store --new "$RUNNER_TEMP/push-to-live/records.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -euo pipefail
+          node scripts/ci/push-to-live-record.mjs store --new "$RUNNER_TEMP/push-to-live/records.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
 
   alert:
     name: Tell Production Alerts a client-only change went over the total budget
     needs: measure
-    if: needs.measure.outputs.alert == 'true'
+    # Not on a re-run the job token started (tests/unit/aJobTokenCannotStartTrustedWork.law.test.ts).
+    if: needs.measure.outputs.alert == 'true' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 3
