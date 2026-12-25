@@ -250,7 +250,9 @@ test('real maintained record, full-hand reconciler, committed-action binder and 
       {
         cwd: root,
         encoding: 'utf8',
-        timeout: 30000,
+        // Only a hang may meet this. The child transpiles the whole engine graph,
+        // which grows with every Horse option: 49 s on a 2-core cloud machine (2026-12-24).
+        timeout: 150000,
         maxBuffer: 1024 * 1024,
         env: {
           PATH: process.env.PATH,

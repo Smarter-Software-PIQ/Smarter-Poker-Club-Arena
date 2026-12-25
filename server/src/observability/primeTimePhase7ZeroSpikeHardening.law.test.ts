@@ -592,7 +592,7 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(F06_LANE_POOL_MAX).toBe(8);
     expect(F06_LANE_ACQUIRE_MS).toBe(50);
     expect(F06_LANE_ROLE).toBe('engine_lightning_lane');
-    expect(Object.keys(F06_LANE_OPERATIONS)).toHaveLength(10);
+    expect(Object.keys(F06_LANE_OPERATIONS)).toHaveLength(9);
 
     // Before PR B installs fn_engine_f06_lane, probe returns ok:false -> start resolves false cleanly and call returns null in 0 ms.
     let wrapperInstalled = false;

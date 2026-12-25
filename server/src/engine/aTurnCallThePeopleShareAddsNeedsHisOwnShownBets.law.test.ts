@@ -3,9 +3,9 @@
  * plo28 2026-12-24, omahaPeoplePriorTurnAddNeedsHisOwnShownBets, default OFF, read `=== true`).
  *
  * omahaFacingBetPriorIsPeopleMeasured turns heads-up turn folds into calls on a share measured on people's shown bets and
- * applies it to every bettor. On the known-card control (Horse-only hands, Dec 16-22 2026) the 104 turn calls it added
- * held equity .295 against a price of .311 and realised -27.4 +/- 7.0 bb each, while its 172 added river calls earned
- * +14.1 +/- 7.0 (docs/horse-root-causes.d/the-pooled-people-share-added-turn-calls-against-bettors-it-had-no-record-of.md).
+ * applies it to every bettor. On the known-card control (Horse-only hands, Dec 16-22 2026) the 105 turn calls it added
+ * held equity .294 against a price of .311 and realised -23.4 +/- 8.0 bb each, while its 182 added river calls read
+ * +8.2 +/- 6.9 (docs/horse-root-causes.d/the-pooled-people-share-added-turn-calls-against-bettors-it-had-no-record-of.md).
  * The laws, on real turn decisions through the engine's own decide:
  *  - with no record of the bettor (the floor case) every turn call the share adds returns to the fold before the share,
  *    and nothing else changes: on the turn that is the river-only treatment;

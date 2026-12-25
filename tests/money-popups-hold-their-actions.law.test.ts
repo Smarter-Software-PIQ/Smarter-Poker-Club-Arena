@@ -19,6 +19,9 @@ import { describe, expect, it } from 'vitest';
 const root = resolve(__dirname, '..');
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
 
+/** The frames whose foot carries a popup's buttons. */
+const HOLDS_PLATES = new Set(['SpadeConsole', 'CashierDialogFrame']);
+
 /** Hold their head and foot by a rule of their own, or move no money or entry. */
 const NOT_THIS_RULE = new Set([
   // Held by signUpDialog.css; measured by signUpConfirmStaysInViewCases.ts.
@@ -80,7 +83,7 @@ export function plateBoxes(source: string): { line: number; classes: string[] }[
             ? child
             : null;
         return (
-          open?.tagName.getText(file) === 'SpadeConsole' &&
+          HOLDS_PLATES.has(open?.tagName.getText(file) ?? '') &&
           open.attributes.properties.some((p) =>
             ts.isJsxAttribute(p)
               ? p.name.getText(file) === 'plates'
@@ -132,7 +135,7 @@ describe('money popups hold their actions', () => {
   const files = readdirSync(resolve(root, 'src'), { recursive: true, encoding: 'utf8' })
     .filter((path) => path.endsWith('.tsx'))
     .map((path) => `src/${path}`)
-    .filter((path) => read(path).includes('<SpadeConsole'));
+    .filter((path) => [...HOLDS_PLATES].some((tag) => read(path).includes(`<${tag}`)));
 
   it('no console with buttons sits in a box that scrolls them away', () => {
     expect(files.length).toBeGreaterThan(30);
@@ -156,7 +159,10 @@ describe('money popups hold their actions', () => {
     ['src/components/security/SecondFactorDialog.tsx', 'second-factor-dialog', 1],
     ['src/components/tournament/maintenanceBreakDialog.tsx', 'maint-break-dialog-modal', 1],
     ['src/pages/TablePage.tsx', 'seat-buyin-confirm__card', 1],
-    ['src/pages/CashierTradePage.tsx', 'consoleDialog', 2],
+    ['src/components/wallet/WalletCashierModal.tsx', 'cbc-panel', 1],
+    ['src/components/wallet/DiamondWalletModal.tsx', 'dwc', 1],
+    ['src/components/wallet/WalletDesk.tsx', 'cbc-panel', 1],
+    ['src/components/union/UnionWalletModal.tsx', 'uwm-dialog', 1],
   ])('%s holds .%s', (path, name, atLeast) => {
     const boxes = plateBoxes(read(path)).filter((b) => b.classes.includes(name));
     expect(boxes.length).toBeGreaterThanOrEqual(atLeast);

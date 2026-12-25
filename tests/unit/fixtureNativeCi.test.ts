@@ -2296,7 +2296,10 @@ describe('restored provider accounting qualification', () => {
     expect(job['runs-on']).toBe(
       '$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
     );
-    expect(job.if).toBe(ci.jobs.server_shards.if);
+    // The engine shards run for an engine change; this job for every server change.
+    expect(job.if).toBe(
+      String(ci.jobs.server_shards.if).replace('changes.outputs.engine', 'changes.outputs.server')
+    );
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
     expect(job['continue-on-error']).not.toBe(true);
     const requiredRunners = [

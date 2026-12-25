@@ -5,12 +5,11 @@ import { describe, expect, it } from 'vitest';
  * #ClubArenaConsole IS THE CASHIER'S VISUAL AUTHORITY (Dan, September 2026).
  *
  * October 10 owner direction replaces routed page frames with Players-style
- * CashierWorkspace layouts. Cashier-owned dialogs remain ON the approved
- * painted master through `SpadeConsole`, directly: no wrapper framework, no
- * retired vault picture, no flat `x` close glyph, no CSS-built frame, plate or
- * pill on the glass, no browser number spinner, and the console's own crest
- * (the spade, the one crest Dan approved). This file reads the source and the
- * stylesheets so a regression fails before it can be rendered.
+ * CashierWorkspace layouts. On 2026-12-24 he ruled the console popups out of
+ * the Cashier too, so its dialogs wear the approved Actions form (vault header,
+ * status strip, chrome keys) through `CashierActionForm` or
+ * `CashierDialogFrame`, and no surface here renders a console. This file reads
+ * the source and the stylesheets so a regression fails before it is rendered.
  *
  * The retired Cashier-only wrapper (`CashierConsoleSurface`) was deleted on
  * 2026-09-22; a surface that reintroduces it, or any second console framework,
@@ -35,7 +34,7 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/pages/CashierTradePage.tsx',
     css: 'src/pages/CashierTradePage.module.css',
-    consoles: 2,
+    consoles: 0,
   },
   { tsx: 'src/pages/CashierPage.tsx', css: 'src/pages/CashierPage.module.css', consoles: 0 },
   {
@@ -46,33 +45,32 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/components/wallet/WalletCashierModal.tsx',
     css: 'src/components/wallet/WalletCashierModal.css',
-    consoles: 2,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/PlayerWalletModal.tsx',
     css: 'src/components/wallet/WalletCashierModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/CashoutRequestModal.tsx',
     css: 'src/components/wallet/CashoutRequestModal.css',
-    consoles: 0, // a #SmarterDesign page since 2026-12-24, see tests/request-cashout-is-a-page.law.test.ts
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/ChipMintModal.tsx',
     css: 'src/components/wallet/ChipMintModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/union/UnionWalletModal.tsx',
     css: 'src/components/union/UnionWalletModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/DiamondWalletModal.tsx',
     css: 'src/components/wallet/DiamondWalletModal.css',
-    consoles: 1,
-    crest: 'flat',
+    consoles: 0,
   },
 ];
 
@@ -258,16 +256,12 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     );
   });
 
-  it('shares the approved chooser header with the three action forms and preserves Diamonds', () => {
+  it('shares the approved chooser header with every Cashier Trade form, Diamonds included', () => {
     const trade = read('src/pages/CashierTradePage.tsx');
-    expect(trade).toContain("amountModal === 'diamonds' ? SpadeConsole : CashierActionForm");
-    expect(trade).toMatch(/<CashierActionForm[\s\S]*?title="Claim Back"/);
-    expect(consoleTags(trade)).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('title="Transaction Receipt"'),
-        expect.stringContaining('title="Request Chips"'),
-      ])
-    );
+    expect(trade.match(/<CashierActionForm\b/g)).toHaveLength(4);
+    for (const title of ['Claim Back', 'Transaction Receipt', 'Request Chips'])
+      expect(trade).toMatch(new RegExp(`<CashierActionForm[\\s\\S]*?title="${title}"`));
+    expect(trade).toContain("'Send Diamonds'");
     const actions = read('src/components/wallet/CashierActions.tsx');
     expect(count(actions, /<CashierActionHeader\b/g)).toBe(2);
     expect(count(actions, /cashier-vault-hero-v1\.webp/g)).toBe(1);
