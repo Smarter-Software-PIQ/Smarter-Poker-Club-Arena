@@ -45,7 +45,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE TABLE smarter_private.ca_engine_second_place (
   place text PRIMARY KEY CHECK (place IN ('ops-mac', 'drill')),
@@ -846,15 +846,20 @@ BEGIN
 END
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_step(text, jsonb, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_hetzner_network_watch(timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_selfcheck() FROM PUBLIC, anon, authenticated;
+
+-- @probe-exempt: public.fn_ca_hetzner_network_watch is a live minute watch with a 20 second budget; tests/an-engine-outage-needs-two-places.pg.law.test.ts runs its one new branch
+-- @probe-exempt: public.fn_ca_engine_crash_watch_selfcheck is a live minute watch; its one new call is probed below and the same test runs it whole
+
 -- PROVE IT WHERE IT INSTALLS, then unwind every row. On the drill key: one path
 -- failing is a warning and no outage, and the second place failing too declares
--- the outage on the tick it is seen. Then the Mac's side and both minute checks.
+-- the outage on the tick it is seen. Then the Mac's side.
 -- @probe-for: smarter_private.ca_engine_probe_path_alert
 -- @probe-for: public.fn_ca_engine_second_probe_report
 -- @probe-for: smarter_private.ca_engine_second_place_silence
 -- @probe-for: public.fn_ca_engine_crash_watch_step
--- @probe-for: public.fn_ca_hetzner_network_watch
--- @probe-for: public.fn_ca_engine_crash_watch_selfcheck
 DO $probe$
 DECLARE
   t timestamptz := clock_timestamp();
@@ -886,8 +891,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM smarter_private.ca_engine_second_place WHERE place = 'ops-mac' AND silent_event_key IS NOT NULL) THEN
     RAISE EXCEPTION 'a silent second place raised no warning';
   END IF;
-  PERFORM public.fn_ca_hetzner_network_watch(clock_timestamp());
-  PERFORM public.fn_ca_engine_crash_watch_selfcheck();
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
