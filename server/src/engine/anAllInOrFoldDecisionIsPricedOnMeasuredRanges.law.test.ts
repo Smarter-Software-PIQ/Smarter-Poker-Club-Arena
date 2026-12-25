@@ -6,6 +6,7 @@
  * folded winners to two all-ins, while it called short ones too loosely. This law fails if the price stops matching an independent
  * calculation, stops reading any input it needs, leaves a depth without a price, moves in one direction only, or touches another table.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { seedFastRandom, variantInfo } from './HorseEval.js';
@@ -16,6 +17,28 @@ import {
   type HorseGameStateV2,
 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import {
+  OPTION_SWITCH_NAMES,
+  OPTION_SWITCH_OFF_ONLY_NAMES,
+  OPTION_SWITCH_ON_OFF_NAMES,
+  OPTION_SWITCH_ON_SHADOW_NAMES,
+  OPTION_SWITCH_REGISTRY,
+  OPTION_SWITCH_SHADOW_NAMES,
+  optionSwitchArmFrom,
+  optionSwitchArmStrict,
+  optionSwitchDecisionOpts,
+  optionSwitchOffOnly,
+  optionSwitchShadowFlip,
+  optionSwitchShadowOptions,
+  optionSwitchStatesFrom,
+  optionSwitchStatesOf,
+} from './HorseOptionSwitch.js';
+import {
+  OPTION_SWITCH_APPROVED_UNLOCKS,
+  OPTION_SWITCH_MIGRATIONS_DIR,
+  optionSwitchRowStates,
+  optionSwitchWhitelistFromMigrations,
+} from './HorseOptionSwitchMigrationLists.js';
 
 import {
   ALL_IN_OR_FOLD_CLOSE_BB,
@@ -564,4 +587,84 @@ describe('LAW: an All-In-Or-Fold decision is priced on measured ranges', () => {
       measureRelativeCost(run(true), run(false), { warmupRounds: 3, rounds: 15 }).ratio
     ).toBeLessThanOrEqual(1.5);
   }, 300_000);
+});
+
+/**
+ * THE OWNER HOLD ON ALL-IN-OR-FOLD WIDENING COVERS THIS OPTION (land30, 2026-12-24). The code ships dark: no switch row, in
+ * any state, from any writer, can make a Horse play it, in the engine or in the database, until the owner lifts the hold by
+ * name. Whoever lifts it changes this law in the same change; nothing else may.
+ */
+describe('LAW: the owner hold on All-In-Or-Fold widening covers this option', () => {
+  const ACTIVE = ['on', 'on_shadow', 'shadow'] as const;
+
+  it('the engine registry holds it off-only, and off is its only state', () => {
+    expect(optionSwitchOffOnly(OPT)?.status).toBe('hold');
+    expect(optionSwitchOffOnly(OPT)?.source).toBe('owner hold: All-In-Or-Fold widening');
+    expect(optionSwitchOffOnly(OPT)?.reason).toBe('held until the owner lifts it by name');
+    expect(OPTION_SWITCH_NAMES).toContain(OPT);
+    expect(OPTION_SWITCH_OFF_ONLY_NAMES).toContain(OPT);
+    expect(optionSwitchStatesOf(OPT)).toEqual(['off']);
+    expect(OPTION_SWITCH_REGISTRY.find((e) => e.name === OPT)?.releaseDefault).toBe('off');
+    for (const names of [
+      OPTION_SWITCH_ON_OFF_NAMES,
+      OPTION_SWITCH_SHADOW_NAMES,
+      OPTION_SWITCH_ON_SHADOW_NAMES,
+    ])
+      expect(names).not.toContain(OPT);
+  });
+
+  it('every other All-In-Or-Fold option is held the same way, so no sibling opens the format', () => {
+    const format = OPTION_SWITCH_NAMES.filter((n) => /all[-_]?in[-_]?or[-_]?fold|^aof/i.test(n));
+    expect(format).toContain(OPT);
+    expect(format.length).toBeGreaterThan(1);
+    for (const n of format) expect(optionSwitchStatesOf(n), n).toEqual(['off']);
+  });
+
+  it('a delivered row that is not off is refused, and never reaches a decision or a watch', () => {
+    for (const state of ACTIVE) {
+      expect(optionSwitchStatesFrom({ [OPT]: state }), state).toBeNull();
+      const forced = { [OPT]: state } as never;
+      expect(optionSwitchDecisionOpts(forced)[OPT], state).not.toBe(true);
+      expect(optionSwitchShadowOptions(forced), state).toEqual([]);
+      expect(optionSwitchShadowFlip(OPT, {}, state), state).toBeNull();
+      const arm = optionSwitchArmFrom({ [OPT]: state });
+      expect(arm.states[OPT], state).toBeUndefined();
+      expect(arm.dropped.map((d) => d.option)).toEqual([OPT]);
+      expect(() => optionSwitchArmStrict({ [OPT]: state })).toThrow(/not applied as declared/);
+    }
+    expect(optionSwitchStatesFrom({ [OPT]: 'off' })).toEqual({ [OPT]: 'off' });
+  });
+
+  it('a Horse whose switches ask for it plays exactly as without it, where the price would answer otherwise', () => {
+    const asked = optionSwitchDecisionOpts({ [OPT]: 'on' } as never)[OPT];
+    let priced = 0;
+    for (const before of ['', 'ffa', 'aa', 'ffffff'])
+      for (const hand of ['KK', 'AQo', 'A5s', 'K9o', '72o'])
+        for (const bbs of [12, 20, 34, 60]) {
+          const t: Table = { stacks: even(bbs), before, hand };
+          const off = decide(t, undefined);
+          const held = decide(t, asked);
+          expect(held.action).toBe(off.action);
+          expect(held.fires).toEqual(off.fires);
+          expect(held.last).toBeNull();
+          if (decide(t, true).action !== off.action) priced++;
+        }
+    // the spots are ones the option changes when a test forces it, so equal answers above are the hold at work
+    expect(priced).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('the database holds it off-only too, and no migration lifts or widens it', () => {
+    const dir = new URL(`../../../${OPTION_SWITCH_MIGRATIONS_DIR}/`, import.meta.url);
+    const files = readdirSync(dir)
+      .filter((name) => name.endsWith('.sql'))
+      .map((name) => ({ name, text: readFileSync(new URL(name, dir), 'utf8') }));
+    const { whitelist, explicit } = optionSwitchWhitelistFromMigrations(files);
+    const row = whitelist.get(OPT)!;
+    expect(row.kind).toBe('plain');
+    expect(row.lockedBy).toHaveLength(1);
+    expect(row.shadow).toBe('none');
+    expect(optionSwitchRowStates(row)).toEqual(['off']);
+    expect(explicit.filter((e) => e.endsWith(`:${OPT}`))).toEqual([]);
+    expect(OPTION_SWITCH_APPROVED_UNLOCKS.filter((e) => e.includes(OPT))).toEqual([]);
+  }, 120_000);
 });
