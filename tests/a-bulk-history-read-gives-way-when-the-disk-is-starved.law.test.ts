@@ -30,6 +30,8 @@ const sql = (file: string) => read(`supabase/migrations/${file}`).replace(/--[^\
 const code = sql(LATEST);
 const start = code.search(DEFINES);
 const body = code.slice(start, code.indexOf('$function$;', start));
+/** production's track_activity_query_size: what the guard can see of a statement */
+const TRACKED_BYTES = 1024;
 const NAMES = /c_names\s+constant text := '\\m\(([a-z_|]+)\)\\M'/.exec(body)?.[1].split('|') ?? [];
 
 describe('a bulk history read gives way when the disk is starved', () => {
@@ -88,9 +90,12 @@ describe('a bulk history read gives way when the disk is starved', () => {
     // The guard sees the first 1 kB of a statement (track_activity_query_size).
     // The health check names hand_history after that, so it keeps the first rule.
     const health = /HEALTH_SQL =\s*`([^`]*)`/.exec(read('scripts/ops/db-perf-health-check.mjs'));
-    const seen = (health?.[1] ?? '').slice(0, 1024);
-    expect(seen.length).toBe(1024);
-    for (const name of NAMES) expect(seen).not.toMatch(new RegExp(`\\b${name}\\b`));
+    const text = health?.[1] ?? '';
+    expect(text).toContain('hand_history');
+    for (const name of NAMES) {
+      const first = text.search(new RegExp(`\\b${name}\\b`));
+      expect(first === -1 || first > TRACKED_BYTES, `${name} first named at ${first}`).toBe(true);
+    }
     // The Backup seed skips a table over 20 MB and every history or fact ledger.
     expect(read('server/standby/seed-extract.py')).toContain('BYTE_CAP = 20 * 1024 * 1024');
   });
