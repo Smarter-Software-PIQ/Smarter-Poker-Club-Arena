@@ -1,0 +1,9 @@
+{
+  "_owner": "20261225165159, each agent sees which promo players to follow up with today (Dan 2026-12-25). In the same pull request.",
+  "functions": [
+    "fn_ca_promo_follow_up_list",
+    "fn_ca_promo_follow_up_rows",
+    "fn_ca_promo_send_follow_up_notices"
+  ],
+  "tables": []
+}

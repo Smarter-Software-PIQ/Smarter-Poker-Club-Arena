@@ -8,7 +8,7 @@
  *
  * Same chrome as Ready For Agent: arena cases, meters, rows and keys only.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   undoReferralAgent,
@@ -24,17 +24,22 @@ const SHOWN = 5;
 /** Title Case, like every other word on the page. */
 const ago = (at: string) => timeAgo(at).replace('ago', 'Ago').replace('now', 'Now');
 
-const messageHref = (userId: string) => `/hub/messenger?recipientId=${encodeURIComponent(userId)}`;
+const messageHref = (userId: string, draft?: string) =>
+  `/hub/messenger?recipientId=${encodeURIComponent(userId)}` +
+  (draft ? `&suggest=${encodeURIComponent(draft)}` : '');
 
 /** Named players, each one tap from a message, the rest behind one key. */
-function PlayerRows({
+export function PlayerRows<T extends { userId: string; name: string }>({
   players,
   detail,
   label,
+  draft,
 }: {
-  players: GrowthPlayer[];
-  detail: (player: GrowthPlayer) => string;
+  players: T[];
+  detail: (player: T) => ReactNode;
   label: string;
+  /** Waits in the composer for the sender to use, change or ignore. */
+  draft?: (player: T) => string;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? players : players.slice(0, SHOWN);
@@ -48,7 +53,7 @@ function PlayerRows({
               <small>{detail(p)}</small>
             </span>
             <span className="arena-switch arena-ops-keys">
-              <a href={messageHref(p.userId)} aria-label={`Message ${p.name}`}>
+              <a href={messageHref(p.userId, draft?.(p))} aria-label={`Message ${p.name}`}>
                 Message
               </a>
             </span>
