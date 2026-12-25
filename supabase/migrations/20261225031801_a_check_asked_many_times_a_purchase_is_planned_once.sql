@@ -101,6 +101,11 @@ BEGIN
 END;
 $function$;
 
+-- Already closed to browsers; stated again so this file says who may ask.
+REVOKE ALL ON FUNCTION public.fn_ca_promo_fee_state_signature(uuid,uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_has_committed_tournament_receipt(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_tournament_counts(uuid) FROM PUBLIC, anon, authenticated;
+
 -- @probe-for: public.fn_ca_promo_fee_state_signature
 -- @probe-for: public.fn_ca_has_committed_tournament_receipt
 -- @probe-for: public.fn_ca_tournament_counts
