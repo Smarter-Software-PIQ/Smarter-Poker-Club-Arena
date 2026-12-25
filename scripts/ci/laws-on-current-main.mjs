@@ -26,6 +26,19 @@
 //              main it would merge into NOW, and starts a new run where main
 //              has gained a law since and the pull request is otherwise ready.
 //
+// ONLY WHAT CAN MERGE SOON IS RUN AGAIN BY A PUSH TO MAIN (2026-12-25). A run is
+// three jobs and a full checkout, and 393 of them were started in 21 hours. A
+// pull request that GitHub says conflicts with main was run again at every law
+// (#14334: 33 times, each answer "Conflicts"), and one nobody had touched for a
+// day was run again every six hours and had its checks read at every push. Now:
+//   - a conflict is answered from GitHub's own `mergeable`, without a run. The
+//     answer is a failure; it is asked again when GitHub stops saying so.
+//   - an idle pull request (no update for ACTIVE_HOURS and not set to merge)
+//     is not run and its checks are not read. A success main has outgrown still
+//     goes back to pending, so it can never merge on it. It is checked the
+//     moment it is pushed to, marked ready, reopened or set to auto-merge (its
+//     own events), or by a hand run.
+//
 // COMPANIONS (2026-12-24). Many pull requests wait for the same few minutes of
 // an install window and then merge within seconds of each other, faster than any
 // run can answer for each new main. So a run also merges the OTHER pull requests
@@ -53,10 +66,16 @@ export const CONTEXT = 'Laws pass on the merge with current main';
 export const WORKFLOW = 'laws-on-current-main.yml';
 export const OUTCOME = Object.freeze({ DONE: 0, USAGE: 1, UNKNOWN: 3 });
 
-/** A pull request touched this recently, or armed to merge, is renewed at once. */
+/**
+ * A pull request touched this recently, or armed to merge, is renewed by a push
+ * to main. Any other waits for its own event: a push to it, ready for review,
+ * reopened, auto-merge set, or a hand run.
+ */
 export const ACTIVE_HOURS = 24;
-/** Any other ready pull request is renewed at most this often. */
-export const IDLE_RENEW_HOURS = 6;
+/** The pull request event that says "somebody set this to merge by itself". */
+export const ARMED = 'auto_merge_enabled';
+/** What an idle pull request's status says. `readStatus` knows it by its first word. */
+export const IDLE_DESCRIPTION = `Idle ${ACTIVE_HOURS} h, not set to merge: checked when pushed, marked ready, set to auto-merge, or by a hand run`;
 /** A run that has said "Checking" for longer than this died without a report. */
 export const RUN_LOST_MINUTES = 60;
 
@@ -184,6 +203,8 @@ export function readStatus(status) {
     at: Date.parse(status.createdAt ?? '') || 0,
     main: /with main ([0-9a-f]{12})/.exec(text)?.[1] ?? null,
     running: /^Checking /.test(text),
+    conflict: /^Conflicts /.test(text),
+    idle: /^Idle /.test(text),
     mainWasRed: /already fail on main itself/.test(text),
     companions: readCompanions(status.targetUrl),
   };
@@ -194,14 +215,22 @@ export function readStatus(status) {
  *   keep    it is right, or a run or a later event is already due
  *   renew   start a run
  *   reopen  it says success for a main that has since gained a law: pending
- * `covers` is true when main has gained no law since the verdict.
+ *   park    nobody is working on it and it is not set to merge: pending, in
+ *           words that say which events check it. No run, and no read of its
+ *           checks. A missing status and a failure already block the merge and
+ *           are left as they are.
+ *   refuse  GitHub says it conflicts with main: failure, without a run
+ * `covers` is true when main has gained no law since the verdict. No answer
+ * leaves a success standing that main has outgrown.
  */
-export function nextStep({ status, covers, ready, active, now }) {
+export function nextStep({ status, covers, ready, active, conflicting = false, now }) {
   const age = status ? now - status.at : Infinity;
   if (status?.state === 'pending' && status.running && age < RUN_LOST_MINUTES * 60e3) return 'keep';
   const verdict = status?.state === 'success' || status?.state === 'failure';
   if (verdict && covers) return 'keep';
-  if (ready && (active || age >= IDLE_RENEW_HOURS * 3600e3)) return 'renew';
+  if (!active) return !status || status.idle || status.state === 'failure' ? 'keep' : 'park';
+  if (conflicting) return status?.state === 'failure' && status.conflict ? 'keep' : 'refuse';
+  if (ready) return 'renew';
   return status?.state === 'success' ? 'reopen' : 'keep';
 }
 
@@ -263,7 +292,7 @@ const OPEN_PULLS = `query($owner:String!,$name:String!,$after:String){
     pullRequests(states:OPEN,baseRefName:"main",first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
       pageInfo{hasNextPage endCursor}
       nodes{
-        number isDraft updatedAt headRefOid isCrossRepository
+        number isDraft updatedAt headRefOid isCrossRepository mergeable
         autoMergeRequest{enabledAt}
         commits(last:1){nodes{commit{status{contexts{context state description createdAt targetUrl}}}}}
       }
@@ -446,8 +475,15 @@ export function lawsStatus({
       .sort((a, b) => a.number - b.number);
   }
 
+  /** The status this check last wrote on a head, as `readStatus` reads it. */
+  async function statusOn(sha) {
+    const { statuses } = await api(`${repo}/commits/${sha}/status?per_page=100`);
+    const mine = statuses.find((s) => s.context === CONTEXT);
+    return readStatus(mine && { ...mine, createdAt: mine.created_at, targetUrl: mine.target_url });
+  }
+
   /** One pull request event or hand run: may the verify job run, and on which head? */
-  async function decide({ number, head = null }) {
+  async function decide({ number, head = null, action = null }) {
     const pull = await api(`${repo}/pulls/${number}`);
     const none = (why) => {
       log(`PR #${number}: ${why}`);
@@ -469,7 +505,13 @@ export function lawsStatus({
       });
       return none('draft');
     }
-    await checking(sha, await currentMain());
+    const main = await currentMain();
+    // Set to auto-merge: the one event that is not a change to the pull
+    // request. A verdict that still covers main needs no second run; anything
+    // else (none, pending, idle, an error, a stale one) is checked now.
+    if (action === ARMED && (await covers(await statusOn(sha), main)))
+      return none('set to auto-merge; its verdict already covers current main');
+    await checking(sha, main);
     const companions = await companionsOf(number).catch((error) => {
       log(`PR #${number}: checked alone; the others could not be read (${error.message})`);
       return [];
@@ -567,7 +609,7 @@ export function lawsStatus({
   async function reconcile({ head = null } = {}) {
     const main = await currentMain();
     const pulls = (await openPulls()).filter((p) => !head || p.headRefOid === head);
-    const count = { keep: 0, renew: 0, reopen: 0, unreadable: 0 };
+    const count = { keep: 0, renew: 0, reopen: 0, park: 0, refuse: 0, unreadable: 0 };
     // Several at a time, newest first: one by one, 403 open pull requests took
     // 200 seconds on 2026-12-24, and the next push to main waits for this run.
     const queue = [...pulls];
@@ -586,6 +628,9 @@ export function lawsStatus({
           active:
             Boolean(pull.autoMergeRequest) ||
             now() - Date.parse(pull.updatedAt) < ACTIVE_HOURS * 3600e3,
+          // GitHub's own answer. UNKNOWN (still working it out) is not a
+          // conflict: that pull request is run as before.
+          conflicting: pull.mergeable === 'CONFLICTING',
           now: now(),
         };
         // Reading the checks costs calls, so ask only when the answer matters.
@@ -597,6 +642,13 @@ export function lawsStatus({
             state: 'pending',
             description: `Main ${short(main)} has new laws; renews itself when the other required checks pass`,
           });
+        if (step === 'park')
+          await post(pull.headRefOid, { state: 'pending', description: IDLE_DESCRIPTION });
+        if (step === 'refuse')
+          await post(
+            pull.headRefOid,
+            finalStatus({ verdict: { main, conflict: true, failing: [], mainFails: [] } })
+          );
         if (step !== 'keep') log(`PR #${pull.number}: ${step}`);
         count[step]++;
       } catch (error) {
@@ -613,7 +665,8 @@ export function lawsStatus({
     );
     log(
       `main ${short(main)}: ${pulls.length} open pull requests; ${count.renew} started, ` +
-        `${count.reopen} set back to pending, ${count.keep} left, ${count.unreadable} unreadable`
+        `${count.reopen} set back to pending, ${count.park} idle, ` +
+        `${count.refuse} in conflict, ${count.keep} left, ${count.unreadable} unreadable`
     );
     return count;
   }
@@ -915,7 +968,7 @@ async function main(mode, env) {
     runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
   });
   if (mode === 'decide') {
-    const answer = await status.decide({ number, head });
+    const answer = await status.decide({ number, head, action: env.EVENT_ACTION || null });
     output({
       run: answer.run,
       number: answer.number ?? '',
