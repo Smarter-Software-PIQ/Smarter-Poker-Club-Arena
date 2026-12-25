@@ -34,6 +34,9 @@ type Node = {
   fallback?: string;
   on: string;
   onMixed?: boolean;
+  /** the hand's game (default plo5) and whether it is a tournament hand (default cash) */
+  gv?: string;
+  trn?: boolean;
 };
 
 /** Ordinary river checks the live arm reproduces on every seed: the SELF-CHECK (inputs24, 2026-12-21) needs at least
@@ -80,7 +83,8 @@ function fixture(
       JSON.stringify({
         handId: s.id,
         createdAt: '2026-12-15T12:00:00+00:00',
-        variant: 'plo5',
+        variant: s.gv ?? 'plo5',
+        ...(s.trn ? { tournamentId: 't-1' } : {}),
         bigBlind: 2,
         players: [
           { seat: 1, userId: 'person-1', isHorse: false },
@@ -106,7 +110,7 @@ function fixture(
       JSON.stringify({
         id: s.id,
         ca: '2026-12-15T12:00:00+00:00',
-        gv: 'plo5',
+        gv: s.gv ?? 'plo5',
         bb: 2,
         cc: ['2s', '7d', '9c', 'Jh', '3s'],
         pl: [
@@ -220,7 +224,7 @@ describe('the guard replay and a pre-empted option', () => {
     expect(r.status).toBe(75);
     const j = r.json();
     expect(j.self_check.status).toBe('FAIL');
-    expect(j.self_check.failing).toEqual(['plo river']);
+    expect(j.self_check.failing).toEqual(['plo5 cash river']);
     expect(j.verdict.status).toBe('NOT JUDGEABLE');
     expect(r.out).toMatch(/SELF-CHECK FAIL: the live arm `on`/);
     expect(r.out).toMatch(/changed UNKNOWN/);
@@ -229,6 +233,64 @@ describe('the guard replay and a pre-empted option', () => {
     expect(few.status).toBe(75);
     expect(few.json().verdict.status).toBe('NOT JUDGEABLE');
     expect(few.json().self_check.status).toBe('TOO FEW');
+  });
+  it('judges the game that reproduces and names the one that does not: never one pooled Omaha family (replay35)', () => {
+    // PLO5 cash: the six reproduced bets and 40 ordinary checks. PLO4 cash: four more bets by the option and 40 river
+    // decisions where the live Horse bet and every seed checks (the replay misses an input there). PLO4 tournaments:
+    // five decisions, too few to know. The old self-check pooled all of it into one "plo river" cell, failed it, and
+    // printed UNKNOWN for PLO5 too.
+    const inGame = (ns: Node[], gv: string, tag: string, trn = false): Node[] =>
+      ns.map((n) => ({ ...n, id: `${tag}-${n.id}`, gv, trn }));
+    const r = value(
+      fixture('bygame', six, true, [
+        ...filler(40),
+        ...inGame(six.slice(2), 'plo4', 'p4'),
+        ...inGame(filler(40, true), 'plo4', 'p4'),
+        ...inGame(filler(5), 'plo4', 'p4t', true),
+        ...inGame(six.slice(5), 'plo4', 'p4t', true),
+      ])
+    );
+    const j = r.json();
+    expect(j.self_check.status).toBe('PART');
+    expect(j.self_check.judged).toEqual(['plo5 cash river']);
+    expect(j.self_check.failing).toEqual(['plo4 cash river']);
+    expect(j.self_check.not_judgeable['plo4 cash river']).toMatch(/^FAIL/);
+    expect(j.self_check.not_judgeable['plo4 trn river']).toMatch(/^TOO FEW/);
+    // the figures are PLO5's alone: its 4 changed decisions, not the 9 of every game
+    expect(j.changed_total).toBe(4);
+    expect(j.people.changed).toBe(4);
+    expect(j.self_check.changed_outside_the_judged_cells).toEqual({
+      'plo4 cash river': 4,
+      'plo4 trn river': 1,
+    });
+    expect(j.reconcile.status).toBe('REPRODUCED');
+    expect(j.reconcile.live_receipt_hands).toBe(6);
+    expect(j.verdict.status).toBe('JUDGED');
+    expect(j.verdict.judged_cells).toEqual(['plo5 cash river']);
+    expect(Object.keys(j.verdict.not_judgeable_cells).sort()).toEqual([
+      'plo4 cash river',
+      'plo4 trn river',
+    ]);
+    expect(r.out).toMatch(/SELF-CHECK PART: /);
+    expect(r.out).toMatch(/JUDGED ONLY IN: plo5 cash river\./);
+    expect(r.out).toMatch(
+      /NOT JUDGEABLE \(no figure of these cells is below\): plo4 cash river: FAIL/
+    );
+    expect(r.out).toMatch(
+      /VERDICT: JUDGED: in plo5 cash river ONLY; NOT JUDGEABLE in plo4 cash river/
+    );
+    expect(r.status).toBe(0);
+    // the bar itself is not loosened: when the option acts only in the game that does not reproduce, nothing is judged
+    const only4 = value(
+      fixture('bygame-only4', inGame(six, 'plo4', 'p4'), true, [
+        ...filler(40),
+        ...inGame(filler(40, true), 'plo4', 'p4'),
+      ])
+    );
+    expect(only4.status).toBe(75);
+    expect(only4.json().self_check.status).toBe('FAIL');
+    expect(only4.json().verdict.status).toBe('NOT JUDGEABLE');
+    expect(only4.out).toMatch(/changed UNKNOWN/);
   });
   it('a two-arm run (no fallback) reads as before and prints no pair line', () => {
     const r = value(

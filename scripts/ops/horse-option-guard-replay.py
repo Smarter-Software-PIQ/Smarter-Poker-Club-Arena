@@ -45,6 +45,12 @@ counts the nodes the fallback makes the same (covered). A run without a `fallbac
 MEMORY line (replayaudit24, 2026-12-21): the replay output's header names the opponent memory it decided from
 (meta.memoryArm); it is copied into guard.txt and guard.json (memory_arm). Any arm but per-horse, an unnamed one
 included, is NOT JUDGEABLE: until Dec 21 the guard gave every Horse one pooled 18-day memory and nothing said so.
+SELF-CHECK BY GAME AND FORMAT (replay35, 2026-12-25): the live arm is compared with the live actions per game, format and
+street ("plo5 cash river"), never per game family. A cell is judged only when it, its game and format over the option's
+streets, and its game and format over every street all reproduce by the one unchanged bar; status PART means some of the
+option's cells are judged and some are not: every count and value is then of the judged cells ALONE and the others are
+named with their reason (exit 0; read verdict.not_judgeable_cells). A node whose live record carries the draw seed (`rs`)
+is replayed on it and compared exactly (LIVE DRAW line).
 VERDICT line: JUDGED when the reconcile reproduces the live receipts (or does not apply); otherwise NOT JUDGEABLE with
 the reason, and the disagreeing hands split into those where the replay's seeds disagree at a node (the decision
 mixes at random upstream: a replay cannot follow the live draw) and those where all seeds agree (the replay's inputs
@@ -232,7 +238,7 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el', 'rs') if k in d}
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -456,6 +462,18 @@ def live_arm_of(arm_names, live_state):
     return 'fallback' if 'fallback' in arm_names else 'off'
 
 
+DRAW_EXACT_LABEL = "draw: replayed on the live decision's own seed (record rs): compared exactly"
+DRAW_SEEDS_LABEL = "draw: no live seed in the record: the replay's own seeds, compared as rates"
+
+
+def exact_gap(arm, recorded):
+    """0.0 when the arm's decision on the LIVE draw seed (`exact`, from the record's `rs`) is the live action, 1.0 when it
+    is another, None when the node carries no live seed or no live action."""
+    ex = (arm or {}).get('exact')
+    if not isinstance(ex, dict) or not ex.get('k') or not recorded: return None
+    return 0.0 if same_action(recorded, ex['k']) else 1.0
+
+
 def draw_gap(kinds, recorded):
     """(live-seed agreement, seed-seed agreement) at one node, or None with fewer than 2 seeds."""
     n = sum(kinds.values())
@@ -498,11 +516,15 @@ def node_inputs(r, floored):
                'no_record': 'own VPIP: floored, no live record'}.get(r.get('ownVpip'), 'own VPIP: floored, NOT in the record')
     # A LIGHTNING EARLY LOOK (record `el`, replay33): the live decision read the hand before the seats in between acted;
     # the replayed node is the state at its turn. Named apart whenever the two states differ.
+    # REBUILT (replay35): the replay now rebuilds the state as of `el` with the engine itself; a rebuilt node (`atTurn` set,
+    # the two counts equal) is replayed on the state the decision read and gets its own label, so its excess is read apart.
     el = r.get('earlyLook')
     if isinstance(el, dict) and el.get('saw') != el.get('replayed'): return [o, h, v, EARLY_LOOK_LABEL]
+    if isinstance(el, dict) and el.get('atTurn') is not None: return [o, h, v, EARLY_LOOK_REBUILT_LABEL]
     return [o, h, v]
 
 
+EARLY_LOOK_REBUILT_LABEL = "early look (Lightning): replayed on the state the look read (rebuilt by the engine as of the record's el)"
 EARLY_LOOK_LABEL = "early look (Lightning): decided before its turn; the replayed state is the state AT the turn, not the one the decision read"
 OWN_VPIP_UNREADABLE_LABEL = "own VPIP: in the record but UNREADABLE by the replay (the job altered the record's ov)"
 OWN_VPIP_PREFIELD_LABEL = "own VPIP: floored, the engine build wrote NO ov (a record older than the field: start the window after that build)"
@@ -521,38 +543,91 @@ def prefield_builds(rows, floored_of, build_of):
     return {b: c for b, c in n.items() if b and c >= OWN_VPIP_PREFIELD_MIN_NODES and has[b] == 0}
 
 
-def self_check(rows, live_arm, cells_of_option, floored_of, family_of):
-    """-> dict(status PASS | FAIL | TOO FEW, cells: {cell: figures}, failing: [...], named: [input labels])."""
-    per = collections.defaultdict(list); lab = collections.defaultdict(lambda: collections.defaultdict(list))
+# BY GAME AND FORMAT (replay35, 2026-12-25). A cell used to be the game FAMILY x street: PLO4, PLO5 and PLO6, cash and
+# tournaments, were one "plo" row, so the game that does not reproduce (Dec 21-25: PLO4 cash +2.8%, PLO tournaments +3.4% to
+# +6.1%) made every Omaha read NOT JUDGEABLE, the ones that do reproduce included (PLO5 cash +0.7%, PLO6 cash +0.7%). A cell
+# is now game x format x street ("plo5 cash river"), and it is JUDGEABLE only when all of these hold, each by the SAME
+# unchanged bar (excess above SELF_CHECK_MAX_EXCESS and more than SELF_CHECK_Z standard errors above 0 = FAIL):
+#   - the cell itself does not fail;
+#   - its game and format over the streets the option acts in does not fail (the small cells of one game read together);
+#   - its game and format over EVERY street does not fail (a game whose replay misses an input is not trusted street by
+#     street: splitting a failing game into streets must never make it pass on sample size);
+#   - that game and format has SELF_CHECK_MIN_NODES live decisions in the option's streets (fewer: unknown, never a pass).
+# A cell that is not judgeable stays NOT JUDGEABLE and is named with its reason; nothing is ever pooled to rescue it.
+def game_of_hand(h):
+    """the self-check's game and format of an extracted hand: 'plo4 cash', 'nlh trn'."""
+    return f"{h['variant']} {'trn' if h.get('tournamentId') else 'cash'}"
+
+
+def game_of_cell(cell):
+    """'plo5 cash river' -> 'plo5 cash'."""
+    return cell.rsplit(' ', 1)[0]
+
+
+def self_check(rows, live_arm, cells_of_option, floored_of, game_of):
+    """-> dict(status PASS | PART | FAIL | TOO FEW, cells: {cell: figures}, games: {game: {scope, all}}, judged: [cells],
+    not_judgeable: {cell: reason}, failing: [...], named: [input labels]). game_of(row) is 'variant format'."""
+    per = collections.defaultdict(list); lab = collections.defaultdict(lambda: collections.defaultdict(list)); draw = collections.defaultdict(list)
     for r in rows:
         arm = (r.get('arms') or {}).get(live_arm)
         if not arm: continue
-        g = draw_gap(arm.get('kinds') or {}, r.get('recorded'))
-        if g is None: continue
-        cell = f"{family_of(r)} {r['street']}"
-        d = g[1] - g[0]
+        # THE LIVE DRAW (replay35): a node replayed on the live decision's own draw seed (record `rs`) is compared
+        # exactly: 0 when that decision is the live action, 1 when it is not. Its expectation is the same excess (0 when
+        # the replay holds what the live worker held), with no draw noise, so both kinds of node share the one bar.
+        ex = exact_gap(arm, r.get('recorded'))
+        if ex is None:
+            g = draw_gap(arm.get('kinds') or {}, r.get('recorded'))
+            if g is None: continue
+            d = g[1] - g[0]
+        else:
+            d = ex
+        cell = f"{game_of(r)} {r['street']}"
         per[cell].append(d)
+        draw[DRAW_EXACT_LABEL if ex is not None else DRAW_SEEDS_LABEL].append(d)
         for l in node_inputs(r, floored_of(r)): lab[cell][l].append(d)
     def fig(v):
         n = len(v); m = sum(v) / n if n else 0.0
         sd = math.sqrt(sum((x - m) ** 2 for x in v) / (n - 1)) if n > 1 else 0.0
         return dict(n=n, excess=m, se=sd / math.sqrt(n) if n else None)
+    # se 0 is a real figure (every node off by the same amount): it used to read as "no error known" and pass (replay35)
+    fails = lambda f: bool(f['n'] >= SELF_CHECK_MIN_NODES and f['excess'] > SELF_CHECK_MAX_EXCESS and f['se'] is not None and f['excess'] > SELF_CHECK_Z * f['se'])
     cells = {c: fig(v) for c, v in per.items()}
     scope = [c for c in cells if c in cells_of_option] or list(cells)
-    failing = [c for c in scope if cells[c]['n'] >= SELF_CHECK_MIN_NODES and cells[c]['excess'] > SELF_CHECK_MAX_EXCESS
-               and cells[c]['se'] and cells[c]['excess'] > SELF_CHECK_Z * cells[c]['se']]
+    games = {}
+    for g in sorted({game_of_cell(c) for c in cells}):
+        mine = [c for c in cells if game_of_cell(c) == g]
+        games[g] = dict(scope=fig([d for c in mine if c in scope for d in per[c]]), all=fig([d for c in mine for d in per[c]]))
+    def why_not(c):
+        g = games[game_of_cell(c)]
+        if fails(cells[c]): return 'FAIL: the cell does not reproduce'
+        if fails(g['scope']): return f"FAIL: {game_of_cell(c)} does not reproduce over the option's streets"
+        if fails(g['all']): return f"FAIL: {game_of_cell(c)} does not reproduce over every street"
+        if (g['scope']['n'] if c in scope else cells[c]['n']) < SELF_CHECK_MIN_NODES: return f"TOO FEW: fewer than {SELF_CHECK_MIN_NODES} live decisions of {game_of_cell(c)}"
+        return None
+    verdicts = {c: why_not(c) for c in cells}
+    judged = sorted(c for c in scope if verdicts[c] is None)
+    not_judgeable = {c: verdicts[c] for c in sorted(cells) if verdicts[c] is not None}
+    failing = sorted(c for c in scope if (verdicts[c] or '').startswith('FAIL'))
     named = []
     for c in failing:
+        # the labels are read at the level that failed: the cell's own nodes, else its game and format over the option's
+        # streets, else its game and format over every street
+        g = game_of_cell(c)
+        level = [c] if fails(cells[c]) else [c2 for c2 in cells if game_of_cell(c2) == g and (c2 in scope or not fails(games[g]['scope']))]
+        pool = collections.defaultdict(list)
+        for c2 in level:
+            for l, v in lab[c2].items(): pool[l] += v
         best = None
-        for l, v in lab[c].items():
+        for l, v in pool.items():
             f = fig(v)
             if f['n'] >= 10 and (best is None or f['excess'] > best[1]['excess']): best = (l, f)
-        if best: named.append(dict(cell=c, input=best[0], n=best[1]['n'], excess=best[1]['excess'],
-                                   splits={l: fig(v) for l, v in lab[c].items()}))
-    enough = sum(cells[c]['n'] for c in scope) >= SELF_CHECK_MIN_NODES
-    status = 'FAIL' if failing else ('PASS' if enough else 'TOO FEW')
-    return dict(status=status, live_arm=live_arm, scope=scope, cells=cells, failing=failing, named=named,
-                max_excess=SELF_CHECK_MAX_EXCESS, z=SELF_CHECK_Z)
+        if best: named.append(dict(cell=c, input=best[0], n=best[1]['n'], excess=best[1]['excess'], why=verdicts[c],
+                                   splits={l: fig(v) for l, v in pool.items()}))
+    open_ = [c for c in scope if verdicts[c] is not None]
+    status = 'PASS' if judged and not open_ else ('PART' if judged else ('FAIL' if failing else 'TOO FEW'))
+    return dict(status=status, live_arm=live_arm, scope=scope, cells=cells, games=games, judged=judged, not_judgeable=not_judgeable,
+                exact_nodes=len(draw[DRAW_EXACT_LABEL]), draw={l: fig(v) for l, v in draw.items() if v},
+                failing=failing, named=named, max_excess=SELF_CHECK_MAX_EXCESS, z=SELF_CHECK_Z)
 
 
 # ---------------------------------------------------------------- value
@@ -688,7 +763,7 @@ def value(a):
             folded = {x['seat'] for x in acts if x['ord'] < r['ord'] and x['action'] == 'fold'}
             still = sorted(str(uid[s2]) for s2 in uid if s2 != r['seat'] and s2 not in folded and not horse.get(s2))
             if still: g = 'person'; bettor = still[0]
-        dd = dict(hand=r['hand'], t=t, gv=h['variant'], street=r['street'], off=off, on=on, rec=rec, g=g, bettor=bettor,
+        dd = dict(hand=r['hand'], t=t, gv=h['variant'], fmt=('trn' if h.get('tournamentId') else 'cash'), street=r['street'], off=off, on=on, rec=rec, g=g, bettor=bettor,
                   change=off + '>' + on, live=('on' if rec == on else ('off' if rec == off else 'neither')), P=pot / bb, C=tc / bb)
         hf = F.get(r['hand'])
         fx = {x['u']: x for x in ((hf or {}).get('facts') or [])}
@@ -742,6 +817,42 @@ def value(a):
                 Lg = LEG.get(key, [])
                 D.append(dd); dd['_leg'] = (v, Lg, key); continue
         D.append(dd)
+    JR = [r for r in rows if r.get('hand') in JOB_HANDS]
+    _acted = lambda r: any(x in akeys or (apref and x.startswith(apref)) for x in ((r['arms'].get('on') or {}).get('receipts') or []))
+    # THE SELF-CHECK (inputs24): the live arm against the live actions, BEFORE any figure is built. By game and format
+    # (replay35): only the changed decisions of a cell that reproduces are counted below; the others are named, not valued.
+    arm_names = set()
+    for r in JR: arm_names.update((r.get('arms') or {}).keys())
+    LA = live_arm_of(arm_names, LIVE_STATE)
+    game = lambda r: game_of_hand(EXT[r['hand']])
+    def floored_plain(r):
+        for x in EXT[r['hand']]['actions']:
+            if x['ord'] == r['ord']: return float((x.get('publicNode') or {}).get('vpipFloor') or 0) > 0
+        return False
+    build_of = lambda r: EXT[r['hand']].get('engineBuild')
+    PREFIELD = prefield_builds(JR, floored_plain, build_of)
+    floored = lambda r: ('prefield' if build_of(r) in PREFIELD else True) if floored_plain(r) else False
+    acted_cells = {f"{game(r)} {r['street']}" for r in JR if _acted(r)}
+    SC = self_check(JR, LA, acted_cells, floored, game)
+    SC['own_vpip_prefield'] = None
+    if PREFIELD:
+        later = sorted(EXT[r['hand']].get('endedAt') or '' for r in JR if floored_plain(r) and r.get('ownVpip') == 'recorded')
+        last_old = max((EXT[r['hand']].get('endedAt') or '') for r in JR if build_of(r) in PREFIELD)
+        SC['own_vpip_prefield'] = dict(builds=sorted(PREFIELD), nodes=sum(PREFIELD.values()), last_old_hand=last_old,
+                                       first_hand_with_ov=later[0] if later else None)
+    SC['own_vpip_unreadable'] = sum(1 for r in JR if r.get('ownVpip') == 'unreadable')
+    SC_OK = SC['status'] in ('PASS', 'PART')
+    cell_of = lambda d: f"{d['gv']} {d['fmt']} {d['street']}"
+    D_ALL = D
+    OUTSIDE = collections.Counter()
+    if SC_OK:
+        # a changed decision counts only in a cell that reproduces; a cell with no self-check row at all is not one
+        OUTSIDE = collections.Counter(cell_of(d) for d in D_ALL if cell_of(d) not in SC['cells'] or cell_of(d) in SC['not_judgeable'])
+        D = [d for d in D_ALL if cell_of(d) in SC['cells'] and cell_of(d) not in SC['not_judgeable']]
+    SC['changed_outside_the_judged_cells'] = dict(OUTSIDE)
+    JUDGED_GAMES = {game_of_cell(c) for c in SC['judged']}
+    # the receipt reconcile reads the hands of the games that are judged (PART); every job hand otherwise
+    REC_HANDS = {h for h in JOB_HANDS if game_of_hand(EXT[h]) in JUDGED_GAMES} if SC['status'] == 'PART' else JOB_HANDS
     # the dominant person (the bettor in most changed decisions facing a person)
     cnt = collections.Counter(d['bettor'] for d in D if d['g'] == 'person')
     TOP, topn = (cnt.most_common(1)[0] if cnt else (None, 0))
@@ -796,58 +907,39 @@ def value(a):
     LIVE = {}
     for hid, hf in F.items():
         if hf['t'] < SINCE or (a.until and hf['t'] >= ts(a.until)): continue
+        if SC['status'] == 'PART' and hid in JOB_HANDS and hid not in REC_HANDS: continue
         got = [str(x.get('r')) for x in (hf.get('rec') or []) if str(x.get('r', '')).startswith(a.option + ':')]
         if got: LIVE[hid] = got
-    REPLAY_ACTED, REPLAY_MOST = replay_receipt_hands([r for r in rows if r['hand'] in JOB_HANDS], a.option)
-    rc = reconcile(a.option, LIVE_STATE, ACTED, LIVE, REPLAY_ACTED, JOB_HANDS, most=REPLAY_MOST, texts=TEXTS, writer=WRITER, read=ACTED_NODES)
+    REPLAY_ACTED, REPLAY_MOST = replay_receipt_hands([r for r in rows if r['hand'] in REC_HANDS], a.option)
+    rc = reconcile(a.option, LIVE_STATE, ACTED, LIVE, REPLAY_ACTED, REC_HANDS, most=REPLAY_MOST, texts=TEXTS, writer=WRITER, read=ACTED_NODES)
     rc['replay_acted_nodes'] = ACTED_NODES
     res['reconcile'] = rc
-    JR = [r for r in rows if r.get('hand') in JOB_HANDS]
-    _acted = lambda r: any(x in akeys or (apref and x.startswith(apref)) for x in ((r['arms'].get('on') or {}).get('receipts') or []))
-    # THE SELF-CHECK (inputs24): the live arm against the live actions, before any figure counts
-    arm_names = set()
-    for r in JR: arm_names.update((r.get('arms') or {}).keys())
-    LA = live_arm_of(arm_names, LIVE_STATE)
-    fam = lambda r: {'plo4': 'plo', 'plo5': 'plo', 'plo6': 'plo'}.get(EXT[r['hand']]['variant'], EXT[r['hand']]['variant'])
-    def floored_plain(r):
-        for x in EXT[r['hand']]['actions']:
-            if x['ord'] == r['ord']: return float((x.get('publicNode') or {}).get('vpipFloor') or 0) > 0
-        return False
-    build_of = lambda r: EXT[r['hand']].get('engineBuild')
-    PREFIELD = prefield_builds(JR, floored_plain, build_of)
-    floored = lambda r: ('prefield' if build_of(r) in PREFIELD else True) if floored_plain(r) else False
-    acted_cells = {f"{fam(r)} {r['street']}" for r in JR if _acted(r)}
-    SC = self_check(JR, LA, acted_cells, floored, fam)
-    SC['own_vpip_prefield'] = None
-    if PREFIELD:
-        later = sorted(EXT[r['hand']].get('endedAt') or '' for r in JR if floored_plain(r) and r.get('ownVpip') == 'recorded')
-        last_old = max((EXT[r['hand']].get('endedAt') or '') for r in JR if build_of(r) in PREFIELD)
-        SC['own_vpip_prefield'] = dict(builds=sorted(PREFIELD), nodes=sum(PREFIELD.values()), last_old_hand=last_old,
-                                       first_hand_with_ov=later[0] if later else None)
-    SC['own_vpip_unreadable'] = sum(1 for r in JR if r.get('ownVpip') == 'unreadable')
-    # BY GAME (replay33; report only, the verdict above is unchanged): the family cell pools PLO4, PLO5 and PLO6, cash and
-    # tournaments, and one game's gap fails it for all (Dec 21-25, after the fixes: PLO5 cash +0.7%, PLO6 cash +0.7%, PLO4
-    # cash +2.8%, tournaments +3.4% to +6.1%). The same statistic per game and format says which one carries the excess.
-    game = lambda r: EXT[r['hand']]['variant'] + (' trn' if EXT[r['hand']].get('tournamentId') else ' cash')
-    SC['by_game'] = self_check(JR, LA, {f"{game(r)} {r['street']}" for r in JR if _acted(r)}, floored, game)['cells']
     res['self_check'] = SC
     res['memory_arm'] = MARM
     res['solver_store_missing'] = NOSTORE
-    UNK = rc['status'] == 'UNKNOWN' or SC['status'] != 'PASS' or MARM != 'per-horse' or NOSTORE
+    UNK = rc['status'] == 'UNKNOWN' or not SC_OK or MARM != 'per-horse' or NOSTORE
     shown = (lambda n: 'UNKNOWN' if UNK else n)
     lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {shown(len(D))}"]
     lines.append(f"  MEMORY {MARM}: {MSAYS}")
+    pc = lambda f: f"{100 * f['excess']:+.1f}% +/- {100 * (f['se'] or 0):.1f} (n {f['n']})"
     tot = sum(c['n'] for c in SC['cells'].values())
+    if SC.get('exact_nodes'):
+        lines.append(f"  LIVE DRAW: {SC['exact_nodes']} of {tot} self-check decisions were replayed on the live decision's own draw seed (record rs) and compared exactly; the others as rates over the replay's seeds. " + '; '.join(f"{l.split(':')[1].strip()}: {pc(f)}" for l, f in sorted(SC['draw'].items())))
     lines.append(f"  SELF-CHECK {SC['status']}: the live arm `{LA}` replayed against the live actions on {tot} decisions; excess disagreement "
                  f"(seed-vs-seed agreement minus live-vs-seed, declared at most {100 * SELF_CHECK_MAX_EXCESS:.0f}% or within {SELF_CHECK_Z:.0f} SE) in the option's cells: "
                  + '; '.join(f"{c} {100 * SC['cells'][c]['excess']:+.1f}% +/- {100 * (SC['cells'][c]['se'] or 0):.1f} (n {SC['cells'][c]['n']})" for c in sorted(SC['scope'])))
     for nm in SC['named']:
         lines.append(f"    {nm['cell']}: the excess sits with '{nm['input']}' ({100 * nm['excess']:+.1f}%, n {nm['n']})")
-    if SC['status'] == 'FAIL' and SC.get('by_game'):
-        fams = {c.split(' ')[0] for c in SC['failing']}; sts = {c.split(' ')[-1] for c in SC['failing']}
-        parts = [f"{c} {100 * f['excess']:+.1f}% +/- {100 * (f['se'] or 0):.1f} (n {f['n']})" for c, f in sorted(SC['by_game'].items())
-                 if f['n'] >= SELF_CHECK_MIN_NODES and c.split(' ')[-1] in sts and any(c.startswith(x) for x in fams)]
-        if parts: lines.append('    by game and format (report only): ' + '; '.join(parts))
+    if SC['games']:
+        lines.append('    by game and format, every street: ' + '; '.join(f"{g} {pc(f['all'])}" for g, f in sorted(SC['games'].items())))
+    if SC['status'] == 'PART':
+        lines.append(f"    JUDGED ONLY IN: {', '.join(SC['judged'])}. Every count and value below is of these cells alone.")
+    nj_scope = {c: w for c, w in SC['not_judgeable'].items() if c in SC['scope']}
+    if nj_scope and SC_OK:
+        lines.append('    NOT JUDGEABLE (no figure of these cells is below): ' + '; '.join(f"{c}: {w}" + (f" [{OUTSIDE[c]} changed decisions left out]" if OUTSIDE.get(c) else '') for c, w in sorted(nj_scope.items())))
+    other_out = sum(v for c, v in OUTSIDE.items() if c not in nj_scope)
+    if other_out:
+        lines.append(f"    {other_out} changed decisions sit in cells the option's own receipts never fire in and that do not reproduce or have no live record: left out, never valued.")
     if SC.get('own_vpip_prefield'):
         pf = SC['own_vpip_prefield']
         lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
@@ -864,7 +956,7 @@ def value(a):
         lines.append(f"  RECONCILE {rc['status']}: live receipt hands {rc.get('live_receipt_hands', 'n/a')}, replay hands with a change by the option {rc.get('replay_acted_hands', 'n/a')} (rule read at {ACTED_NODES} nodes), both {rc.get('both', 'n/a')}; {rc['reason']}")
     try: PRE = json.load(open(os.path.join(a.replay, 'preempted.json')))
     except (OSError, ValueError): PRE = []
-    PC = pair_counts(JR, norm, maj)
+    PC = pair_counts([r for r in JR if f"{game(r)} {r['street']}" in SC['cells'] and f"{game(r)} {r['street']}" not in SC['not_judgeable']] if SC_OK else JR, norm, maj)
     if PC is not None:
         res['preemption'] = dict(PC, preempted=PRE, option_changed=len(D))
         lines.append(f"  PRE-EMPTION: {a.option} acts first on decisions of {', '.join(PRE) or '(none named)'}; the off arm keeps them on. "
@@ -891,12 +983,16 @@ def value(a):
     elif SC['status'] == 'TOO FEW':
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=f"the self-check has fewer than {SELF_CHECK_MIN_NODES} live decisions in the option's cells, so whether the replay reproduces production is unknown; receipt reconcile {rc['status']}: {rc_why}", inputs=[], **rc_extra)
     elif rc['status'] in ('REPRODUCED', 'NOT_APPLICABLE'):
-        res['verdict'] = dict(status='JUDGED', reason=rc['reason'] + f"; self-check {SC['status']}")
+        res['verdict'] = dict(status='JUDGED', reason=rc['reason'] + f"; self-check {SC['status']}", judged_cells=SC['judged'],
+                              not_judgeable_cells={c: w for c, w in SC['not_judgeable'].items() if c in SC['scope']})
+        if SC['status'] == 'PART':
+            res['verdict']['reason'] = (f"in {', '.join(SC['judged'])} ONLY; NOT JUDGEABLE in "
+                                        + '; '.join(f"{c} ({w})" for c, w in sorted(res['verdict']['not_judgeable_cells'].items())) + '; ' + res['verdict']['reason'])
     else:
         res['verdict'] = dict(status='NOT JUDGEABLE', reason=rc_why, **rc_extra)
     lines.append(f"  VERDICT: {res['verdict']['status']}: {res['verdict']['reason']}")
     if UNK:
-        lines.append(f"  UNKNOWN: {'the replay did not decide from the per-Horse memory a live Horse holds; ' if MARM != 'per-horse' else ''}the replay does not reproduce {'its own live arm (SELF-CHECK) and ' if SC['status'] != 'PASS' else ''}{'this option' + chr(39) + 's live receipts' if rc['status'] == 'UNKNOWN' else 'what production did'}, so NOTHING below is a result (the replay counted {len(D)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
+        lines.append(f"  UNKNOWN: {'the replay did not decide from the per-Horse memory a live Horse holds; ' if MARM != 'per-horse' else ''}the replay does not reproduce {'its own live arm (SELF-CHECK) and ' if not SC_OK else ''}{'this option' + chr(39) + 's live receipts' if rc['status'] == 'UNKNOWN' else 'what production did'}, so NOTHING below is a result (the replay counted {len(D_ALL)} changed; that number, a zero included, proves nothing). Exit {EXIT_UNKNOWN}.")
         for k in ('live_only', 'replay_only', 'wrong_action'):
             if rc.get(k): lines.append(f"    {k.replace('_', ' ')}: {' '.join(x[:8] for x in rc[k][:12])}")
     for k, lab in (('people', 'vs people'), ('people_without_top', 'vs people without the top person'), ('top', 'vs the top person'), ('not_facing_a_person', 'not facing a person')):
@@ -1017,6 +1113,8 @@ def selftest():
     early = mkrow(5, {'call': 3}, 'fold', False); early['earlyLook'] = {'saw': 4, 'replayed': 6}
     assert node_inputs(early, False)[3] == EARLY_LOOK_LABEL
     early['earlyLook'] = {'saw': 6, 'replayed': 6}; assert len(node_inputs(early, False)) == 3
+    early['earlyLook'] = {'saw': 4, 'replayed': 4, 'atTurn': 6, 'checked': 5}; assert node_inputs(early, False)[3] == EARLY_LOOK_REBUILT_LABEL
+    early['earlyLook'] = {'saw': 4, 'replayed': 6, 'refused': 'the engine differs at action 3: pot 5 v 6'}; assert node_inputs(early, False)[3] == EARLY_LOOK_LABEL
     oldb = [dict(mkrow(2000 + i, {'call': 3}, 'call', False), build='old') for i in range(12)]
     newb = [dict(mkrow(3000 + i, {'call': 3}, 'call', False), build='new', ownVpip='recorded' if i else 'none_recorded') for i in range(12)]
     few = [dict(mkrow(4000 + i, {'call': 3}, 'call', False), build='few') for i in range(3)]
@@ -1034,6 +1132,39 @@ def selftest():
     # a cell the option never acts in does not decide (scope), and too few nodes is TOO FEW, never PASS
     assert self_check(bad, 'on', {'plo flop'}, nofloor, fam)['status'] == 'FAIL'  # no acted cell found: every cell is in scope
     assert self_check(ok[:10], 'on', {'plo river'}, nofloor, fam)['status'] == 'TOO FEW'
+    # BY GAME AND FORMAT (replay35): a game that reproduces is judged beside one that does not, which stays NOT JUDGEABLE.
+    # The old family cell pooled the two: 200 clean PLO5 nodes and 60 broken PLO4 nodes read as one failing "plo river".
+    gm = lambda r: r['game']
+    p5 = [dict(r, game='plo5 cash') for r in ok]; p4 = [dict(mkrow(1000 + i, {'check': 3}, 'bet', True), game='plo4 cash') for i in range(60)]
+    sc = self_check(p5 + p4, 'on', {'plo5 cash river', 'plo4 cash river'}, nofloor, gm)
+    assert sc['status'] == 'PART' and sc['judged'] == ['plo5 cash river'] and sc['failing'] == ['plo4 cash river'], sc
+    assert sc['not_judgeable']['plo4 cash river'].startswith('FAIL') and sc['named'][0]['cell'] == 'plo4 cash river', sc
+    assert self_check(p5 + p4, 'on', {'plo5 cash river'}, nofloor, gm)['status'] == 'PASS'      # the option never acts in PLO4
+    assert self_check(p5 + p4, 'on', {'plo4 cash river'}, nofloor, gm)['status'] == 'FAIL'
+    # the bar is the same one: the pooled family of the old reading fails on these rows exactly as it did
+    assert self_check(p5 + p4, 'on', {'plo river'}, nofloor, fam)['status'] == 'FAIL'
+    # a failing game is never rescued by its streets: 20 broken nodes on each of four streets (each street under the
+    # 30-node floor on its own) fail together as the game, and every one of its cells is NOT JUDGEABLE
+    thin = [dict(mkrow(5000 + i, {'check': 3}, 'bet', False), game='plo4 trn', street=st) for st in ('preflop', 'flop', 'turn', 'river') for i in range(20)]
+    sc = self_check(p5 + thin, 'on', {'plo5 cash river', 'plo4 trn river'}, nofloor, gm)
+    assert sc['status'] == 'PART' and sc['judged'] == ['plo5 cash river'] and 'over every street' in sc['not_judgeable']['plo4 trn river'], sc
+    assert sc['failing'] == ['plo4 trn river'] and sc['named'] and sc['named'][0]['n'] == 80, sc['named']
+    # a game with too few live decisions is unknown, never a pass, and does not stop the game beside it
+    sc = self_check(p5 + [dict(r, game='plo6 trn') for r in ok[:10]], 'on', {'plo5 cash river', 'plo6 trn river'}, nofloor, gm)
+    assert sc['status'] == 'PART' and sc['not_judgeable']['plo6 trn river'].startswith('TOO FEW') and sc['failing'] == [], sc
+    # every node wrong the same way has a standard error of 0: that is a FAIL, not "no error known"
+    assert self_check(p4, 'on', {'plo4 cash river'}, nofloor, gm)['status'] == 'FAIL'
+    # THE LIVE DRAW (replay35): a node with the live seed is compared exactly, whatever the replay's own seeds drew
+    assert exact_gap({'exact': {'k': 'raise'}}, 'bet') == 0.0 and exact_gap({'exact': {'k': 'check'}}, 'bet') == 1.0
+    assert exact_gap({'kinds': {'check': 3}}, 'bet') is None and exact_gap({'exact': {'k': 'check'}}, None) is None
+    mix = [dict(mkrow(7000 + i, {'check': 2, 'raise': 1}, 'bet', False), game='plo5 cash') for i in range(60)]
+    for r in mix: r['arms']['on']['exact'] = {'k': 'raise', 'bb': 3}
+    sc = self_check(mix, 'on', {'plo5 cash river'}, nofloor, gm)      # the live seed bets where two of three seeds check
+    assert sc['status'] == 'PASS' and sc['exact_nodes'] == 60 and sc['cells']['plo5 cash river']['excess'] == 0.0, sc
+    for r in mix: r['arms']['on'] = {'kinds': {'raise': 3}, 'exact': {'k': 'check', 'bb': None}}
+    sc = self_check(mix, 'on', {'plo5 cash river'}, nofloor, gm)      # every seed agrees with live; the live seed does not
+    assert sc['status'] == 'FAIL' and sc['draw'][DRAW_EXACT_LABEL] == dict(n=60, excess=1.0, se=0.0) and DRAW_SEEDS_LABEL not in sc['draw'], sc
+    assert game_of_hand({'variant': 'plo6', 'tournamentId': 't'}) == 'plo6 trn' and game_of_hand({'variant': 'nlh'}) == 'nlh cash' and game_of_cell('nlh trn flop') == 'nlh trn'
     # the memory arm is read off the replay output's own header, never assumed
     assert memory_arm_of([{'meta': {'memoryArm': 'per-horse'}}, {'arms': {}}])[0] == 'per-horse'
     assert memory_arm_of([{'meta': {'memoryArm': 'pooled'}}])[0] == 'pooled'
