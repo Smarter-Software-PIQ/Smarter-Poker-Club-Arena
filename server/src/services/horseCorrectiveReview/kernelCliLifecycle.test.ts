@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { WAIT_BUDGET_MS } from '../../testing/waitBudget.js';
 
 const server = fileURLToPath(new URL('../../../', import.meta.url));
 const scripts = [
@@ -31,7 +32,7 @@ function execute(args: string[], input = '', extra: Record<string, string> = {})
     cwd: server,
     input,
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: WAIT_BUDGET_MS,
     maxBuffer: 512 * 1024,
     env: {
       PATH: '/usr/bin:/bin',

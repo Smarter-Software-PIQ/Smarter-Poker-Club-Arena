@@ -58,6 +58,7 @@ vi.mock('../../src/lib/supabase', () => {
 vi.mock('../../src/hooks/useVipMenuOffer', () => ({
   useVipMenuOffer: () => ({ offer: { state: 'intro' }, localVip: false }),
 }));
+vi.mock('../../src/hooks/useClubPromoNumbers', () => ({ useClubPromoNumbers: () => ({}) }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
 
 const referral = {

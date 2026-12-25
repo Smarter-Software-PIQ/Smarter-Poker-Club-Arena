@@ -302,8 +302,8 @@
 }
 
 .rfc__badge--warn {
-  color: #ffd36b;
-  background: rgb(255 184 0 / 18%);
+  color: #a0e6ff;
+  background: rgb(49 168 255 / 18%);
 }
 
 .rfc__ref-split {
@@ -367,7 +367,7 @@
 .rfc__goal-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #31a8ff, #ffd700);
+  background: linear-gradient(90deg, #31a8ff, #a0e6ff);
 }
 
 .rfc__goal-action {

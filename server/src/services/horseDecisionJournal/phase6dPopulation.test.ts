@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { WAIT_BUDGET_MS } from '../../testing/waitBudget.js';
 // @ts-expect-error The selector is a plain ES module script with no emitted declaration.
 import * as selector from '../../../scripts/phase6d-population.mjs';
 import { fileURLToPath } from 'node:url';
@@ -775,7 +776,10 @@ import base64
 sys.stdin=io.StringIO(json.dumps({'release':'c'*40,'name':'horse-phase6d-fleet-1t1z','deadline':90,'mode':'fleet','packet':base64.b64encode(json.dumps({'sourceSha':'c'*40}).encode()).decode()}))
 exec(${JSON.stringify(selector.REMOTE_OBSERVER)})
 `;
-    const result = spawnSync('python3', ['-c', program], { encoding: 'utf8', timeout: 5000 });
+    const result = spawnSync('python3', ['-c', program], {
+      encoding: 'utf8',
+      timeout: WAIT_BUDGET_MS,
+    });
     expect(result.status, result.stderr).toBe(0);
     const execution = JSON.parse(result.stdout);
     expect(execution).toMatchObject({

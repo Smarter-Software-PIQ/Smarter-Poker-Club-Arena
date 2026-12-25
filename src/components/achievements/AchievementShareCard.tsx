@@ -9,7 +9,7 @@
  * head's painted pill slot, Close on the steel plate and Share on the blue
  * glass. Nothing is drawn in CSS. The PNG the player actually shares is still
  * painted on the canvas below, in the same inks the console prints in
- * (silver, blue, white, gold - no browns, no pinks, no purples).
+ * (silver, blue, white, ice blue - no gold, no browns, no pinks, no purples).
  */
 
 import React, { useRef, useCallback, useState, useEffect } from 'react';
@@ -32,7 +32,7 @@ interface AchievementShareCardProps {
 }
 
 /* The rarity inks are the console's own (SpadeConsole.css sc-ink--*): muted
-   silver, lit blue, the white with the blue glow, and brand gold. The glow is
+   silver, lit blue, the white with the blue glow, and ice blue. The glow is
    the ink's own halo, used by the canvas for the ring behind the emblem. */
 const RARITY_COLORS: Record<
   string,
@@ -41,7 +41,7 @@ const RARITY_COLORS: Record<
   common: { ink: '#9aa5b3', glow: 'rgba(154, 165, 179, 0.28)', label: 'Common', pill: 'muted' },
   rare: { ink: '#45adff', glow: 'rgba(49, 168, 255, 0.4)', label: 'Rare', pill: 'blue' },
   epic: { ink: '#f4f7fb', glow: 'rgba(140, 210, 255, 0.45)', label: 'Epic', pill: 'white' },
-  legendary: { ink: '#ffd700', glow: 'rgba(255, 215, 0, 0.4)', label: 'Legendary', pill: 'gold' },
+  legendary: { ink: '#a0e6ff', glow: 'rgba(160, 230, 255, 0.4)', label: 'Legendary', pill: 'blue' },
 };
 
 /** Wrap full copy inside the export's 28px margins, including unbroken names. */
