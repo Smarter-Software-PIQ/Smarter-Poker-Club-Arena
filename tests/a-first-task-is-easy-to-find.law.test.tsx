@@ -107,11 +107,11 @@ const menu = (feed: EarnFeedState) =>
     </MemoryRouter>
   );
 const titles = () =>
-  Array.from(document.querySelectorAll('.micro-task-card__title')).map((el) => el.textContent);
+  Array.from(document.querySelectorAll('.micro-task-card__title, .micro-task-compact-row__title')).map((el) => el.textContent);
 const cardOf = (title: string) =>
   screen
-    .getByText(title, { selector: '.micro-task-card__title' })
-    .closest('.micro-task-card') as HTMLElement;
+    .getByText(title, { selector: '.micro-task-card__title, .micro-task-compact-row__title' })
+    .closest('.micro-task-card, .micro-task-compact-row') as HTMLElement;
 
 const ready = {
   verify_phone: false,
@@ -180,6 +180,12 @@ it('leads with easy tasks, and with the highest reward when the server sends no 
   menu(state());
   const start = screen.getByRole('region', { name: 'Start Here' });
   expect(within(start).getByText('Weather Now')).toBeTruthy();
+  // Short rows, above the controls, so a new player sees them without scrolling past filters.
+  expect(start.querySelectorAll('.micro-task-compact-row')).toHaveLength(2);
+  const categories = screen.getByRole('tablist', { name: 'Micro Task Categories' });
+  expect(start.compareDocumentPosition(categories)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // Nothing was started, so nothing is being looked for.
+  expect(screen.queryByRole('heading', { name: 'Where Are My Diamonds?' })).toBeNull();
   // Start Here is not repeated in the list under it, and the big money task is last.
   expect(titles()).toEqual(['Weather Now', 'Quick Quiz', 'Harbor Merge', 'Open A Trading Account']);
 

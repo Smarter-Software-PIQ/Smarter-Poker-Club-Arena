@@ -743,7 +743,8 @@ export default function MicroTasksMenu({
   const eligibilityChecklist = modal
     ? parseEligibilityChecklist(modal.offer).filter((pill) => !modal.offer.warnings?.includes(pill))
     : [];
-  const card = (rawOffer: EarnOffer, reason?: string) => {
+  // Start Here is always short rows, so three easy tasks and the list fit one screen.
+  const card = (rawOffer: EarnOffer, reason?: string, mode: MicroTaskViewMode = viewMode) => {
     const override = ratingOverrides[rawOffer.id];
     const offer = override ? { ...rawOffer, ...override } : rawOffer;
     return (
@@ -751,7 +752,7 @@ export default function MicroTasksMenu({
         key={offer.id}
         offer={offer}
         reason={reason}
-        viewMode={viewMode}
+        viewMode={mode}
         saved={savedIdSet.has(offer.id)}
         onToggleSave={handleToggleSave}
         onStart={(item) => {
@@ -881,13 +882,13 @@ export default function MicroTasksMenu({
           />
         )}
 
-        <h3 className="micro-tasks-menu__where" id="micro-tasks-where">
-          Where Are My Diamonds?
-        </h3>
+        {feed.inProgressOffers.length + feed.completedOffers.length > 0 && (
+          <h3 className="micro-tasks-menu__where">Where Are My Diamonds?</h3>
+        )}
         <div
           className="arena-switch micro-tasks-status-tabs"
           role="tablist"
-          aria-labelledby="micro-tasks-where"
+          aria-label="Where Are My Diamonds?"
         >
           {(
             [
@@ -934,6 +935,18 @@ export default function MicroTasksMenu({
 
       {statusTab === 'available' && (
         <>
+          {starters.length > 0 && (
+            <section className="micro-start" aria-label="Start Here">
+              <h3>
+                Start Here <small>Easy Tasks For Your First Diamonds</small>
+              </h3>
+              <div className="micro-tasks-list--compact">
+                {starters.map((offer) => card(offer, starterReason(offer), 'compact'))}
+              </div>
+              <h3>All Tasks</h3>
+            </section>
+          )}
+
           <div
             className="micro-tasks-category-pills"
             role="tablist"
@@ -1088,18 +1101,6 @@ export default function MicroTasksMenu({
                 ))}
               </div>
             </div>
-          )}
-
-          {starters.length > 0 && (
-            <section className="micro-start" aria-label="Start Here">
-              <h3>
-                Start Here <small>Easy Tasks For Your First Diamonds</small>
-              </h3>
-              <div className={listClass}>
-                {starters.map((offer) => card(offer, starterReason(offer)))}
-              </div>
-              {filteredOffers.length > 0 && <h3>All Tasks</h3>}
-            </section>
           )}
 
           {filteredOffers.length === 0 && starters.length === 0 && feed.offers.length > 0 && (
