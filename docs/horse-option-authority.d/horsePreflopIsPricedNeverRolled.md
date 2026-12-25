@@ -68,4 +68,4 @@ The three G7 violations (from the grade's replay output, `grade/out/main.jsonl`)
 
 ## Off Status
 
-- Off status: dead. Its one grade (2026-12-16) failed G4, G5, G6 and G7.
+- Off status: dead. Its one grade (2026-12-16) failed G4 (sizes show hand strength), G6 (audited sets) and G7 (3 folds of an all-in under 3 big blinds with 20 or more, against the ruling), as well as G5 (cost). The cost alone was mended on 2026-12-24 (about 3.0 times the option-off decision, limit 4); that does not reopen it.
