@@ -269,7 +269,7 @@ function leagueFixedLimitActionState(spot: LeagueMenuSpot): LeagueActionState {
 /**
  * The league's legal menu for the seat on the clock, in the shape of
  * HandController.getAuthoritativeActionState composed with
- * applyTableCommitmentCap (no cap) and applyAllInOrFoldActionState (off).
+ * applyTableCommitmentCap (no cap) and applyAllInOrFoldActionState (off; leagueAllInOrFoldMenu narrows it for a table dealt All-In-Or-Fold).
  * Fixed-limit variants dealt by the league (flh, flo8) get
  * leagueFixedLimitActionState. Null for any other fixed-limit variant the
  * league does not deal.
@@ -375,7 +375,22 @@ export interface LeagueDecisionTable {
   format: 'cash' | 'mtt' | 'sng' | 'spin' | 'hu_sng';
   ante: number;
   bigBlindAnte: boolean;
+  /** The table is dealt All-In-Or-Fold (applyAllInOrFoldActionState: preflop, fold or check, or all in). Absent = open betting. */
+  allInOrFold?: boolean;
   tournament?: HorseGameStateV2['tournament'];
+}
+
+/** applyAllInOrFoldActionState's menu for a league table dealt All-In-Or-Fold: preflop the answers are fold (or check) and all in. */
+export function leagueAllInOrFoldMenu(menu: LeagueActionState): LeagueActionState {
+  const allowed = new Set<ActionType>(
+    menu.toCall > 0.005 ? ['fold', 'all_in'] : ['check', 'all_in']
+  );
+  return {
+    ...menu,
+    legalActions: menu.legalActions.filter((action) => allowed.has(action)),
+    minRaiseTo: null,
+    maxRaiseTo: null,
+  };
 }
 
 /**
@@ -389,7 +404,7 @@ export function leagueHorseDecisionInput(
 ): { player: SeatPlayer; gameState: HorseGameStateV2 } | null {
   const heroSeat = table.seats[table.heroIdx];
   const tournament = table.gameMode === 'tournament';
-  const menu = leagueActionState({
+  const openMenu = leagueActionState({
     player: heroSeat.player,
     gameVariant: table.gameVariant,
     pot: table.pot,
@@ -400,7 +415,10 @@ export function leagueHorseDecisionInput(
     stage: table.stage,
     history: table.history,
   });
-  if (!menu) return null;
+  if (!openMenu) return null;
+  const allInOrFold = table.allInOrFold === true;
+  const menu =
+    allInOrFold && table.stage === 'preflop' ? leagueAllInOrFoldMenu(openMenu) : openMenu;
   const cents = (value: number): number => Math.round(value * 100) / 100;
   // HIDDEN-INFORMATION FIREWALL, as production: every seat in the shared state
   // is public only, and its money is what the league actually holds for it.
@@ -478,7 +496,7 @@ export function leagueHorseDecisionInput(
     ante: table.ante,
     publicMemoryDomain: publicMemoryDomainFromRules('table', table.ante, table.bigBlindAnte),
     bigBlindAnte: table.bigBlindAnte,
-    allInOrFold: false,
+    allInOrFold,
     // No VPIP floor: ownVpip is read only under a floor (vpipFloorMul).
     vpipFloor: 0,
     vpipWindowHands: VPIP_WINDOW_HANDS_DEFAULT,
