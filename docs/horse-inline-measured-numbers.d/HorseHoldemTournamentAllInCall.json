@@ -1,8 +1,14 @@
 {
   "source": "src/engine/HorseHoldemTournamentAllInCall.ts",
   "assumed": {
-    "OVERCALL_SHARE": "A player behind overcalls with this share (the top part) of the range he would call the jam with.",
-    "OVER_THREE_BET_JAM_WIDTH_DEEP": "a rate about how players act that a decision reads, with no measurement on record",
+    "OVERCALL_SHARE": {
+      "why": "A player behind overcalls with this share (the top part) of the range he would call the jam with.",
+      "populations": "refuted"
+    },
+    "OVER_THREE_BET_JAM_WIDTH_DEEP": {
+      "why": "a rate about how players act that a decision reads, with no measurement on record",
+      "populations": "refuted"
+    },
     "REJAM_WIDTH_SHORT": "A re-jam over one raise. the top share of hands at 8 big blinds or less and at 25, linear between."
   },
   "rules": {

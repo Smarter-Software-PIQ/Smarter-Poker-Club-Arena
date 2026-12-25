@@ -1423,7 +1423,9 @@ export function evaluatePreflight(input) {
         else warnings.push({ code: 'CURVE_UNTESTED_AGAINST_PEOPLE_WATCH_ONLY', reason });
         continue;
       }
-      const said = `${row.table} is fitted on Horses and people together, and the data refute that they play alike there (${row.found})`;
+      const said = row.stated
+        ? `${row.table} is a stated number that people's play refutes (${row.found})`
+        : `${row.table} is fitted on Horses and people together, and the data refute that they play alike there (${row.found})`;
       if (!acts)
         warnings.push({
           code: 'TABLE_REFUTED_AGAINST_PEOPLE_WATCH_ONLY',

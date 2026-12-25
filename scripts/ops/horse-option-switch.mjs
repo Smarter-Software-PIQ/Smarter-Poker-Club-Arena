@@ -401,6 +401,9 @@ export function resolveRefutedPooling(option, { readFile }) {
  * record (the frozen registry or any option declaration) lists it: a reader the refutation forgot is still held.
  * A curve built into engine code that pools the two and was never tested for it (builtInCurves) is a row too, marked
  * `untested`.
+ * An option a refutation names under readButNotHeld gets NO row (pooled42, 2026-12-25): it was on, or prices another
+ * game, when the number was refuted, and its reason and replay stand in the record. Nothing here touches it, warns
+ * about it or keeps it from being switched off or back on.
  * { rows: [{ table, what, found, closes, accepted, untested? }] } with `accepted` the recorded reason an option is on over the
  * refutation (null: none), or { unreadable } when a record could not be read.
  */
@@ -456,6 +459,8 @@ export function resolveRefutedPopulations(option, { readFile, listDeclared }) {
               found: r.found,
               closes: r.closes,
               accepted: typeof reason === 'string' && reason.trim().length > 80 ? reason : null,
+              // a number nobody measured, which people's play refutes (pooled42, 2026-12-25)
+              stated: r.pools.every((x) => typeof x.stated === 'number'),
             },
           ];
         })
