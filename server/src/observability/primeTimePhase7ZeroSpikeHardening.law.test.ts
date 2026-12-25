@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -94,15 +93,10 @@ import {
 } from '../engine/handCadenceSpec.js';
 import { owedBetweenHandsMs } from '../config/handCompletionSpec.js';
 import {
-  HORSE_JOURNAL_ARCHIVE_BYTES,
   HORSE_JOURNAL_MIN_RETENTION_HOURS,
-  HORSE_JOURNAL_OFF_PEAK_PROACTIVE_TRIM_RATIO,
-  HORSE_JOURNAL_PRIME_TIME_RETIRE_LIMIT,
   HORSE_JOURNAL_RETENTION_DISK_FLOOR_BYTES,
   runtimeHorseJournalWriterArchiveOptions,
 } from '../services/horseDecisionJournal/config.js';
-import { HorseDecisionJournalStore } from '../services/horseDecisionJournal/store.js';
-import { journalHash, makeHorseJournalRecord } from '../services/horseDecisionJournal/record.js';
 import type { SeatPlayer } from '../types.js';
 
 const SERVER_ROOT = process.cwd();
@@ -111,24 +105,11 @@ const readRepo = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const BOOT_PRIME_TIME_PACING_DEFAULT = isHorseDecisionRecordsPrimeTimePacingEnabled();
 
-const scratchDirs: string[] = [];
-const openedStores: HorseDecisionJournalStore[] = [];
-
 afterEach(() => {
   clearAllTournamentTimeBankCachesForTest();
   resetHorseOwnPublicHistoryReadCache();
   vi.restoreAllMocks();
   vi.useRealTimers();
-  for (const s of openedStores.splice(0)) {
-    try {
-      s.close();
-    } catch {
-      /* already closed */
-    }
-  }
-  for (const d of scratchDirs.splice(0)) {
-    rmSync(d, { recursive: true, force: true });
-  }
 });
 
 describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () => {
@@ -690,7 +671,7 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     );
   });
 
-  it('8. Item #15, #17 & #22: paces HorseDecisionRecords in :54-:10 and Prime-Time windows, normalizes PLO5 cash-ante effective blind depth & Phase-13 multiboard ownership, and caps sharded horseDecisionJournal compressedBytes <= 8 GiB (<= 8.6 GB)', () => {
+  it('8. Item #15, #17 & #22: paces HorseDecisionRecords in :54-:10 and Prime-Time windows, normalizes PLO5 cash-ante effective blind depth & Phase-13 multiboard ownership, and keeps three days of horseDecisionJournal on every shard', () => {
     expect(BOOT_PRIME_TIME_PACING_DEFAULT).toBe(true);
 
     // 2026-12-18 01:58Z = 19:58 CST (:58 inside :54-:10 surge boundary)
@@ -793,67 +774,14 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
       } as never).outcome
     ).toBe('outside_domain');
 
-    // Item #22: Unsharded writer keeps 72h / 32 GiB; sharded writer enforces hardMaxBytes <= 8 GiB (<= 8.6 GB)
-    const unsharded = runtimeHorseJournalWriterArchiveOptions('/j', {});
-    expect(unsharded.minRetentionMs).toBe(HORSE_JOURNAL_MIN_RETENTION_HOURS * 3_600_000);
-    expect(unsharded.diskFloorBytes).toBe(HORSE_JOURNAL_RETENTION_DISK_FLOOR_BYTES);
-    expect(unsharded.hardMaxBytes).toBeUndefined();
-
-    const sharded0 = runtimeHorseJournalWriterArchiveOptions('/j', {}, { index: 0 });
-    const sharded2 = runtimeHorseJournalWriterArchiveOptions('/j', {}, { index: 2 });
-    expect(sharded0.hardMaxBytes).toBe(HORSE_JOURNAL_ARCHIVE_BYTES);
-    expect(sharded0.hardMaxBytes!).toBeLessThan(8_600_000_000);
-    expect(sharded2.hardMaxBytes).toBe(4 * 1024 * 1024 * 1024);
-    expect(HORSE_JOURNAL_PRIME_TIME_RETIRE_LIMIT).toBe(32);
-    expect(HORSE_JOURNAL_OFF_PEAK_PROACTIVE_TRIM_RATIO).toBe(0.95);
-
-    // Behavioral proof: sharded store with hardMaxBytes never exceeds hardMaxBytes even with young 72h segments
-    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 18, 18, 0, 0)); // 12:00 CST off-peak
-    const dir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'p7-journal-cap-'));
-    scratchDirs.push(dir);
-    const makeRec = (seq: number) =>
-      makeHorseJournalRecord(
-        {
-          producerId: '10000000-0000-4000-8000-000000000077',
-          sequence: seq,
-          atMs: 10_000 + seq,
-          sourceRelease: null,
-          kind: 'decision',
-          handKey: journalHash(`p7-hand-${seq}`),
-          turnKey: journalHash(`p7-turn-${seq}`),
-        },
-        { pad: 'z'.repeat(240 + (seq % 40)) }
-      );
-    const probeDir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'p7-journal-probe-'));
-    scratchDirs.push(probeDir);
-    const probeStore = new HorseDecisionJournalStore(probeDir, {
-      archive: {
-        directory: join(probeDir, 'archive'),
-        maxBytes: 1 << 24,
-        maxSegments: 1_000,
-        hold: null,
-      },
-    });
-    openedStores.push(probeStore);
-    probeStore.append(makeRec(1));
-    const oneSegBytes = probeStore.storageStats().archive!.compressedBytes;
-    const hardCap = oneSegBytes * 4;
-
-    const cappedStore = new HorseDecisionJournalStore(dir, {
-      archive: {
-        directory: join(dir, 'archive'),
-        maxBytes: hardCap,
-        hardMaxBytes: hardCap,
-        maxSegments: 1_000,
-        hold: null,
-        minRetentionMs: 72 * 3_600_000,
-        diskFloorBytes: 1,
-      },
-    });
-    openedStores.push(cappedStore);
-    for (let i = 1; i <= 10; i++) cappedStore.append(makeRec(i));
-    const stats = cappedStore.storageStats().archive!;
-    expect(stats.compressedBytes).toBeLessThanOrEqual(hardCap);
-    expect(stats.retiredSegments).toBeGreaterThanOrEqual(6);
+    // Item #22 as shipped capped sharded writers under the time guarantee and stopped capture on
+    // 2026-12-24. Every production shard keeps three days, like the unsharded writer:
+    // theJournalKeepsThreeDaysAndStillYieldsAtTheDiskFloor.law.test.ts proves the ring itself.
+    for (const shard of [undefined, { index: 0 }, { index: 2 }]) {
+      const writer = runtimeHorseJournalWriterArchiveOptions('/j', {}, shard);
+      expect(writer.minRetentionMs).toBe(HORSE_JOURNAL_MIN_RETENTION_HOURS * 3_600_000);
+      expect(writer.diskFloorBytes).toBe(HORSE_JOURNAL_RETENTION_DISK_FLOOR_BYTES);
+      expect(writer).not.toHaveProperty('hardMaxBytes');
+    }
   });
 });
