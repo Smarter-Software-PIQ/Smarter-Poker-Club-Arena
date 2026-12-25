@@ -108,6 +108,7 @@ jobs:
             scripts/ci/fixtures/rakeback-cascade-real-guards/production-relations.json
             scripts/ci/fixtures/rakeback-cascade-real-guards/world.py
             scripts/ci/test-promo-expiry-thaw.py
+            scripts/ci/test-purchase-checks-are-planned-once.py
             supabase/migrations/*_a_thaw_of_many_promo_grants_ends_on_time.sql
             server/scripts/engine-release-database-proof.py
             scripts/ci/test-on-time-maintenance-thaw.py
@@ -253,6 +254,12 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-promo-expiry-thaw.py --output artifacts/promo-expiry-thaw
+      - name: A purchase check answers the same and is planned once
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-purchase-checks-are-planned-once.py
       - name: Build the stock PostgreSQL isolation client
         if: steps.relevant.outputs.run == 'true'
         env:
