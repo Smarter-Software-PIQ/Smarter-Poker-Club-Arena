@@ -1,0 +1,64 @@
+# TournamentAddOnBreakSlow and TournamentAddOnPeopleMissed, synthetic fixtures (2026-12-25).
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+
+rule_files:
+  - ../../infra/monitoring/tournament-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Nobody is missed and nothing is slow: silent, also across an engine restart.
+  - interval: 1m
+    input_series:
+      - series: 'poker_tournament_addon_break_slow_total'
+        values: '3x10 0x20'
+      - series: 'poker_tournament_addon_people_missed_15m'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TournamentAddOnBreakSlow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TournamentAddOnPeopleMissed
+        exp_alerts: []
+  # One slow break and one person: both speak.
+  - interval: 1m
+    input_series:
+      - series: 'poker_tournament_addon_break_slow_total'
+        values: '0x10 1x20'
+      - series: 'poker_tournament_addon_people_missed_15m'
+        values: '0x10 1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: TournamentAddOnBreakSlow
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TournamentAddOnBreakSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: tournament
+            exp_annotations:
+              summary: 'An add-on break needed at least 70 percent of its time to serve the field'
+              description: |
+                Everybody may have been served, but a larger field or a slower
+                database would not be. The engine log line "ADD-ON BREAK:" names
+                the event and ends with the seconds it took. The runbook has the
+                query that splits the time per purchase.
+              runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+      - eval_time: 12m
+        alertname: TournamentAddOnPeopleMissed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: tournament
+            exp_annotations:
+              summary: '1 people asked for a tournament add-on in time and did not get it'
+              description: |
+                Their page was refused, or had no answer, before the break ended.
+                Find who with SELECT received_at, user_id, message, context FROM
+                public.client_error_events WHERE code = 'ADDON_NOT_SERVED' ORDER BY
+                received_at DESC LIMIT 20. A purchase whose answer was lost may
+                still have been made: check tournament_players.add_on before
+                saying the player missed out. Never buy it for them afterwards.
+              runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'

@@ -408,6 +408,42 @@ groups:
             large for the break.
           runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
 
+      # ── The add-on break is running out of room ──────────────────────
+      # The rule above speaks once somebody has gone without. The promo fee
+      # step that caused December 24 had grown a little every day, and nothing
+      # said so. This one speaks while everybody is still being served.
+      - alert: TournamentAddOnBreakSlow
+        expr: sum(increase(poker_tournament_addon_break_slow_total[15m])) > 0
+        labels:
+          severity: warning
+          component: tournament
+        annotations:
+          summary: 'An add-on break needed at least 70 percent of its time to serve the field'
+          description: |
+            Everybody may have been served, but a larger field or a slower
+            database would not be. The engine log line "ADD-ON BREAK:" names
+            the event and ends with the seconds it took. The runbook has the
+            query that splits the time per purchase.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+
+      # ── A person asked in time and got no add-on ─────────────────────
+      - alert: TournamentAddOnPeopleMissed
+        expr: poker_tournament_addon_people_missed_15m >= 1
+        for: 0m
+        labels:
+          severity: critical
+          component: tournament
+        annotations:
+          summary: '{{ $value }} people asked for a tournament add-on in time and did not get it'
+          description: |
+            Their page was refused, or had no answer, before the break ended.
+            Find who with SELECT received_at, user_id, message, context FROM
+            public.client_error_events WHERE code = 'ADDON_NOT_SERVED' ORDER BY
+            received_at DESC LIMIT 20. A purchase whose answer was lost may
+            still have been made: check tournament_players.add_on before
+            saying the player missed out. Never buy it for them afterwards.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+
   # ═══════════════════════════════════════════════════════════════════════════
   #  THE FLEET REPORTS WHAT IT CANNOT FINISH (2026-09-17, phase 3 of the
   #  horse programme)

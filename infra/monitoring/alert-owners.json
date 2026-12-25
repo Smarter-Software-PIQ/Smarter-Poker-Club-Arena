@@ -1340,6 +1340,25 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "tournament_lifecycle"
     },
+    "TournamentAddOnBreakSlow": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/tournament/TournamentManagerBase.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentAddOnPeopleMissed": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "src/services/addOnNotServed.ts",
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "tournament_lifecycle"
+    },
     "AddOnBreakLeftHorsesUnserved": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
