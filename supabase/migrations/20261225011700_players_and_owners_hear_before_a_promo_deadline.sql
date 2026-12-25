@@ -888,6 +888,12 @@ BEGIN
   );
 END $function$;
 
+REVOKE ALL ON FUNCTION public.fn_notify_overdue_cashouts(integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_notify_overdue_cashouts(integer, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_only_heater_scan(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_expire_principal(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_expire_principal(integer) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_step_failed(text, text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_job_watch() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_send_rule_notices(integer) FROM PUBLIC, anon, authenticated;

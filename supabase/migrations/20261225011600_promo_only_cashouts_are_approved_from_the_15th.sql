@@ -1005,20 +1005,56 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_notify_overdue_cashouts(integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_notify_overdue_cashouts(integer, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_expire_stale_cashouts(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_expire_stale_cashouts(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_expire_club_stale_cashouts(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_expire_club_stale_cashouts(integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_promo_cashout_requests_trigger() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_my_cashout_timeline(uuid, integer) TO authenticated, service_role;
+
 -- @probe-for: public.fn_ca_promo_payout_opens_at
 DO $probe$
 BEGIN
   IF public.fn_ca_promo_payout_opens_at('2026-12-24T18:00:00Z') <> '2027-01-15T06:00:00Z'::timestamptz
      OR public.fn_ca_promo_payout_opens_at('2027-01-15T18:00:00Z') <> '2027-01-15T06:00:00Z'::timestamptz THEN
-    RAISE EXCEPTION 'payout date is wrong';
+    RAISE EXCEPTION USING MESSAGE = 'payout date is wrong', ERRCODE = '23514';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 -- @probe-for: public.fn_notice_cashout_card
-DO $probe$ BEGIN PERFORM public.fn_notice_cashout_card('00000000-0000-0000-0000-000000000000'::uuid,'00000000-0000-0000-0000-000000000000'::uuid); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_notice_cashout_card('00000000-0000-0000-0000-000000000000'::uuid,'00000000-0000-0000-0000-000000000000'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_cashier_player_cashout_verification
-DO $probe$ BEGIN PERFORM public.fn_cashier_player_cashout_verification('00000000-0000-0000-0000-000000000000'::uuid,'00000000-0000-0000-0000-000000000000'::uuid); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_cashier_player_cashout_verification('00000000-0000-0000-0000-000000000000'::uuid,'00000000-0000-0000-0000-000000000000'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-for: public.fn_ca_my_cashout_timeline
-DO $probe$ BEGIN PERFORM public.fn_ca_my_cashout_timeline('00000000-0000-0000-0000-000000000000'::uuid,1); END $probe$;
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_my_cashout_timeline('00000000-0000-0000-0000-000000000000'::uuid,1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 -- @probe-exempt: public.fn_ca_promo_cashout_requests_trigger is a trigger; tests/promo-only-payout-date.law.test.ts runs it on real requests
 -- @probe-exempt: public.fn_notify_overdue_cashouts sends notices to real owners; only its clock column changed
 -- @probe-exempt: public.fn_expire_stale_cashouts refunds real requests; only its clock column changed
