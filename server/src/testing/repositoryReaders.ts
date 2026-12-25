@@ -58,7 +58,7 @@ const NAMES_THE_REPOSITORY: readonly RegExp[] = [
 
 /** Test files and the helpers written for them. Engine source is not judged by the names it holds. */
 const TEST_SIDE =
-  /\.(?:test|spec)\.|[\\/]testing[\\/]|fixture|harness|support|\.runtime\.|testutil|testkit|census/i;
+  /\.(?:test|spec|spots)\.|[\\/]testing[\\/]|fixture|harness|support|\.runtime\.|testutil|testkit|census/i;
 
 const IMPORT =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\(\s*|\bvi\.\w+\(\s*)['"](\.[^'"]+)['"]/g;
