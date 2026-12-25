@@ -10,7 +10,8 @@
 -- Club Savage, joined in October and never played.
 --
 -- The club is now, in order: the one the player pinned to a blue box on their
--- own Hub (profiles.hub_preferences.shortcuts), the one they last left a seat
+-- own Hub (profiles.hub_preferences.shortcuts; the right box counts only when
+-- the left one is not automatic, or both would name one club), the one they last left a seat
 -- from (ca_seat_stack_exits, read through its (user_id, occurred_at DESC)
 -- index and bounded to 200 rows), then the newest joined. A pinned club the
 -- player has left is not in the list, so it falls through by itself.
@@ -21,7 +22,7 @@
 -- ROLLBACK: reinstall the body in 20261223022500.
 --
 -- @replaces-md5: public.hub_my_games(uuid)=e23d0a90458043493bd4560df4c2c57d
--- @live-proof: SELECT md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) = '5262882f4d55754c28e1f30f127f463a'
+-- @live-proof: SELECT md5(pg_get_functiondef('public.hub_my_games(uuid)'::regprocedure)) = '12dcfd9e0ce84b1b3f8b642391465a13'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -47,7 +48,8 @@ AS $fn$
   ), my_clubs AS MATERIALIZED (
     SELECT c.id, c.name, row_number() OVER (ORDER BY
              coalesce(p.hub_preferences -> 'shortcuts' ->> 'left' = 'club:' || c.id, false) DESC,
-             coalesce(p.hub_preferences -> 'shortcuts' ->> 'right' = 'club:' || c.id, false) DESC,
+             coalesce(p.hub_preferences -> 'shortcuts' ->> 'left' <> 'auto'
+                      AND p.hub_preferences -> 'shortcuts' ->> 'right' = 'club:' || c.id, false) DESC,
              played.last_played DESC NULLS LAST, m.joined_at DESC NULLS LAST, c.id) AS place
       FROM public.club_members m JOIN public.clubs c ON c.id = m.club_id
       LEFT JOIN public.profiles p ON p.id = m.user_id
@@ -103,7 +105,7 @@ DECLARE
   rpc regprocedure := 'public.hub_my_games(uuid)'::regprocedure;
   empty jsonb := public.hub_my_games('00000000-0000-0000-0000-000000000000'::uuid);
 BEGIN
-  IF md5(pg_get_functiondef(rpc)) IS DISTINCT FROM '5262882f4d55754c28e1f30f127f463a' THEN
+  IF md5(pg_get_functiondef(rpc)) IS DISTINCT FROM '12dcfd9e0ce84b1b3f8b642391465a13' THEN
     RAISE EXCEPTION 'post-apply failed: unexpected body for public.hub_my_games(uuid)';
   END IF;
   IF empty -> 'club' <> 'null'::jsonb OR empty -> 'clubs' <> '[]'::jsonb THEN
