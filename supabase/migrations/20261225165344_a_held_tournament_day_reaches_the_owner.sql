@@ -28,7 +28,7 @@
 --      stage, facts) and an AFTER INSERT trigger on
 --      tournament_stage_transitions for kind 'blocked' / 'unblocked'. A block
 --      raises ONE critical TournamentDayHeld alert (source
---      'tournament-stage-watch', key day_held:<tournament>:<stage>:<receipt>)
+--      'ca-stall-watch', key day_held:<tournament>:<stage>:<receipt>)
 --      naming the event, the day and the reason; the reopen receipt resolves
 --      every open one of that day. A failure to raise is a warning and never
 --      undoes the block it reports.
@@ -56,7 +56,7 @@
 -- @replaces-md5: public.fn_sp_digest_attention(date,jsonb)=c87d2b283aead0ebf627c30163cd7464
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=2e0699481d6e7599e7be8fa6294fd095
 -- @replaces-md5: public.fn_ca_owner_page_kind(text,text,text)=aceab77430adeaecfd1cb423fcb85b2b
--- @live-proof: public.fn_ca_owner_page_kind('tournament-stage-watch', 'TournamentDayHeld', 'critical') = 'stage_held'
+-- @live-proof: public.fn_ca_owner_page_kind('ca-stall-watch', 'TournamentDayHeld', 'critical') = 'stage_held'
 -- @live-proof: (SELECT count(*) FROM public.ca_owner_page_state WHERE kind = 'stage_held') = 1
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'OWNER_PAGE_REACHES_MESSENGER_20261225') > 0
 -- @live-proof: strpos(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure), 'TOURNAMENT_DAY_HELD_20261225') > 0
@@ -112,7 +112,7 @@ BEGIN
   IF p_kind = 'blocked' THEN
     v_key := 'day_held:' || p_tournament_id::text || ':' || p_stage_no::text || ':' || p_receipt_id::text;
     v_id := public.fn_record_operational_alert(
-      'tournament-stage-watch', v_key, 'TournamentDayHeld', 'firing', 'critical',
+      'ca-stall-watch', v_key, 'TournamentDayHeld', 'firing', 'critical',
       jsonb_build_object(
         'summary', left(format('%s is held: every table is paused and nothing is dealing. Reason: %s. The engine asks again on its next start; the board shows Needs Attention.',
                                v_label, v_reason), 500),
@@ -124,11 +124,11 @@ BEGIN
 
   FOR v_key IN
     SELECT e.event_key FROM public.operational_alert_events e
-     WHERE e.source = 'tournament-stage-watch' AND e.alertname = 'TournamentDayHeld' AND e.status = 'firing'
+     WHERE e.source = 'ca-stall-watch' AND e.alertname = 'TournamentDayHeld' AND e.status = 'firing'
        AND e.event_key LIKE 'day_held:' || p_tournament_id::text || ':' || p_stage_no::text || ':%'
   LOOP
     v_id := public.fn_record_operational_alert(
-      'tournament-stage-watch', v_key, 'TournamentDayHeld', 'resolved', 'critical',
+      'ca-stall-watch', v_key, 'TournamentDayHeld', 'resolved', 'critical',
       jsonb_build_object('summary', left(format('%s reopened: the engine is asking the bag again.', v_label), 500),
                          'resolved_at', clock_timestamp(), 'unblock_receipt_id', p_receipt_id,
                          'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
@@ -196,7 +196,7 @@ BEGIN
   END IF;
   EXECUTE replace(v_kind, c_kind_old,
     E'THEN ''engine_unreachable''\n'
-    || E'    WHEN p_source = ''tournament-stage-watch'' AND p_alertname = ''TournamentDayHeld'' AND p_severity = ''critical'' THEN ''stage_held''\n'
+    || E'    WHEN p_source = ''ca-stall-watch'' AND p_alertname = ''TournamentDayHeld'' AND p_severity = ''critical'' THEN ''stage_held''\n'
     || E'  END;');
   v_page := replace(v_page, c_title_old,
     c_title_old || E'               WHEN ''stage_held'' THEN ''Tournament Day Is Held''\n');
@@ -305,8 +305,8 @@ DECLARE
   v_conv uuid;
   v_text text;
 BEGIN
-  IF public.fn_ca_owner_page_kind('tournament-stage-watch', 'TournamentDayHeld', 'critical') IS DISTINCT FROM 'stage_held'
-     OR public.fn_ca_owner_page_kind('tournament-stage-watch', 'TournamentDayHeld', 'warning') IS NOT NULL
+  IF public.fn_ca_owner_page_kind('ca-stall-watch', 'TournamentDayHeld', 'critical') IS DISTINCT FROM 'stage_held'
+     OR public.fn_ca_owner_page_kind('ca-stall-watch', 'TournamentDayHeld', 'warning') IS NOT NULL
      OR public.fn_ca_owner_page_kind('hetzner-network-watch', 'EngineUnreachableFromOutside', 'critical') IS DISTINCT FROM 'engine_unreachable'
      OR public.fn_ca_owner_page_kind('alertmanager', 'TlsCertificateExpiresWithin7Days', 'critical') IS DISTINCT FROM 'certificate_expiry' THEN
     RAISE EXCEPTION 'fn_ca_owner_page_kind does not map the held day alone';
@@ -321,7 +321,7 @@ BEGIN
 
   v_id := smarter_private.ca_tournament_day_held_signal('blocked', c_b1, c_t, 2, '{"reason":"stack_invalid"}');
   SELECT payload ->> 'summary' INTO v_text FROM public.operational_alert_events
-   WHERE id = v_id AND source = 'tournament-stage-watch' AND alertname = 'TournamentDayHeld'
+   WHERE id = v_id AND source = 'ca-stall-watch' AND alertname = 'TournamentDayHeld'
      AND status = 'firing' AND severity = 'critical';
   IF v_text IS DISTINCT FROM 'A tournament - Day 2 is held: every table is paused and nothing is dealing. Reason: Stack Invalid. The engine asks again on its next start; the board shows Needs Attention.' THEN
     RAISE EXCEPTION 'a block did not raise the named alert: %', v_text;
@@ -382,5 +382,21 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- The images this change leaves installed (read on a rehearsed copy of
+-- production's schema, draft run 51823992582).
+DO $post$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.fn_ca_owner_page_kind(text,text,text)', 'aceab77430adeaecfd1cb423fcb85b2b', 'c1f8b5fb8b2bfb0f58b3a2ec507047ac'),
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '2e0699481d6e7599e7be8fa6294fd095', '81ff25ad9fdfe8ea86e5374859fe50c9'),
+    ('public.fn_sp_digest_attention(date,jsonb)', 'c87d2b283aead0ebf627c30163cd7464', 'ab08f784e409b3697e7688529c3ef300')
+  ) AS installed(signature, pre, post) LOOP
+    IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
+      RAISE EXCEPTION 'day-held-20261225: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
+    END IF;
+  END LOOP;
+END $post$;
 
 COMMIT;

@@ -13,8 +13,8 @@
     },
     "ca-stall-watch": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_table_stall_watch_ingest"],
-      "since": "#11220 (finished tournaments)"
+      "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],
+      "since": "#11220 (finished tournaments); TournamentDayHeld 20261225165344, resolved when the stage RPC writes the unblocked receipt"
     },
     "cash-pot-conservation-measurement": {
       "kind": "in-function",
@@ -186,12 +186,6 @@
     "migration-install-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
-    },
-    "tournament-stage-watch": {
-      "kind": "in-function",
-      "resolvers": ["ca_tournament_day_held_signal"],
-      "since": "20261225165344 (a held tournament day reaches the owner)",
-      "condition": "the stage RPC writes the unblocked receipt that reopens the held day"
     },
     "money-tripwire": {
       "kind": "in-function",

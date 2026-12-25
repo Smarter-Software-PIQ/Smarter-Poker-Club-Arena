@@ -29,8 +29,8 @@ describe('a held tournament day reaches the owner', () => {
   it('raises one critical TournamentDayHeld from the stage receipt, and the reopen resolves it', () => {
     expect(file).toBeDefined();
     expect(sql).toMatch(/CREATE TRIGGER tournament_day_held_reaches_the_owner\s+AFTER INSERT ON public\.tournament_stage_transitions\s+FOR EACH ROW WHEN \(NEW\.kind IN \('blocked', 'unblocked'\)\)/);
-    expect(sql).toMatch(/'tournament-stage-watch', v_key, 'TournamentDayHeld', 'firing', 'critical'/);
-    expect(sql).toMatch(/'tournament-stage-watch', v_key, 'TournamentDayHeld', 'resolved', 'critical'/);
+    expect(sql).toMatch(/'ca-stall-watch', v_key, 'TournamentDayHeld', 'firing', 'critical'/);
+    expect(sql).toMatch(/'ca-stall-watch', v_key, 'TournamentDayHeld', 'resolved', 'critical'/);
     // A lost alert never undoes the block it reports.
     expect(sql).toMatch(/ca_tournament_day_held_trigger failed for %/);
   });
