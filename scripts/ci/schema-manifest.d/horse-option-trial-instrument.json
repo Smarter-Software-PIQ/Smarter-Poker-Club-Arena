@@ -1,6 +1,6 @@
 {
-  "_owner": "agent/plo-lead14-013U37bY/trial-instrument (migration 20261203205750)",
-  "_comment": "The randomised split trial of one Horse option, shipped dark: the admission record, the trial rows (caps as CHECKs, one running), the per-decision receipts (arm, verdict kinds, chips from the node), and the lead-only set / ungated stop / effective read functions. Service role only. Names are declarations, not production installation evidence.",
+  "_owner": "agent/plo-lead14-013U37bY/trial-instrument (migration 20261203205750); agent/plo-lead26/sweepd-harm-trial-migration (migration 20261225232417)",
+  "_comment": "The randomised split trial of one Horse option, dark until the lead arms one: a check for harm (since 20261225232417), never a claim of gain. The admission record with its hashed terms, the trial rows (caps as CHECKs, one running), one receipt per hand (its first changed decision: the option's state, the ground, chips from the decision with the all-in luck removed), and the lead-only set / ungated stop / effective read functions. Service role only. Names are declarations, not production installation evidence.",
   "tables": ["ca_horse_option_trial_admission", "ca_horse_option_trial", "ca_horse_trial_receipts"],
   "functions": [
     "fn_ca_horse_option_trial_actor_is_lead",
@@ -25,7 +25,8 @@
       "replaces_bars",
       "declared_changes",
       "checked_by",
-      "checked_at"
+      "checked_at",
+      "terms"
     ],
     "ca_horse_option_trial": [
       "trial_id",
@@ -50,7 +51,12 @@
       "last_checked_at",
       "last_check",
       "actor",
-      "created_at"
+      "created_at",
+      "direction",
+      "streets",
+      "extended",
+      "sample_person",
+      "sample_horse"
     ],
     "ca_horse_trial_receipts": [
       "hand_id",
@@ -65,7 +71,11 @@
       "unread",
       "from_node_chips",
       "big_blind",
-      "created_at"
+      "created_at",
+      "game",
+      "ground",
+      "luck_free_chips",
+      "luck_removed"
     ]
   }
 }
