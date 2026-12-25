@@ -8,6 +8,7 @@ import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
 import { SpadeConsole } from '../console/SpadeConsole';
+import LowChipTextsChoice from '../wallet/LowChipTextsChoice';
 import './DiamondBustPrompt.css';
 
 /**
@@ -97,6 +98,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         showCloseButton={false}
         size="small"
         className="diamond-bust-prompt"
+        popupChassis="none"
       >
         <SpadeConsole
           onClose={close}
@@ -119,6 +121,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
             </p>
           )}
         </SpadeConsole>
+        <LowChipTextsChoice place="popup" />
       </Modal>
     );
   }
@@ -130,6 +133,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
       showCloseButton={false}
       size="small"
       className="diamond-bust-prompt"
+      popupChassis="none"
     >
       <SpadeConsole
         onClose={close}
@@ -161,6 +165,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           Request Chips From Your Agent
         </button>
       </SpadeConsole>
+      <LowChipTextsChoice place="popup" />
     </Modal>
   );
 }
