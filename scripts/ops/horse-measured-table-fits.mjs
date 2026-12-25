@@ -1522,6 +1522,38 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (t) => whoContinuesCells(t),
     recent: (ctx, refit, cells) => byHand(cells),
   },
+  // riverbet31 (2026-12-25): the successor table of the one above, PLO4 hands only and with the pot at the decision
+  // in big blinds as a cell dimension (the first table's grade failed on three games in one table and on no pot size),
+  // read by the default-off omahaRiverOpeningBetIsPricedOnWhoContinuesByPot. ROLLING: the next refit is this fit on the
+  // newest two weeks (hand_history keeps Horse-only hands about 14 days).
+  'omaha-river-who-continues-by-pot': {
+    table: 'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
+    kind: 'plo-river-openings',
+    unit: 'hand',
+    generator: 'server/scripts/omaha-river-who-continues-by-pot-fit.ts',
+    originalWindow: {
+      from: '2026-12-11T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: "declared in the option's bars before the fit and before any option code (lane record riverbet31/BARS.md): the 14 Chicago days Dec 11 - Dec 24, all of it development data; the table's fitWindow records it",
+    },
+    steps: (ctx) => [
+      nodeTsx([
+        'scripts/omaha-river-who-continues-by-pot-fit.ts',
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--from',
+        new Date(ctx.from).toISOString(),
+        '--to',
+        new Date(ctx.to).toISOString(),
+        ...pagesOf(ctx.pages),
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => whoContinuesCells(t),
+    recent: (ctx, refit, cells) => byHand(cells),
+  },
   'holdem-tournament-big-blind-call': {
     table: 'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
     kind: 'nlh-tournament-big-blind-call',

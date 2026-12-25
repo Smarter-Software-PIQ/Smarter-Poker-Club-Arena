@@ -4,6 +4,14 @@
  *
  *   npx tsx server/scripts/opponent-hud-build.ts --from-db [--since ISO] [--until ISO] --dry-run --out FILE
  *   npx tsx server/scripts/opponent-hud-build.ts --from-db --apply                             (backfill, rebuild)
+ *   npx tsx server/scripts/opponent-hud-build.ts --from-db --family plo6 --dry-run --out FILE  (one family, no write)
+ *   npx tsx server/scripts/opponent-hud-build.ts --from-db --family plo6 --apply               (one family, rebuild)
+ *
+ * --family F (plo6mem31, 2026-12-25) rebuilds ONE family the store keeps (plo4, plo5, nlh or plo6) and nothing else:
+ * it pages that family's hands only (fn_opponent_hud_hands_page_v3, p_family), builds and writes that family's
+ * profiles and its own population row, and reads or writes no row of another family. It is how the six-card Omaha
+ * family is first filled: the other three families' rows, population rows and sync point are not touched. Without
+ * --family the script is exactly what it was: the three decision families from fn_opponent_hud_hands_page.
  *
  * --since defaults to the first PLO4/PLO5 hand hand_history holds (read from the database: the lifetime starts at
  * hand one, lead ruling 2026-11-21 18:38Z); --apply refuses a later --since. Cash and tournament hands both count.
@@ -27,6 +35,9 @@ import {
   applyHudHandToProfiles,
   emptyHudProfile,
   handRecordFromRow,
+  isHudStoreFamily,
+  storeHandRecordFromRow,
+  type HudFamily,
   type HudHandRecord,
   type OpponentHudProfile,
 } from '../src/engine/opponentHud/OpponentHudProfile.js';
@@ -53,6 +64,31 @@ const opt = (n: string) => {
   const i = args.indexOf(n);
   return i >= 0 ? args[i + 1] : undefined;
 };
+
+/** --family F: the one store family this run rebuilds (null: the three decision families, as always) */
+const ONE_FAMILY: HudFamily | null = (() => {
+  const f = opt('--family');
+  if (f === undefined) return null;
+  if (!isHudStoreFamily(f)) throw new Error(`--family ${f}: not a family the store keeps`);
+  return f;
+})();
+const FAMILIES: readonly HudFamily[] = ONE_FAMILY ? [ONE_FAMILY] : HUD_FAMILIES;
+/** the row parser of this run: one family through the store's parser, or the three through the decision parser */
+function recordOf(row: unknown): HudHandRecord | string {
+  if (!ONE_FAMILY) return handRecordFromRow(row);
+  const rec = storeHandRecordFromRow(row);
+  return typeof rec !== 'string' && rec.family !== ONE_FAMILY ? 'other_family' : rec;
+}
+/** the page this run reads: one family's hands (v3), or the three decision families' (the function it always read) */
+const pageCall = (args: {
+  p_after_at: string;
+  p_after_id: string;
+  p_until: string;
+  p_limit: number;
+}): [string, Record<string, unknown>] =>
+  ONE_FAMILY
+    ? ['fn_opponent_hud_hands_page_v3', { ...args, p_family: ONE_FAMILY }]
+    : ['fn_opponent_hud_hands_page', args];
 
 const profiles = new Map<string, OpponentHudProfile>();
 const refusals = new Map<string, number>();
@@ -94,7 +130,7 @@ function takeRecord(rec: HudHandRecord | string): void {
 }
 
 function take(row: unknown): void {
-  takeRecord(handRecordFromRow(row));
+  takeRecord(recordOf(row));
 }
 
 async function fromJsonl(file: string): Promise<void> {
@@ -142,12 +178,13 @@ async function firstRetainedHandMs(): Promise<number | null> {
   const client = await db();
   const data = await withTransientBackfillRetry(
     async () => {
-      const { data: rows, error } = await client.rpc('fn_opponent_hud_hands_page', {
+      const [fn, fnArgs] = pageCall({
         p_after_at: '1970-01-01T00:00:00Z',
         p_after_id: '00000000-0000-0000-0000-000000000000',
         p_until: new Date().toISOString(),
         p_limit: 1,
       });
+      const { data: rows, error } = await client.rpc(fn, fnArgs);
       if (error) throw new Error(`first hand read failed: ${error.message}`);
       return (rows ?? []) as { created_at: string }[];
     },
@@ -181,16 +218,17 @@ async function fromDb(since: string, until: string): Promise<void> {
     limit: HUD_BACKFILL_PAGE_LIMIT,
     pacer,
     fetchPage: async ({ afterAt, afterId, until: u, limit }) => {
-      const { data, error } = await client.rpc('fn_opponent_hud_hands_page', {
+      const [fn, fnArgs] = pageCall({
         p_after_at: afterAt,
         p_after_id: afterId,
         p_until: u,
         p_limit: limit,
       });
+      const { data, error } = await client.rpc(fn, fnArgs);
       if (error) throw new Error(`hands page failed: ${error.message}`);
       return (data ?? []) as { id: string; created_at: string }[];
     },
-    mapRow: (r) => handRecordFromRow(r),
+    mapRow: (r) => recordOf(r),
     onItem: (rec) => takeRecord(rec),
     onWindowComplete: ({
       windowIndex,
@@ -223,7 +261,7 @@ function summary() {
   const byFamily: Record<string, number> = {};
   for (const p of profiles.values()) byFamily[p.family] = (byFamily[p.family] ?? 0) + 1;
   const priors: Record<string, HudPopulation> = {};
-  for (const fam of HUD_FAMILIES) {
+  for (const fam of FAMILIES) {
     const stakes: HudPopulation['stakes'] = {};
     for (const [band, pool] of Object.entries(stakePools[fam] ?? {})) {
       stakes[band] = {};
@@ -256,7 +294,7 @@ async function main(): Promise<void> {
     firstRetainedMs = await firstRetainedHandMs();
     since ??= new Date(firstRetainedMs ?? Date.now()).toISOString();
     console.log(
-      `first retained PLO4/PLO5 hand ${firstRetainedMs === null ? 'none' : new Date(firstRetainedMs).toISOString()}; since ${since}`
+      `first retained ${ONE_FAMILY ?? 'PLO4/PLO5'} hand ${firstRetainedMs === null ? 'none' : new Date(firstRetainedMs).toISOString()}; since ${since}`
     );
     if (flag('--apply')) {
       const pre = planOpponentHudBackfill({
@@ -282,8 +320,8 @@ async function main(): Promise<void> {
     JSON.stringify({
       ...s,
       priors: undefined,
-      priorsStats: Object.keys(s.priors.plo5?.family ?? {}).length,
-      stakeBands: Object.keys(s.priors.plo5?.stakes ?? {}),
+      priorsStats: Object.keys(s.priors[ONE_FAMILY ?? 'plo5']?.family ?? {}).length,
+      stakeBands: Object.keys(s.priors[ONE_FAMILY ?? 'plo5']?.stakes ?? {}),
     })
   );
   if (flag('--apply')) {
@@ -291,7 +329,7 @@ async function main(): Promise<void> {
     // A stored profile with MORE hands than this rebuild holds hands the rebuild did not read: it is KEPT, always
     // (OpponentHudBackfillPlan, decided on the actual retained rows; no override). Every other row is rebuilt.
     const storedHands = new Map<string, number>();
-    for (const fam of HUD_FAMILIES) {
+    for (const fam of FAMILIES) {
       const users = [...profiles.values()].filter((p) => p.family === fam).map((p) => p.user);
       for (let i = 0; i < users.length; i += 50) {
         const rowsRead = await withTransientBackfillRetry(
@@ -337,7 +375,7 @@ async function main(): Promise<void> {
     console.log(`KEPT ${kept} stored profiles that hold more hands than this rebuild read`);
     // the population rows and their sync point; none when the rebuild applied no hand (never wm_ms -1, review P2-4)
     const populationRows = backfillPopulationRows({
-      families: HUD_FAMILIES,
+      families: FAMILIES,
       hands,
       lastHandAtMs: lastHandAt,
       priors: s.priors,

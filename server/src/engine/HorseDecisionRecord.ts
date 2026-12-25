@@ -346,15 +346,57 @@ export interface HorseDecisionRecordEntry {
   readonly b?: string;
   readonly ba?: HorseDecisionActionKind;
   readonly in?: HorseDecisionRecordInputs;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker replay33): THE DECISION WAS AN EARLY LOOK. In a Lightning pool a Horse
+   * that is not on the turn looks early (LightningHandHost: decideLightningHorse with earlyLook), and a fold it is
+   * already making is pressed off the turn; the fold lands when the seat's turn comes, after the seats in between have
+   * acted. The stored public node of that fold is the state AT ITS TURN, not the state the decision read, so a replay
+   * priced it against fewer opponents (Dec 21-25, PLO4 pool folds under 50 ms after the action before them: 153 of
+   * 153 live folds, excess +12.4% +/- 2.8). `el` is the number of actions the hand's action list held in the snapshot
+   * the early decision was asked on (0 = none yet): a reader rebuilds the hand as of that many actions, and a replay
+   * that cannot must not count the node. Absent on every decision taken on its turn. No decision reads it.
+   */
+  readonly el?: number;
+}
+
+/** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
+export const HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX = 512;
+
+/**
+ * `el` of an early look from the game state it was asked on: the length of its action list. Pure, total; undefined when
+ * the state carries no list.
+ */
+export function horseDecisionEarlyLookActionsOf(gameState: unknown): number | undefined {
+  try {
+    const h = (gameState as { actionHistory?: unknown } | null | undefined)?.actionHistory;
+    return Array.isArray(h) ? cleanEarlyLookActions(h.length) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cleanEarlyLookActions(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX
+    ? value
+    : undefined;
 }
 
 /**
  * The own-VPIP floor read of one decision (record field `ov`): `{ h, v }` at a table (gameState.ownVpip: hands judged,
  * VPIP percent or null), `{ f, w, h, vh, le?, ff? }` in a Lightning pool (gameState.lightningVpipFloor: floor percent,
  * window, hands, voluntary hands, leaving entered, judged from the first hand).
+ *
+ * `fl: 1` (replay33, 2026-12-25), on either form or alone: the decision received gameState.ownVpipFloorLimpThisHand
+ * (this Horse's accepted limp of this hand was the VPIP floor's own: vpipFloorLimpFoldsToARaise). The table engine and
+ * the Lightning hand host remember that mark in memory only and the stored public node never carries it, so a replay
+ * decided the Horse's next preflop decision of the hand without it (docs/horse-root-causes.d/
+ * the-replay-never-had-the-floor-limp-mark-or-the-decision-time.md). Absent when the decision did not receive the mark.
  */
 export type HorseDecisionRecordOwnVpip =
-  | { readonly h: number; readonly v: number | null }
+  | { readonly h: number; readonly v: number | null; readonly fl?: 1 }
   | {
       readonly f: number;
       readonly w: number;
@@ -362,7 +404,9 @@ export type HorseDecisionRecordOwnVpip =
       readonly vh: number;
       readonly le?: 1;
       readonly ff?: 1;
-    };
+      readonly fl?: 1;
+    }
+  | { readonly fl: 1 };
 
 /**
  * The `ov` of a decision from the game state it was decided on: the table form when the state carries a floor above 0
@@ -373,6 +417,7 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
     if (!gameState || typeof gameState !== 'object') return undefined;
     const gs = gameState as {
       vpipFloor?: unknown;
+      ownVpipFloorLimpThisHand?: unknown;
       ownVpip?: { hands?: unknown; vpip?: unknown } | null;
       lightningVpipFloor?: {
         floor?: unknown;
@@ -385,19 +430,23 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
         };
       } | null;
     };
+    // the floor's own limp of this hand, as the decision received it; kept even where no figure can be (mark only)
+    const mark = gs.ownVpipFloorLimpThisHand === true ? ({ fl: 1 } as const) : undefined;
     const lf = gs.lightningVpipFloor;
     if (lf && typeof lf === 'object')
-      return cleanOwnVpip({
-        f: lf.floor,
-        w: lf.windowHands,
-        h: lf.own?.hands,
-        vh: lf.own?.vpipHands,
-        ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
-        ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
-      });
-    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object')
-      return undefined;
-    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip });
+      return (
+        cleanOwnVpip({
+          f: lf.floor,
+          w: lf.windowHands,
+          h: lf.own?.hands,
+          vh: lf.own?.vpipHands,
+          ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
+          ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
+          ...mark,
+        }) ?? mark
+      );
+    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object') return mark;
+    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip, ...mark }) ?? mark;
   } catch {
     return undefined;
   }
@@ -405,7 +454,7 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
 
 /** The game-state fields an `ov` stands for (the replay pins them back): the inverse of horseDecisionOwnVpipOf. */
 export function horseDecisionOwnVpipGameState(ov: unknown):
-  | { ownVpip: { hands: number; vpip: number | null } }
+  | { ownVpip: { hands: number; vpip: number | null }; ownVpipFloorLimpThisHand?: true }
   | {
       lightningVpipFloor: {
         floor: number;
@@ -417,10 +466,13 @@ export function horseDecisionOwnVpipGameState(ov: unknown):
           fromFirstHand?: boolean;
         };
       };
+      ownVpipFloorLimpThisHand?: true;
     }
+  | { ownVpipFloorLimpThisHand: true }
   | null {
   const c = cleanOwnVpip(ov);
   if (!c) return null;
+  const mark = c.fl === 1 ? ({ ownVpipFloorLimpThisHand: true } as const) : {};
   if ('f' in c)
     return {
       lightningVpipFloor: {
@@ -433,8 +485,10 @@ export function horseDecisionOwnVpipGameState(ov: unknown):
           ...(c.ff === 1 ? { fromFirstHand: true } : {}),
         },
       },
+      ...mark,
     };
-  return { ownVpip: { hands: c.h, vpip: c.v } };
+  if ('h' in c) return { ownVpip: { hands: c.h, vpip: c.v }, ...mark };
+  return { ownVpipFloorLimpThisHand: true };
 }
 
 const OWN_VPIP_COUNT_MAX = 1_000_000;
@@ -449,6 +503,10 @@ const percent = (v: unknown): number | null =>
 function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
+  const fl = v.fl === 1 ? { fl: 1 as const } : {};
+  // the mark alone: a decision that received the floor-limp mark and no figure
+  if (v.h === undefined && v.f === undefined && v.v === undefined)
+    return v.fl === 1 ? { fl: 1 } : undefined;
   const h = count(v.h);
   if (h === null) return undefined;
   if (v.f !== undefined) {
@@ -463,11 +521,12 @@ function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
       vh,
       ...(v.le === 1 ? { le: 1 as const } : {}),
       ...(v.ff === 1 ? { ff: 1 as const } : {}),
+      ...fl,
     };
   }
-  if (v.v === null) return { h, v: null };
+  if (v.v === null) return { h, v: null, ...fl };
   const pv = percent(v.v);
-  return pv === null ? undefined : { h, v: pv };
+  return pv === null ? undefined : { h, v: pv, ...fl };
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
@@ -1048,6 +1107,8 @@ export function horseDecisionRecordEntry(
     workerShard?: unknown;
     /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
     ownVpip?: unknown;
+    /** RECORD ONLY: the actions the hand held when an early look was asked (horseDecisionEarlyLookActionsOf) */
+    earlyLookActions?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
     knowledgeHeld?: unknown;
   }
@@ -1091,6 +1152,7 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const el = cleanEarlyLookActions(node.earlyLookActions);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
@@ -1117,6 +1179,7 @@ export function horseDecisionRecordEntry(
       ...(b !== undefined ? { b } : {}),
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
+      ...(el !== undefined ? { el } : {}),
     };
   } catch {
     return null;
@@ -1255,6 +1318,9 @@ const ENTRY_FIELD_INPUTS: {
   b: toCore('b'),
   ba: toCore('ba'),
   in: toCore('in'),
+  el: (v, into) => {
+    into.node.earlyLookActions = v;
+  },
 };
 
 /**
@@ -1292,6 +1358,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   b: 'when_it_applies',
   ba: 'when_it_applies',
   in: 'when_it_applies',
+  el: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

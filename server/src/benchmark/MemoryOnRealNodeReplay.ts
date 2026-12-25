@@ -34,6 +34,7 @@ import {
   installReplayPushFoldCharts,
   installReplaySolverStore,
   replayPhaseModeOpts,
+  withLiveChipState,
   replayPlanContext,
   type ReplaySolverStore,
   type ReplayStoredHudProfiles,
@@ -563,7 +564,15 @@ export interface ReplayJob {
        * the stored public node leaves out), `or` is compared with the replay memory's own (line.inputs), `a` is the
        * action the live decision took. Absent on hands dealt before the fields existed.
        */
-      record?: { a?: string; or?: Array<[number, number]>; ov?: unknown; w?: number; hi?: unknown };
+      record?: {
+        a?: string;
+        or?: Array<[number, number]>;
+        ov?: unknown;
+        w?: number;
+        hi?: unknown;
+        /** an early look's action count (HorseDecisionRecord `el`): the stored node is the state at the turn */
+        el?: unknown;
+      };
     }>;
   }>;
 }
@@ -577,10 +586,14 @@ export interface ReplayLine {
   /** with --observer-memory: the hands the deciding Horse's observer view has learned */
   observerLearned?: number;
   /** the own-VPIP floor read: 'recorded' = pinned from the live record's `ov`; 'none_recorded' = the record has none
-   *  (no floor, or a record from before the field); 'no_record' = the node carries no live record */
-  ownVpip?: 'recorded' | 'none_recorded' | 'no_record';
+   *  (no floor, or a record from before the field); 'no_record' = the node carries no live record; 'unreadable' = the
+   *  record carries an `ov` the pin refuses (the job altered it: never replayed as if the table had no figure) */
+  ownVpip?: 'recorded' | 'none_recorded' | 'no_record' | 'unreadable';
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
   liveHud?: boolean;
+  /** the live decision was a Lightning early look (record `el`): the actions it saw and the actions the replayed state
+   *  holds; when they differ the replay did not decide on the state the live decision read */
+  earlyLook?: { saw: number; replayed: number };
   betReadLearned?: number;
   recorded?: string;
   /** the Horse carried a plan from an earlier decision of this hand into this one (ReplayHandPlans) */
@@ -638,7 +651,7 @@ export interface ReplayLine {
       receipts: string[];
       /** per seed, the option receipt texts the live hand would have kept: decisions an option CHANGED (memory on) */
       handReceipts?: string[][];
-      seeds: Array<{ k: string; bb: number | null }>;
+      seeds: Array<{ k: string; bb: number | null; br?: unknown }>;
       /** wall milliseconds per decision (mean over the seeds) of this arm at this node: the cost figure */
       ms?: number;
     }
@@ -829,8 +842,25 @@ export function replayJob(
       const st0 = pinnedOwnVpip
         ? ({ ...stRaw, gs: { ...stRaw.gs, ...pinnedOwnVpip } } as typeof stRaw)
         : stRaw;
-      line.ownVpip = pinnedOwnVpip ? 'recorded' : n.record ? 'none_recorded' : 'no_record';
+      // A record that HAS an `ov` the pin refuses is not "none recorded": the figure the live decision read was lost
+      // between the record and this job (replay33, 2026-12-25: the guard's pull stripped the null of `{ h: 0, v: null }`,
+      // 195 of 17,232 nodes replayed with no own figure and were counted as tables without one).
+      line.ownVpip = pinnedOwnVpip
+        ? 'recorded'
+        : !n.record
+          ? 'no_record'
+          : n.record.ov !== undefined && n.record.ov !== null
+            ? 'unreadable'
+            : 'none_recorded';
       if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
+      // AN EARLY LOOK (Lightning; record `el`): the live decision read the hand as of `el` actions, before the seats in
+      // between acted; this node's stored state is the state at its turn. The line says so, and how many actions the
+      // replayed state holds beyond what the decision saw (0 = the same state).
+      if (n.record && typeof n.record.el === 'number' && Number.isInteger(n.record.el)) {
+        const held = ((stRaw.gs as unknown as { actionHistory?: unknown[] }).actionHistory ?? [])
+          .length;
+        line.earlyLook = { saw: n.record.el, replayed: held };
+      }
       line.bounty = st0.bounty;
       if (st0.bounty === 'missing') {
         line.refused = 'bounty_figures_missing';
@@ -861,7 +891,8 @@ export function replayJob(
         line.styleEvidenceLearned = styleEvidence.learned;
       }
       const hud = opts.memory.hud ?? null;
-      const st = history || hud ? withSeatIds(st0, hand) : st0;
+      // the chip fields a live snapshot carries and the stored node does not, rebuilt by the engine's own functions
+      const st = withLiveChipState(history || hud ? withSeatIds(st0, hand) : st0);
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
       // the memory this decision reads: the deciding Horse's own observer view composed as the live worker composes
       // it, or (without --observer-memory) the one floor memory
@@ -972,6 +1003,11 @@ export function replayJob(
           ...brainOpts(set, node.userId ?? ''),
           ...phaseOpts,
           ...(history && planContext ? { mindPlanContext: planContext } : {}),
+          // THE DECISION'S OWN TIME (replay33, 2026-12-25). Every live decision carries decisionTimeMs (the worker hands
+          // it to the brain): the mood hour and every Omaha / Hold'em recency read are taken at it. The replay passed
+          // none and stateAt keeps no action timestamps, so the mood was the hour the REPLAY ran in and the recency
+          // clock was 0. The node's own recorded time (the same `t` the as-of memory is cut at) is handed over.
+          ...(t !== null ? { decisionTimeMs: t } : {}),
         };
         if (packet) installDecisionHud(packet);
         let r: ReturnType<typeof replayAt>;
@@ -1073,7 +1109,11 @@ export function replayJob(
           kinds: r.kinds,
           receipts: Object.keys(r.receipts),
           ...(r.handReceipts?.some((x) => x.length > 0) ? { handReceipts: r.handReceipts } : {}),
-          seeds: r.decisions.map((x) => ({ k: x.kind, bb: x.amountBb })),
+          seeds: r.decisions.map((x) => ({
+            k: x.kind,
+            bb: x.amountBb,
+            ...(x.branch?.code ? { br: x.branch } : {}),
+          })),
           ms: Math.round(ms * 1000) / 1000,
         };
       }

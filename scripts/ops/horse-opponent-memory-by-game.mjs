@@ -25,13 +25,16 @@
  *                    the hand was left out of the count. ANY -> ACT, a TOO FEW game included. Measured on the
  *                    boot of Dec 24 10 PM (before the fix): 736 of 137,081 (Hold'em tournaments 710, Hold'em cash
  *                    11, PLO5 cash 14, PLO4 tournaments 1); 0 expected from the release that carries the fix. A
- *                    game family with no lifetime profile stores no `kh`: it reads KNOWN GAP (G3 still judges it).
+ *                    family that is a KNOWN GAP under G5 and stores no `kh` reads KNOWN GAP (G3 still judges it).
  *   G4 NOTHING HELD  the median hands held over every opponent read is 0: the game has no memory. -> ACT. Measured
  *                    medians: 4 to 32.
- *   G5 NO PLATFORM   decisions with a live opponent and no `kh` (what the platform's lifetime profile held). A game
- *                    family with no lifetime profile (KNOWN_NO_LIFETIME_PROFILE: plo6) reads KNOWN GAP and never
- *                    changes the verdict; any other game over 5% -> WATCH, over 50% -> ACT. Measured since the
- *                    release that stores `kh`: 0% in Hold'em, PLO4 and PLO5; 100% in PLO6.
+ *   G5 NO PLATFORM   decisions with a live opponent and no `kh` (what the platform's lifetime profile held). Over 5%
+ *                    -> WATCH, over 50% -> ACT. Measured since the release that stores `kh`: 0% in Hold'em, PLO4
+ *                    and PLO5; 100% in PLO6, which had no lifetime family until 2026-12-25 (plo6mem31). A family
+ *                    of LIFETIME_PROFILE_ONCE_STORED (plo6) reads KNOWN GAP only while the database holds NO
+ *                    profile row of it (the engine that keeps the family has not run, or its migration is not
+ *                    installed); from its first stored row it is judged like every other game, so PLO6 decisions
+ *                    with no `kh` after that are a defect, never a known gap.
  *   G6 THIN          opponent reads where the view held under 10 hands while the platform held 100 or more.
  *                    Measured: Hold'em cash 38% to 43%, Hold'em tournaments 60% to 76%, PLO4 cash 39% to 41%. It is
  *                    the measured gap that horseHoldsOneMemoryOfAnOpponent and the shared-read consumers close:
@@ -68,8 +71,12 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$
 export const MAX_HOURS = 6;
 /** The games the owner named. Another variant with decisions is read and judged the same way. */
 export const NAMED_GAMES = ['nlh', 'plo4', 'plo5', 'plo6'];
-/** Game families the lifetime profile does not cover (server/src/engine/opponentHud/OpponentHudProfile.ts HUD_FAMILIES). */
-export const KNOWN_NO_LIFETIME_PROFILE = ['plo6'];
+/**
+ * Game families whose lifetime profile exists only once the store has written a row of them (server/src/engine/
+ * opponentHud/OpponentHudProfile.ts HUD_STORE_ONLY_FAMILIES): a known gap while opponent_hud_profiles holds none,
+ * judged from the first row on (the row count is read with the decisions: `platform_profiles`).
+ */
+export const LIFETIME_PROFILE_ONCE_STORED = ['plo6'];
 export const EMPTY_READ_LIMITS = {
   cash: { watch: 0.02, act: 0.05 },
   tournament: { watch: 0.08, act: 0.15 },
@@ -90,7 +97,7 @@ export function buildSql(sinceMs, untilMs) {
 t AS MATERIALIZED (SELECT e.gv, e.trn, e.has_or, e.om->>'d' disp, e.om->>'h' h, jsonb_array_length(e.orr) live, jsonb_array_length(e.kh) nkh, a.mx, a.thin, (SELECT count(*) FROM jsonb_array_elements(e.kh) k WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(e.orr) q WHERE q->>0 = k->>0)) gap FROM e CROSS JOIN LATERAL (SELECT coalesce(max((q->>1)::bigint), 0) mx, count(*) FILTER (WHERE (q->>1)::bigint < ${THIN_HELD_HANDS} AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.kh) k WHERE k->>0 = q->>0 AND (k->>1)::bigint >= ${PLATFORM_KNOWN_HANDS})) thin FROM jsonb_array_elements(e.orr) q) a),
 m AS (SELECT e.gv, e.trn, percentile_disc(0.25) WITHIN GROUP (ORDER BY (q->>1)::bigint) p25, percentile_disc(0.5) WITHIN GROUP (ORDER BY (q->>1)::bigint) p50, percentile_disc(0.75) WITHIN GROUP (ORDER BY (q->>1)::bigint) p75 FROM e, jsonb_array_elements(e.orr) q GROUP BY 1, 2),
 g AS (SELECT t.gv, t.trn, count(*) decisions, count(*) FILTER (WHERE live > 0) with_opponent, count(*) FILTER (WHERE live > 0 AND mx = 0) empty_read, count(*) FILTER (WHERE disp IN ('cu', 'uh', 'uc', 'cr')) no_view, count(*) FILTER (WHERE h = '-2') pending, count(*) FILTER (WHERE NOT has_or) no_count, count(*) FILTER (WHERE live > 0 AND nkh = 0) no_platform, count(*) FILTER (WHERE gap > 0) seat_gap, count(*) FILTER (WHERE nkh > 0) with_platform, coalesce(sum(live), 0) reads, coalesce(sum(thin), 0) thin_reads FROM t GROUP BY 1, 2)
-SELECT coalesce(jsonb_agg(jsonb_build_object('game', g.gv, 'tournament', g.trn, 'decisions', g.decisions, 'with_opponent', g.with_opponent, 'empty_read', g.empty_read, 'no_view', g.no_view, 'pending', g.pending, 'no_count', g.no_count, 'no_platform', g.no_platform, 'seat_gap', g.seat_gap, 'with_platform', g.with_platform, 'reads', g.reads, 'thin_reads', g.thin_reads, 'held_p25', m.p25, 'held_p50', m.p50, 'held_p75', m.p75) ORDER BY g.gv, g.trn), '[]'::jsonb) AS by_game FROM g LEFT JOIN m ON m.gv = g.gv AND m.trn = g.trn`;
+SELECT coalesce(jsonb_agg(jsonb_build_object('game', g.gv, 'tournament', g.trn, 'decisions', g.decisions, 'with_opponent', g.with_opponent, 'empty_read', g.empty_read, 'no_view', g.no_view, 'pending', g.pending, 'no_count', g.no_count, 'no_platform', g.no_platform, 'seat_gap', g.seat_gap, 'with_platform', g.with_platform, 'reads', g.reads, 'thin_reads', g.thin_reads, 'held_p25', m.p25, 'held_p50', m.p50, 'held_p75', m.p75, 'platform_profiles', (SELECT count(*) FROM public.opponent_hud_profiles p WHERE p.family = g.gv AND p.hands > 0)) ORDER BY g.gv, g.trn), '[]'::jsonb) AS by_game FROM g LEFT JOIN m ON m.gv = g.gv AND m.trn = g.trn`;
 }
 
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
@@ -118,9 +125,10 @@ export function judgeGame(row, { min = 500, maxThin = null } = {}) {
     heldP25: num(row?.held_p25),
     heldP50: num(row?.held_p50),
     heldP75: num(row?.held_p75),
+    platformProfiles: num(row?.platform_profiles),
   };
   const name = `${c.game} ${c.tournament ? 'tournament' : 'cash'}`;
-  const knownGap = KNOWN_NO_LIFETIME_PROFILE.includes(c.game);
+  const knownGap = LIFETIME_PROFILE_ONCE_STORED.includes(c.game) && c.platformProfiles <= 0;
   // ZERO TOLERANCE, EVERY GAME (2026-12-25): a decision with no count, or with a live seat left out of it, is a
   // defect at any sample size. These two are judged before the --min gate, so a game with a few hundred decisions
   // (PLO5, PLO6, an Omaha tournament) cannot hide one.

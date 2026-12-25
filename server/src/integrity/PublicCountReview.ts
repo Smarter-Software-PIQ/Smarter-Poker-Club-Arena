@@ -29,7 +29,11 @@
  *     A fired pair names the signals that could not be judged for lack of data, and the coverage says how many
  *     pairs were never judged at all. Head-to-head records exist only for viewers who hold HUD access.
  */
-import { HUD_FAMILIES, type HudFamily } from '../engine/opponentHud/OpponentHudProfile.js';
+// the review reads the three families HUD_FAMILIES lists; the store-only plo6 family is not reviewed here
+import {
+  HUD_FAMILIES,
+  type HudReadFamily as HudFamily,
+} from '../engine/opponentHud/OpponentHudProfile.js';
 import {
   PLAYER_HUD_VERSUS_KEYS,
   type PlayerHudVersusKey,

@@ -308,6 +308,10 @@
           "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"]
         },
         {
+          "receipts": ["omaha_river_bet_priced_by_pot_checked"],
+          "options": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"]
+        },
+        {
           "receipts": ["omaha_four_bet_fold_priced_call"],
           "options": ["omahaFourBetFoldPricedCall"]
         },

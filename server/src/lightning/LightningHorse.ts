@@ -33,6 +33,7 @@ import {
 import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
 import { HorseLogic, type HorseGameStateV2 } from '../engine/HorseLogic.js';
 import {
+  horseDecisionEarlyLookActionsOf,
   horseDecisionOwnVpipOf,
   type HorseDecisionRecordOwnVpip,
 } from '../engine/HorseDecisionRecord.js';
@@ -154,6 +155,10 @@ export interface LightningHorseDecision {
   /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (HorseDecisionRecord `kh`); never a
    *  decision input. */
   knowledgeHeld?: Array<[number, number]>;
+  /** RECORD ONLY (replay33, 2026-12-25): on an EARLY LOOK only, how many actions the hand's action list held in the
+   *  snapshot this decision was asked on (HorseDecisionRecord `el`). An early look decides before the seat's turn; its
+   *  fold lands at the turn, after the seats in between have acted. Never a decision input. */
+  earlyLookActions?: number;
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -330,6 +335,9 @@ export async function decideLightningHorse(
       ...(hudReadInstants ? { hudReadInstants } : {}),
       ...(ownVpip ? { ownVpip } : {}),
       ...(knowledgeHeld ? { knowledgeHeld } : {}),
+      ...(turn.earlyLook === true
+        ? { earlyLookActions: horseDecisionEarlyLookActionsOf(snapshot.gameState) }
+        : {}),
     });
   } catch (err) {
     if (signal.aborted) throw err;
