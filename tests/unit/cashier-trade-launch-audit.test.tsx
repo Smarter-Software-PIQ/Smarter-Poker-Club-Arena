@@ -2868,7 +2868,7 @@ it('withholds both personal cashout entries from an admin after the club role re
 });
 
 it.each(['player', 'agent', 'owner'])(
-  'Simple Cashier opens the amount-based cashout sheet for a %s',
+  'Simple Cashier opens the amount-based cashout page for a %s',
   async (role) => {
     state.myRole = role;
     state.myBalance = 6000;
@@ -2876,7 +2876,7 @@ it.each(['player', 'agent', 'owner'])(
     const entry = await screen.findByRole('button', { name: 'Request Cash Out' });
     await waitFor(() => expect(entry).toHaveTextContent('6,000.00 Chips'));
     fireEvent.click(entry);
-    const sheet = await screen.findByRole('dialog', { name: 'Request Cashout' });
+    const sheet = await screen.findByRole('region', { name: 'Request Cashout' });
     expect(within(sheet).getByText('Balance')).toBeInTheDocument();
     expect(within(sheet).getByText('6,000.00 Chips')).toBeInTheDocument();
     expect(within(sheet).getByRole('textbox', { name: /Amount/i })).toBeInTheDocument();
@@ -2888,6 +2888,11 @@ it.each(['player', 'agent', 'owner'])(
       within(sheet).getByText(/Chips Will Be Locked Until Your Agent Approves/i)
     ).toBeInTheDocument();
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashout_request_v2')).toBe(false);
+    // A page, so it replaces the Cashier, and Back returns to it.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request Cash Out' })).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Back To Cashier' }));
+    expect(await screen.findByRole('button', { name: 'Request Cash Out' })).toBeInTheDocument();
   }
 );
 

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LegacyRewardArchive } from './LegacyRewardArchive';
 import { StudyTool } from './StudyTool';
+import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
+import giftEmblem from '../lobby/console-art/glyph-gift.webp';
+import './memberRewards.css';
+import './memberRewardsArena.css';
 import { publicOrigin } from '../../lib/appBase';
 import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import {
@@ -19,6 +23,8 @@ interface Props {
   state: Pilot;
   catalog: Catalog;
   wallet?: boolean;
+  /** The card is the page: mast, chrome keys and arena cases instead of the panel. */
+  arena?: boolean;
   modal?: boolean;
   onClose?: () => void;
   busy: boolean;
@@ -47,6 +53,7 @@ export function MemberRewardCard({
   state,
   catalog,
   wallet,
+  arena,
   modal,
   onClose,
   busy,
@@ -194,8 +201,60 @@ export function MemberRewardCard({
       {meter('Rolling 30 Days', state.remaining30, terms?.window30Limit)}
     </div>
   );
-  const content = (
-    <section className="mr-panel" aria-label={openTitle}>
+  const chapterDay = 'Chapter ' + state.chapter + ' · Day ' + dayNumber;
+  const viewLabel = { today: 'Today', calendar: 'Calendar', history: 'Receipts' } as const;
+  const tabs = (
+    <nav className={arena ? 'arena-switch' : 'mr-tabs'} aria-label="Reward Views">
+      {(['today', 'calendar', 'history'] as const).map((x) => (
+        <button
+          key={x}
+          type="button"
+          aria-pressed={view === x}
+          onClick={() => {
+            setView(x);
+            setObjective(null);
+          }}
+        >
+          {viewLabel[x]}
+        </button>
+      ))}
+    </nav>
+  );
+  const readouts = arena && !mission && terms && (
+    <dl className="mr-arena__meters">
+      <div className="arena-meter">
+        <dt>Streak</dt>
+        <dd>Day {terms.streakDay} Of 7</dd>
+      </div>
+      <div className="arena-meter" data-tone="live">
+        <dt>{checkIn ? 'Diamonds Paid' : 'Diamonds Today'}</dt>
+        <dd>{(checkIn ? checkIn.diamonds : terms.offer).toLocaleString('en-US')}</dd>
+      </div>
+      <div className="arena-meter">
+        <dt>Left In 30 Days</dt>
+        <dd>{(state.remaining30 ?? 0).toLocaleString('en-US')}</dd>
+      </div>
+    </dl>
+  );
+  const heading = arena ? (
+    <>
+      <ArenaWorkspaceHeader
+        area="challenges"
+        emblem={mission ? undefined : <img className="mr-arena__emblem" src={giftEmblem} alt="" />}
+        context={chapterDay}
+        title={openTitle}
+        summary={
+          mission
+            ? 'Complete Two Activities For Your Daily Seal And Diamond Payout.'
+            : 'Check In Once A Day. The Diamonds Build Over Seven Days In A Row, And Each Day Adds A Club Arena Reward.'
+        }
+      />
+      {tabs}
+      {readouts}
+    </>
+  ) : null;
+  const panelHead = (
+    <>
       <header className="mr-bar">
         <img
           className="mr-wordmark"
@@ -210,10 +269,12 @@ export function MemberRewardCard({
           </button>
         )}
       </header>
-      <p className="mr-eyebrow">
-        {wallet ? 'Wallet · Earn' : 'Chapter ' + state.chapter + ' · Day ' + dayNumber}
-      </p>
+      <p className="mr-eyebrow">{wallet ? 'Wallet · Earn' : chapterDay}</p>
       <h2>{openTitle}</h2>
+    </>
+  );
+  const body = (
+    <>
       {error && (
         <div className="mr-error" role="alert">
           <p>{error}</p>
@@ -257,21 +318,7 @@ export function MemberRewardCard({
         </>
       ) : (
         <>
-          <nav className="mr-tabs" aria-label="Reward Views">
-            {(['today', 'calendar', 'history'] as const).map((x) => (
-              <button
-                key={x}
-                type="button"
-                aria-pressed={view === x}
-                onClick={() => {
-                  setView(x);
-                  setObjective(null);
-                }}
-              >
-                {x === 'today' ? 'Today' : x === 'calendar' ? 'Calendar' : 'Receipts'}
-              </button>
-            ))}
-          </nav>
+          {!arena && tabs}
           {view === 'today' && (
             <>
               <div className="mr-hero">
@@ -522,7 +569,7 @@ export function MemberRewardCard({
               ))}
             </section>
           )}
-          <footer className="mr-links">
+          <footer className={arena ? 'arena-switch' : 'mr-links'}>
             <Link to={withClubContext(mission ? '/bonuses' : '/challenges', clubParam)}>
               {mission ? 'Club Arena Check-In' : 'Daily Missions'}
             </Link>
@@ -530,7 +577,7 @@ export function MemberRewardCard({
           </footer>
         </>
       )}
-      <span role="status" aria-live="polite">
+      <span className="mr-status" role="status" aria-live="polite">
         {busy ? 'Checking Reward Status…' : ''}
       </span>
       <dialog ref={dialogArt} className="mr-pop mr-art-pop" onCancel={closeArt} onClose={closeArt}>
@@ -559,6 +606,23 @@ export function MemberRewardCard({
           </>
         )}
       </dialog>
+    </>
+  );
+  const content = arena ? (
+    <section className="arena-workspace mr-arena" aria-label={openTitle}>
+      {heading}
+      <div className="arena-case mr-arena__case">
+        <h2 className="arena-section-title">
+          {view === 'today' ? (mission ? 'Today’s Missions' : 'Today’s Check-In') : viewLabel[view]}
+          <small>{dateCopy(state.date)}</small>
+        </h2>
+        {body}
+      </div>
+    </section>
+  ) : (
+    <section className="mr-panel" aria-label={openTitle}>
+      {panelHead}
+      {body}
     </section>
   );
   return modal ? (

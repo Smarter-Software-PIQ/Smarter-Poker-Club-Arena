@@ -49,6 +49,8 @@ function SignedInRewardGateway({
   onClose?: () => void;
   initial?: RewardProgram;
 }) {
+  /* A page wears the arena workspace. The entry dialog and the wallet's Earn panel keep their own. */
+  const arena = Boolean(inline) && !onClose && !wallet;
   const [program, setProgram] = useState<RewardProgram | null>(initial || null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState('');
@@ -188,7 +190,10 @@ function SignedInRewardGateway({
   if (program?.program === 'legacy') return children;
   if (!program || !catalog)
     return (
-      <section className="mr-panel" aria-live="polite">
+      <section
+        className={arena ? 'arena-workspace mr-arena mr-arena--state' : 'mr-panel'}
+        aria-live="polite"
+      >
         {error ? (
           <>
             <p>{titleCopy(error)}</p>
@@ -206,6 +211,7 @@ function SignedInRewardGateway({
       state={program}
       catalog={catalog}
       wallet={wallet}
+      arena={arena}
       modal={!inline && Boolean(onClose)}
       onClose={onClose}
       error={titleCopy(error)}
