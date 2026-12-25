@@ -1730,6 +1730,8 @@ it('requires a deliberate additional issue when a matching unredeemed ticket exi
   fireEvent.click(issue);
   await waitFor(() => expect(confirm).not.toBeChecked());
   expect(batchWrites()).toHaveLength(0);
+  // The second refusal releases its reservation the same way as the first.
+  await waitFor(() => expect(durableRows.size).toBe(0));
   fireEvent.click(confirm);
   fireEvent.click(issue);
   await waitFor(() => expect(batchWrites()).toHaveLength(1));

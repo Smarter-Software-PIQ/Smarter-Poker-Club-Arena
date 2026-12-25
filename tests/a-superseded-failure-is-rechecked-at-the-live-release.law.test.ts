@@ -416,9 +416,12 @@ echo '{"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0},"errors":[]}'
       WORKFLOW.match(/scripts\/ci\/recheck-superseded-failures\.mjs --report \S+/g) || [];
     // Six since 2026-12-17: the sweep shard job carries the client job's
     // run_suite verbatim (tests/the-sweep-shards-cover-every-suite.law.test.ts).
-    expect(calls).toHaveLength(6);
+    // Seven since 2026-12-24: the live-table step had no answer for a publish
+    // that landed inside it (run 51657307916).
+    expect(calls).toHaveLength(7);
     for (const report of [
       'e2e-report/lightning-operator.json',
+      'e2e-report/live-table-realtime.json',
       'e2e-report/cashier.json',
       'e2e-report/cashier-statements.json',
       'e2e-report/club-data.json',

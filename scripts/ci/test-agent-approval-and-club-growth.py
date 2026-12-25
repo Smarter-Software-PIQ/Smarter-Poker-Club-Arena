@@ -184,9 +184,11 @@ try:
     signup('noemail', email=False, verified_ago='1 hour')
     waits, fresh, paid = signup('waits', verified_ago='3 days'), signup('fresh', verified_ago='2 hours'), signup('paid', verified_ago='3 days')
     q(f"INSERT INTO sp_signup_welcome_back_awards VALUES('{paid}','awarded')")
-    # Counted from the approval's own day: 25 hours ago is two dates back in the first hour after midnight.
-    approved = "(now()-interval '25 hours')::date"
-    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}',{approved}-1,10,500),('{CLUB}','{paid}',{approved},10,500),('{CLUB}','{waits}',{approved},1,10)")
+    # One day before the approval and the day of it, read from the approval itself:
+    # counted back from today, the earlier day is the approval day between 00:00
+    # and 01:00, and every pull request tested in that hour failed (2026-12-25).
+    before, on = q("SELECT string_agg((reviewed_at::date+n)::text,' ' ORDER BY n) FROM club_referral_agent_requests, unnest(ARRAY[-1,0]) n WHERE status='approved' AND user_id='%s'" % MEG).split()
+    q(f"INSERT INTO ca_club_rake_daily_user VALUES('{CLUB}','{paid}','{before}',10,500),('{CLUB}','{paid}','{on}',10,500),('{CLUB}','{waits}','{on}',1,10)")
     g = growth()
     check('the unverified are named with who invited them and what is missing', g['unverified_count'] == 2 and len(g['unverified']) == 2
           and any(x['user_id'] == late and x['invited_by'] == 'meg' and not x['phone_verified'] for x in g['unverified']), g['unverified'])

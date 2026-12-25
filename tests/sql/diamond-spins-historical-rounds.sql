@@ -1,17 +1,21 @@
 -- Every stored version of Crash, Donkey Cross and Mines still answers exactly
--- what production answered before contract 7. The rows and answers were read
--- from production on 2026-12-23 and carry no player.
+-- what production answered before contract 7, except that Crash no longer states
+-- the return it was priced at. The rows and answers were read from production on
+-- 2026-12-23 and carry no player.
 \set ON_ERROR_STOP on
 \set rows `cat "$DIAMOND_HISTORICAL_ROUNDS"`
 SET timezone=UTC;
 BEGIN;
 CREATE TEMP TABLE golden AS SELECT * FROM jsonb_to_recordset(:'rows'::jsonb) x(t text,v integer,"row" jsonb,result jsonb);
 DO $$
-DECLARE bad text; n integer; versions integer;
+DECLARE bad text; n integer; versions integer; closed boolean;
 BEGIN
- SELECT count(*),count(DISTINCT (t,v)),string_agg(t||' version '||COALESCE(v::text,'unversioned'),', ') FILTER (WHERE result IS DISTINCT FROM CASE t
-   WHEN 'crash' THEN public.fn_crash_round_result(jsonb_populate_record(NULL::public.crash_rounds,"row"))-'server_now'
-   ELSE public.fn_choice_result(jsonb_populate_record(NULL::public.diamond_choice_rounds,"row")) END) INTO n,versions,bad FROM golden;
+ -- Once no odds are sent, Crash states no return; every other field stays as it was.
+ closed:=to_regprocedure('public.fn_wheel_spin_record(wheel_spins)') IS NOT NULL;
+ SELECT count(*),count(DISTINCT (t,v)),string_agg(t||' version '||COALESCE(v::text,'unversioned'),', ')
+   FILTER (WHERE CASE WHEN closed AND t='crash' THEN result||'{"crash_return_ppm":null}' ELSE result END IS DISTINCT FROM answer) INTO n,versions,bad
+ FROM (SELECT g.*,CASE t WHEN 'crash' THEN public.fn_crash_round_result(jsonb_populate_record(NULL::public.crash_rounds,"row"))-'server_now'
+   ELSE public.fn_choice_result(jsonb_populate_record(NULL::public.diamond_choice_rounds,"row")) END answer FROM golden g) x;
  IF bad IS NOT NULL OR n<20 OR versions<12 THEN RAISE EXCEPTION 'A historical Diamond Spins round no longer replays: % (% rounds, % versions)',bad,n,versions; END IF;
  RAISE NOTICE 'PASS Historical Diamond Spins rounds: % rounds of % sealed versions answer byte for byte',n,versions;
 END $$;
