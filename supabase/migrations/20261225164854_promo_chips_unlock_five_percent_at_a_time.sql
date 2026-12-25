@@ -33,7 +33,8 @@ SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.ca_promo_unlock_receipts DROP CONSTRAINT ca_promo_unlock_receipts_step_check;
 ALTER TABLE public.ca_promo_unlock_receipts ADD CONSTRAINT ca_promo_unlock_receipts_step_check
-  CHECK (step IN ('final', 'winnings') OR step ~ '^quarter_[1-3]$' OR step ~ '^step_([1-9]|1[0-9])$');
+  CHECK (step IN ('final', 'winnings') OR step ~ '^quarter_[1-3]$' OR step ~ '^step_([1-9]|1[0-9])$') NOT VALID;
+ALTER TABLE public.ca_promo_unlock_receipts VALIDATE CONSTRAINT ca_promo_unlock_receipts_step_check;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_unlock_parts(p_amount numeric)
  RETURNS integer
@@ -59,7 +60,7 @@ AS $function$
              FROM public.ca_promo_unlock_receipts u
             WHERE u.grant_id = g.id AND u.step NOT IN ('final', 'winnings')), 0)::integer, g.remaining
     FROM public.ca_promo_play_through_grants g
-    CROSS JOIN LATERAL (SELECT public.fn_ca_promo_unlock_parts(g.amount) AS parts) x
+    CROSS JOIN LATERAL (SELECT public.fn_ca_promo_unlock_parts(g.amount) AS parts OFFSET 0) x
    WHERE g.id = p_grant;
 $function$;
 
