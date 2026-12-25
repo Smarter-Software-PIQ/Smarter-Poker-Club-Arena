@@ -31,6 +31,7 @@ import { observedCells } from './measured-table-observations.mjs';
 import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
 import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-range-fit.mjs';
 import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
+import { openAnswerCells } from './holdem-tournament-people-open-answer-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -179,6 +180,16 @@ export function byPersonFromPerPlayer(refitCells, perPlayerRoot, fields) {
 }
 
 /** The error of a fit that records each cell's per-person error itself (players, topWeight, se). */
+/**
+ * The river prior's two stored tables were counted while a seat the clock had folded still stood in the hand (pooled42,
+ * 2026-12-25; docs/horse-root-causes.d/a-seat-the-clock-folded-stayed-in-the-hand.md). On its original window such a table is
+ * reproduced by the rule it was made with; every other window, a rolling refit included, is counted by the right one.
+ */
+export const clockSeatFlag = (ctx, id) => {
+  const w = MEASURED_TABLE_FITS[id].originalWindow;
+  const same = (a, b) => Date.parse(a) === Date.parse(b);
+  return same(ctx.from, w.from) && same(ctx.to, w.to) ? ['--clock-seat-stays'] : [];
+};
 const byPersonInTable = (cells, root, seOf) =>
   Object.fromEntries(
     Object.entries(cells).map(([k, c]) => {
@@ -688,6 +699,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
         join(ctx.work, 'out.json'),
         '--version',
         ctx.version,
+        ...clockSeatFlag(ctx, 'holdem-facing-bet-people-prior'),
       ]),
     ],
     output: 'out.json',
@@ -724,6 +736,7 @@ export const MEASURED_TABLE_FITS = Object.freeze({
         '--version',
         ctx.version,
         '--each-person-once',
+        ...clockSeatFlag(ctx, 'holdem-facing-bet-people-prior-recent'),
       ]),
     ],
     output: 'out.json',
@@ -900,6 +913,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => mathCorePeopleCells(t),
     recent: (ctx, refit, cells) => mathCorePeopleRecent(refit, cells),
+  },
+  // pooled42 (2026-12-25): what people do with a first-in raise in a tournament, on people only. No option reads it yet
+  // (docs/horse-root-causes.d/the-refuted-tables-have-one-people-only-successor-so-far.md).
+  'holdem-tournament-people-open-answers': {
+    table: 'src/engine/HorseHoldemTournamentPeopleOpenAnswers.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-people-open-answer-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago, the pages of the raise-defence people table cut at --to; source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-people-open-answer-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => openAnswerCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
   },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',

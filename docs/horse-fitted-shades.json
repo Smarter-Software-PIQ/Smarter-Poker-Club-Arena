@@ -776,7 +776,7 @@
           "holdemTournamentReraisedOpenerIsPricedByHandClass",
           "holdemTournamentReraisedOpenerIsPricedBySize"
         ],
-        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). By depth and size the all-in cells differ too (under 15 big blinds and under 2.6 times the open 0.22 against 0.72, n 73). The four-bet line is the opener's own result, nearly all against Horses, and was not tested apart",
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). By depth and size the all-in cells differ too (under 15 big blinds and under 2.6 times the open 0.22 against 0.72, n 73). The four-bet line was read apart (pooled42/DEFS-B.md, hashed first) and cannot be told: in every hand from 2026-11-07 to 2026-12-22 06:00Z a person re-raised in 13 of its rows and opened in 9, where 40 by 8 people are needed; it stays a part of this table",
         "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
         "pools": [
           {
@@ -1093,7 +1093,7 @@
       "src/engine/HorsePreflopPricedNeverRolled.data.ts": {
         "options": ["horsePreflopIsPricedNeverRolled"],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): the fit's own hands (2026-11-16 to 2026-12-14, a person seated in each), forced folds left out: people fold less than the Horses to an open (Hold'em cash 0.47 against 0.70, tournaments 0.65 against 0.79), to a 3-bet (0.65 against 0.84; 0.67 against 0.76) and to a 4-bet (0.54 against 0.83; 0.48 against 0.68). Omaha: not measurable, one person gives 62% to 91% of people's answers",
-        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a raise against people is priced with too many folds",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a raise against people is priced with too many folds. For the answers to an open in tournaments the people's cells are fitted (successor) and wait for an option that reads them; the 3-bet and 4-bet answers, cash and Omaha have none",
         "pools": [
           {
             "what": "who answers an open, Hold'em cash: people and Horses",
@@ -1197,7 +1197,8 @@
             "HorsePreflopPricedNeverRolled.ts": ["horsePreflopIsPricedNeverRolled"],
             "HorseLogic.ts": ["horsePreflopIsPricedNeverRolled"]
           }
-        }
+        },
+        "successor": "src/engine/HorseHoldemTournamentPeopleOpenAnswers.json"
       },
       "src/engine/HorseOmahaFacingBetRangeTables.json": {
         "options": [
@@ -1210,7 +1211,7 @@
           "omahaMultiwayValueBetIsPriced"
         ],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: heads-up against the first bet of a street in PLO4, people continue on the turn 0.62 of the time (872 answers by 28 people) against the Horses' 0.48; against 70% to 110% of the pot the gap is there on the flop too. Flop 0.67 against 0.62 and river 0.42 against 0.33 are not shown to differ at the rule's threshold. PLO5 is not measurable: one person gives 77% to 93% of people's answers. The shown-hand parts were not read: the continue rates decide",
-        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a value bet on the turn is paid more often by people than the table says and a bluff works less often",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a value bet on the turn is paid more often by people than the table says and a bluff works less often. For the heads-up answers to a turn bet the people-only table is already live (successor, fitted Nov 19 to 26): on 444 later answers by 31 people its squared error is 0.051 +/- 0.008 lower than this table's; an option that reads it in this table's place needs its own bars",
         "pools": [
           {
             "what": "who faces the first turn bet heads-up, PLO4: people and Horses",
@@ -1280,7 +1281,8 @@
               "omahaMultiwayValueBetIsPriced"
             ]
           }
-        }
+        },
+        "successor": "src/engine/HorseOmahaPeopleFoldTables.json"
       },
       "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
         "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"],
