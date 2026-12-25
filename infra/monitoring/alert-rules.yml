@@ -3624,6 +3624,31 @@ groups:
             lastError and spillError. No decision, action or chip is affected.
             This alert reports; it starts no repair.
           runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainJournalStopped
+        # A STOPPED JOURNAL RAISES AN ALARM (2026-12-24). From the 22:00Z engine
+        # release all four Horse decision journal writers refused every new record
+        # and nothing said so: the state was only in /health. A stopped writer is
+        # restarted every minute and reads ready for a few seconds each time, so
+        # an instant reading flaps; the 15 minute average does not. MEASURED
+        # BASELINE: 0 with every shard capturing (a start takes seconds).
+        # MEASURED FAULT: 3 to 4 stopped in every reading. THRESHOLD: half a
+        # writer over 15 minutes, so one shard alone is enough.
+        # Fixtures: tests/monitoring/horse-journal-stopped.test.yml.
+        expr: avg_over_time(poker_horse_journal_writers_stopped[15m]) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The Horse decision journal is not being written'
+          description: |
+            At least one Horse decision journal writer has not captured for most
+            of the last 15 minutes, so those hands are missing from the archive
+            the hand audits and replays read. Read /health horseJournal: capture
+            says which reason (paused with pausedReason, or failed with
+            lastFailureReason). No decision, action or chip is affected. This
+            alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play

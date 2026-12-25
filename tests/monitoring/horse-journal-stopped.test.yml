@@ -1,0 +1,46 @@
+# HorseBrainJournalStopped, synthetic fixtures (2026-12-24).
+# Run by scripts/ci/test-slo-stall-duration.sh (pinned Prometheus image).
+#   1. every writer captures, with one restart seen by a scrape: SILENT.
+#   2. one shard of four stopped, reading ready every sixth minute: FIRES.
+
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'poker_horse_journal_writers_stopped'
+        values: '4 0x20 4 0x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HorseBrainJournalStopped
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: HorseBrainJournalStopped
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'poker_horse_journal_writers_stopped'
+        values: '0x20 1 1 1 1 1 0 1 1 1 1 1 0 1 1 1 1 1 0 1 1 1 1 1 0 1 1 1 1 1 0'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: HorseBrainJournalStopped
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: HorseBrainJournalStopped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: club-arena-engine
+            exp_annotations:
+              summary: 'The Horse decision journal is not being written'
+              description: |
+                At least one Horse decision journal writer has not captured for most
+                of the last 15 minutes, so those hands are missing from the archive
+                the hand audits and replays read. Read /health horseJournal: capture
+                says which reason (paused with pausedReason, or failed with
+                lastFailureReason). No decision, action or chip is affected. This
+                alert reports; it starts no repair.
+              runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
