@@ -2125,6 +2125,7 @@ jobs:
             RC: '${{ steps.certify.outputs.rc }}',
             YIELDED: '${{ steps.certify.outputs.yielded }}',
             HOST_LOST: '${{ steps.certify.outputs.host_lost }}',
+            CERTIFY: '${{ steps.certify.outcome }}',
             JOB_STATUS: '${{ job.status }}',
             INSTALLED: '${{ steps.certify.outputs.installed }}',
             FAILED_INSTALLED: '${{ steps.certify.outputs.failed_installed }}',
@@ -2180,6 +2181,15 @@ jobs:
           # transport loss with no certificate counts (backup-step-helpers.py
           # host-lost); a failed policy or refresh stays a refusal.
           elif [ "${HOST_LOST:-}" = 1 ] && [ "$POLICY" != failure ] && [ "$REFRESH" = success ]; then state=hostlost
+          # A CERTIFICATION STOPPED AT THE JOB LIMIT SAYS SO (2026-12-23, run
+          # 50983343574). It ran 84 minutes, the job limit stopped it, the step
+          # never printed its log, and the status said it "failed before
+          # certifying". The step was cancelled with no rc: print what it had
+          # done and name its last stage.
+          elif [ -z "$RC" ] && [ "${CERTIFY:-}" = cancelled ] && [ "$POLICY" != failure ] && [ "$REFRESH" = success ]; then state=stopped
+            echo "::group::What the certification had done when it was stopped"
+            cat certificate.out 2>/dev/null || echo 'certificate.out was not written'
+            echo "::endgroup::"
           # A RIG FAULT IS NO VERDICT (2026-11-29, runs 46307999770 and 46309935114).
           # The Backup rig broke its own auth service and two healthy builds were
           # published as "Backup Engine refused"; the 16:00 cycle kept serving and
@@ -2251,6 +2261,11 @@ jobs:
             if [ "$reason" = rigfault ]; then desc='Backup Engine reached no verdict: the Backup rig could not sign in its test player (rig fault, not this build). See run.'; fi
             if [ "$reason" = routinebreak ]; then desc='Backup Engine reached no verdict: the rehearsal met the test engine'"'"'s own routine break (not this build). See run.'; fi
             if [ "$reason" = hostlost ]; then desc='Backup Engine reached no verdict: the Backup host stopped answering mid-certification (host down, not this build). See run.'; fi
+            if [ "$reason" = stopped ]; then
+              last=$({ grep -aE '^\[[0-9T:Z-]+\] ' certificate.out 2>/dev/null || true; } | tail -1 | sed -E "s/^\[[^]]*\] //; s/^certify $SHA: //" | LC_ALL=C tr -cd '[:print:]')
+              desc="Backup Engine reached no verdict: stopped mid-certification (time limit or cancel). Last stage: ${last:-none logged}"
+              desc=${desc:0:140}
+            fi
             if [ "$PENDING" != success ] || [ "${WROTE_PENDING:-}" = 0 ]; then
               current=$(gh_api_retry "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
                 --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable
