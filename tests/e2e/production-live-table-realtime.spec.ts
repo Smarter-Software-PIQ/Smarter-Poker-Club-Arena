@@ -30,6 +30,7 @@ import {
   installMobileAwardJournal,
   certifyMobileAwardJournal,
 } from './support/mobileLiveTableLayout';
+import { TOO_FEW_SEATED, cashTableThinned } from './support/cashTableThinned';
 import {
   devices,
   expect,
@@ -2930,10 +2931,28 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
                 }
               }
               await expect(table.locator('.seat__avatar-img')).not.toHaveCount(0);
-              await certifyMobileLiveTableLayout(page, testInfo, {
-                requireAvatarGrowth: true,
-                spectator: true,
-              });
+              try {
+                await certifyMobileLiveTableLayout(page, testInfo, {
+                  requireAvatarGrowth: true,
+                  spectator: true,
+                });
+              } catch (error) {
+                // Players left while it was open: support/cashTableThinned.ts.
+                if (!(error instanceof Error) || !error.message.includes(TOO_FEW_SEATED))
+                  throw error;
+                const after = await readEngineHealth(request, {
+                  candidateTableIds: [candidate.id],
+                });
+                const seated = after.tableLiveness.find(
+                  (entry) => entry.tableId === candidate.id
+                )?.seated;
+                if (!cashTableThinned(error, seated)) throw error;
+                await testInfo.attach(`${phoneWidth}px-thinned-after-open-${candidate.id}`, {
+                  contentType: 'application/json',
+                  body: JSON.stringify({ tableId: candidate.id, capacity, seated }),
+                });
+                continue;
+              }
               capacities.add(capacity);
               if (capacities.size === 2) break;
             } finally {

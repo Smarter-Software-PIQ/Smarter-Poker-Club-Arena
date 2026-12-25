@@ -68,6 +68,38 @@ describe('migration pre-image MD5 freshness check', () => {
     expect(findPreimageCollisions([pinnedEarlier, rewrite, laterPin])).toEqual([]);
   });
 
+  it('a rewrite read from the catalog row between them also leaves the post-image unknown', () => {
+    // 20261217154650 edited fn_sp_digest_attention this way, so 20261224221525's
+    // correct pin of the live definition was reported against a December 10 one.
+    const row = (statement: string) => ({
+      file: 'supabase/migrations/20261206000000_catalog_row.sql',
+      sql: `
+        DO $install$
+        DECLARE v_def text;
+        BEGIN
+          SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_catalog.pg_proc p
+           WHERE p.oid = 'smarter_private.fn_proof(uuid)'::regprocedure;
+          ${statement}
+        END $install$;
+      `,
+    });
+    expect(
+      findPreimageCollisions([
+        pinnedEarlier,
+        row('EXECUTE replace(v_def, $o$a$o$, $n$b$n$);'),
+        laterPin,
+      ])
+    ).toEqual([]);
+    // Reading it only to look is not a rewrite: the stale pin is still caught.
+    expect(
+      findPreimageCollisions([
+        pinnedEarlier,
+        row("IF v_def = '' THEN RAISE EXCEPTION 'x'; END IF;"),
+        laterPin,
+      ])
+    ).toHaveLength(1);
+  });
+
   it('an unpinned VALUES-loop in-place rewrite between them also leaves the post-image unknown', () => {
     // 20261110214134 rewrote fn_lightning_form_hand via a VALUES loop casting
     // `r.sig::regprocedure` with no MD5 pin; nested $a$...$a$ replacement text

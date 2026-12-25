@@ -6502,11 +6502,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let finishRestBeforeFirstDispatch = false;
     if (this.restFinishesAfterRetention) {
       this.restFinishesAfterRetention = false;
-      const stopShort =
-        Boolean(original) &&
-        !recovered &&
-        !this.hasDeferredFusedSeq0() &&
-        this.nextHandNotBeforeMs !== null;
+      // A fused hand stops short too (2026-12-24): its one save is begin +
+      // seq-0 + seq-1, and Phase 7 sent it after the rest, so every tournament
+      // hand paid that round trip on the felt (p50 1 ms -> 96 ms on f332194e).
+      const stopShort = Boolean(original) && !recovered && this.nextHandNotBeforeMs !== null;
       this.seq1RestStopShortMs = stopShort ? ServerTableEngineDealing.SEQ1_RETAIN_LEAD_MS : 0;
       await this.awaitNextHandRest();
       finishRestBeforeFirstDispatch = stopShort && this.nextHandNotBeforeMs !== null;

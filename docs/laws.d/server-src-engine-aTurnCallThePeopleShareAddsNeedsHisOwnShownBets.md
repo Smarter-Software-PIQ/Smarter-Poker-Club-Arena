@@ -1,0 +1,3 @@
+# server/src/engine/aTurnCallThePeopleShareAddsNeedsHisOwnShownBets.law.test.ts
+
+With `omahaPeoplePriorTurnAddNeedsHisOwnShownBets` on (default OFF), a heads-up PLO4/PLO5 cash turn call with chips behind that the people-measured share adds goes on only when the bettor's own shown turn bets of the cell number at least the share's record weight (8); under it, and with no record at all, the fold before the share stands. Fold-to-call adds only; where it refuses the two-street option is not asked; the river, final calls, calls the earlier reads make, tournaments and every decision with the parent off are untouched; identity never enters; off changes nothing.

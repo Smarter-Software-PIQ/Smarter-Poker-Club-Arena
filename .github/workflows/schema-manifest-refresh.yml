@@ -311,7 +311,13 @@ jobs:
           # is the only thing it exits non-zero for, and under `set -e` nothing
           # after it runs.
           echo "verdict=changed" >> "$GITHUB_OUTPUT"
-          node scripts/ci/anchor-ledger-days.mjs 2>&1 | tee /tmp/anchor-ledger-days.log
+          # Exit 1 is a changed day. Exit 2 is "could not read the database",
+          # which must never be recorded as a changed ledger.
+          node scripts/ci/anchor-ledger-days.mjs 2>&1 | tee /tmp/anchor-ledger-days.log || {
+            code=$?
+            [ "$code" -ne 1 ] || echo "incident=yes" >> "$GITHUB_OUTPUT"
+            exit "$code"
+          }
 
           # The script rewrote the file in this disposable checkout. This job
           # is contents:read on purpose and cannot commit, so it counts what
@@ -346,6 +352,19 @@ jobs:
             echo "::error title=Ledger anchor::${NEW} day(s) behind, at or past the ${UNANCHORED_BACKLOG_FAILS_AT}-day bound. An attestation stored only in the database it hashes proves nothing; it means something while git carries it."
             exit 1
           fi
+
+      # THE ISSUES BELOW ARE NOT TRIAGED; THE ALERT STORE IS (2026-12-24). The
+      # backlog sat on issue #12186 for thirty days with nobody answering it.
+      # Its own step after the verdict, so a red anchor step still reports, and
+      # it fails by itself when the store cannot be told.
+      - name: Record the anchor's state in Production Alerts
+        if: always() && (steps.anchor.outputs.backlog_alarm == 'yes' || steps.anchor.outputs.verdict == 'clean' || steps.anchor.outputs.incident == 'yes')
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VERDICT: ${{ steps.anchor.outputs.incident == 'yes' && 'changed' || steps.anchor.outputs.verdict }}
+          NEW_DAYS: ${{ steps.anchor.outputs.new_days }}
+        run: node scripts/ci/ledger-anchor-alert.mjs "$VERDICT" "$NEW_DAYS"
 
       # A RED JOB IN A SCHEDULED WORKFLOW IS A TREE NOBODY HEARS FALL.
       #

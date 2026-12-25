@@ -224,17 +224,18 @@ export function holdemFacingBetRegionWins(
   const mine = scoreHoldemPlus2Ids(bits, h0, h1, false);
   dead[h0] = 1;
   dead[h1] = 1;
-  const scores: number[] = [];
+  // every holding of the 45 cards left (45 choose 2); a typed array sorts by value natively, with no comparator call
+  const scores = new Float64Array(990);
+  let n = 0;
   for (let a = 0; a < 52; a++) {
     if (dead[a]) continue;
     for (let b = a + 1; b < 52; b++) {
       if (dead[b]) continue;
-      scores.push(scoreHoldemPlus2Ids(bits, a, b, false));
+      scores[n++] = scoreHoldemPlus2Ids(bits, a, b, false);
     }
   }
-  const n = scores.length;
   if (n < 2) return null;
-  scores.sort((x, y) => x - y);
+  scores.sort();
   const win = zeros();
   const cnt = zeros();
   const from = HOLDEM_FACING_BET_REGION_FROM;
