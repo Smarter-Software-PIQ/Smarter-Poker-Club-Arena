@@ -1,0 +1,10 @@
+{
+  "branch": "agent/freebuy/c-money-alarm",
+  "feature": "Horse top-ups in batches and tripwire replay gate",
+  "holder": "claude-dan1225",
+  "claimedAt": "2026-12-25T16:13:08.234Z",
+  "renewedAt": "2026-12-25T16:13:08.234Z",
+  "expiresAt": "2026-12-26T00:13:08.234Z",
+  "pr": "14334",
+  "note": "Owner assigned the Dec 23 money freeze to this session; finishing #14334: conflicts, merge window, live proof"
+}
