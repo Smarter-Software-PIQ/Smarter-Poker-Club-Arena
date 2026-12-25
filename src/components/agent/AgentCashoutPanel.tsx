@@ -144,6 +144,13 @@ export default function AgentCashoutPanel(props: AgentCashoutPanelProps) {
   return <AgentCashoutContent key={key} {...props} />;
 }
 
+/** A promo cashout is late from the day it may be paid, not the day it was asked for. */
+function dueSince(cashout: { createdAt: string; payoutOpensAt?: string | null }): number {
+  const opens = Date.parse(cashout.payoutOpensAt ?? '');
+  const asked = Date.parse(cashout.createdAt);
+  return Number.isFinite(opens) ? Math.max(asked, opens) : asked;
+}
+
 function AgentCashoutContent({
   clubId,
   onCashoutProcessed,
@@ -815,7 +822,7 @@ function AgentCashoutContent({
                       {titleCase(formatRelativeShort(cashout.createdAt))}
                     </span>
                     {(() => {
-                      const createdMs = Date.parse(cashout.createdAt);
+                      const createdMs = dueSince(cashout);
                       const ageHours = Number.isFinite(createdMs)
                         ? Math.max(0, (Date.now() - createdMs) / 3_600_000)
                         : 0;
@@ -1099,8 +1106,8 @@ function AgentCashoutContent({
                   )}
                 {!cashout.isEscalated &&
                   !blockedDecisions.current.has(cashout.id) &&
-                  Number.isFinite(Date.parse(cashout.createdAt)) &&
-                  Date.now() - Date.parse(cashout.createdAt) > 12 * 3_600_000 && (
+                  Number.isFinite(dueSince(cashout)) &&
+                  Date.now() - dueSince(cashout) > 12 * 3_600_000 && (
                     <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
                       <button
                         type="button"

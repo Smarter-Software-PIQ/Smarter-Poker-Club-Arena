@@ -95,6 +95,18 @@ it('lets the owner decline before the payout date but not approve', async () => 
   expect(state.run.mock.calls[0][0]).toMatchObject({ kind: 'cashout_decline' });
 });
 
+it('is not late before its payout date, and an ordinary request still is', async () => {
+  const old = '2020-01-01T00:00:00Z';
+  state.read.mockResolvedValue([
+    { ...row(), createdAt: old, isPromoOnly: true, payoutOpensAt: '2099-01-15T06:00:00Z' },
+    { ...row(), id: 'request-b', playerName: 'request-b', createdAt: old },
+  ]);
+  render(<AgentCashoutPanel clubId="club-a" />);
+  expect(await screen.findByTestId('acp-sla-badge-request-b')).toHaveTextContent('Waiting Over');
+  expect(screen.queryByTestId('acp-sla-badge-request-a')).toBeNull();
+  expect(screen.queryByTestId('acp-rescue-escalate-request-a')).toBeNull();
+});
+
 it('gives the owner Approve once the payout date has come', async () => {
   state.read.mockResolvedValue([
     { ...row(), isPromoOnly: true, canDecide: true, payoutOpensAt: '2020-01-15T06:00:00Z' },
