@@ -64,7 +64,10 @@ env:
 jobs:
   compare:
     name: The candidate deals a tournament as fast as the serving engine
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    # A job-token dispatch or re-run is refused; a workflow_run is bound to this
+    # repository's own two sender files and their runs of main.
+    if: >-
+      !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.path == '.github/workflows/engine-release-prequalification.yml' || github.event.workflow_run.path == '.github/workflows/backup-engine.yml') && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule", "workflow_dispatch", "repository_dispatch"]'), github.event.workflow_run.event)) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     environment: ci-main
     timeout-minutes: 90
