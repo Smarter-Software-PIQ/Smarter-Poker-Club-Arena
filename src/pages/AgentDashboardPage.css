@@ -46,7 +46,7 @@
   padding: 8px 10px;
   border: 1px solid #253e57;
   background: #07111c;
-  color: #ffd700;
+  color: #74dfff;
   text-align: left;
   font:
     700 13px/1.4 'Arial Narrow',
@@ -60,10 +60,10 @@
   outline-offset: 2px;
 }
 
-/* A tab's count: a gold number, never a badge box. */
+/* A tab's count: a lit number, never a badge box. */
 .arena-workspace .agent-dash-count {
   margin-left: 5px;
-  color: #ffd700;
+  color: #74dfff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -95,8 +95,8 @@
   overflow-wrap: anywhere;
 }
 
-.arena-workspace .agent-dash-gold {
-  color: #ffd700;
+.arena-workspace .agent-dash-amount {
+  color: #74dfff;
   font-variant-numeric: tabular-nums;
 }
 

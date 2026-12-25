@@ -51,6 +51,14 @@ describe('the two promo fee bars', () => {
     expect(text).not.toMatch(/\b[42]\.00/);
   });
 
+  it('names the next quarter in the figures the server sends, and stays silent without them', () => {
+    show({ next_unlock_fees: 5.25, next_unlock_chips: 13.87 });
+    expect(screen.getByText('5.25 More In Fees Unlocks 13.87 Chips')).toBeTruthy();
+    cleanup();
+    show();
+    expect(screen.queryByText(/More In Fees Unlocks/)).toBeNull();
+  });
+
   it('has no 2x bar without locked profit', () => {
     show({ wallet_profit_locked: 0, profit_locked: 0 });
     expect(screen.getAllByRole('progressbar')).toHaveLength(1);

@@ -80,11 +80,13 @@ function PromoFeeBar({
   paid,
   target,
   left,
+  next,
 }: {
   label: string;
   paid: number;
   target: number;
   left: number;
+  next?: string | null;
 }) {
   const percent = feeBarPercent(paid, target, left);
   return (
@@ -109,15 +111,25 @@ function PromoFeeBar({
         </span>
         <span>{left > 0 ? `${formatWalletChips(left)} Chips Left` : 'Met'}</span>
       </div>
+      {next && <div className="promo-bar__next">{next}</div>}
     </div>
   );
+}
+
+/** The next quarter, in the server's own figures; silent when it sends none. */
+function nextUnlockWords(summary: PromoPlayThroughSummary): string | null {
+  const fees = summary.next_unlock_fees ?? 0;
+  const chips = summary.next_unlock_chips ?? 0;
+  return fees > 0 && chips > 0
+    ? `${formatWalletChips(fees)} More In Fees Unlocks ${formatWalletChips(chips)} Chips`
+    : null;
 }
 
 /** The cashout page's two rules, each with its own bar. The wallet and roster keep the ring. */
 export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) {
   if (!hasPromoRestrictionDetails(summary)) return null;
   const profit = hasActivePromoProfit(summary);
-  // A finished 4x stays on screen while the 2x is still owed; both unlock together.
+  // A finished 4x stays on screen while the 2x is still owed.
   const principal = hasActivePromoPlayThrough(summary) || (profit && summary.fee_target > 0);
   return (
     <section
@@ -130,6 +142,7 @@ export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) 
           paid={summary.fee_progress}
           target={summary.fee_target}
           left={summary.fee_remaining}
+          next={nextUnlockWords(summary)}
         />
       )}
       {profit && (
@@ -161,8 +174,8 @@ function PromoPlayThroughDetails({
         <>
           <p>
             Pay Rake And Tournament Fees To Unlock Promo Chips. Pay 4x All Promo Chips Received In
-            Fees, Plus 2x Your Winnings, And They All Unlock Together. Promo-Only Players Who Have
-            Never Deposited Collect Approved Cashouts On The 15th Of Every Month.
+            Fees, Plus 2x Your Winnings, And They All Unlock Together. Promo-Only Players Collect
+            Approved Cashouts On The 15th Of Every Month.
           </p>
           <p>
             If You Have Deposited, Your Own Chips Can Be Cashed Out Any Time. If You Lose All Of A

@@ -844,12 +844,12 @@ function AgentCashoutContent({
                                 borderRadius: '3px',
                                 background: slaCritical
                                   ? 'rgba(250, 56, 62, 0.22)'
-                                  : 'rgba(245, 158, 11, 0.22)',
-                                color: slaCritical ? '#FA383E' : '#FBBF24',
-                                border: `1px solid ${slaCritical ? 'rgba(250, 56, 62, 0.5)' : 'rgba(245, 158, 11, 0.5)'}`,
+                                  : 'rgba(69, 173, 255, 0.18)',
+                                color: slaCritical ? '#FA383E' : '#74DFFF',
+                                border: `1px solid ${slaCritical ? 'rgba(250, 56, 62, 0.5)' : 'rgba(69, 173, 255, 0.5)'}`,
                               }}
                             >
-                              {slaCritical ? 'SLA >24h' : 'SLA >4h'}
+                              {slaCritical ? 'Waiting Over 24 Hours' : 'Waiting Over 4 Hours'}
                             </span>
                           )}
                           {showFlag && (
@@ -863,9 +863,9 @@ function AgentCashoutContent({
                                 background:
                                   flag.riskLevel === 'high'
                                     ? 'rgba(250, 56, 62, 0.22)'
-                                    : 'rgba(245, 158, 11, 0.22)',
-                                color: flag.riskLevel === 'high' ? '#FA383E' : '#FBBF24',
-                                border: `1px solid ${flag.riskLevel === 'high' ? 'rgba(250, 56, 62, 0.5)' : 'rgba(245, 158, 11, 0.5)'}`,
+                                    : 'rgba(69, 173, 255, 0.18)',
+                                color: flag.riskLevel === 'high' ? '#FA383E' : '#74DFFF',
+                                border: `1px solid ${flag.riskLevel === 'high' ? 'rgba(250, 56, 62, 0.5)' : 'rgba(69, 173, 255, 0.5)'}`,
                               }}
                               title={`Shared Devices: ${flag.sharedDeviceAccounts}, Shared IPs: ${flag.sharedIpAccounts}, Open Abuse Flags: ${flag.openAbuseFlags}`}
                             >
@@ -928,75 +928,104 @@ function AgentCashoutContent({
                       (() => {
                         const v = verificationData[cashout.id]!;
                         return (
-                          <div className="acp-verify-grid">
-                            <span className="acp-verify-cell">
-                              <span className="acp-verify-label">Wallet</span>
-                              <span className="acp-verify-val">{formatWalletChips(v.wallet)}</span>
-                            </span>
-                            <span className="acp-verify-cell">
-                              <span className="acp-verify-label">Cashable</span>
-                              <span className="acp-verify-val">
-                                {formatWalletChips(v.cashable)}
-                              </span>
-                            </span>
-                            <span className="acp-verify-cell">
-                              <span className="acp-verify-label">Promo Locked</span>
-                              <span className="acp-verify-val">
-                                {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
-                              </span>
-                            </span>
-                            <span className="acp-verify-cell">
-                              <span className="acp-verify-label">Play-Through</span>
-                              <span className="acp-verify-val">{Math.round(v.percent)}%</span>
-                            </span>
-                            <span className="acp-verify-cell">
-                              <span className="acp-verify-label">Pending Rakeback</span>
-                              <span className="acp-verify-val">
-                                {formatWalletChips(v.pendingRakeback)}
-                              </span>
-                            </span>
-                            {(v.isPromoOnly || cashout.payoutOpensAt || v.payoutOpensAt) && (
-                              <span
-                                className="acp-verify-cell"
-                                data-testid={`acp-promo-only-badge-${cashout.id}`}
-                              >
-                                <span className="acp-verify-label">
-                                  {v.isPromoOnly ? 'Promo-Only (0 Deposits)' : 'Promo Cashout'}
-                                </span>
-                                <span className="acp-verify-val">
-                                  {promoPayoutLabel(cashout.payoutOpensAt ?? v.payoutOpensAt)}
-                                </span>
-                              </span>
-                            )}
-                            {typeof v.lifetimeRake === 'number' && v.lifetimeRake >= 0 && (
-                              <span
-                                className="acp-verify-cell"
-                                data-testid={`acp-lifetime-rake-${cashout.id}`}
-                              >
-                                <span className="acp-verify-label">Lifetime Rake</span>
-                                <span className="acp-verify-val">
-                                  {formatWalletChips(v.lifetimeRake)}
-                                </span>
-                              </span>
-                            )}
-                            {v.clusterMatched && (
-                              <span
-                                className="acp-verify-cell"
-                                data-testid={`acp-cluster-flag-${cashout.id}`}
-                              >
-                                <span className="acp-verify-label">Cluster Review</span>
-                                <span className="acp-verify-val">Owner Review Required</span>
-                              </span>
-                            )}
-                            {v.integrityHeld > 0 && (
+                          <>
+                            <div className="acp-verify-grid">
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Review Hold</span>
+                                <span className="acp-verify-label">Wallet</span>
                                 <span className="acp-verify-val">
-                                  {formatWalletChips(v.integrityHeld)}
+                                  {formatWalletChips(v.wallet)}
                                 </span>
                               </span>
-                            )}
-                            <span className="acp-verify-cell">
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Cashable</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(v.cashable)}
+                                </span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Promo Locked</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
+                                </span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Play-Through</span>
+                                <span className="acp-verify-val">{Math.round(v.percent)}%</span>
+                              </span>
+                              <span className="acp-verify-cell">
+                                <span className="acp-verify-label">Pending Rakeback</span>
+                                <span className="acp-verify-val">
+                                  {formatWalletChips(v.pendingRakeback)}
+                                </span>
+                              </span>
+                              {(v.isPromoOnly || cashout.payoutOpensAt || v.payoutOpensAt) && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-promo-only-badge-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">
+                                    {v.isPromoOnly ? 'Promo-Only' : 'Promo Cashout'}
+                                  </span>
+                                  <span className="acp-verify-val">
+                                    {promoPayoutLabel(cashout.payoutOpensAt ?? v.payoutOpensAt)}
+                                  </span>
+                                </span>
+                              )}
+                              {(
+                                [
+                                  ['Deposited', v.netDeposits],
+                                  ['Already Paid', v.cashoutsPaidTotal],
+                                  ['Left Of 10x Limit', v.promoCapRemaining],
+                                ] as const
+                              ).map(
+                                ([label, chips]) =>
+                                  typeof chips === 'number' && (
+                                    <span
+                                      key={label}
+                                      className="acp-verify-cell"
+                                      data-testid={`acp-${label.toLowerCase().replace(/ /g, '-')}-${cashout.id}`}
+                                    >
+                                      <span className="acp-verify-label">{label}</span>
+                                      <span className="acp-verify-val">
+                                        {formatWalletChips(chips)}
+                                      </span>
+                                    </span>
+                                  )
+                              )}
+                              {typeof v.lifetimeRake === 'number' && v.lifetimeRake >= 0 && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-lifetime-rake-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">Lifetime Rake</span>
+                                  <span className="acp-verify-val">
+                                    {formatWalletChips(v.lifetimeRake)}
+                                  </span>
+                                </span>
+                              )}
+                              {v.clusterMatched && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-cluster-flag-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">Cluster Review</span>
+                                  <span className="acp-verify-val">Owner Review Required</span>
+                                </span>
+                              )}
+                              {v.integrityHeld > 0 && (
+                                <span className="acp-verify-cell">
+                                  <span className="acp-verify-label">Review Hold</span>
+                                  <span className="acp-verify-val">
+                                    {formatWalletChips(v.integrityHeld)}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={
+                                arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'
+                              }
+                            >
                               <button
                                 type="button"
                                 className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
@@ -1010,8 +1039,8 @@ function AgentCashoutContent({
                               >
                                 Forensic View
                               </button>
-                            </span>
-                          </div>
+                            </div>
+                          </>
                         );
                       })()
                     ) : (

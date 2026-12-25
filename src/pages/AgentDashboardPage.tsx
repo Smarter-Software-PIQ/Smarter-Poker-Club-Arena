@@ -1784,7 +1784,7 @@ function AgentDashboardContent() {
                   <li key={c.id} className="arena-ledger-row agent-dash-row">
                     <span className="agent-dash-row-head">
                       <strong>{memberName(c.player_id)}</strong>
-                      <span className="agent-dash-gold">{fmtChips(c.amount)}</span>
+                      <span className="agent-dash-amount">{fmtChips(c.amount)}</span>
                     </span>
                     <small>
                       {c.player_note || '-'} - {timeAgo(c.created_at)}

@@ -1,4 +1,5 @@
 /** A promo cashout says who decides it and when it pays before anyone taps. */
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -123,4 +124,14 @@ it('the dashboard reads who decides from the same verified queue, and an unreada
   expect(state.read).toHaveBeenCalledWith('cashier-a', 'club-a');
   state.read.mockRejectedValueOnce(new Error('Failed To Load'));
   expect(await readPendingCashoutGates('cashier-a', 'club-a')).toEqual({});
+});
+
+it('the agent cashout screens wear no yellow', () => {
+  for (const file of [
+    'src/pages/AgentDashboardPage.css',
+    'src/components/agent/AgentCashoutPanel.tsx',
+    'src/components/agent/AgentCashoutPanel.css',
+    'src/components/agent/AgentCashoutArena.css',
+  ])
+    expect(readFileSync(file, 'utf8'), file).not.toMatch(/#ffd700|#fbbf24|#f59e0b|245, 158, 11/i);
 });
