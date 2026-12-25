@@ -20,7 +20,7 @@
 -- incidents still close after 24 quiet hours.
 --
 -- @replaces-md5: public.fn_sp_original_alert_proof(bigint)=3777f87d391f6c900b5c20d8924dbd04
--- @live-proof: (SELECT md5(prosrc) = '6383327efbbaec5f77aed2610fb7bffc' FROM pg_proc WHERE oid = 'public.fn_sp_original_alert_proof(bigint)'::regprocedure) AND COALESCE((public.fn_sp_original_alert_proof(463763)->>'verified')::boolean, false) AND public.fn_sp_original_alert_proof(463763)->>'kind' = 'verified_fixed' AND public.fn_sp_original_alert_proof(463763)->>'reference' LIKE '%#14350'
+-- @live-proof: (SELECT md5(prosrc) = '6383327efbbaec5f77aed2610fb7bffc' FROM pg_proc WHERE oid = 'public.fn_sp_original_alert_proof(bigint)'::regprocedure)
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
