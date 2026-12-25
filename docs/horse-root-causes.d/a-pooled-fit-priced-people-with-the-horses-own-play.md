@@ -1,0 +1,23 @@
+---
+group: Process Defects Found On The Way
+options: []
+kind: process
+guards:
+  [
+    aFittedShadeDeclaresWhatItPools.law.test.ts,
+    tests/unit/holdemTournamentRaiseDefencePeopleFit.test.ts,
+    tests/a-people-table-fit-counts-each-player-once.law.test.ts,
+  ]
+---
+
+### Two measured tables priced people with the Horses' own play (jamrole36, 2026-12-25)
+
+- Symptom: `HorseHoldemTournamentJamByRole.data.ts` (read by the ON option `holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole`) holds 37% premium hands (AA-JJ, AK) in a re-jam over one raise and 60% in a jam over a 3-bet. People's shown jams hold 19.0% +/- 2.8 (79 people, 670 hands) and 29.9% +/- 4.9 (50 people, 178 hands). `HorseHoldemTournamentRaiseDefencePriors.data.ts` (one option in watch-only, seven off) differs from people beyond 2 standard errors in 68 of 110 cells: first in heads-up at 20 to 30 big blinds it stores a 0.808 raise share, people raise 0.176 +/- 0.029.
+- Why and how: neither fit asked whose play it was counting. The jam-range fit was the lane grader's own measurement (`fit.py`, "unchanged in what it counts"): a Horse's dealt cards always, a person's only when shown, each player once. About 1,000 Horses and 80 people jam, so "each player once" is a Horse range. The raise-defence fit tallied every player of every hand ("people and Horses alike; nobody is singled out"): nine answers in ten were a Horse's. Both read "no identity input" as "pool everyone", and a rule that must not ask who a player is then priced people as Horses. The pooling law (`aFittedShadeDeclaresWhatItPools`) came on Dec 22 and reached main on Dec 25: it tests hand classes inside a table, it reads only tables declared in an option's `measuredTables`, and both tables predate it in the frozen registry, so it never saw them.
+- Measured size, table 1 (every Hold'em tournament hand Dec 1 to 24; a Horse closing the action against one re-jam or one jam over its 3-bet: 61,418 decisions, 406 of them against 53 people; fold and call priced on the same decisions with the engine's all-in price; fits on the other half of the hands): reading people from people's own range would change 99 folds into calls worth +2.04 +/- 0.29 bb each (33 people; halves +2.01 and +2.06; on shown cards only +2.64 +/- 0.60, n 34). The same cell used against Horses loses -0.87 +/- 0.04 bb on 17,215 decisions. At the ON option's own rule (equity less 2 standard errors): 52 decisions, +3.16 +/- 0.52. The payout context is not in the hand record, so the replayed engine reads a bubble factor of 1 on all 1,002 replayed decisions; with 1.3 on every near-bubble, in-the-money and final-table decision the figure is +2.41 +/- 0.33 (n 91).
+- No read without identity separates them: the jammer's re-raise frequency, played share and raise share of played hands (terciles, hashed first) each put people at 0.1% to 1.2% of every bucket and change 3 or 4 decisions against people; a fixed cut on raise share (under 0.50) holds 113 jams from 12 people. People and Horses re-jam about equally often; what differs is which hands. So no option is built for table 1, and the table is on record as a refuted pooling with the reason its option stays on (it only adds calls, at a cell tighter than people: it never adds a losing call from this cause).
+- What would: a record of each player's own SHOWN re-jams, read with a sample gate and shrunk to the pooled cell. Ten people hold 57% of people's jams and each has 20 or more shown. It needs a new record (no decision reads one today) and its own bars.
+- Fix, table 2: `scripts/ops/holdem-tournament-raise-defence-people-fit.mjs` writes `HorseHoldemTournamentRaiseDefencePeoplePriors.json`: the same nodes and buckets, people's decisions only, each person one unit of the error, a cell marked not measured under 40 answers, 8 people or with one person over a third (103 of 121 cells measured). The Horses at the same tables are counted beside each cell and never mixed in. No option reads it yet and no switch changes.
+- Guard: law F of `aFittedShadeDeclaresWhatItPools.law.test.ts`. A table whose record says `whose: pooled` or `mixed` declares `populations`, the test that people and Horses play alike there. The 26 older pooled tables are a frozen list that only shrinks; the two tables above are on record as refuted, and an option that reads one is not switched on unless it is named with its reason.
+- Gap (open): the 26 frozen pooled and mixed tables have never been tested for it (eleven record a Horse share of 95% or more).
+- Gap (open): the eight raise-defence options were graded while reading the pooled priors. A grade that failed against people stands as a verdict on that option with that table, not on the people table.

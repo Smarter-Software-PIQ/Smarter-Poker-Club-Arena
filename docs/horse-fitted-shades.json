@@ -1,5 +1,5 @@
 {
-  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24).",
+  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law, never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason.",
   "untestedFrozen": [
     "V61_RIVER_SHADE_CAP",
     "V61_RIVER_SHADE_SHAPE",
@@ -108,6 +108,319 @@
     },
     "V67_RIVER_RAISE_SHADE_CAP": {
       "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    }
+  },
+  "populationPoolings": {
+    "untestedFrozen": [
+      "src/engine/HorseAllInOrFoldRanges.data.ts",
+      "src/engine/HorseHoldemTournamentAllInAnswers.data.ts",
+      "src/engine/HorseHoldemTournamentBigBlindCall.data.ts",
+      "src/engine/HorseHoldemTournamentColdCallBehind.data.ts",
+      "src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts",
+      "src/engine/HorseHoldemTournamentOpenerReraise.data.ts",
+      "src/engine/HorseHoldemTournamentRejamRange.data.ts",
+      "src/engine/HorseHoldemTournamentReraisedOpener.data.ts",
+      "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts",
+      "src/engine/HorseHoldemTournamentShortStackReshove.data.ts",
+      "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts",
+      "src/engine/HorseOmahaDefendPrior.data.ts",
+      "src/engine/HorseOmahaFacingBetRangeTables.json",
+      "src/engine/HorseOmahaOpeningBluffRangeTables.json",
+      "src/engine/HorseOmahaRiverOpeningRangeTables.json",
+      "src/engine/HorseOmahaRiverWhoContinuesTables.json",
+      "src/engine/HorseOmahaShownDefence.data.ts",
+      "src/engine/HorsePlo6RiverShownRangeTables.json",
+      "src/engine/HorsePreflopPricedNeverRolled.data.ts",
+      "src/engine/HorseSatelliteSeatPrice.data.ts",
+      "src/engine/HorseTournamentDueAddOns.data.ts",
+      "src/engine/HorseTournamentFinalAddOnShare.data.ts",
+      "src/engine/omahaMathCore/playbookTexture.v2-pooled.json",
+      "src/engine/omahaMathCore/preflopRealization.v2-pooled.json",
+      "src/engine/omahaMathCore/preflopTables.v2-pooled.json",
+      "src/engine/omahaMathCore/publicTables.v4-pooled.json"
+    ],
+    "refuted": {
+      "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
+        "options": ["holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"],
+        "found": "2026-12-25 (nlh32, read again by jamrole36 on every NLH tournament re-jam and jam over a 3-bet of Dec 1 to 24 plus people's shown jams from Nov 7): each player once, about 95% of the players a Horse. First-in jams agree (premium share 8.7% stored, 8.3% people)",
+        "closes": "a read of the jammer that separates the two populations on public play with no identity input (none of his recorded re-raise frequency, played share, raise share of played hands or short-stack re-jam frequency does: lane jamrole36 DEFS-A / DEFS-A2), then a new default-off option beside this one; the table and the on option's graded files are never edited in place",
+        "acceptedOn": {
+          "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": "on since 2026-12-24, graded MET on its own bars; it only adds a call where the price holds at the cell's equity less 2 standard errors, so against a person it adds fewer calls than the people's range would allow and never a losing one from this cause (people's re-jams and jams over a 3-bet are wider than the cell); the cost is calls not made: at most 52 decisions in 24 days at +3.16 +/- 0.52 big blinds each over every tournament (the option acts in bounty events only, 136 of the 406 decisions against people) if people were read apart, which needs identity"
+        },
+        "pools": [
+          {
+            "what": "who jams: people (cards shown at showdown, not mucked) and Horses (dealt cards), re-jam over one raise",
+            "unit": "share of AA-JJ and AK among a player's re-jams, each player once",
+            "groups": [
+              {
+                "name": "people",
+                "n": 670,
+                "players": 79,
+                "mean": 0.1903,
+                "se": 0.028
+              },
+              {
+                "name": "Horses",
+                "n": 95716,
+                "players": 1000,
+                "mean": 0.3733,
+                "se": 0.0016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who jams: people (cards shown at showdown, not mucked) and Horses (dealt cards), jam over a 3-bet",
+            "unit": "share of AA-JJ and AK among a player's jams over a 3-bet, each player once",
+            "groups": [
+              {
+                "name": "people",
+                "n": 178,
+                "players": 50,
+                "mean": 0.2986,
+                "se": 0.0494
+              },
+              {
+                "name": "Horses",
+                "n": 23840,
+                "players": 1000,
+                "mean": 0.603,
+                "se": 0.0034
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
+        "options": [
+          "holdemTournamentBlindDefenceIsPriced",
+          "holdemTournamentBlindDefenceIsRobustlyPriced",
+          "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+          "holdemTournamentCommittedRaiseIsPriced",
+          "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+          "holdemTournamentShortHandedBlindsArePriced",
+          "holdemTournamentShortHandedBlindsReadTheOpener",
+          "holdemTournamentShortStackAndBountyIsPriced"
+        ],
+        "found": "2026-12-25 (nlh32, jamrole36): fitted Nov 23-24 on every player of every hand; on 44,943 tournament hands with a person seated (Nov 7 to Dec 24) people differ from the stored value beyond 2 standard errors in 68 of 110 cells",
+        "closes": "an option that reads the people-only table (successor) with its own bars, or the option retired",
+        "successor": "src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json",
+        "pools": [
+          {
+            "what": "the first-in non-all-in raise share: who acts: people and the Horses at the same tables (every cell of open)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 15386,
+                "mean": 0.1347,
+                "se": 0.0129
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 121093,
+                "mean": 0.2287,
+                "se": 0.0042
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the first-in all-in share, under 15 big blinds: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 5334,
+                "mean": 0.1796,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 41701,
+                "mean": 0.2773,
+                "se": 0.0038
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the first-in all-in share, 15 big blinds or more: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 10052,
+                "mean": 0.0391,
+                "se": 0.011
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 79392,
+                "mean": 0.0159,
+                "se": 0.001
+              }
+            ],
+            "p": 0.0357,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the non-all-in re-raise share facing one open: who acts: people and the Horses at the same tables (every cell of threeBet)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 9899,
+                "mean": 0.0394,
+                "se": 0.0042
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 72811,
+                "mean": 0.0528,
+                "se": 0.0009
+              }
+            ],
+            "p": 0.0018,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the all-in re-raise share facing one open: who acts: people and the Horses at the same tables (every cell of threeBetJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 9899,
+                "mean": 0.07,
+                "se": 0.0088
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 72811,
+                "mean": 0.0343,
+                "se": 0.0007
+              }
+            ],
+            "p": 0.0001,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the call share facing one open and one caller: who acts: people and the Horses at the same tables (every cell of overcall)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 429,
+                "mean": 0.3333,
+                "se": 0.0381
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 6642,
+                "mean": 0.1274,
+                "se": 0.0041
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the re-raise share facing one open and one caller, under 15 big blinds: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 114,
+                "mean": 0.1404,
+                "se": 0.0288
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 1784,
+                "mean": 0.0615,
+                "se": 0.0057
+              }
+            ],
+            "p": 0.0072,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener's all-in 4-bet share facing a 3-bet: who acts: people and the Horses at the same tables (every cell of fourBetJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 326,
+                "mean": 0.181,
+                "se": 0.0207
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 2397,
+                "mean": 0.077,
+                "se": 0.0059
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener's fold share facing an all-in re-raise: who acts: people and the Horses at the same tables (every cell of openFoldToJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 147,
+                "mean": 0.2313,
+                "se": 0.0396
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 1773,
+                "mean": 0.4832,
+                "se": 0.0128
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the 3-bettor's fold share facing the opener's all-in 4-bet: who acts: people and the Horses at the same tables (every cell of threeBetFoldToJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 23,
+                "mean": 0.087,
+                "se": 0.0588
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 240,
+                "mean": 0.4481,
+                "se": 0.0397
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      }
     }
   }
 }
