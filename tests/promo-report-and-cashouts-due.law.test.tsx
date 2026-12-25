@@ -6,6 +6,12 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  PROMO_EVENTS,
+  PROMO_NEIGHBOURS,
+  PROMO_RULES,
+  PROMO_WORLD,
+} from './helpers/promoRulesInForce';
 import { PromoStory } from './helpers/promoStory';
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -133,56 +139,41 @@ describe('the card', () => {
 });
 
 const WORLD = `
-  create table if not exists clubs(id uuid primary key, name text, owner_id uuid, settings jsonb, union_id uuid);
   create table if not exists union_clubs(union_id uuid, club_id uuid);
-  create table if not exists notifications(id uuid default gen_random_uuid(), user_id uuid, actor_id uuid, type text, title text,
-    message text, link text, action_url text, data jsonb, metadata jsonb, read boolean, created_at timestamptz default clock_timestamp());
-  create table if not exists club_invite_promo_offers(user_id uuid, phone_sha256 text, email_sha256 text, claim_ip_sha256 text);
-  create table if not exists ca_browser_bindings(browser_token text, user_id uuid);
-  create table if not exists ca_club_rake_daily_user(club_id uuid, day date, user_id uuid, rake_cents bigint);
-  create or replace function fn_notify_display_name(uuid) returns text language sql as $$select 'Player'$$;
-  create or replace function fn_club_effective_min_cashout(uuid) returns numeric language sql as 'select 50::numeric';
-  create or replace function fn_club_notice_role(uuid,uuid) returns text language sql as $$select 'owner'$$;
-  create or replace function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+  alter table ca_club_rake_daily_user add column if not exists day date;
   create or replace function fn_ca_is_club_staff(uuid, uuid) returns boolean language sql as $$select $2 = lu('own')$$;
   create or replace function fn_is_union_operator(uuid, uuid) returns boolean language sql as 'select false';
-  create or replace function fn_ca_raise_drift_incident(p_source text,p_classification text,p_severity text,p_dedupe_key text,
-    p_layer text default null,p_entity_type text default null,p_suspected_cause text default null,p_metadata jsonb default null)
-    returns uuid language sql as 'select gen_random_uuid()';
-  create schema if not exists cron;
-  create table if not exists cron.job(jobid bigint, jobname text, active boolean);
-  create table if not exists cron.job_run_details(jobid bigint, runid bigint, status text, end_time timestamptz);
-  select l_new('own'); insert into clubs(id,name,owner_id) values(cl(),'Kings',lu('own'));`;
+  select l_new('own'); update clubs set name='Kings', owner_id=lu('own') where id=cl();`;
 
 describe('the figures', () => {
   let story: PromoStory;
   beforeAll(() => {
-    story = PromoStory.start([]);
-    story.play(WORLD);
+    story = PromoStory.start(PROMO_RULES, PROMO_NEIGHBOURS);
+    story.play(PROMO_EVENTS + PROMO_WORLD + WORLD);
     for (const step of [
       '_promo_only_cashouts_are_approved_from_the_15th.sql',
       '_players_and_owners_hear_before_a_promo_deadline.sql',
-      '_promo_limits_follow_real_deposits.sql',
+      '_one_person_has_one_promo_limit.sql',
       '_owners_see_what_promos_cost_and_what_is_due.sql',
     ])
       story.migrate(step);
     story.play(`
       select l_new('a'); select l_promo('a',100); select pg_sleep(0.01); select l_dep('a',40);
       select l_new('b'); select l_dep('b',40); select pg_sleep(0.01); select l_promo('b',30);
-      select l_new('c'); select l_promo('c',20); select pg_sleep(0.01); select l_dep('c',10);
+      select l_new('c'); select l_promo('c',20); select pg_sleep(0.01); select l_dep('c',30);
       alter table chip_ledger disable trigger user;
-      update club_members set chip_balance=chip_balance-10 where user_id=lu('c');
-      select l_led('c','player_wallet',lu('c'),'agent_wallet',lu('agent'),'club_bank_claim',10);
+      update club_members set chip_balance=chip_balance-30 where user_id=lu('c');
+      select l_led('c','player_wallet',lu('c'),'agent_wallet',lu('agent'),'club_bank_claim',30);
       select l_led('c','player_wallet',lu('c'),'union_wallet',cl(),'reversal',5);
       alter table chip_ledger enable trigger user;
       select l_new('hrs'); select l_promo('hrs',999); select l_dep('hrs',5); update profiles set is_horse=true where id=lu('hrs');
-      insert into ca_club_rake_daily_user values(cl(),current_date,lu('a'),1234),(cl(),current_date,lu('hrs'),99999),(cl(),current_date,lu('own'),500);`);
+      insert into ca_club_rake_daily_user(club_id,day,user_id,rake_cents) values(cl(),current_date,lu('a'),1234),(cl(),current_date,lu('hrs'),99999),(cl(),current_date,lu('own'),500);`);
   }, 240_000);
   afterAll(() => story?.stop());
 
   const as = (who: string, sql: string) => {
     const out = story
-      .play(`select set_config('test.uid',lu('${who}')::text,false); ${sql}`)
+      .play(`select set_config('lab.me',lu('${who}')::text,false); ${sql}`)
       .split('\n');
     return JSON.parse(out[out.length - 1]);
   };

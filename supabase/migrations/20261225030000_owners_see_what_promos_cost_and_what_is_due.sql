@@ -54,7 +54,7 @@ AS $function$
        AND COALESCE(cr.completed_at, cr.updated_at, cr.created_at) >= p_since
   ), depositor AS (
     -- The first deposit ever came after the first promo chips, inside the
-    -- window, and nobody took it back.
+    -- window, and he counts as a depositor today (25 chips that stayed).
     SELECT count(DISTINCT w.user_id) AS n
       FROM wallet w
       JOIN LATERAL (
@@ -63,7 +63,7 @@ AS $function$
            AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
            AND l.amount > 0 AND COALESCE(l.status, 'posted') = 'posted'
          ORDER BY l.created_at LIMIT 1) d ON d.at > w.first_promo AND d.at >= p_since
-     WHERE public.fn_ca_promo_own_deposits(w.club_id, w.user_id) > 0
+     WHERE NOT public.fn_ca_is_promo_only_player(w.club_id, w.user_id)
   )
   SELECT jsonb_build_object(
     'promo_players', (SELECT count(DISTINCT user_id) FROM active),
