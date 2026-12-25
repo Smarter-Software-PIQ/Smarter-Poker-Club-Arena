@@ -53,10 +53,11 @@ AS $function$
       JOIN public.cashout_requests cr ON cr.club_id = w.club_id AND cr.player_id = w.user_id
      WHERE cr.status = 'approved' AND cr.payout_opens_at IS NOT NULL
        AND COALESCE(cr.completed_at, cr.updated_at, cr.created_at) >= p_since
-  ), depositor AS (
-    -- The first deposit ever came after the first promo chips, inside the
-    -- window, and he counts as a depositor today (25 chips that stayed).
-    SELECT count(DISTINCT w.user_id) AS n
+  ), first_deposit AS MATERIALIZED (
+    -- The first deposit ever came after the first promo chips, inside the window.
+    -- Worked out first: the depositor rule below then runs for these few only,
+    -- never for every player of the club.
+    SELECT w.club_id, w.user_id
       FROM wallet w
       JOIN LATERAL (
         SELECT l.created_at AS at FROM public.chip_ledger l
@@ -64,7 +65,11 @@ AS $function$
            AND l.category IN ('agent_send', 'club_bank_send', 'deposit', 'buyin_deposit')
            AND l.amount > 0 AND COALESCE(l.status, 'posted') = 'posted'
          ORDER BY l.created_at LIMIT 1) d ON d.at > w.first_promo AND d.at >= p_since
-     WHERE NOT public.fn_ca_is_promo_only_player(w.club_id, w.user_id)
+  ), depositor AS (
+    -- And he counts as a depositor today (25 chips that stayed).
+    SELECT count(DISTINCT f.user_id) AS n
+      FROM first_deposit f
+     WHERE NOT public.fn_ca_is_promo_only_player(f.club_id, f.user_id)
   )
   SELECT jsonb_build_object(
     'promo_players', (SELECT count(DISTINCT user_id) FROM active),

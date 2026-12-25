@@ -9,3 +9,5 @@
 **Before the migration is installed** the page keeps working: the new figures and the list are simply absent.
 
 **Wording.** The card no longer says Human anywhere. It says Promo Chips Locked, Promo Winnings Locked and Promo Chips Expiring In 7 Days. The figures still leave horses out.
+
+**Speed.** The depositor rule is asked only about players whose first deposit falls in the window. Asked about every promo player, the largest club took 5.6 seconds from cold, close to the 8 second limit; now it takes about 0.15.

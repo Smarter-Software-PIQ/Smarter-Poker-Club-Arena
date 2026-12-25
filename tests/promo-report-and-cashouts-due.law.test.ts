@@ -114,4 +114,25 @@ describe('the figures', () => {
     );
     expect(job).toContain('fn_ca_promo_send_weekly_reports(5)');
   });
+
+  it('asks the depositor rule only about players with a first deposit, never the whole club', () => {
+    // On the largest club that question for all 293 players took 5.6 s from cold.
+    story.play(
+      Array.from(
+        { length: 12 },
+        (_, i) => `select l_new('w${i}'); select l_promo('w${i}',5);`
+      ).join('')
+    );
+    const calls = () =>
+      Number(
+        story.play(`select coalesce(sum(calls),0) from pg_stat_user_functions
+          where funcname='fn_ca_is_promo_only_player';`)
+      );
+    const before = calls();
+    const depositors = story.play(`set track_functions='all';
+      select (fn_ca_promo_report_figures(array[cl()], now()-interval '7 days')->>'became_depositors');`);
+    expect(Number(depositors)).toBeGreaterThan(0);
+    expect(calls() - before).toBeGreaterThan(0);
+    expect(calls() - before).toBeLessThan(6);
+  });
 });
