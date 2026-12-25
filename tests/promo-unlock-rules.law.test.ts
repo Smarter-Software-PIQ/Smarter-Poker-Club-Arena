@@ -436,7 +436,8 @@ describe('every unlock is counted again from the raw fees', () => {
 
   it('one unlock run that closes an old and a new promo is one period, not a shortfall', () => {
     s.play(`select l_new('rc7'); select l_promo('rc7',1); select l_paid('rc7',0.5); select l_promo('rc7',0.5);
-      select l_paid('rc7',8.59); select l_settle('rc7');`);
+      select l_paid('rc7',8.59);`);
+    s.play(`call sp_ca_promo_profit_hourly_sweep(15);`);
     expect(
       s.play(`select count(*)||' '||count(distinct pool_from) from ca_promo_unlock_receipts u
         join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('rc7') and u.pool_fees=9.09;`)
