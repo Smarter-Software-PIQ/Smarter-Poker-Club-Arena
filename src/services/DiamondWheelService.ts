@@ -1349,17 +1349,27 @@ const DiamondWheelService = {
     });
   },
 
-  async history(clubId: string, limit = 25): Promise<WheelSpinResult[]> {
+  /** Every spin that can be read. One that cannot must not hide the others: given
+   * `onUnread` it is handed over there and left out, and the page says so. */
+  async history(
+    clubId: string,
+    limit = 25,
+    onUnread?: (error: unknown) => void
+  ): Promise<WheelSpinResult[]> {
     const { data, error } = await supabase.rpc('fn_wheel_history', {
       p_club_id: clubId,
       p_limit: limit,
     });
     if (error) throw error;
-    return Array.isArray(data)
-      ? (data as Record<string, unknown>[]).map((raw) =>
-          raw.contract_version == null ? normaliseSpin(raw) : parseWheelSpinReceipt(raw)
-        )
-      : [];
+    const spins: WheelSpinResult[] = [];
+    for (const raw of Array.isArray(data) ? (data as Record<string, unknown>[]) : [])
+      try {
+        spins.push(raw.contract_version == null ? normaliseSpin(raw) : parseWheelSpinReceipt(raw));
+      } catch (unread) {
+        if (!onUnread) throw unread;
+        onUnread(unread);
+      }
+    return spins;
   },
 
   /** The welcome spin: whether this member still has theirs, and the table it pays from. */
