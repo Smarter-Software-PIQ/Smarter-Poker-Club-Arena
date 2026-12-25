@@ -448,13 +448,22 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_money_tripwire(timestamptz, boolean) TO s
 -- @probe-for: public.fn_ca_money_tripwire
 DO $probe$
 DECLARE
-  v_res jsonb := public.fn_ca_money_tripwire(clock_timestamp(), true);
+  v_res jsonb;
 BEGIN
+  v_res := public.fn_ca_money_tripwire(clock_timestamp(), true);
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'money tripwire probe: %', v_res;
   END IF;
-  -- The new rule over the last 30 days: it must freeze nothing that was ordinary.
-  PERFORM public.fn_ca_money_tripwire_replay_gate(0);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- The new rule over the last 30 days: it must freeze nothing that was ordinary.
+-- Its refusal is raised here, outside the probe, and rolls this file back.
+DO $gate$
+BEGIN
+  PERFORM public.fn_ca_money_tripwire_replay_gate(0);
+END $gate$;
 
 COMMIT;
