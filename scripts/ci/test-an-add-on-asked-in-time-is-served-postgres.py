@@ -32,6 +32,7 @@ CREATE FUNCTION public.process_tournament_rebuy(p_tournament_id uuid,p_user_id u
  RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_t public.tournaments%ROWTYPE;
 BEGIN
+ IF p_tournament_id IS NULL THEN RAISE EXCEPTION 'a tournament is required' USING ERRCODE='22023'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('ca:tournament-rebuy-lane:v1:'||p_tournament_id::text,0));
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ca:tournament-terminal-settlement:v1:'||p_tournament_id::text,0));
  SELECT * INTO v_t FROM public.tournaments t WHERE t.id=p_tournament_id FOR NO KEY UPDATE;

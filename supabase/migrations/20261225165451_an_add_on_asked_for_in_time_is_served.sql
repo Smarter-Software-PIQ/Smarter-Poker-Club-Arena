@@ -169,4 +169,30 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- @probe-for: public.process_tournament_rebuy
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.process_tournament_rebuy(NULL, NULL, 'addon', 0, 0, NULL, NULL);
+    RAISE EXCEPTION 'process_tournament_rebuy expected 22023 or 28000 on NULL inputs';
+  EXCEPTION
+    WHEN SQLSTATE '22023' THEN NULL;
+    WHEN SQLSTATE '28000' THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_close_tournament_addon_period
+DO $probe$
+BEGIN
+  IF public.fn_close_tournament_addon_period(gen_random_uuid(), 'migration probe')->>'reason' IS DISTINCT FROM 'not_found' THEN
+    RAISE EXCEPTION 'an add-on period is closed for a tournament that does not exist';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;
