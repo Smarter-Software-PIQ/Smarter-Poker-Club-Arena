@@ -1,6 +1,6 @@
 # aTournamentBreakKeepsTheHorsesMemory: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; no switch row). Registered by migration `20261225134251_horse_option_register_a_tournament_break_keeps_the_horses_me`. **Evidence NOT MET**: its one grade of bars B0 to B3 ran once on 2026-12-25 and PASSED (section Grade 2026-12-25), but the Replay bar is not met: the committed scorer refuses the only replay the committed harness can make of this option (section Replay), and no row was written by hand. Bars written and hashed before any option code (lane record `plo-lead16-01BNteGa/seat37/BARS.md`, sha256 `a8920c42290a08a7d0900955aac36efbee42e2c74db6ee598c8ec30a4826c92e`; `BARS-AMEND-1.md`, sha256 `9a1512ff33f84fd93b7cfb06faea0166631a9c82f7f85e00b86fb8e4b3493492`, accepted by the lane lead: B0 to B3 are the evidence for the switch, B4 is the live readback after it).
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; no switch row). Registered by migration `20261225134251_horse_option_register_a_tournament_break_keeps_the_horses_me`. **Evidence MET**, for correctness only: with the option on, a Horse deciding while the tournament clock is paused reads its OWN memory, and nothing else moves; no chip gain is claimed. It rests on the one grade of 2026-12-25 (B0, B1 and B2 passed; B3: ratio clause NOT MET as written (2.74 to 2.87x against 2x); passed under the lead's amendment (at most 1.25x the paused satellite path and under 50 microseconds), ruled 8:22 AM before the grade ran, after the measurement was known; the amended threshold was already in the law file at 7:59 AM) and on replay bars R1 and R2, which held on their one run. The replay is NOT evidence of better play: no audit judged any decision in its set, so its bar R3 (newly wrong not above fixed) could not fail. Of the 2,116 decisions in that set 1,081 were replayed; 1,035 (48.9%) could not be rebuilt from what was stored (section Replay). B4, the live readback after the switch, is unread. Bars written and hashed before any option code (lane record `plo-lead16-01BNteGa/seat37/BARS.md`, sha256 `a8920c42290a08a7d0900955aac36efbee42e2c74db6ee598c8ec30a4826c92e`; `BARS-AMEND-1.md`, sha256 `9a1512ff33f84fd93b7cfb06faea0166631a9c82f7f85e00b86fb8e4b3493492`, accepted by the lane lead: B0 to B3 are the evidence for the switch, B4 is the live readback after it).
 
 Built 2026-12-25 by PLO lead-26 worker seat37. Owner (2026-12-22): a Horse must never decide on less than it has seen of a player. Root cause and guards: `docs/horse-root-causes.d/a-tournament-break-emptied-a-horses-memory.md`.
 
@@ -23,11 +23,11 @@ Tournaments, every game. An input-completeness option: it restores what the Hors
 
 ## What Was Measured Before The Bars (not the grade)
 
-Five boots, Dec 24 4:00 AM to Dec 25 7:00 AM Central, read-only: `unknown_context` decisions 2,116 (minute 55-59 1,957, minute 00-04 109, other 50); C3 308 (286 unknown context, 21 cutoff, 1 Lightning unknown hand). Decisions it changes on a replay: not measurable from the stored records, which do not hold the snapshot; at most the decisions above, about 2,100 to 2,500 a day (the runtime counter `horse_observer_reads_unknown_context`).
+Five boots, Dec 24 4:00 AM to Dec 25 7:00 AM Central, read-only: `unknown_context` decisions 2,116 (minute 55-59 1,957, minute 00-04 109, other 50); C3 308 (286 unknown context, 21 cutoff, 1 Lightning unknown hand). Decisions it can act on: at most the decisions above, about 1,880 a day from the records (the runtime counter `horse_observer_reads_unknown_context`).
 
 ## Bars (hashed before the option code)
 
-B0 flag-off 0 differences of 34,254. B1 the context law. B2 the decision law through the real observer store. B3 cost: under 50 microseconds a derivation (measured 2.18) and at most 2x the complete-context derivation; the 2x line is NOT MET as written (measured 2.74x: a complete context skips every check of an incomplete snapshot; against the paused satellite path that is live today it is 0.99x), recorded in `seat37/BARS-NOTE-B3.md` for the lead's ruling. B4 the live readback on the first complete boot after it is on (unknown-context decisions in minute 55-59 at most 2% of tournament decisions of those minutes; C3 from them 0; the same view serial as the hand's earlier decision; no rise in fallback counters). B0 to B3 are the evidence for the switch; B4 failing switches it off the same day.
+B0 flag-off 0 differences of 34,254. B1 the context law. B2 the decision law through the real observer store. B3 cost: under 50 microseconds a derivation (measured 2.18) and at most 2x the complete-context derivation; the 2x line is NOT MET as written (measured 2.74x before the grade: a complete context skips every check of an incomplete snapshot; against the paused satellite path that is live today it is 0.99x), recorded in `seat37/BARS-NOTE-B3.md` and ruled on by the lead (section Grade 2026-12-25). B4 the live readback on the first complete boot after it is on (unknown-context decisions in minute 55-59 at most 2% of tournament decisions of those minutes; C3 from them 0; the same view serial as the hand's earlier decision; no rise in fallback counters). B0 to B3 are the evidence for the switch; B4 failing switches it off the same day.
 
 ## Grade 2026-12-25
 
@@ -43,7 +43,7 @@ VERDICT=PASS (B0-B3; B4 is the readback after the switch: RUN-READBACK.sh)
 
 What a reader must know about this grade:
 
-- B3 passed under a ruling made after the cost was measured. The bar as hashed asked for at most 2x the complete-context derivation; the build measured 2.74x before the grade and 2.77x in it. The builder recorded that as NOT MET as written (`seat37/BARS-NOTE-B3.md`) and the lane lead ruled `amend` before the grade ran (`seat37/B3-RULING`, reason in the lane state file): the 2x line named the wrong reference, because a complete context skips every check an incomplete snapshot must run; against the paused satellite path that has been live since 2026-11-07 the cost is 0.97x, and 2.20 microseconds against the bar's 50 microsecond line. No check was weakened.
+- B3: ratio clause NOT MET as written (2.74 to 2.87x against 2x); passed under the lead's amendment (at most 1.25x the paused satellite path and under 50 microseconds), ruled 8:22 AM before the grade ran, after the measurement was known; the amended threshold was already in the law file at 7:59 AM. The result block above prints it as PASS with the 2.77x beside it; read that PASS with this line. The reason recorded for the ruling: the 2x line named the wrong reference, because a complete context skips every check an incomplete snapshot must run; against the paused satellite path, live since 2026-11-07, the cost is 0.97x (2.20 against 2.28 microseconds). Records: `seat37/BARS-NOTE-B3.md`, `seat37/B3-RULING`. No check was weakened.
 - B0 to B3 hold no outcome data: they prove the option is inert when off, derives the hand's own context key when on, reads the opponent in the same view through the real observer store, and costs what the live satellite path costs. What the option does to results is B4, the live readback after the switch (`seat37/RUN-READBACK.sh`), which has not been read.
 - OFF baseline of B4, read by the lane lead on the complete 10 AM boot of 2026-12-25: 169 unknown-context tournament decisions in minute 55 to 59.
 
@@ -53,20 +53,50 @@ The line is printed by `scripts/ops/horse-option-graded-code.mjs` on the graded 
 
 ## Replay
 
-Machine-read (README.md, "The Replay row").
+Machine-read (README.md, "The Replay row"); the run row is written by the committed scorer and copied unedited.
 
-- Replay: NOT RUN (the committed scorer REFUSED the replay as an inert arm, exit 2, 2026-12-25: the committed harness cannot express this option, and the arm was not declared out of scope because that would be false; see below)
+- Replay: fixed 0; newlyWrong 0; changed 12; unchanged 1069; unjudged 12; set SEAT37-BREAK; scorer 1892296cc9a; source placed verdict-only; arm on vs off; replayed 1081 of 2116; memory per-horse
 
-What was run, 2026-12-25 1:30 PM Chicago, on `origin/main` `ecf265f3c061eaa10fc1b7ceb7ae166df4fca4e8`:
+**What this row is not.** No audit judged any decision of this set: every line was placed as `unjudged`. Fixed and newlyWrong are 0 by construction, so R3 could not fail, and the row says nothing about whether the 12 changed decisions are better or worse. The scorer's words "2116 audited decisions" and the row's "of 2116" count the placed lines, not audited ones. The README describes this bar as a replay on audited decisions; this set does not have them. The audited tournament sets that exist, HVH48-E and HVH-TRN2, hold a few decisions that were probably played on a paused clock, but none whose record says so (last part of this section). The lane lead ruled, knowing this, that the option may rest on correctness (B0 to B3, R1, R2).
 
-- Set: HVH48-E, Hold'em tournaments against people, 48 hours (2026-11-18 to 2026-11-19): 10,937 audited decisions, 5,356 placed at a node (`E.job.json` sha256 `2207002838786f9cbe16a04b9cd4e4cd949d2bd17773a033c888f097737eb2e2`, `E.nodes.jsonl` sha256 `2c3c1b16567c66b5df7e62fa8568d76c9d1fb2cd1e9969d4f9bbd1e748067aae`). It is the one audited set of the scorer that holds tournament decisions.
-- Does it hold decisions this option answers? Probably 27 of the 5,356. 4,995 nodes carry a captured tournament stage, none of them on a break. 361 carry no stage: 324 `context_stale`, 1 `hand_level_mismatch`, 36 `context_incomplete`; 27 of those 36 are stamped in minute 55 to 59 of the hour, in 12 hands (audit verdicts: 20 ok, 6 unjudged, 1 bad). The stored node of that date does not say why the context was incomplete, so "a paused clock" is an inference from the minute, not a recorded fact.
-- Harness: the committed `server/scripts/audited-node-option-replay.ts`, arm off = the production switch rows read that minute (114 rows; three shadow rows dropped by the harness), arm on = off plus this option, seeds 1, 7, 42, opponent memory off: 5,356 nodes, 0 arm errors, 3,132 refused (bounty figures missing), 2,224 replayed, all 27 of the nodes above among them.
-- Scorer: the committed `server/scripts/audited-decision-replay.ts --placed E.nodes.jsonl --replay ... --line on --row on`. Its own words: `arm on: 2224 rows; ... differs from base on 0 of 2224 rows` and `REFUSED: arm "on" is identical to the base arm "off" on all 2224 compared rows (action, amount, legality, refusal, receipts): an inert arm. If the option is truly out of scope on this set, declare it with --allow-unchanged on.` Nothing was scored and no row was written.
-- Why the arm is inert: the harness re-decides a stored node through `HorseLogic.decide`. This option acts before that: the table engine marks the snapshot, and the decision worker's observer store then derives the view the decision reads. The harness builds neither, and with memory off there is no view to keep. So both arms are the same computation on every node, including the 27.
-- Why `--allow-unchanged` was not used: it declares the option out of scope on the set. It is in scope on up to 27 replayed nodes; the harness is what cannot express it. Declaring it would write a row that reads as "replayed, nothing made worse" for a replay that could not have shown anything.
+The set, frozen before the run: every tournament decision of a Horse whose decision record says it read no observer context, action time 2026-12-24 4:00 AM to 2026-12-25 7:00 AM Chicago: 2,116 decisions in 592 hands (`set.jsonl` sha256 `d3d462ba2c240206b2847f5c88952129c1d006f385eb4985586d5ef2e78e3359`).
 
-What an honest run row needs (not built here): a replay in which the off arm reads no opponent memory at a paused-clock decision and the on arm reads the deciding Horse's own view as of the decision, through the real predicate (`horseObserverReadContextFromRequest` on a rebuilt request, with the engine's mark), on decisions whose stored stage records the pause; or, by a reviewed change of the README, its law and the switch tool, a declared evidence class for an option that changes an input the replay cannot hold.
+| Class                                                                                               | Decisions |
+| --------------------------------------------------------------------------------------------------- | --------- |
+| Replayed: the stored stage itself names the pause and the Horse's cards were kept                   | 1,081     |
+| Not rebuildable: pause recorded, no hole cards kept (every one a preflop fold)                      | 392       |
+| Not rebuildable: context incomplete, issue list not recorded (engine build 60dd4f51, before #14203) | 487       |
+| Not rebuildable: stage stored as complete, no pause shown                                           | 145       |
+| Not rebuildable: another issue (6) or a stale context (5)                                           | 11        |
+
+1,035 of 2,116 (48.9%) are not rebuildable. That is over the one-third line the lead had set, so the work stopped there and the lead ruled on it before any on-arm result on the set existed: run on the 1,081 only. Adding 366 more by inferring the pause from the minute was refused, because it was proposed after the count was seen. The missing 392 are all folds, so the changed share below is a share of the replayed decisions, not of the set.
+
+Bars R1 to R4: `seat37/REPLAY-BARS.md`, sha256 `426480aaf8bc4b7c2db798db1daa7bfb3531ce2d9e0b7a9893ae2580b6e76f47`, hashed before any on-arm run on the set. One run, 2026-12-25 1:59 PM Chicago, on `66d278d1f283960687a8fe3fcf76e3cbacffe241` (docs only, over `origin/main` `ecf265f3c061`), arm off = the production switch rows (114 read that day, three shadow rows dropped), arm on = off plus this option, seeds 1, 7, 42.
+
+- R1 HELD: 0 arm errors. The off arm derived no context on 1,081 of 1,081 decisions, as production did; the on arm derived one on 1,081 of 1,081.
+- R2 HELD: the on arm's view key equals the key of the same Horse's earlier decision in the hand on 337 of 337 decisions that have one, 0 exceptions; the other 744 have none to compare. Views held a median of 76 of the Horse's own hands; 12 of the 1,081 held none.
+- R3: newly wrong 0, fixed 0. Could not fail (above).
+- R4, reported only: 12 of 1,081 decisions changed action (1.1%): 6 checks became bets, 3 bets became checks, 1 all-in became a check, 2 calls became raises; 9 more changed only their size. No fold became a continue and no continue became a fold.
+
+How it was run. The committed harness cannot express this option, so this is a lane driver, as in #14206: `seat37/replay/break-replay.ts` (sha256 `2b9d4b293edf2dd4bd5d852abd022a8dc804f5ca7597ade73d124e39f9655946`), generated from the committed `server/scripts/audited-node-option-replay.ts` by named patches (`make-driver.py`). Each arm rebuilds the worker request from the stored record, with the engine's mark only on the on arm, and asks the real `horseObserverReadContextFromRequest`. No context: an empty memory with only the hand in flight. A context: the deciding Horse's own view as of the decision, restarted at every engine boot. Nothing in the request says who is a person. Placing is lane-side too (`place.py`). All tools: `seat37/REPLAY-JOB.sha256`; output `final.jsonl` sha256 `b9b709ffa8ff2abed03ac25c6cdec76dd8ccb5bb60621bfb0eb7e923da0d6988`.
+
+Limits: cache read times, generation and digest are not stored and were filled with fixed values the predicate checks only for shape. The history starts 2026-12-23 4:00 AM Chicago, so a view whose last 64 hands reach further back is smaller than live, and stored profiles are stood in for by that history. Neither arm had the solver store or the push/fold charts. The off arm reproduces the recorded action on 967 of 1,081 by the scorer's count.
+
+Disclosed:
+
+- At 1:46 PM, before the replay bars were written, the off arm alone was run on this set to see that the driver runs. It printed counts and 0 errors; its actions were not read or compared.
+- The driver was then tested with both arms on 470 later decisions outside the set (2026-12-25 7:00 AM to 1:00 PM). The first test showed 21 false R2 exceptions, a driver bug: a break that began while the Horse was thinking is in the stage stored with the action but not in the request. It was fixed before the run on the set; the second test had 96 of 96 equal, and 2 of 330 decisions changed.
+
+Earlier the same day the committed harness was run on HVH48-E, an audited set that holds tournament decisions (5,356 placed nodes, 2,224 replayed, opponent memory off), and the committed scorer refused it, exit 2: `REFUSED: arm "on" is identical to the base arm "off" on all 2224 compared rows (action, amount, legality, refusal, receipts): an inert arm.` The harness re-decides a stored node through `HorseLogic.decide` and builds neither the engine's mark nor the observer store. About 27 of those nodes are probably in scope (incomplete context, minute 55 to 59; their record does not name the cause), so `--allow-unchanged` would have been a false declaration and was not used. HVH-TRN2, the other audited set with tournament decisions (hands 2026-12-01 to 2026-12-09, 6,091 nodes in its job files), was NOT replayed for this option: 36 of its nodes, in 31 hands, have an incomplete context in minute 55 to 59, and its record does not name the cause either. A replay of such nodes with an inferred pause is the one known way to a newly wrong count that could fail; it has not been done.
+
+## Independent Review Of The Grade
+
+Independent ACCEPT, 2026-12-25, of the grade on `03b65a6cfd8`, recorded by the lane lead in `LEAD16-STATE.md`. The reviewer did NOT review the replay above; a second review of this finished file comes before the evidence is recorded. Its four conditions:
+
+1. Switch on only when the serving release contains `bdd212ad1f7`.
+2. At the readback also read the worker-failure and decision-fallback counters for the ON day against the three OFF days before, and confirm `tournament_break_memory_marked` above 0 (0 = not delivered, not a pass). Built: `seat37/RUN-READBACK2.sh`. It also prints the decision records' own `fb` flag, because `horse_error_log` has never held a row; any single failure or fallback event on an ON boot is read by hand.
+3. Record B3 honestly, as above.
+4. Re-take the OFF baseline on the last complete OFF boot; any of bars B4 a to d failing means off the same day.
 
 ## Tests
 
@@ -74,4 +104,4 @@ What an honest run row needs (not built here): a replay in which the off arm rea
 
 ## Off Status
 
-- Off status: needs a test. Its grade of B0 to B3 passed on 2026-12-25; the Replay bar has no run row: the committed scorer refuses the committed harness's replay of this option as inert (section Replay). It needs a replay that can express a paused clock, or a reviewed evidence class for an input the replay cannot hold. B4 is the live readback after the switch (seat37/RUN-READBACK.sh).
+- Off status: ready. Its grade and replay bars R1 and R2 held on 2026-12-25 (correctness only, no gain claimed). Before the switch: a second independent review of this file, its recorded evidence, and a fresh OFF baseline on the last complete OFF boot; then B4 and the counters of `seat37/RUN-READBACK.sh` and `seat37/RUN-READBACK2.sh`, off the same day on a failure.
