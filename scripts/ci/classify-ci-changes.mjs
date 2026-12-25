@@ -267,6 +267,24 @@ const accountingJobInput =
   accountingJobInputs() || ((p) => /^scripts\/(?:ci|dev)\/test-[^/]+$/.test(p));
 
 const all = () => ({ src: true, server: true, tests: true, phase4: true, fixture: true });
+// WHAT CAN CHANGE AN ENGINE TEST THAT READS NOTHING OUTSIDE server/ (2026-12-24).
+//
+// `server` admits two suites of very different reach: the PostgreSQL accounting
+// job, which executes migrations and scripts/ci harnesses, and all 3,208 engine
+// test files on eight machines. 52 of the last 120 merged pull requests bought
+// the engine shards (about 160 machine minutes, usually the last check to
+// finish) without changing one file under server/: a migration, a harness, a
+// workflow. An engine test can notice those only by opening the file.
+//
+// So `engine` admits the eight shards for anything under server/ and for every
+// input that can move the whole suite (`wideClient`: packages, tsconfig, vitest,
+// ci.yml, this script). Where `server` is true and `engine` is not, the job
+// server_repository_readers runs every engine test that reads the repository
+// outside server/, a set derived and proven by server/src/testing/
+// repositoryReaders.ts. An unreadable diff is all(), which runs everything.
+export function engineSuiteChanged(paths) {
+  return paths.some((p) => p.startsWith('server/') || wideClient.test(p));
+}
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -966,6 +984,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     Object.entries({
       ...result.flags,
       instructions_only: result.complete && instructionOnlyPaths(result.paths),
+      engine: !result.complete || (result.flags.server && engineSuiteChanged(result.paths)),
       native_image: !result.complete || nativeQualificationImageChanged(result.paths),
       unit_shards: JSON.stringify(clientUnitShards(result)),
     })

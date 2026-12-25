@@ -13,6 +13,7 @@ import {
   preloadFor,
   preloadWithSoloFiles,
 } from './src/testing/measuredShards';
+import { readersOnly, repositoryReaderFiles } from './src/testing/repositoryReaders';
 import { timingLawFiles, timingLawsMode } from './src/testing/timingLaws';
 import { TEST_TIMEOUT_MS } from './src/testing/waitBudget';
 
@@ -26,6 +27,11 @@ const SERVER_ROOT = dirname(fileURLToPath(import.meta.url));
 // shard compete for the runner. Unset, every file runs together, as before.
 const timingMode = timingLawsMode(process.env);
 const timingLaws = timingMode === 'together' ? [] : timingLawFiles(SERVER_ROOT);
+
+// A CHANGE OUTSIDE server/ RUNS THE TESTS THAT READ OUTSIDE server/ (2026-12-24,
+// src/testing/repositoryReaders.ts). SERVER_TEST_SCOPE=repository-readers narrows
+// either half of the gate, or the whole suite, to those files. Unset changes nothing.
+const readers = readersOnly(process.env) ? repositoryReaderFiles(SERVER_ROOT) : null;
 if (timingMode === 'alone') {
   // Vitest gives VITEST_MAX_FORKS / VITEST_MIN_FORKS precedence over this file (kept for every other mode, below).
   // One worker is the whole of this mode, so a worker budget inherited from a hook or a shell does not widen it.
@@ -111,6 +117,12 @@ export default defineConfig({
     // The two halves of a gate (see timingMode above): `alone` narrows the project to the timing laws, `apart`
     // leaves exactly those out. Together they are the line above, and unset it stands as written.
     ...(timingMode === 'alone' ? { include: timingLaws } : {}),
+    ...(readers === null
+      ? {}
+      : {
+          include:
+            timingMode === 'alone' ? timingLaws.filter((file) => readers.includes(file)) : readers,
+        }),
     ...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {}),
     // ONE definition, imported. It used to be a literal 10_000 here, and two
     // tests independently chose 10_000 as their own wall-clock wait budget -
@@ -135,6 +147,9 @@ export default defineConfig({
       // CI classifier reads, or a client-only pull request can break it with
       // every check green (2026-12-06, #12814). See the file.
       './src/testing/aServerTestThatReadsClientSourceIsRegistered.ts',
+      // A test that reads anything outside server/ is in the set a change
+      // outside server/ runs, or it fails and says so. See the file.
+      './src/testing/everyRepositoryReaderIsKnown.ts',
     ],
     // The equity load governor reads the live event loop; a busy test runner
     // must not shrink the samples the precision tests depend on.
