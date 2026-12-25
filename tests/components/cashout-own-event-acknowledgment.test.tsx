@@ -63,10 +63,6 @@ vi.mock('../../src/components/common/Toast', () => ({
   useOptionalToast: () => ({ warning: vi.fn() }),
 }));
 vi.mock('../../src/services/WalletService', () => ({ WalletService: {} }));
-// The dashboard's read-only "who decides this" card; supabase.rpc here counts money calls.
-vi.mock('../../src/services/CashoutGateService', () => ({
-  readPendingCashoutGates: async () => ({}),
-}));
 vi.mock('../../src/services/CreditService', () => ({ CreditService: {} }));
 vi.mock('../../src/components/common/TransactionLedgerView', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/AgentScoreCard', () => ({ default: () => null }));

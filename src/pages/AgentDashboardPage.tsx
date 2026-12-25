@@ -645,7 +645,7 @@ function AgentDashboardContent() {
           : rawCashouts;
         // The table read cannot say who may decide a request. The server's card
         // can, so an agent sees Owner Approval Required, not an Approve that fails.
-        const gates = visibleCashouts.length ? await readPendingCashoutGates(uuid) : {};
+        const gates = visibleCashouts.length ? await readPendingCashoutGates(user.id, uuid) : {};
 
         // Get commission history
         const { data: comms, error: commsError } = await retryFetch(
