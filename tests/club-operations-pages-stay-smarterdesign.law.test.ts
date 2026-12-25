@@ -87,9 +87,10 @@ describe('the Club Operations pages stay in #SmarterDesign', () => {
     });
   }
 
-  it('the rail keeps gold numbers, never the brown badge box', () => {
+  it('the rail counts in light blue, never gold and never the brown badge box', () => {
     const css = read('src/components/navigation/ClubOperationsRail.module.css');
-    expect(css).toMatch(/#ffd700/i);
+    expect(css).toMatch(/\.badge \{[^}]*color: #74dfff;/);
+    expect(css).not.toMatch(/#ffd700/i);
     expect(css).not.toMatch(/rgba\(\s*120\s*,\s*74\s*,\s*24/);
     expect(css).toMatch(/chrome-case\.webp/);
   });

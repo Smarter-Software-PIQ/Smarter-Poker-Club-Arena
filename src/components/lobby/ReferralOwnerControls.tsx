@@ -46,11 +46,14 @@ const draftOf = (v: OwnerView): ReferralSettingsDraft => ({
 export default function ReferralOwnerControls({
   round,
   onRead,
+  onAllowed,
   onSaved,
 }: {
   /** Moves with the page's own refresh, so Try Again re-reads this too. */
   round: number;
   onRead: (unread: boolean) => void;
+  /** Whether the server showed this person the panel. */
+  onAllowed?: (allowed: boolean) => void;
   onSaved: () => void;
 }) {
   const [view, setView] = useState<OwnerView | null>(null);
@@ -77,6 +80,7 @@ export default function ReferralOwnerControls({
       (answer) => {
         if (!current) return;
         onRead(false);
+        onAllowed?.(answer !== null);
         if (!answer) return;
         setView(answer);
         // What the owner is typing is theirs until they save it.
@@ -87,7 +91,7 @@ export default function ReferralOwnerControls({
     return () => {
       current = false;
     };
-  }, [call, onRead, round]);
+  }, [call, onAllowed, onRead, round]);
   if (!view || !draft) return null;
 
   async function save(changes: Record<string, unknown>, done: string) {

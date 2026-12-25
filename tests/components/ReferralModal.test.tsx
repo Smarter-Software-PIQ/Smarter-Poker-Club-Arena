@@ -360,6 +360,29 @@ describe('Referral details', () => {
     );
   });
 
+  it('tells a club owner they earn no referral rake, with no goal, split or claim', async () => {
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue({
+      ...sampleSummary,
+      isClubOwner: true,
+      eligible: false,
+      ratePct: 0,
+      totalEarned: 0,
+      pendingUnverifiedAmount: 0,
+      claimableAmount: 0,
+      referrerClaimableAmount: 0,
+      downlineClaimableAmount: 0,
+    });
+    render(<ReferralModal {...props} clubId={sampleSummary.clubId} />);
+    expect(
+      await screen.findByText('Club Owners Do Not Earn Referral Rake In Their Own Club.')
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Agent Upgrade Goal')).not.toBeInTheDocument();
+    expect(screen.queryByText('Add To Balance')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Default Downline Rakeback For New Referrals')
+    ).not.toBeInTheDocument();
+  });
+
   it('hides Add To Balance and Agent Goal for active club agents to prevent double-dipping', async () => {
     vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
     vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);

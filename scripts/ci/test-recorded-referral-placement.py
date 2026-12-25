@@ -1661,3 +1661,5 @@ subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-signup-chips-s
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-owners-earn-no-referral-rake.py')], check=True)
 # 2026-12-24: an owner approves at any percentage, can undo it, and sees growth.
 subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-agent-approval-and-club-growth.py')], check=True)
+# 2026-12-24: the owner's list measures each referrer once, not once per player.
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/ci/test-ready-for-agent-measures-once.py')], check=True)

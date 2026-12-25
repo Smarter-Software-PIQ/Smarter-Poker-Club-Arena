@@ -716,6 +716,7 @@
     "scripts/ci/test-rabbit-hunt-enhancements.sh",
     "scripts/ci/test-rakeback-original-deadline-postgres.py",
     "scripts/ci/test-rakeback-week-closes-in-los-angeles.py",
+    "scripts/ci/test-ready-for-agent-measures-once.py",
     "scripts/ci/test-referral-milestones.py",
     "scripts/ci/test-referral-reward-settlement.py",
     "scripts/ci/test-registration-through-addon.py",

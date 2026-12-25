@@ -318,6 +318,12 @@
     sans-serif;
   letter-spacing: 0.02em;
 }
+.promo-card__live {
+  display: block;
+  margin-bottom: 3px;
+  color: #74dfff;
+  font-variant-numeric: tabular-nums;
+}
 .club-offers-list .promo-card::after {
   content: attr(data-action);
   grid-area: go;
