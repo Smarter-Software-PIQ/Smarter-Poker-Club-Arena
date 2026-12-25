@@ -1,10 +1,13 @@
 /**
+ * Dan 2026-12-25: "CLICK ANY CHIP STACK ON THE TABLE TO CHANGE IT FROM TOTAL TO
+ * BB, AND ALSO THE SAME TO CHANGE IT BACK FROM BB TO ACTUAL TOTALS."
+ *
  * Dan 2026-12-24: "HOLD DOWN ANY CHIP AMOUNT ON THE TABLE AND IT INSTANTLY
  * CHANGES ANY CHIPS TO BB'S OR CLICK TO HOLD AGAIN, AND IT CONVERTS INSTANTLY
  * TO TOTAL CHIPS."
  *
  * Driven through the real SeatSlot and PotDisplay, because the traps are in
- * how the hold meets them: the pot already switches on a tap (a hold must not
+ * how the press meets them: the pot has its own click (one press must not
  * switch twice), a seat has its own tap and its own right-click note, and the
  * bet chips cannot be touched at all (pointer-events: none).
  */
@@ -112,11 +115,47 @@ const hold = (el: Element, y: number) => {
   letGo(el, y);
 };
 
+const click = (el: Element, y: number) => {
+  fireEvent.pointerDown(el, point(y));
+  wait(60);
+  letGo(el, y);
+};
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+});
+
+describe('clicking a chip amount switches every figure on the felt', () => {
+  it.each(BOXES)('click %s: all BB, click again: all chips', (_selector, top) => {
+    const { $, shown } = setup();
+    const seat = $('.seat');
+    const chips = shown();
+    click(seat, top + 10);
+    for (const text of shown()) expect(text).toContain('BB');
+    click(seat, top + 10);
+    expect(shown()).toEqual(chips);
+    expect(seatTap).not.toHaveBeenCalled();
+  });
+
+  it('on the pot itself one click switches once, not twice', () => {
+    const { $, shown } = setup();
+    const chips = shown();
+    click($('.pot-display__main'), 410);
+    for (const text of shown()) expect(text).toContain('BB');
+    click($('.pot-display__main'), 410);
+    expect(shown()).toEqual(chips);
+  });
+
+  it('a double click ends where it began', () => {
+    const { $, shown } = setup();
+    const chips = shown();
+    click($('.seat'), 110);
+    click($('.seat'), 110);
+    expect(shown()).toEqual(chips);
+  });
 });
 
 describe('holding a chip amount switches every figure on the felt', () => {
@@ -164,15 +203,53 @@ describe('a hold never does a second thing', () => {
   });
 });
 
-describe('everything that is not a hold is left alone', () => {
-  it('a tap on the pot still switches once and a tap on a seat still taps', () => {
+describe('everything that is not a press on a figure is left alone', () => {
+  it('a click on a seat away from its figures is still the seat tap', () => {
     const { $, shown } = setup();
-    fireEvent.pointerDown($('.pot-display__main'), point(410));
-    letGo($('.pot-display__main'), 410);
-    expect(shown()[3]).toContain('BB');
-    fireEvent.pointerDown($('.seat'), point(110));
-    letGo($('.seat'), 110);
+    click($('.seat'), 160);
     expect(seatTap).toHaveBeenCalledTimes(1);
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+
+  it('a keyboard or scripted click never switches on its own', () => {
+    const { $, shown } = setup();
+    fireEvent.click($('.seat'), { detail: 0 });
+    fireEvent.click($('.seat'), { detail: 1 });
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+
+  it('a drag that starts on a figure does not switch when it ends', () => {
+    const { $, shown } = setup();
+    fireEvent.pointerDown($('.seat'), point(110));
+    fireEvent.pointerMove($('.seat'), point(130));
+    letGo($('.seat'), 130);
+    expect(shown().join(' ')).not.toContain('BB');
+  });
+
+  it('a press the open bet-sizing panel took to close itself switches nothing', () => {
+    const { $, shown } = setup();
+    // ActionPanel's own listener: native, capture, on .table-page.
+    const page = $('.table-page');
+    const dismiss = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    page.addEventListener('pointerdown', dismiss, true);
+    click($('.seat'), 110);
+    click($('.pot-display__main'), 410);
+    hold($('.seat'), 110);
+    expect(shown().join(' ')).not.toContain('BB');
+    page.removeEventListener('pointerdown', dismiss, true);
+    click($('.seat'), 110);
+    expect(shown()[0]).toContain('BB');
+    // The contract both sides rely on.
+    const panel = readFileSync(
+      resolve(__dirname, '../src/components/table/ActionPanel.tsx'),
+      'utf8'
+    );
+    expect(panel).toMatch(
+      /const onPointerDown = \(e: Event\) => \{[\s\S]{0,300}e\.preventDefault\(\);[\s\S]{0,60}setIsRaiseMode\(false\)/
+    );
   });
 
   it('a right-click still opens the note', () => {
@@ -199,16 +276,17 @@ describe('everything that is not a hold is left alone', () => {
     expect(shown().join(' ')).not.toContain('BB');
   });
 
-  it('a control on or off the felt is never held, and its click always lands', () => {
+  it('a control on or off the felt is never ours, and its click always lands', () => {
     const { $, shown } = setup();
     hold($('.fold-button'), 110);
     hold($('.outside'), 110);
-    expect(control).toHaveBeenCalledTimes(1);
+    click($('.fold-button'), 110);
+    expect(control).toHaveBeenCalledTimes(2);
     expect(shown().join(' ')).not.toContain('BB');
   });
 });
 
-it('the table throws the one stack-display setting from the hold', () => {
+it('the table throws the one stack-display setting from the press', () => {
   const page = readFileSync(resolve(__dirname, '../src/pages/TablePage.tsx'), 'utf8');
   expect(page).toMatch(
     /useHoldToSwitchChipDisplay\(\s*\(\) => void toggleV8Setting\('show_stack_in_bb'\)\s*\)/
