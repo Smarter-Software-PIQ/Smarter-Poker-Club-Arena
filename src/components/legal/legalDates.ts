@@ -14,7 +14,7 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 24, 2026';
+export const TERMS_LAST_UPDATED = 'December 25, 2026';
 
 /** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
 export const TERMS_REVISION = '2026-12-24-8dec828dc0465029';
@@ -43,4 +43,4 @@ export function coversPublishedTerms(accepted: string | null | undefined): boole
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 24, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 25, 2026';

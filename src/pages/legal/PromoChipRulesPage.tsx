@@ -146,14 +146,13 @@ export default function PromoChipRulesPage() {
               </p>
             </details>
             <details>
-              <summary className="arena-ledger-row">
-                When Do Promo-Only Players Collect Cashouts?
-              </summary>
+              <summary className="arena-ledger-row">When Can I Collect Promo Cashouts?</summary>
               <p>
-                Promo-Only Players Who Have Never Deposited Must Wait At Least 14 Days From Signup,
-                Clear 100% Of Their Fee Requirements, Are Limited To Stakes Up To 0.25/0.50 While
-                Locked And 10x Total Free Chips Granted, And Collect Approved Cashouts On The 15th
-                Of Every Month.
+                Every Promo Player Waits At Least 14 Days From Signup And Clears 100% Of The Fee
+                Requirements. Until Your Own Deposits Match The Promo Chips You Received, You Can
+                Play Stakes Up To 0.25/0.50 And Tournaments Up To 50 Chips While Promo Chips Are
+                Locked, Promo Cashouts Stop At 10x, And They Are Collected On The 15th Of Every
+                Month. Your Own Deposits Are Never Limited.
               </p>
             </details>
           </section>
