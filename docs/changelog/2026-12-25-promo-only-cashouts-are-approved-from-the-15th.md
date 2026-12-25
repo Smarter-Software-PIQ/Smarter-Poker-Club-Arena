@@ -6,4 +6,4 @@
 
 **Fix.** The date is stamped on the request and enforced by the trigger every approval passes. Overdue alerts, agent warnings, auto-escalation and both stale refunds count from that date; without that, a request held for the 15th would have been reported overdue after 4 hours.
 
-**Also.** Players hear 7 days and 48 hours before idle promo winnings go back, and once when they can cash out. Owners and co-owners hear on the 14th and the 15th what is due. The big-winner alert repeats only when the run doubles. The promo job's sweeps no longer hide a failure, and a stopped job raises an incident. The deposit check, 263 ms a wallet in production, has its own index.
+**Also.** Players hear 7 days and 48 hours before idle promo winnings go back, and once when they can cash out. Owners and co-owners hear on the 14th and the 15th what is due. The big-winner alert repeats only when the run doubles. The promo job's sweeps no longer hide a failure, and a stopped job raises an incident.
