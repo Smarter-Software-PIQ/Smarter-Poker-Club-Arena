@@ -177,3 +177,10 @@ describe('the tip is said once', () => {
     expect(said(emit)).toEqual(['Click Any Stack For Chip Totals']);
   });
 });
+
+it("a replay saves Don't Ask Again without reading the account's settings", () => {
+  const replay = read('src/components/replay/HandReplay.tsx');
+  expect(replay).toMatch(/saveUserTableSetting\(authId, 'confirm_bb_switch', false\)/);
+  // Mounting the hook cost every replay a row read it had no other use for.
+  expect(replay).not.toMatch(/useUserTableSettings\(/);
+});

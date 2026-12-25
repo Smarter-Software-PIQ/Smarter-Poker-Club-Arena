@@ -74,7 +74,7 @@ import { getAnimationSpeed } from '../../utils/animationSpeed';
 import { soundService } from '../../services/SoundService';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useChipDisplaySwitch } from '../../hooks/useChipDisplaySwitch';
-import { useUserTableSettings } from '../../hooks/useUserTableSettings';
+import { readCachedSettings, saveUserTableSetting } from '../../hooks/useUserTableSettings';
 import { readDeviceFlag, writeDeviceFlag } from '../../utils/deviceFlag';
 import { reportError } from '../../utils/errorReporter';
 import { fitClipRate, type ClipFit } from '../../lib/clipMode';
@@ -761,22 +761,26 @@ export default function HandReplay({
   const money = moneyOrBB(model, showBB);
   /* "Don't Ask Again" is the account's, so it holds at the table too. Somebody
      watching a shared link signed out keeps it on this device. */
-  const { settings: tableSettings, toggleSetting } = useUserTableSettings(authId);
-  const [guestAsks, setGuestAsks] = useState(() => readDeviceFlag(GUEST_ASKS_KEY) ?? true);
+  const [stoppedAsking, setStoppedAsking] = useState(false);
+  const askFirst = useMemo(
+    () =>
+      !stoppedAsking &&
+      (authId
+        ? readCachedSettings(authId).confirm_bb_switch
+        : (readDeviceFlag(GUEST_ASKS_KEY) ?? true)),
+    [authId, stoppedAsking]
+  );
   const chipDisplaySwitch = useChipDisplaySwitch({
     showBB,
-    askFirst: authId ? tableSettings.confirm_bb_switch : guestAsks,
+    askFirst,
     onSwitch: () => {
       setChosenBB(!showBB);
       writeDeviceFlag(REPLAY_BB_KEY, !showBB);
     },
     onStopAsking: () => {
-      if (authId) {
-        void toggleSetting('confirm_bb_switch');
-        return;
-      }
-      setGuestAsks(false);
-      writeDeviceFlag(GUEST_ASKS_KEY, false);
+      setStoppedAsking(true);
+      if (authId) saveUserTableSetting(authId, 'confirm_bb_switch', false);
+      else writeDeviceFlag(GUEST_ASKS_KEY, false);
     },
   });
   /* The caption prints amounts too. Only its words are rebuilt: the frames the

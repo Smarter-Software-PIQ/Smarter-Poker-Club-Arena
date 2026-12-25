@@ -58,11 +58,20 @@ export function ChipDisplayPrompt({
       const floor = actionBarTop(left, left + width) - EDGE_PX - height;
       const below = at.y + GAP_PX;
       const top = below <= floor ? below : at.y - GAP_PX - height;
-      setPlace({ left, top: Math.max(EDGE_PX, Math.min(top, floor)) });
+      const next = { left, top: Math.max(EDGE_PX, Math.min(top, floor)) };
+      setPlace((prev) => (prev?.left === next.left && prev.top === next.top ? prev : next));
     };
     position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
+    let frame = 0;
+    const onResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(position);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', onResize);
+    };
   }, [at]);
 
   useEffect(() => {
@@ -118,7 +127,7 @@ export function ChipDisplayPrompt({
             checked={stopAsking}
             onChange={(e) => setStopAsking(e.target.checked)}
           />
-          Don&apos;t Ask Again
+          {"Don't Ask Again"}
         </label>
       </SpadeConsole>
     </div>,
