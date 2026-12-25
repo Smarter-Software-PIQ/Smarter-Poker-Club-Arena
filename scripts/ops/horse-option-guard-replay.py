@@ -455,6 +455,35 @@ SELF_CHECK_MIN_NODES = 30
 _CLASS = {'bet': 'wager', 'raise': 'wager', 'jam': 'wager', 'all_in': 'wager', 'allin': 'wager'}
 
 
+def history_meta(replay_dir):
+    """what the pull says about the Horse-only hands of its memory history (history-meta.json, guard pull step 2a), or
+    None for a pull from before the file existed."""
+    try: return json.load(open(os.path.join(replay_dir, 'history-meta.json')))
+    except (OSError, ValueError): return None
+
+
+TOURNAMENT_CONTEXT_SAYS = ("the live decision read the payout curve, the field's stacks, each seat's feed stack, the average stack and the "
+                           "next blind level; the stored stage keeps none of them and no record does, so a replayed tournament decision "
+                           "is priced without them (the single-table formats carry the gap; recording them is owed)")
+
+
+def platform_rows_says(state):
+    """the platform's shared row of every seated player (the live worker holds it): what the replay output says it did."""
+    if state == 'rebuilt': return 'rebuilt from the history, as of each decision (--platform-rows)'
+    return ('NOT rebuilt' + ('' if state == 'none' else ' (the replay output does not say: an output from before 2026-12-25)')
+            + ': a live worker holds the shared row of every seated player; run the replay with --platform-rows')
+
+
+def history_says(meta):
+    if not isinstance(meta, dict):
+        return ("the pull does not say whether its history holds the Horse-only hands (a pull from before 2026-12-25): a live Horse "
+                "learns every hand it is dealt, so the replayed memory of a Horse opponent is shorter than the live one; pull again")
+    if not meta.get('horseOnlyDays'):
+        return "WITHOUT the Horse-only hands (--horse-only-days 0): the replayed memory of a Horse opponent is shorter than the live one"
+    return (f"with the Horse-only hands of {meta.get('games')} (tournaments {meta.get('tournaments')}) from {meta['horseOnlyDays']} days before "
+            f"--since: {meta.get('horseOnlyHands')} hands")
+
+
 def live_arm_of(arm_names, live_state):
     """the arm that equals production: `on` when the option is on live (on_shadow acts as on), else `fallback` when the
     run has one (production without the option), else `off`."""
@@ -677,6 +706,7 @@ def value(a):
         if l.strip():
             h = json.loads(l); EXT[h['handId']] = h
     rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
+    ROWS_META = [r for r in rows if isinstance(r.get('meta'), dict)]
     MARM, MSAYS = memory_arm_of(rows)
     TEXTS = any((r.get('meta') or {}).get('handReceipts') == 'live-writer' and 'handReceiptOptions' in r['meta'] for r in rows if isinstance(r.get('meta'), dict))
     WRITER = any(a.option in ((r.get('meta') or {}).get('handReceiptOptions') or []) for r in rows if isinstance(r.get('meta'), dict))
@@ -921,6 +951,14 @@ def value(a):
     shown = (lambda n: 'UNKNOWN' if UNK else n)
     lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {shown(len(D))}"]
     lines.append(f"  MEMORY {MARM}: {MSAYS}")
+    # THE HORSE-ONLY HANDS (replay35, 2026-12-25): a live Horse learns every hand it is dealt; a pull that holds the people
+    # hands only gives the replay a memory of other Horses many times shorter than the live one. Report only.
+    HM = history_meta(a.replay)
+    res['history'] = HM
+    lines.append('  HISTORY ' + history_says(HM))
+    PR = next((r['meta'].get('platformRows') for r in ROWS_META if isinstance(r.get('meta'), dict)), None)
+    res['platform_rows'] = PR
+    lines.append('  PLATFORM ROWS ' + platform_rows_says(PR))
     pc = lambda f: f"{100 * f['excess']:+.1f}% +/- {100 * (f['se'] or 0):.1f} (n {f['n']})"
     tot = sum(c['n'] for c in SC['cells'].values())
     if SC.get('exact_nodes'):
@@ -929,7 +967,7 @@ def value(a):
                  f"(seed-vs-seed agreement minus live-vs-seed, declared at most {100 * SELF_CHECK_MAX_EXCESS:.0f}% or within {SELF_CHECK_Z:.0f} SE) in the option's cells: "
                  + '; '.join(f"{c} {100 * SC['cells'][c]['excess']:+.1f}% +/- {100 * (SC['cells'][c]['se'] or 0):.1f} (n {SC['cells'][c]['n']})" for c in sorted(SC['scope'])))
     for nm in SC['named']:
-        lines.append(f"    {nm['cell']}: the excess sits with '{nm['input']}' ({100 * nm['excess']:+.1f}%, n {nm['n']})")
+        lines.append(f"    {nm['cell']} ({nm.get('why') or 'FAIL'}): the excess sits with '{nm['input']}' ({100 * nm['excess']:+.1f}%, n {nm['n']})")
     if SC['games']:
         lines.append('    by game and format, every street: ' + '; '.join(f"{g} {pc(f['all'])}" for g, f in sorted(SC['games'].items())))
     if SC['status'] == 'PART':
@@ -940,6 +978,15 @@ def value(a):
     other_out = sum(v for c, v in OUTSIDE.items() if c not in nj_scope)
     if other_out:
         lines.append(f"    {other_out} changed decisions sit in cells the option's own receipts never fire in and that do not reproduce or have no live record: left out, never valued.")
+    # A TOURNAMENT DECISION'S CONTEXT IS ONLY PARTLY STORED (replay35, 2026-12-25). The live decision reads the payout curve,
+    # the field's stacks, each seat's feed stack, the average stack and the next blind level (ServerTableEngineTurns
+    # gameState.tournament); the stored public stage keeps flags and counts only, and no record keeps the rest. Dec 21-25
+    # PLO spins and heads-up sit and gos: excess +4.9% (n 1,904); the short-handed first-in rule alone +27.8% +/- 5.0 (n 84),
+    # and -0.8% with a context DERIVED from the table's own stacks. Named here so a tournament cell that is NOT JUDGEABLE
+    # says which input no replay holds (docs/horse-root-causes.d/a-replayed-tournament-decision-has-no-payout-curve-or-field-stacks.md).
+    TRN = sorted(c for c in SC['scope'] if game_of_cell(c).endswith(' trn'))
+    res['tournament_context'] = TOURNAMENT_CONTEXT_SAYS if TRN else None
+    if TRN: lines.append(f"  TOURNAMENT CONTEXT ({len(TRN)} tournament cells in the option's scope): {TOURNAMENT_CONTEXT_SAYS}")
     if SC.get('own_vpip_prefield'):
         pf = SC['own_vpip_prefield']
         lines.append(f"  WINDOW STARTS BEFORE THE RECORD FIELD: {pf['nodes']} floored decisions of {len(pf['builds'])} engine build(s) "
@@ -1164,6 +1211,9 @@ def selftest():
     for r in mix: r['arms']['on'] = {'kinds': {'raise': 3}, 'exact': {'k': 'check', 'bb': None}}
     sc = self_check(mix, 'on', {'plo5 cash river'}, nofloor, gm)      # every seed agrees with live; the live seed does not
     assert sc['status'] == 'FAIL' and sc['draw'][DRAW_EXACT_LABEL] == dict(n=60, excess=1.0, se=0.0) and DRAW_SEEDS_LABEL not in sc['draw'], sc
+    assert platform_rows_says('rebuilt').startswith('rebuilt') and platform_rows_says('none').startswith('NOT rebuilt:') and 'does not say' in platform_rows_says(None)
+    assert 'pull again' in history_says(None) and 'WITHOUT the Horse-only hands' in history_says({'horseOnlyDays': 0})
+    assert history_says({'horseOnlyDays': 4, 'horseOnlyHands': 109789, 'games': 'plo4,plo5,plo6', 'tournaments': 'no'}).endswith('109789 hands')
     assert game_of_hand({'variant': 'plo6', 'tournamentId': 't'}) == 'plo6 trn' and game_of_hand({'variant': 'nlh'}) == 'nlh cash' and game_of_cell('nlh trn flop') == 'nlh trn'
     # the memory arm is read off the replay output's own header, never assumed
     assert memory_arm_of([{'meta': {'memoryArm': 'per-horse'}}, {'arms': {}}])[0] == 'per-horse'

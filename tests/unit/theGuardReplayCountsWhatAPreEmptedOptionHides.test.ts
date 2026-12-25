@@ -280,6 +280,11 @@ describe('the guard replay and a pre-empted option', () => {
       /VERDICT: JUDGED: in plo5 cash river ONLY; NOT JUDGEABLE in plo4 cash river/
     );
     expect(r.status).toBe(0);
+    // a tournament cell in the option's scope: the run names the input no replay holds (the tournament context)
+    expect(r.out).toMatch(
+      /TOURNAMENT CONTEXT \(1 tournament cells in the option's scope\): .*payout curve/
+    );
+    expect(j.tournament_context).toContain("the field's stacks");
     // the bar itself is not loosened: when the option acts only in the game that does not reproduce, nothing is judged
     const only4 = value(
       fixture('bygame-only4', inGame(six, 'plo4', 'p4'), true, [
@@ -291,6 +296,8 @@ describe('the guard replay and a pre-empted option', () => {
     expect(only4.json().self_check.status).toBe('FAIL');
     expect(only4.json().verdict.status).toBe('NOT JUDGEABLE');
     expect(only4.out).toMatch(/changed UNKNOWN/);
+    expect(only4.out).not.toContain('TOURNAMENT CONTEXT');
+    expect(only4.json().tournament_context).toBeNull();
   });
   it('a two-arm run (no fallback) reads as before and prints no pair line', () => {
     const r = value(

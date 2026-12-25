@@ -4,7 +4,7 @@
 # tripwire (lane lead-18 tripwire.sh, Dec 10 2026) with the option as an argument.
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-option-guard-replay.sh \
-#     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18] [--tournaments]
+#     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18] [--horse-only-days 4] [--tournaments]
 #     [--betread-every-hand <dir>]
 #
 # --tournaments (guard v2, 2026-12-11): the job and the valuation hands include people's tournament hands, and the
@@ -26,7 +26,7 @@
 #      declared to pre-empt ON options (docs/horse-option-preemption.json) they are off in `off` too and an arm
 #      `fallback` adds them back: "changed" is on vs fallback, the pair line on vs off (dead24, 2026-12-21);
 #   2. the opponent-memory history (people hands, --hist-days before --since to now, one part per
-#      UTC day) and the bet-read export days (PLO cash) for the as-of memory, and the engine's boot
+#      UTC day; and the Horse-only hands of the job's games, --horse-only-days before --since to now: step 2a) and the bet-read export days (PLO cash) for the as-of memory, and the engine's boot
 #      instants (engine_lifecycle_logs event 'boot', from 7 days before --since): a live worker's
 #      bet-read record is memory only and is rebuilt at every boot from the 72 h before it, so the
 #      replayed record restarts at the same instants (--betread-boots). It refuses to run when no
@@ -42,6 +42,9 @@
 # node and its actions are compared with the live ones; a replay that does not reproduce its own live arm gives
 # NOT JUDGEABLE with the input named, never a value (docs/horse-root-causes.d/the-replay-did-not-hold-what-the-live-worker-held.md).
 # Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof --betread-boots [--bounty-asof]
+# --platform-rows (replay35, 2026-12-25: a live worker holds the platform's shared row of every seated player; the guard
+# never asked the replay to rebuild them, and with them and the Horse-only hands of step 2a the PLO4 cash self-check
+# excess went from +2.5% to +0.9% +/- 0.2, n 5,338)
 # (seeds 1,7,42, nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
 # has its dependencies installed. Mac load rule: refuses when the 1-minute load is above 60.
@@ -54,7 +57,7 @@
 #    read, 3 attempts: scripts/ops/horse-guard-db-read.py). Nothing was judged. Before this a dead
 #    connection hung the run until a person killed it. Any other code: a step failed.
 set -euo pipefail
-OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; TOURN=no; ALLG=no; PULLONLY=no; EVERY=""
+OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; HODAYS=4; TOURN=no; ALLG=no; PULLONLY=no; EVERY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --option) OPTION=$2; shift 2 ;;
@@ -63,6 +66,7 @@ while [ $# -gt 0 ]; do
     --mix-since) MIX=$2; shift 2 ;;
     --cache) CACHE=$2; shift 2 ;;
     --hist-days) HDAYS=$2; shift 2 ;;
+    --horse-only-days) HODAYS=$2; shift 2 ;;
     --betread-every-hand) EVERY=$2; shift 2 ;;
     --tournaments) TOURN=yes; shift ;;
     --all-games) ALLG=yes; shift ;;
@@ -75,6 +79,7 @@ done
 [ -n "$OUT" ] || { echo "--out <dir>" >&2; exit 64; }
 [ -z "$MIX" ] || [[ "$MIX" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || { echo "--mix-since <ISO with zone>" >&2; exit 64; }
 [[ "$HDAYS" =~ ^[0-9]+$ ]] || { echo "--hist-days <n>" >&2; exit 64; }
+[[ "$HODAYS" =~ ^[0-9]+$ ]] || { echo "--horse-only-days <n>" >&2; exit 64; }
 [ -z "$EVERY" ] || [ -d "$EVERY" ] || { echo "--betread-every-hand <dir>" >&2; exit 64; }
 : "${GUARD_PSQL:?set GUARD_PSQL to a read-only psql command for production}"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -145,19 +150,50 @@ PRE=$(python3 -c "import json,sys;print('+'.join(json.load(open(sys.argv[1]))))"
 if [ -n "$PRE" ]; then ARMS="on=$OPTION+$PRE,fallback=$PRE"; else ARMS="on=$OPTION"; fi
 
 # 2. history (one part per UTC day) and bet-read days
-i=0
-for day in $(days "$SINCE" "$HDAYS"); do
-  f=$(printf 'part%05d.jsonl.gz' $i); i=$((i+1))
-  if [ -n "$CACHE" ] && [ -s $CACHE/hist-whole/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/hist-whole/h-$day.jsonl.gz $R/hist/$f; continue; fi
+# hist_day <which hands> <UTC day>: the history rows of one day, in the shape the replay's memory learns (one query text
+# for the people hands and the Horse-only hands, so the two can never drift apart)
+hist_day() {
   q "select row_to_json(t) from (select h.id, h.created_at, h.game_variant gv, h.table_id tid, h.hand_number hn, (h.tournament_id is not null) tourney,
    h.public_memory_domain pmd, h.big_blind bb, h.community_cards cc, h.showdown sd, jsonb_array_length(h.players) np,
    (select jsonb_agg(jsonb_build_object('seat',p->'seat','userId',p->>'userId')) from jsonb_array_elements(h.players) p) pl,
    (select jsonb_agg((a - 'publicNode' - 'observationIdentity') || case when a->>'stage'='river' then jsonb_build_object('publicNode', a->'publicNode') else '{}'::jsonb end order by o)
      from jsonb_array_elements(h.actions) with ordinality t(a,o)) act
-   from hand_history h where h.has_human and h.game_variant in ('nlh','plo4','plo5','plo6')
-    and h.created_at >= timestamptz '$day 00:00+00' and h.created_at < timestamptz '$day 00:00+00' + interval '1 day' order by h.created_at, h.id) t" | gzip > $R/hist/$f
+   from hand_history h where $1
+    and h.created_at >= timestamptz '$2 00:00+00' and h.created_at < timestamptz '$2 00:00+00' + interval '1 day' order by h.created_at, h.id) t"
+}
+i=0
+for day in $(days "$SINCE" "$HDAYS"); do
+  f=$(printf 'part%05d.jsonl.gz' $i); i=$((i+1))
+  if [ -n "$CACHE" ] && [ -s $CACHE/hist-whole/h-$day.jsonl.gz ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/hist-whole/h-$day.jsonl.gz $R/hist/$f; continue; fi
+  hist_day "h.has_human and h.game_variant in ('nlh','plo4','plo5','plo6')" "$day" | gzip > $R/hist/$f
   if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $R/hist/$f $CACHE/hist-whole/h-$day.jsonl.gz; fi
 done
+# 2a. THE HORSE-ONLY HANDS A LIVE HORSE LEARNED FROM (replay35, 2026-12-25). A live Horse's observer view learns every
+#     hand it is dealt, a person in it or not; the history above is the people hands only. Dec 18-25 PLO4 cash had
+#     83,543 Horse-only hands and 1,618 with a person, so the replayed memory held 2 hands (median) of a Horse opponent
+#     where the live record (`or`) says 14, and equalled the live count on 30% of PLO4 Horse opponents (with these
+#     hands: 74%; PLO4 cash self-check excess +2.5% -> +1.8% +/- 0.3, n 5,338;
+#     docs/horse-root-causes.d/the-replay-memory-never-saw-a-horse-only-hand.md). They are pulled for the games and
+#     formats of the job only, and only for the days a live memory can still hold: a boot rebuilds the record from the
+#     72 h before it, so --horse-only-days (default 4, never under 4 unless 0) before --since to now. Their parts are
+#     numbered from 50000 (the replay reads every part<digits>.jsonl.gz) and cached apart, by games and formats.
+#     --horse-only-days 0 leaves them out BY NAME (history-meta.json says so and the valuation prints it).
+HO=0; j=50000; HOTAG=$(echo "$GV" | tr -d "' " | tr ',' '-')-$TOURN
+if [ "$HODAYS" -gt 0 ]; then
+  [ "$HODAYS" -ge 4 ] || { echo "--horse-only-days must be at least 4 (a boot rebuilds the record from the 72 h before it), or 0 to leave the Horse-only hands out by name" >&2; exit 64; }
+  [ -n "$CACHE" ] && mkdir -p $CACHE/hist-horse-only-whole/$HOTAG
+  for day in $(days "$SINCE" "$HODAYS"); do
+    f=$(printf 'part%05d.jsonl.gz' $j); j=$((j+1)); c=$CACHE/hist-horse-only-whole/$HOTAG/h-$day.jsonl.gz
+    if [ -n "$CACHE" ] && [ -s $c ] && [[ "$day" < "$YDAY" ]]; then cp $c $R/hist/$f
+    else
+      hist_day "not h.has_human and $TSQL and h.game_variant in ($GV)" "$day" | gzip > $R/hist/$f
+      if [ -n "$CACHE" ] && [[ "$day" < "$TODAY" ]]; then cp $R/hist/$f $c; fi
+    fi
+    HO=$((HO + $(gzip -dc $R/hist/$f | wc -l | tr -d ' ')))
+  done
+fi
+printf '{"horseOnlyDays": %s, "horseOnlyHands": %s, "games": "%s", "tournaments": "%s"}\n' "$HODAYS" "$HO" "$(echo "$GV" | tr -d "'")" "$TOURN" > $R/history-meta.json
+echo "Horse-only history: days $HODAYS, hands $HO (games $(echo "$GV" | tr -d "'"), tournaments $TOURN)"
 for day in $(days "$SINCE" "$HDAYS"); do
   g=$R/betread/p-$day.json
   if [ -n "$CACHE" ] && [ -s $CACHE/betread-whole/p-$day.json ] && [[ "$day" < "$YDAY" ]]; then cp $CACHE/betread-whole/p-$day.json $g; continue; fi
@@ -327,7 +363,7 @@ log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
 if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else BOUNTY=""; fi
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
-    --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json \
+    --observer-boots $R/boots.json --runtime-settings $R/runtime-settings.json --platform-rows \
     $( ls $R/hud/part*.jsonl.gz >/dev/null 2>&1 && echo "--hud-asof $R/hud --hud-population $R/hud-population.json --hud-stored $R/hud-stored.jsonl.gz" ) \
     $( [ -s $R/solver-store.json.gz ] && echo "--solver-store $R/solver-store.json.gz --push-fold-charts $R/push-fold-charts.json.gz" ) \
     $BOUNTY --seeds 1,7,42 \

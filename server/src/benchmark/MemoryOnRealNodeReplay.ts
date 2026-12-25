@@ -771,6 +771,9 @@ export function replayJob(
     runtimeSettings: 'published' | 'compiled';
     /** 'loaded' = the solver open-node store a live Hold'em decision with nothing to call reads; 'none' = empty */
     solverStore: ReplaySolverStore;
+    /** 'rebuilt' = the platform's shared row of every seated player was rebuilt from the history as of each decision
+     *  (--platform-rows), as the live worker holds it; 'none' = the decisions read no such row (replay35, 2026-12-25) */
+    platformRows: 'rebuilt' | 'none';
     /** 'loaded' = the no-ante push/fold charts a short live Hold'em stack answers from before the flop; 'none' = empty */
     pushFoldCharts: ReplaySolverStore;
     /** stored lifetime profiles laid over the as-of HUD packet (players); 0 = none given */
@@ -1174,6 +1177,8 @@ export function replayJob(
       bands: opts.bands ? 'file' : 'none',
       runtimeSettings: opts.runtimeSettings ? 'published' : 'compiled',
       solverStore: solverRows ? 'loaded' : 'none',
+      // the platform's shared rows the live worker holds (ReplayOpponentMemory learnHistoryPlatformRows; --platform-rows)
+      platformRows: opts.memory.history?.platformRows === true ? 'rebuilt' : 'none',
       pushFoldCharts: chartRows ? 'loaded' : 'none',
       handReceipts: opts.memory.history ? 'live-writer' : 'none',
       handReceiptOptions: [...HAND_OPTION_RECEIPT_OPTIONS],
