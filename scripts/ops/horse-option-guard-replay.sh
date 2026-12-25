@@ -212,8 +212,11 @@ echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 # 3b. the live decision records of the job hands (inputs24, 2026-12-21): the record-only input fields the replay pins
 #     (`ov`, the Horse's own judged VPIP at a floored table, which the stored public node leaves out) or checks (`or`,
 #     the hands of each opponent the deciding memory held). Seats and counts only: no person id, no card.
-q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('o', e->'o', 's', e->'s',
-     'a', e->'a', 'or', e->'or', 'ov', e->'ov', 'w', e->'w', 'hi', e->'hi'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
+#     Each kept field is copied WHOLE (replay33, 2026-12-25): the old jsonb_strip_nulls(...) here also removed the null
+#     INSIDE a value, so `ov: {h: 0, v: null}` (a Horse with no judged hand yet) reached the replay as `{h: 0}`, which the
+#     pin refuses: 195 of 17,232 nodes replayed with no own figure (PLO6 preflop excess +49% +/- 9, n 32).
+q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg((select jsonb_object_agg(kv.key, kv.value) from jsonb_each(e) kv
+     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
    from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
    where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
 echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"

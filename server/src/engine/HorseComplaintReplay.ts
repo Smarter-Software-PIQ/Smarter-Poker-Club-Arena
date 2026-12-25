@@ -623,7 +623,11 @@ export interface ProfileReplay {
    * null otherwise. A grade that compares arms needs the amount of every wager: a size-only change is a change
    * (lead-14 BARREL2: a replay that kept kinds only could not see omahaBarrelPlanRollIsPriced change the bet size).
    */
-  decisions: Array<{ kind: ActionKind; amountBb: number | null }>;
+  decisions: Array<{
+    kind: ActionKind;
+    amountBb: number | null;
+    branch?: import('./BrainTelemetry.js').DecisionBranchNote;
+  }>;
   receipts: Record<string, number>;
   /**
    * One entry per seed (memory-on replay only): the texts the live worker would have written to the hand's option
