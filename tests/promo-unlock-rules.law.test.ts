@@ -1,6 +1,6 @@
 /**
- * LAW: PROMO CHIPS UNLOCK A QUARTER AT A TIME, ONLY FOR FEES REALLY PAID
- * (2026-12-24).
+ * LAW: PROMO CHIPS UNLOCK A STEP AT A TIME, ONLY FOR FEES REALLY PAID
+ * (2026-12-24; from a quarter to 5% on 2026-12-25, for promos of 5 chips and up).
  *
  * WHY IT IS A LAW: the old rule paid nothing until the whole 4x was in (0 of
  * 191 promo-only players got there), counted an entry fee that could still be
@@ -50,31 +50,98 @@ beforeAll(() => {
       ) +
       migration('_promo_notices_name_the_quarters')
   );
+  s.migrate('_promo_chips_unlock_five_percent_at_a_time.sql');
 }, 240_000);
 afterAll(() => s?.stop());
 
 const pay = (who: string, fees: number) =>
   s.play(`select l_fee('${who}',${fees}); select l_settle('${who}');`);
 
-describe('quarters', () => {
-  it('25 promo frees 6.25 for every 25 in fees, not a cent sooner', () => {
+describe('steps', () => {
+  it('25 promo frees 1.25 for every 5 in fees, not a cent sooner', () => {
     s.play(`select l_new('a'); select l_promo('a',25);`);
-    pay('a', 24.99);
+    pay('a', 4.99);
     expect(s.wallet('a')).toMatchObject({ promo: 25, cashable: 0 });
     pay('a', 0.01);
+    expect(s.wallet('a')).toMatchObject({ promo: 23.75, cashable: 1.25 });
+    pay('a', 20);
     expect(s.wallet('a')).toMatchObject({ promo: 18.75, cashable: 6.25 });
-    pay('a', 25);
-    expect(s.wallet('a')).toMatchObject({ promo: 12.5, cashable: 12.5 });
-    pay('a', 50);
+    pay('a', 74.99);
+    expect(s.wallet('a')).toMatchObject({ promo: 1.25, cashable: 23.75 });
+    pay('a', 0.01);
     expect(s.wallet('a')).toMatchObject({ promo: 0, cashable: 25, owed: 0 });
+  });
+
+  it('under 5 chips a promo keeps its quarters; at 5 it moves in steps', () => {
+    s.play(
+      `select l_new('sm'); select l_promo('sm',4.99); select l_new('lg'); select l_promo('lg',5);`
+    );
+    pay('sm', 4.98);
+    pay('lg', 1);
+    expect(s.wallet('sm')).toMatchObject({ promo: 4.99, cashable: 0 });
+    expect(s.wallet('lg')).toMatchObject({ promo: 4.75, cashable: 0.25 });
+    pay('sm', 0.01);
+    expect(s.wallet('sm')).toMatchObject({ promo: 3.75, cashable: 1.24 });
+  });
+
+  it('a quarter unlocked before the change counts as five steps, and nothing goes back', () => {
+    // As the rule before left it: 100 promo, 130 of 400 paid, one quarter unlocked.
+    s.play(`select l_new('old'); select l_promo('old',100); select l_fee('old',130);
+      insert into ca_promo_unlock_receipts(grant_id,step,chips,fees_spent,pool_fees,pool_spent_before)
+        select id,'quarter_1',25,100,130,0 from ca_promo_play_through_grants where user_id=lu('old');
+      with f as (update ca_promo_principal_custody set amount=amount-25
+        where grant_id=(select id from ca_promo_play_through_grants where user_id=lu('old')) returning grant_id)
+      update ca_promo_play_through_grants set remaining=remaining-25 where id in (select grant_id from f);`);
+    s.play(`select l_settle('old');`);
+    expect(s.wallet('old')).toMatchObject({ promo: 70, cashable: 30 });
+    expect(
+      s.play(`select string_agg(step||' '||round(chips,2)||' '||round(fees_spent,2),',' order by unlocked_at)
+        from ca_promo_unlock_receipts u join ca_promo_play_through_grants g on g.id=u.grant_id where g.user_id=lu('old');`)
+    ).toBe('quarter_1 25.00 100.00,step_6 5.00 20.00');
+    pay('old', 270);
+    expect(s.wallet('old')).toMatchObject({ promo: 0, cashable: 100, owed: 0 });
+  });
+
+  it('the wallet names the very next step, and says it in the new promo notice', () => {
+    s.play(
+      `select l_new('nx'); select l_promo('nx',25); select l_fee('nx',7); select l_settle('nx');`
+    );
+    const next = JSON.parse(s.play(`select fn_ca_promo_play_through_summary(cl(),lu('nx'));`));
+    expect(next).toMatchObject({ next_unlock_fees: 3, next_unlock_chips: 1.25, unlock_steps: 20 });
+    const words = (amount: number) =>
+      s.play(`select l_new('w${amount}'); select l_promo('w${amount}',${amount});
+        select smarter_private.promo_rule_words('received',cl(),lu('w${amount}'),
+          array(select id from ca_promo_play_through_grants where user_id=lu('w${amount}')),null,${amount},${amount * 4});`);
+    expect(words(25)).toContain('Every 5 In Fees Unlocks 1.25.');
+    expect(words(4)).toContain('Every 4 In Fees Unlocks 1.');
+  });
+
+  it('he hears of the first step and of each quarter reached, never of every step', () => {
+    s.play(`select l_new('nt'); select l_promo('nt',100);`);
+    for (let i = 0; i < 19; i += 1) pay('nt', 20);
+    expect(
+      s.play(`select string_agg(split_part(message,' ',1),',' order by ctid) from notifications
+        where user_id=lu('nt') and title='Free Chips Unlocked';`)
+    ).toBe('5,25,50,75');
+  });
+
+  it('is never called due for a step it cannot free, so the sweep does not circle', () => {
+    s.play(
+      `select l_new('du'); select l_promo('du',100); select l_enter('du','evdu',100,10); select l_fee('du',60); select l_settle('du');`
+    );
+    expect(s.play(`select fn_ca_promo_unlock_is_due(cl(),lu('du'),true);`)).toBe('f');
+    expect(
+      s.play(`select count(*) from ca_promo_unlock_receipts u join ca_promo_play_through_grants g
+      on g.id=u.grant_id where g.user_id=lu('du');`)
+    ).toBe('0');
   });
 
   it('a new promo never re-locks an old one: 399 of 400 paid, then 25 more promo', () => {
     s.play(`select l_new('b'); select l_promo('b',100);`);
     pay('b', 399);
-    expect(s.wallet('b')).toMatchObject({ promo: 25, cashable: 75 });
+    expect(s.wallet('b')).toMatchObject({ promo: 5, cashable: 95 });
     s.play(`select l_promo('b',25);`);
-    expect(s.wallet('b')).toMatchObject({ promo: 50, cashable: 75 });
+    expect(s.wallet('b')).toMatchObject({ promo: 30, cashable: 95 });
     pay('b', 1);
     expect(s.wallet('b')).toMatchObject({ promo: 25, cashable: 100 });
   });
@@ -104,19 +171,19 @@ describe('quarters', () => {
     ).toContain('ca_promo_unlock_is_paid_for');
   });
 
-  it('the ten-minute sweep pays quarters, whole promos and winnings on its own', () => {
+  it('the ten-minute sweep pays steps, whole promos and winnings on its own', () => {
     s.play(`select l_new('e'); select l_promo('e',20); select l_fee('e',45);
       select l_new('f'); select l_promo('f',20); select l_buy('f','small',20);
       select l_hand('f','small',5,5); select l_leave('f','small'); select l_fee('f',200);`);
     s.play(`call sp_ca_promo_profit_hourly_sweep(15);`);
-    expect(s.wallet('e')).toMatchObject({ promo: 10, cashable: 10 });
+    expect(s.wallet('e')).toMatchObject({ promo: 9, cashable: 11 });
     expect(s.wallet('f')).toMatchObject({ promo: 0, wins: 0, cashable: 25 });
     expect(
       s.play(`select count(*) from ca_promo_profit_sweep_state where last_error is not null;`)
     ).toBe('0');
   });
 
-  it('the daily report counts the quarters unlocked that day', () => {
+  it('the daily report counts the steps unlocked that day', () => {
     const unlocked = () =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
@@ -124,8 +191,8 @@ describe('quarters', () => {
       );
     const before = unlocked();
     s.play(`update ca_promo_unlock_receipts set unlocked_at=unlocked_at-interval '1 day'
-      where step='quarter_1' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('e'));`);
-    expect(unlocked() - before).toBe(5);
+      where step='step_11' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('e'));`);
+    expect(unlocked() - before).toBe(11);
   });
 });
 
@@ -141,7 +208,7 @@ describe('tournaments', () => {
   it('the entry fee counts once the event starts', () => {
     s.play(`select l_new('t2'); select l_promo('t2',100); select l_enter('t2','ev2',50,5);`);
     pay('t2', 95);
-    expect(s.wallet('t2')).toMatchObject({ promo: 50, cashable: 0 });
+    expect(s.wallet('t2')).toMatchObject({ paid: 95, promo: 31, cashable: 19 });
     s.play(`select l_start('ev2'); select l_settle('t2');`);
     expect(s.wallet('t2')).toMatchObject({ paid: 100, cashable: 23.75 });
     s.play(`select l_bust('t2','ev2');`);
