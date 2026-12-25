@@ -4,7 +4,7 @@
  * last owner of the wager rules, the river left to the v57 roll). Real NLH tournament nodes
  * (heads-up, nothing to call; fast look and second look; tournaments have no Lightning tables): where the price bets,
  * every seed bets and it differs from the option-off answer (bypassing the option fails here); the price itself draws
- * nothing (its size follows the brain's own Monte Carlo equity of the decision); where the check stands or a live pay jump cannot be priced, the decision is the option-off decision; off,
+ * nothing and reads an equity keyed by the node, so the size is the same on every seed too (bar T11); where the check stands or a live pay jump cannot be priced, the decision is the option-off decision; off,
  * nothing of the option fires; multiway, cash and satellites are out of scope. The price: a pure bluff needs his fold
  * above the bettor's break-even, a record of never folding turns it off, the bubble factor costs a bet.
  */
@@ -58,9 +58,8 @@ describe("LAW: the hold'em tournament first bet is priced on people's fold (hold
             });
           });
         } else if (n.tag.startsWith('bet_')) {
-          // every seed bets through the price; the action is seed-invariant. The SIZE is the price's pick on the
-          // brain's own Monte Carlo equity of the decision, so where that estimate straddles two sizes' scores the
-          // size can differ by seed (graded: bar T11 FAILS on 2 of 6 bet nodes; lane record l14-mttbet/BUILD.md)
+          // T11: every seed bets through the price, the same action AND the same size. The price reads its own equity
+          // sample, drawn from the node's stream (it read the shared stream's until 2026-12-25: 2 of 6 sizes moved)
           for (const o of ons) {
             expect(
               [...o.fired].some((f) => BET.test(f)),
@@ -68,6 +67,9 @@ describe("LAW: the hold'em tournament first bet is priced on people's fold (hold
             ).toBe(true);
             expect(isWager(o.decision.action), `${n.k}: a wager`).toBe(true);
             expect(o.decision.action).toBe(ons[0]!.decision.action);
+            expect(o.decision.amount, `${n.k}: one size on every seed`).toBe(
+              ons[0]!.decision.amount
+            );
           }
           // the option is not bypassed: off on the same seed does not play this bet
           expect(
