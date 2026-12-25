@@ -13,7 +13,7 @@
  * directory. No limit is raised and no test reads less. Hosted CI has just
  * written the files, so they are already in memory there and it does nothing.
  */
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { TestProject } from 'vitest/node';
@@ -30,14 +30,32 @@ export function readsMigrations(
   return files.some((file) => READS_MIGRATIONS.test(read(file)));
 }
 
-/** Read every migration once, for the operating system to keep. Returns the number of files. */
-export function warmMigrations(directory = resolve(ROOT, 'supabase/migrations')): number {
+/**
+ * Read every migration once, for the operating system to keep. Returns the
+ * number of files. `tick` is called every thirty seconds: the push gate ends a
+ * Vitest run that prints nothing for four minutes, and a cold drive can take
+ * that long (it did, on this change's own first push).
+ */
+export async function warmMigrations(
+  directory = resolve(ROOT, 'supabase/migrations'),
+  tick: () => void = () => undefined
+): Promise<number> {
   const names = readdirSync(directory).filter((name) => name.endsWith('.sql'));
-  execFileSync(process.execPath, [READER, directory, '--discard'], {
-    input: JSON.stringify(names),
-    stdio: ['pipe', 'ignore', 'pipe'],
-    env: { ...process.env, UV_THREADPOOL_SIZE: '16' },
-  });
+  const timer = setInterval(tick, 30_000);
+  try {
+    await new Promise<void>((done, fail) => {
+      const child = spawn(process.execPath, [READER, directory, '--discard'], {
+        stdio: ['pipe', 'ignore', 'inherit'],
+        env: { ...process.env, UV_THREADPOOL_SIZE: '16' },
+      });
+      child.on('error', fail);
+      child.on('exit', (code) => (code === 0 ? done() : fail(new Error(`reader exit ${code}`))));
+      child.stdin.on('error', () => undefined); // its exit code is the answer
+      child.stdin.end(JSON.stringify(names));
+    });
+  } finally {
+    clearInterval(timer);
+  }
   return names.length;
 }
 
@@ -48,7 +66,12 @@ export default async function setup(project: TestProject): Promise<void> {
     const { testFiles } = await project.globTestFiles(project.vitest.filenamePattern);
     if (!readsMigrations(testFiles)) return;
     const started = Date.now();
-    const count = warmMigrations();
+    const count = await warmMigrations(undefined, () => {
+      const waited = Math.round((Date.now() - started) / 1000);
+      process.stderr.write(
+        `[tests] still reading the migrations from a cold drive (${waited} s)\n`
+      );
+    });
     const seconds = (Date.now() - started) / 1000;
     if (seconds >= 5)
       process.stderr.write(

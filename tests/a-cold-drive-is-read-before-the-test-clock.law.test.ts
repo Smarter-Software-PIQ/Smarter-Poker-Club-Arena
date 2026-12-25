@@ -41,12 +41,21 @@ describe('a cold drive is read before the test clock', () => {
     expect(readsMigrations(['b'], read)).toBe(true);
   });
 
-  it('really opens every migration: one that cannot be read is an error', () => {
+  it('really opens every migration: one that cannot be read is an error', async () => {
     const dir = directory({ '1_a.sql': 'a', '2_b.sql': 'b', 'notes.md': 'x' });
-    expect(warmMigrations(dir)).toBe(2);
+    expect(await warmMigrations(dir)).toBe(2);
     rmSync(join(dir, '2_b.sql'));
     execFileSync('ln', ['-s', join(dir, 'missing'), join(dir, '2_b.sql')]);
-    expect(() => warmMigrations(dir)).toThrow();
+    await expect(warmMigrations(dir)).rejects.toThrow('reader exit 1');
+  });
+
+  it('says it is still reading before the push gate calls the run hung', () => {
+    const src = readFileSync(join(ROOT, 'tests/helpers/migrationDiskWarm.ts'), 'utf8');
+    const guard = readFileSync(join(ROOT, 'scripts/ops/vitest-stall-guard.mjs'), 'utf8');
+    const every = Number(/setInterval\(tick, ([\d_]+)\)/.exec(src)![1].replaceAll('_', ''));
+    expect(guard).toContain('output-inactivity');
+    expect(every).toBeLessThanOrEqual(60_000);
+    expect(src).toContain('still reading the migrations from a cold drive');
   });
 
   it('a hosted run does nothing, and a failure never fails the run', async () => {
