@@ -39,4 +39,4 @@ B0 flag-off 0 differences of 34,254. B1 the law (fails on the old code). B2 the 
 
 ## Off Status
 
-- Off status: booked 2027-01-10. seat37/row2/RUN-GRADE.sh: one build, one grade, on the hands of the 14 Chicago days from the first complete day the engine records `so`.
+- Off status: booked 2027-01-09. seat37/row2/RUN-GRADE.sh: one build, one grade, on the hands of Chicago days 2026-12-26 to 2027-01-08 whose decision records name a sat-out opponent (`so`, recorded from the release that carries this build).
