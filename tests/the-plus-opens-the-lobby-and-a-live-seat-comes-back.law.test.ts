@@ -19,6 +19,7 @@ import {
   closeStillHolds,
   seatRetryDelay,
 } from '../src/lib/liveSeatReturn';
+import { gamesFillBar, pickObserveSlot } from '../src/utils/tabSlots';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const MULTI = read('src/pages/MultiTablePage.tsx');
@@ -46,18 +47,46 @@ describe('"+" goes straight to the lobby', () => {
   });
 });
 
-describe('only four games take the "+" away (Dan 2026-08-21)', () => {
-  it('neither the bar nor the lobby request counts an open page as a game', () => {
+describe('only four games fill the bar (Dan 2026-08-21)', () => {
+  const page = [
+    { id: 'lobby:1', kind: 'lobby' as const },
+    { id: 'hub:1', kind: 'hub' as const },
+    { id: 'hub:2' },
+  ];
+  const games = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g${i}` }));
+
+  it('an open page is never counted as a game', () => {
+    expect(gamesFillBar([...games(3), ...page], 4)).toBe(false);
+    expect(gamesFillBar([...games(4), ...page], 4)).toBe(true);
+    expect(pickObserveSlot([{ id: 'g', seated: true }, ...page], 0, 'new', 4)).toEqual({
+      action: 'append',
+      index: 4,
+    });
+  });
+
+  it('every door that opens a game or the lobby asks that one question', () => {
+    const doors = [
+      "useMasterBusSubscription('TABLE_SEATED'",
+      "useMasterBusSubscription('OPEN_LOBBY_TAB'",
+      "useMasterBusSubscription('OPEN_WAITLIST_SEAT_TAB'",
+      'const openTournamentTab = useCallback(',
+    ];
+    for (const door of doors) {
+      const from = MULTI.indexOf(door);
+      expect(from, door).toBeGreaterThan(-1);
+      const cap = MULTI.slice(from).match(/if \(([^\n]*MAX_TABLES[^\n]*)\) \{/);
+      expect(cap?.[1], door).toBe('gamesFillBar(prev, MAX_TABLES)');
+    }
     expect(read('src/components/table/TableTabBar.tsx')).toContain(
-      'const emptySlots = maxTables - tabs.filter((tab) => !isLobbyId(tab.id)).length;'
+      'const barIsFull = gamesFillBar(tabs, maxTables);'
     );
-    const request = sliceBetween(
-      MULTI,
-      "useMasterBusSubscription('OPEN_LOBBY_TAB', () => {",
-      "kind: 'lobby' as const"
-    );
-    expect(request).toContain('if (prev.filter(isTableTab).length >= MAX_TABLES) {');
-    expect(request).not.toContain('prev.length >= MAX_TABLES');
+  });
+
+  it('only a World Hub page is capped by open tabs, when opened and when restored', () => {
+    const byTabs = MULTI.match(/\b\w+\.length (?:>=|<|===|>) MAX_TABLES/g) ?? [];
+    expect(byTabs).toEqual(['prev.length >= MAX_TABLES', 'next.length >= MAX_TABLES']);
+    for (const file of ['src/utils/tabSlots.ts', 'src/utils/followTournamentPlayer.ts'])
+      expect(read(file)).not.toMatch(/tabs\.length (?:>=|<) (?:cap|maxTables)/);
   });
 });
 
