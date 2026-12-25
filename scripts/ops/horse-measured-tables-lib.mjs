@@ -18,7 +18,8 @@ export const MEASURED_TABLES_FILE = 'docs/horse-measured-tables.json';
 export const MEASURED_TABLES_SCHEMA = 'horse-measured-tables/v1';
 /** Whose play a table's cells count. people: people's own actions or hands; people-answering: people's answers to a
  *  wager by anyone (a Horse release changes the wagers they face); horses: the Horses' own play; pooled: people and
- *  Horses in the same cells; mixed: people's and Horses' play in separate parts of one file. */
+ *  Horses in the same cells; mixed: people's and Horses' play in separate parts of one file; field-total: what a whole
+ *  field does in one event (add-ons taken), read only times a count of that field, never as one player's rate. */
 /** Whose play ONE PART of a mixed table counts (pooled39, 2026-12-25): a part is never itself mixed. */
 export const MEASURED_PART_WHOSE = Object.freeze([
   'people',
@@ -82,6 +83,7 @@ export const MEASURED_WHOSE = Object.freeze([
   'horses',
   'pooled',
   'mixed',
+  'field-total',
 ]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TEXT = 24;
@@ -100,6 +102,70 @@ export function isDataTablePath(p) {
 }
 
 const isText = (v, min = MIN_TEXT) => typeof v === 'string' && v.trim().length >= min;
+
+/** The event classes a field-total cell may be keyed by: nothing a player at the table does or holds. */
+export const FIELD_TOTAL_CELL_KEY = /^(?:fb|paid)_(?:all|pko|flat|mystery|regular)$/;
+/** The figures that count a field. A field-total rate is read only in a product with one of them. */
+export const FIELD_COUNTS = Object.freeze(['entries', 'recoveries', 'seatedWithoutAddOn']);
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+/**
+ * Problems with the `fieldTotal` of a table record ([] when valid, or when the table is no field total) (pooled42,
+ * 2026-12-25). A field-total table says what the whole field of an EVENT does; its reader multiplies the cell by a
+ * count of that field. Whether people and Horses play alike is then a question about the TOTAL: how far the people in
+ * the field move it. That is measured, never argued: per cell, over the same events, the share with everybody and the
+ * share with people taken out. The difference may not exceed the cell's own standard error; past it the table is a
+ * pooled one and needs the populations test.
+ */
+export function fieldTotalProblems(path, rec) {
+  const at = `measured table ${path}`;
+  const f = rec?.fieldTotal;
+  if (rec?.whose !== 'field-total')
+    return f === undefined
+      ? []
+      : [`${at}: fieldTotal belongs to a table whose play is field-total`];
+  if (!f || typeof f !== 'object' || Array.isArray(f))
+    return [`${at}: a field-total table declares fieldTotal: { counts, why, readBy, test }`];
+  const p = [];
+  if (!isText(f.counts)) p.push(`${at}: fieldTotal.counts says what is counted over what`);
+  if (!isText(f.why, 80))
+    p.push(
+      `${at}: fieldTotal.why says why one player's rate is never read from it (80 characters)`
+    );
+  const r = f.readBy;
+  if (!r || typeof r.file !== 'string' || !/^[A-Za-z]\w*$/.test(String(r.accessor)))
+    p.push(
+      `${at}: fieldTotal.readBy is { file, accessor }: the one function the cells are read through`
+    );
+  const t = f.test;
+  if (!t || !isText(t.what) || !isText(t.recorded, 8) || !t.cells || typeof t.cells !== 'object')
+    return [...p, `${at}: fieldTotal.test is { what, recorded, cells }`];
+  for (const [key, c] of Object.entries(t.cells)) {
+    const id = `${at} / ${key}`;
+    if (!FIELD_TOTAL_CELL_KEY.test(key))
+      p.push(
+        `${id}: a field total is keyed by the event's class, never by a player, seat, stack, size or hand`
+      );
+    if (
+      !c ||
+      ![c.everybody, c.withoutPeople, c.cellSe, c.largestEvent].every(num) ||
+      !(c.events >= 8)
+    ) {
+      p.push(
+        `${id}: { events (8 or more), everybody, withoutPeople, cellSe, largestEvent, people }`
+      );
+      continue;
+    }
+    if (!c.people || !(c.people.n >= 0) || !(c.people.of > c.people.n))
+      p.push(`${id}: people is { n, of }: people's rows of the cell and all of them`);
+    if (!(c.cellSe > 0)) p.push(`${id}: cellSe is the standard error stored in the table`);
+    if (Math.abs(c.everybody - c.withoutPeople) > c.cellSe)
+      p.push(
+        `${id}: people move the total by ${(c.everybody - c.withoutPeople).toFixed(4)}, more than its standard error ${c.cellSe}: it needs the populations test (whose: pooled)`
+      );
+  }
+  if (Object.keys(t.cells).length === 0) p.push(`${at}: fieldTotal.test.cells is empty`);
+  return p;
+}
 
 /** Problems with one table record ([] when it is valid). */
 export function measuredTableProblems(path, rec) {
@@ -178,7 +244,7 @@ export function measuredTableProblems(path, rec) {
         `${at}: a table of ${rec.whose} play names the options that change that play (playChangedBy); only a people table may list none`
       );
   }
-  p.push(...measuredPartsProblems(path, rec));
+  p.push(...measuredPartsProblems(path, rec), ...fieldTotalProblems(path, rec));
   if (rec.drift !== undefined && typeof rec.drift !== 'string')
     p.push(
       `${at}: drift names the drift-read adapter (scripts/ops/horse-measured-table-drift-lib.mjs)`

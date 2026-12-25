@@ -179,6 +179,8 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  */
 export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
   'holdemRiverBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized river record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -193,6 +195,8 @@ export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
  */
 export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
   'holdemTurnBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized turn record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',

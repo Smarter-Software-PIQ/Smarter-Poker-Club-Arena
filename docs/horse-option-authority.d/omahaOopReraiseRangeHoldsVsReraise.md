@@ -96,4 +96,4 @@ Graded 2026-11-26 (server/scripts/oop-reraise-range/league.ts, live options, hea
 
 ## Off Status
 
-- Off status: needs a test. A speed fix, then a grade of 3-bet against call on fresh hands with a person. Its watch-only stage tripped the breaker (33 to 94 ms a decision).
+- Off status: needs a test. A grade of the 3-bets it takes away on fresh hands with a person. The speed fix its watch-only stage asked for (33 to 94 ms a decision, breaker tripped 2026-11-25) merged the same night in #12034 (p95 7.8 ms).
