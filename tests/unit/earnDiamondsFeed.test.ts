@@ -297,6 +297,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
 
   it('sorts deterministically across all 9 sort modes and filters by category, device, time, partner & search', () => {
     expect(MICRO_TASK_SORT_OPTIONS.map((o) => o.id)).toEqual([
+      'easy_first',
       'reward_desc',
       'reward_asc',
       'time_asc',
@@ -537,19 +538,20 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
         encodeURIComponent('https://play.google.com/store/apps/details?id=com.puzzle.king'),
     });
 
-    // Graceful fallback if /api/offerwall/launch returns 404 before World Hub deployment finishes
+    // A start nobody recorded cannot be matched to its payment, so nothing opens (2026-12-25)
     const fallbackFetch = vi.fn(async (input: RequestInfo) => {
       if (String(input).startsWith(OFFERWALL_LAUNCH_PATH)) {
         return { ok: false, status: 404, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     });
-    const frameOutcome = await launchPartnerMicroTask(partnerOffer, {
+    const unanswered = await launchPartnerMicroTask(partnerOffer, {
       fetchImpl: fallbackFetch as unknown as typeof fetch,
     });
-    expect(frameOutcome).toEqual({
-      mode: 'frame',
-      frameUrl: 'https://offerwall.gg/click/install-77',
+    expect(unanswered).toEqual({
+      mode: 'refused',
+      retry: true,
+      error: 'This Task Could Not Be Opened Safely, So Nothing Was Started. Try Again.',
     });
 
     // Missing claim submission

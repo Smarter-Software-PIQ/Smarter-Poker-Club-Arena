@@ -72,6 +72,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Since 2026-12-25 every choice but the category and the search is behind Filters. */
+const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+
 describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw iframe, or external bounce', () => {
   it('ClubPromotions mounts MicroTasksMenu, adds zero raw <iframe> tags outside HubFrame, and never bounces partner clicks straight out via microTaskStartPath', () => {
     const clubPromosSrc = readFileSync(
@@ -82,7 +85,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const cardSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTaskCard.tsx'), 'utf8');
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
 
-    expect(clubPromosSrc).toContain('<MicroTasksMenu');
+    // Through the one Micro Tasks section, which a player with no club gets too (2026-12-25).
+    expect(clubPromosSrc).toContain('<MicroTasksSection');
+    expect(
+      readFileSync(join(ROOT, 'src/components/lobby/MicroTasksSection.tsx'), 'utf8')
+    ).toContain('<MicroTasksMenu');
     expect(clubPromosSrc).not.toMatch(/feedOffers\.map\(/);
 
     // microTaskStartPath must NEVER bounce external https:// partner clicks straight out to EARN_DIAMONDS_PAGE_PATH
@@ -134,8 +141,9 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(cardSrc).not.toMatch(/<iframe\b/i);
   });
 
-  it('exposes all 9 required bidirectional & smart sort modes and all 8 category tabs', () => {
+  it('exposes Easy First, all 9 bidirectional & smart sort modes, and all 8 category tabs', () => {
     expect(MICRO_TASK_SORT_OPTIONS).toEqual([
+      { id: 'easy_first', label: 'Easy First' },
       { id: 'reward_desc', label: 'Earn: High To Low' },
       { id: 'reward_asc', label: 'Earn: Low To High' },
       { id: 'time_asc', label: 'Time Needed: Low To High' },
@@ -280,6 +288,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     fireEvent.click(screen.getByRole('button', { name: /Show More/ }));
     expect(document.querySelectorAll('.micro-task-card').length).toBe(MICRO_TASK_PAGE_SIZE * 2);
 
+    openFilters();
     // Sort change: Time Needed: Low To High puts fastest 2-min offer at #1
     fireEvent.change(screen.getByLabelText('Sort Micro Tasks'), {
       target: { value: 'time_asc' },
@@ -592,6 +601,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     );
     fireEvent.click(within(postToast).getByRole('button', { name: 'Dismiss Post-Credit Toast' }));
 
+    openFilters();
     // 3. Default My Device smart filter is pressed & 1-tap device pills exist
     expect(screen.getByRole('button', { name: 'My Device' }).getAttribute('aria-pressed')).toBe(
       'true'
@@ -686,6 +696,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
         })
       )
     );
+    openFilters();
     expect(screen.getByRole('button', { name: 'Quick Wins < 5 Min (1)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '1,000+ Diamonds (1)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Top Rated 4.5+ (1)' })).toBeTruthy();
@@ -741,6 +752,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(screen.getByText('Payout Boosted')).toBeTruthy();
     expect(screen.getByText('Ending Soon')).toBeTruthy();
     expect(screen.getByText('Previously Installed')).toBeTruthy();
+    openFilters();
     expect(
       within(screen.getByLabelText('Sort Micro Tasks')).getByRole('option', { name: 'For You' })
     ).toBeTruthy();
@@ -822,14 +834,14 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       )
     );
     const banner = screen.getByRole('region', { name: 'Resume Your Best In-Progress Task' });
-    expect(within(banner).getByText(/1 \/ 2 Milestones Paid/)).toBeTruthy();
+    expect(within(banner).getByText(/1 Of 2 Steps Paid/)).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
-    expect(screen.getByRole('progressbar', { name: '1 / 2 Milestones Paid' })).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: '1 Of 2 Steps Paid' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Available/ }));
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Resume Your Best In-Progress Task' })).getByRole(
         'button',
-        { name: 'Resume' }
+        { name: 'Continue' }
       )
     );
     expect(await screen.findByRole('dialog', { name: 'Multi Step Game' })).toBeTruthy();

@@ -1,0 +1,3 @@
+# tests/a-first-task-is-easy-to-find.law.test.tsx
+
+Micro Tasks open easy first with a Start Here row until a task has paid; a card says its effort, first payout, cautions and any hold; only the category pills and one search box stay on screen, the rest is behind Filters; tasks for other devices are left out with a button that shows them; every started or finished task says where its Diamonds are and can ask for help; saves follow the account; Best For You Now holds one card, after the First Deposit Bonus and never listed twice; and the page's one search box finds every card by its printed name. An app store build has no partner task (2026-12-25).

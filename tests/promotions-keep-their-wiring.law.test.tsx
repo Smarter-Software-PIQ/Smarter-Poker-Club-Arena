@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -205,9 +205,22 @@ it('names the date of an offer that opens more than six days away', () => {
 });
 
 it('says what to do on the page that has no club', async () => {
+  // The tasks belong to the account, so they are here too (2026-12-25).
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ offers: [task] })))
+  );
+  mock.rpc.mockReset();
   page('/promotions');
   expect(await screen.findByText('Open A Club To See Its Offers')).toBeTruthy();
+  const pills = screen.getByRole('group', { name: 'Offer View' });
+  await waitFor(() => expect(pills.textContent).toContain('1Micro Tasks'));
+  fireEvent.click(within(pills).getByRole('button', { name: /Micro Tasks/ }));
+  expect(await screen.findByText('Puzzle King')).toBeTruthy();
+  expect(screen.queryByText('Open A Club To See Its Offers')).toBeNull();
   expect(mock.promotions).not.toHaveBeenCalled();
+  expect(mock.rpc).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });
 
 it('says when the club could not be read, and reads it again', async () => {

@@ -13,27 +13,32 @@ import {
   MICRO_TASK_SORT_OPTIONS,
   MICRO_TASK_TIME_OPTIONS,
   buildFrameBlockedFallbackPath,
+  completedWasPaid,
   countPaidMilestones,
   countQuickFilterMatches,
   parseEligibilityChecklist,
   pickBestInProgressTask,
   dedupeAdjacentOfferArt,
   detectNewlyCompletedOffer,
-  formatMissingClaimCountdown,
   isFastCreditOffer,
   isMilestonePaid,
   launchPartnerMicroTask,
+  mergeSavedMicroTasks,
   microTaskImageSrcSet,
   microTaskStartPath,
   microTaskTimeLine,
   partnerLabel,
+  queueSavedMicroTask,
   readSavedMicroTaskIds,
   recordMicroTaskStart,
+  sendPendingSaves,
   sortAndFilterMicroTasks,
+  starterReason,
   submitMicroTaskRating,
   submitMissingDiamondsClaim,
   timesAreStated,
   toggleSavedMicroTaskId,
+  visibleStarters,
   type EarnCompletedOffer,
   type EarnFeedState,
   type EarnInProgressOffer,
@@ -47,8 +52,11 @@ import {
   type MicroTaskViewMode,
   type PartnerLaunchOutcome,
 } from '../../lib/earnDiamondsFeed';
-import MicroTaskCard, { OfferFlagBadges } from './MicroTaskCard';
+import MicroTaskCard, { EffortLabel, OfferFacts, OfferFlagBadges } from './MicroTaskCard';
+import { CompletedRow, InProgressRow } from './MicroTaskProgressRow';
+import { GoalLine, HowItWorks, RecentPayoutLine } from './MicroTasksGuide';
 import './ClubPromotions.css';
+import './MicroTasksGuide.css';
 
 export interface MicroTasksMenuProps {
   userId: string;
@@ -58,6 +66,11 @@ export interface MicroTasksMenuProps {
   onRefresh: () => void | Promise<void>;
   /** Optional navigation override for unit tests. */
   onAssignOut?: (href: string) => void;
+  /** The page's one search box. Without it the menu shows its own. */
+  search?: { query: string; onQuery: (query: string) => void };
+  /** Opens this task as the menu appears (Best For You Now). */
+  openOfferId?: string | null;
+  onOpenedOffer?: () => void;
 }
 
 type ModalState = {
@@ -69,6 +82,16 @@ type ModalState = {
 
 /** How often the player's own payments are read while a task is open. */
 const CREDIT_READ_MS = 60_000;
+
+const howSeenKey = (userId: string) => `sp_micro_tasks_how_seen_${userId}`;
+function howItWorksSeen(userId: string): boolean {
+  try {
+    return localStorage.getItem(howSeenKey(userId)) === '1';
+  } catch {
+    // Unknown is not "new here": the key is one press away.
+    return true;
+  }
+}
 
 function StarSvg({ filled = true, size = 14 }: { filled?: boolean; size?: number }) {
   return (
@@ -119,6 +142,9 @@ export default function MicroTasksMenu({
   onOfferTap,
   onRefresh,
   onAssignOut,
+  search,
+  openOfferId = null,
+  onOpenedOffer,
 }: MicroTasksMenuProps) {
   const navigate = useNavigate();
   const inTabLobby = useInTabLobby();
@@ -126,17 +152,23 @@ export default function MicroTasksMenu({
   const [statusTab, setStatusTab] = useState<MicroTaskStatusTab>('available');
   const [viewMode, setViewMode] = useState<MicroTaskViewMode>('cards');
   const [category, setCategory] = useState<MicroTaskCategoryId>('all');
-  const [sortBy, setSortBy] = useState<MicroTaskSortId>('reward_desc');
+  const [sortBy, setSortBy] = useState<MicroTaskSortId>('easy_first');
   const [device, setDevice] = useState<MicroTaskDeviceFilterId>(() => {
     const myDeviceCount = sortAndFilterMicroTasks(feed.offers, { device: 'my_device' }).length;
     return myDeviceCount > 0 || feed.offers.length === 0 ? 'my_device' : 'all';
   });
   const [userChoseDevice, setUserChoseDevice] = useState<boolean>(false);
   const [quickFilters, setQuickFilters] = useState<MicroTaskQuickFilterId[]>([]);
-  const [savedIds, setSavedIds] = useState<string[]>(() => readSavedMicroTaskIds(userId));
+  const [savedIds, setSavedIds] = useState<string[]>(() =>
+    feed.saved ? mergeSavedMicroTasks(userId, feed.saved) : readSavedMicroTaskIds(userId)
+  );
   const [timeBucket, setTimeBucket] = useState<MicroTaskTimeFilterId>('any');
   const [partner, setPartner] = useState<string>('all');
-  const [query, setQuery] = useState<string>('');
+  const [ownQuery, setOwnQuery] = useState<string>('');
+  const query = search ? search.query : ownQuery;
+  const setQuery = search ? search.onQuery : setOwnQuery;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(() => !howItWorksSeen(userId));
   const [visibleCount, setVisibleCount] = useState<number>(MICRO_TASK_PAGE_SIZE);
 
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -185,10 +217,36 @@ export default function MicroTasksMenu({
     [assignOut, inTabLobby, userId]
   );
 
-  // Reload per-user saved bookmarks when userId changes.
+  // Shown once: the next visit starts with the tasks.
   useEffect(() => {
-    setSavedIds(readSavedMicroTaskIds(userId));
+    try {
+      localStorage.setItem(howSeenKey(userId), '1');
+    } catch {
+      /* Without storage it stays behind its key. */
+    }
   }, [userId]);
+
+  /* SAVED ON EVERY DEVICE. The account's list wins, with this device's unsent
+     presses on top. What could not be sent goes with the next read. */
+  const accountSaves = feed.saved;
+  const sending = useRef(false);
+  const sendSaves = useCallback(async () => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await sendPendingSaves(userId);
+    } finally {
+      sending.current = false;
+    }
+  }, [userId]);
+  useEffect(() => {
+    if (!accountSaves) {
+      setSavedIds(readSavedMicroTaskIds(userId));
+      return;
+    }
+    setSavedIds(mergeSavedMicroTasks(userId, accountSaves));
+    void sendSaves();
+  }, [userId, accountSaves, sendSaves]);
 
   // If My Device yields zero compatible offers once the feed loads, fall back to All Devices automatically.
   useEffect(() => {
@@ -202,7 +260,10 @@ export default function MicroTasksMenu({
   // Detect newly completed/credited offers against the player's previous localStorage snapshot.
   useEffect(() => {
     if (!userId || feed.status !== 'ready') return;
-    const newlyCompleted = detectNewlyCompletedOffer(userId, feed.completedOffers);
+    const newlyCompleted = detectNewlyCompletedOffer(
+      userId,
+      feed.completedOffers.filter(completedWasPaid)
+    );
     if (newlyCompleted) {
       masterBus.emit?.('BALANCE_UPDATED', { source: 'offerwall', userId });
       setPostCreditToast({
@@ -289,8 +350,12 @@ export default function MicroTasksMenu({
   const anyRated = feed.offers.some((offer) => offer.rating !== null);
   // Time choices match nothing while partners state no times.
   const timed = timesAreStated(feed.offers);
+  // Easy First is the server's order, so it is offered once the server sends one.
+  const ranked = feed.offers.some((offer) => offer.serverRank !== undefined);
+  const shownSort = sortBy === 'easy_first' && !ranked ? 'reward_desc' : sortBy;
   const sortOptions = MICRO_TASK_SORT_OPTIONS.filter(
     (o) =>
+      (ranked || o.id !== 'easy_first') &&
       (anyRated || o.id !== 'rating_desc') &&
       (timed || !['time_asc', 'time_desc', 'rate'].includes(o.id))
   );
@@ -302,9 +367,12 @@ export default function MicroTasksMenu({
 
   const handleToggleSave = useCallback(
     (offerId: string) => {
-      setSavedIds(toggleSavedMicroTaskId(userId, offerId));
+      const next = toggleSavedMicroTaskId(userId, offerId);
+      setSavedIds(next);
+      queueSavedMicroTask(userId, offerId, next.includes(offerId));
+      if (accountSaves) void sendSaves();
     },
-    [userId]
+    [userId, accountSaves, sendSaves]
   );
 
   const handleToggleQuickFilter = useCallback((filterId: MicroTaskQuickFilterId) => {
@@ -317,6 +385,14 @@ export default function MicroTasksMenu({
     setUserChoseDevice(true);
     setDevice(nextDevice);
   }, []);
+
+  /** How many choices behind the Filters button differ from the plain list. */
+  const filterCount =
+    quickFilters.length +
+    (userChoseDevice && device !== 'my_device' ? 1 : 0) +
+    (shownSort !== (ranked ? 'easy_first' : 'reward_desc') ? 1 : 0) +
+    (timeBucket !== 'any' ? 1 : 0) +
+    (partner !== 'all' ? 1 : 0);
 
   // Live category counts respect current device/time/partner/search/quick-filter selections.
   const baseScopedOffers = useMemo(
@@ -369,32 +445,72 @@ export default function MicroTasksMenu({
     return counts;
   }, [baseScopedOffers]);
 
+  /* START HERE leads the plain list only. Once a player searches or filters,
+     its tasks go back among the others, so nothing they ask for is left out. */
+  const plainList =
+    category === 'all' && shownSort === 'easy_first' && filterCount === 0 && query.trim() === '';
+  const starters = useMemo(() => (plainList ? visibleStarters(feed) : []), [plainList, feed]);
+
   const filteredOffers = useMemo(
     () =>
       dedupeAdjacentOfferArt(
-        sortAndFilterMicroTasks(feed.offers, {
-          category,
-          sortBy,
-          device,
-          timeBucket,
-          partner,
-          query,
-          quickFilters,
-          savedIds: savedIdSet,
-        })
+        sortAndFilterMicroTasks(
+          feed.offers.filter((offer) => !starters.includes(offer)),
+          {
+            category,
+            sortBy,
+            device,
+            timeBucket,
+            partner,
+            query,
+            quickFilters,
+            savedIds: savedIdSet,
+          }
+        )
       ),
-    [feed.offers, category, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
+    [
+      feed.offers,
+      starters,
+      category,
+      sortBy,
+      device,
+      timeBucket,
+      partner,
+      query,
+      quickFilters,
+      savedIdSet,
+    ]
+  );
+
+  // The tasks this device cannot do, that every other choice would have shown.
+  const otherDeviceCount = useMemo(() => {
+    if (device !== 'my_device') return 0;
+    const scope = { category, timeBucket, partner, query, quickFilters, savedIds: savedIdSet };
+    return (
+      sortAndFilterMicroTasks(feed.offers, scope).length -
+      sortAndFilterMicroTasks(feed.offers, { ...scope, device }).length
+    );
+  }, [feed.offers, category, device, timeBucket, partner, query, quickFilters, savedIdSet]);
+
+  const goalOffers = useMemo(
+    () =>
+      (feed.goal?.offerIds ?? [])
+        .map((id) => feed.offers.find((offer) => offer.id === id))
+        .filter((offer) => offer !== undefined)
+        .filter((offer) => !starters.includes(offer))
+        .slice(0, 3),
+    [feed.goal, feed.offers, starters]
   );
 
   const nextBestAvailableOffer = useMemo(() => {
     const completedSet = new Set(feed.completedOffers.map((item) => item.id));
     const ranked = sortAndFilterMicroTasks(feed.offers, {
-      sortBy: 'reward_desc',
+      sortBy: 'easy_first',
       device: 'my_device',
     }).filter((offer) => !completedSet.has(offer.id));
     if (ranked.length > 0) return ranked[0];
     return (
-      sortAndFilterMicroTasks(feed.offers, { sortBy: 'reward_desc' }).find(
+      sortAndFilterMicroTasks(feed.offers, { sortBy: 'easy_first' }).find(
         (offer) => !completedSet.has(offer.id)
       ) ?? null
     );
@@ -600,25 +716,57 @@ export default function MicroTasksMenu({
     []
   );
 
-  const hasActiveFilters =
-    category !== 'all' ||
-    (device !== 'all' && device !== 'my_device') ||
-    timeBucket !== 'any' ||
-    partner !== 'all' ||
-    quickFilters.length > 0 ||
-    query.trim().length > 0;
-
-  const resetFilters = () => {
-    setCategory('all');
-    setUserChoseDevice(true);
-    setDevice('all');
+  const clearFilters = () => {
+    setUserChoseDevice(false);
+    setDevice('my_device');
+    setSortBy('easy_first');
     setQuickFilters([]);
     setTimeBucket('any');
     setPartner('all');
+  };
+  const resetFilters = () => {
+    clearFilters();
+    setCategory('all');
     setQuery('');
   };
 
-  const eligibilityChecklist = modal ? parseEligibilityChecklist(modal.offer) : [];
+  // Best For You Now asked for one task: open it as if it had been pressed here.
+  const wanted = openOfferId ? feed.offers.find((offer) => offer.id === openOfferId) : undefined;
+  useEffect(() => {
+    if (!wanted) return;
+    onOpenedOffer?.();
+    void handleSelectOffer(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+
+  // A caution is shown as a caution, never as a tick.
+  const eligibilityChecklist = modal
+    ? parseEligibilityChecklist(modal.offer).filter((pill) => !modal.offer.warnings?.includes(pill))
+    : [];
+  const card = (rawOffer: EarnOffer, reason?: string) => {
+    const override = ratingOverrides[rawOffer.id];
+    const offer = override ? { ...rawOffer, ...override } : rawOffer;
+    return (
+      <MicroTaskCard
+        key={offer.id}
+        offer={offer}
+        reason={reason}
+        viewMode={viewMode}
+        saved={savedIdSet.has(offer.id)}
+        onToggleSave={handleToggleSave}
+        onStart={(item) => {
+          setRatingFeedback('');
+          void handleSelectOffer(item);
+        }}
+      />
+    );
+  };
+  // A category the feed has nothing in is not a choice.
+  const categories = MICRO_TASK_CATEGORIES.filter(
+    (cat) => cat.id === 'all' || feed.offers.some((offer) => offer.category === cat.id)
+  );
+  const listClass =
+    viewMode === 'compact' ? 'micro-tasks-list--compact' : 'micro-tasks-list--cards';
 
   const totalListed = feed.offers.length + extraCount;
 
@@ -713,56 +861,55 @@ export default function MicroTasksMenu({
           )}
         </div>
 
-        <div className="micro-tasks-menu__top-row">
-          <div className="micro-tasks-status-tabs" role="tablist" aria-label="Micro Task Status">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={statusTab === 'available'}
-              onClick={() => setStatusTab('available')}
-            >
-              Available ({feed.offers.length.toLocaleString('en-US')})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={statusTab === 'in_progress'}
-              onClick={() => setStatusTab('in_progress')}
-            >
-              In Progress ({feed.inProgressOffers.length.toLocaleString('en-US')})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={statusTab === 'completed'}
-              onClick={() => setStatusTab('completed')}
-            >
-              Completed ({feed.completedOffers.length.toLocaleString('en-US')})
-            </button>
-          </div>
+        <div className="micro-tasks-menu__subline-row">
+          <RecentPayoutLine payouts={feed.recentPayouts} />
+          <button
+            type="button"
+            className="micro-tasks-menu__how"
+            aria-expanded={howOpen}
+            onClick={() => setHowOpen(!howOpen)}
+          >
+            {howOpen ? 'Hide How It Works' : 'How It Works'}
+          </button>
+        </div>
+        {howOpen && <HowItWorks />}
+        {feed.goal && statusTab === 'available' && (
+          <GoalLine
+            goal={feed.goal}
+            offers={goalOffers}
+            onStart={(offer) => void handleSelectOffer(offer)}
+          />
+        )}
 
-          <div className="micro-tasks-view-toggle" role="radiogroup" aria-label="Micro Task Layout">
+        <h3 className="micro-tasks-menu__where" id="micro-tasks-where">
+          Where Are My Diamonds?
+        </h3>
+        <div
+          className="arena-switch micro-tasks-status-tabs"
+          role="tablist"
+          aria-labelledby="micro-tasks-where"
+        >
+          {(
+            [
+              ['available', 'Available', feed.offers.length],
+              ['in_progress', 'In Progress', feed.inProgressOffers.length],
+              ['completed', 'Completed', feed.completedOffers.length],
+            ] as const
+          ).map(([id, label, total]) => (
             <button
+              key={id}
               type="button"
-              role="radio"
-              aria-checked={viewMode === 'cards'}
-              onClick={() => setViewMode('cards')}
+              role="tab"
+              aria-selected={statusTab === id}
+              onClick={() => setStatusTab(id)}
             >
-              Cards
+              {label} ({total.toLocaleString('en-US')})
             </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={viewMode === 'compact'}
-              onClick={() => setViewMode('compact')}
-            >
-              Compact
-            </button>
-          </div>
+          ))}
         </div>
       </div>
 
-      {bestInProgress && statusTab !== 'in_progress' && (
+      {bestInProgress && statusTab === 'available' && (
         <div
           className="micro-tasks-resume-banner"
           role="region"
@@ -771,8 +918,8 @@ export default function MicroTasksMenu({
           <span className="micro-tasks-resume-banner__text">
             <strong>Resume Your Best In-Progress Task</strong>
             <small>
-              {bestInProgress.title} · {countPaidMilestones(bestInProgress)} /{' '}
-              {bestInProgress.milestones.length} Milestones Paid
+              {bestInProgress.title} · {countPaidMilestones(bestInProgress)} Of{' '}
+              {bestInProgress.milestones.length} Steps Paid
             </small>
           </span>
           <button
@@ -780,7 +927,7 @@ export default function MicroTasksMenu({
             className="micro-tasks-resume-banner__cta"
             onClick={() => handleOpenInProgressItem(bestInProgress)}
           >
-            Resume
+            Continue
           </button>
         </div>
       )}
@@ -792,7 +939,7 @@ export default function MicroTasksMenu({
             role="tablist"
             aria-label="Micro Task Categories"
           >
-            {MICRO_TASK_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
@@ -806,162 +953,172 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
-          <div className="micro-tasks-quick-filters" role="group" aria-label="Quick Filter Presets">
-            {quickFilterOptions.map((preset) => {
-              const active = quickFilters.includes(preset.id);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleToggleQuickFilter(preset.id)}
-                >
-                  <span>{preset.label}</span>
-                  <b>({(quickFilterCounts[preset.id] ?? 0).toLocaleString('en-US')})</b>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="micro-tasks-device-pills" role="group" aria-label="Device Filter">
-            {MICRO_TASK_DEVICE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={device === opt.id}
-                onClick={() => handleSelectDevice(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="micro-tasks-controls">
-            <label className="micro-tasks-control micro-tasks-control--search">
-              <span className="micro-tasks-control__label">Search</span>
+          <div className="micro-tasks-find">
+            {!search && (
               <input
                 type="search"
+                className="arena-ops-well"
                 aria-label="Search Micro Tasks"
                 placeholder="Search Tasks, Surveys Or Games"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-            </label>
-
-            <label className="micro-tasks-control">
-              <span className="micro-tasks-control__label">Sort By</span>
-              <select
-                aria-label="Sort Micro Tasks"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as MicroTaskSortId)}
-              >
-                {sortOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="micro-tasks-control">
-              <span className="micro-tasks-control__label">Device</span>
-              <select
-                aria-label="Filter By Device"
-                value={device}
-                onChange={(e) => handleSelectDevice(e.target.value as MicroTaskDeviceFilterId)}
-              >
-                {MICRO_TASK_DEVICE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {timed && (
-              <label className="micro-tasks-control">
-                <span className="micro-tasks-control__label">Time Needed</span>
-                <select
-                  aria-label="Filter By Time Needed"
-                  value={timeBucket}
-                  onChange={(e) => setTimeBucket(e.target.value as MicroTaskTimeFilterId)}
-                >
-                  {MICRO_TASK_TIME_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
             )}
-
-            {partnerOptions.length > 1 && (
-              <label className="micro-tasks-control">
-                <span className="micro-tasks-control__label">Partner</span>
-                <select
-                  aria-label="Filter By Partner"
-                  value={partner}
-                  onChange={(e) => setPartner(e.target.value)}
-                >
-                  <option value="all">All Partners</option>
-                  {partnerOptions.map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {hasActiveFilters && (
-              <div className="micro-tasks-control micro-tasks-control--reset">
-                <button type="button" className="micro-tasks-reset-btn" onClick={resetFilters}>
-                  Reset Filters ({filteredOffers.length.toLocaleString('en-US')} Shown)
+            <div className="arena-switch">
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="micro-tasks-filters"
+                className={filterCount > 0 ? 'active' : undefined}
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                Filters{filterCount > 0 ? ` (${filterCount} On)` : ''}
+              </button>
+              {filterCount > 0 && (
+                <button type="button" aria-label="Clear Filters" onClick={clearFilters}>
+                  Clear
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {filteredOffers.length === 0 && feed.offers.length > 0 && (
-            <div className="micro-tasks-empty" role="status">
-              <span>No Micro Tasks Match Your Current Filters.</span>
-              {(hasActiveFilters || device !== 'all') && (
-                <span className="micro-tasks-empty__actions">
-                  <button type="button" onClick={resetFilters}>
-                    Reset Filters
+          {filtersOpen && (
+            <div
+              id="micro-tasks-filters"
+              className="micro-tasks-filters"
+              role="group"
+              aria-label="Filters"
+            >
+              <span className="micro-tasks-control__label">Show Only</span>
+              <div
+                className="micro-tasks-quick-filters"
+                role="group"
+                aria-label="Quick Filter Presets"
+              >
+                {quickFilterOptions.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={quickFilters.includes(preset.id)}
+                    onClick={() => handleToggleQuickFilter(preset.id)}
+                  >
+                    <span>{preset.label}</span>
+                    <b>({(quickFilterCounts[preset.id] ?? 0).toLocaleString('en-US')})</b>
                   </button>
-                  {device !== 'all' && (
-                    <button type="button" onClick={() => handleSelectDevice('all')}>
-                      Show All Devices
-                    </button>
-                  )}
-                </span>
-              )}
+                ))}
+              </div>
+              <span className="micro-tasks-control__label">Device</span>
+              <div className="micro-tasks-device-pills" role="group" aria-label="Device Filter">
+                {MICRO_TASK_DEVICE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={device === opt.id}
+                    onClick={() => handleSelectDevice(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="micro-tasks-controls">
+                <label className="micro-tasks-control">
+                  <span className="micro-tasks-control__label">Sort By</span>
+                  <select
+                    aria-label="Sort Micro Tasks"
+                    value={shownSort}
+                    onChange={(e) => setSortBy(e.target.value as MicroTaskSortId)}
+                  >
+                    {sortOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {timed && (
+                  <label className="micro-tasks-control">
+                    <span className="micro-tasks-control__label">Time Needed</span>
+                    <select
+                      aria-label="Filter By Time Needed"
+                      value={timeBucket}
+                      onChange={(e) => setTimeBucket(e.target.value as MicroTaskTimeFilterId)}
+                    >
+                      {MICRO_TASK_TIME_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {partnerOptions.length > 1 && (
+                  <label className="micro-tasks-control">
+                    <span className="micro-tasks-control__label">Partner</span>
+                    <select
+                      aria-label="Filter By Partner"
+                      value={partner}
+                      onChange={(e) => setPartner(e.target.value)}
+                    >
+                      <option value="all">All Partners</option>
+                      {partnerOptions.map(([id, label]) => (
+                        <option key={id} value={id}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <span className="micro-tasks-control__label">Layout</span>
+              <div className="arena-switch" role="radiogroup" aria-label="Micro Task Layout">
+                {(['cards', 'compact'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={viewMode === mode}
+                    className={viewMode === mode ? 'active' : undefined}
+                    onClick={() => setViewMode(mode)}
+                  >
+                    {mode === 'cards' ? 'Cards' : 'Compact'}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
-          <div
-            className={
-              viewMode === 'compact' ? 'micro-tasks-list--compact' : 'micro-tasks-list--cards'
-            }
-          >
-            {pagedOffers.map((rawOffer) => {
-              const override = ratingOverrides[rawOffer.id];
-              const offer = override ? { ...rawOffer, ...override } : rawOffer;
-              return (
-                <MicroTaskCard
-                  key={offer.id}
-                  offer={offer}
-                  viewMode={viewMode}
-                  saved={savedIdSet.has(offer.id)}
-                  onToggleSave={handleToggleSave}
-                  onStart={(item) => {
-                    setRatingFeedback('');
-                    void handleSelectOffer(item);
-                  }}
-                />
-              );
-            })}
-          </div>
+          {starters.length > 0 && (
+            <section className="micro-start" aria-label="Start Here">
+              <h3>
+                Start Here <small>Easy Tasks For Your First Diamonds</small>
+              </h3>
+              <div className={listClass}>
+                {starters.map((offer) => card(offer, starterReason(offer)))}
+              </div>
+              {filteredOffers.length > 0 && <h3>All Tasks</h3>}
+            </section>
+          )}
+
+          {filteredOffers.length === 0 && starters.length === 0 && feed.offers.length > 0 && (
+            <div className="micro-tasks-empty" role="status">
+              <span>No Micro Tasks Match Your Current Filters.</span>
+              <span className="micro-tasks-empty__actions">
+                <button type="button" onClick={resetFilters}>
+                  Reset Filters
+                </button>
+                {device !== 'all' && otherDeviceCount === 0 && (
+                  <button type="button" onClick={() => handleSelectDevice('all')}>
+                    Show All Devices
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
+
+          <div className={listClass}>{pagedOffers.map((offer) => card(offer))}</div>
 
           {hasMore && (
             <div ref={sentinelRef} className="micro-tasks-more">
@@ -975,6 +1132,14 @@ export default function MicroTasksMenu({
               >
                 Show More ({pagedOffers.length.toLocaleString('en-US')} Of{' '}
                 {filteredOffers.length.toLocaleString('en-US')})
+              </button>
+            </div>
+          )}
+          {otherDeviceCount > 0 && !hasMore && (
+            <div className="arena-switch">
+              <button type="button" onClick={() => handleSelectDevice('all')}>
+                Show {otherDeviceCount.toLocaleString('en-US')}{' '}
+                {otherDeviceCount === 1 ? 'Task' : 'Tasks'} For Other Devices
               </button>
             </div>
           )}
@@ -993,94 +1158,16 @@ export default function MicroTasksMenu({
               No Micro Tasks In Progress Yet. Tap Any Task To Start Earning Diamonds.
             </div>
           ) : (
-            feed.inProgressOffers.map((item) => {
-              const image = item.image || promoBannerUrl('fallback');
-              const srcSet = microTaskImageSrcSet(image);
-              const alreadyClaimed = item.claimSubmitted || Boolean(claimedIds[item.id]);
-              const claimCountdown = formatMissingClaimCountdown(item);
-              return (
-                <div key={item.id} className="micro-task-history-row">
-                  <img
-                    className="micro-task-compact-row__thumb"
-                    src={image}
-                    srcSet={srcSet}
-                    sizes={srcSet ? '56px' : undefined}
-                    alt=""
-                    width={112}
-                    height={112}
-                    loading="lazy"
-                    decoding="async"
-                    onError={showFallbackArt}
-                  />
-                  <div className="micro-task-compact-row__body">
-                    <span className="micro-task-compact-row__title">{item.title}</span>
-                    <span className="micro-task-compact-row__meta">
-                      {microTaskTimeLine(item)} · {item.payoutDiamonds.toLocaleString('en-US')}{' '}
-                      Diamonds
-                    </span>
-                    {item.milestones.length > 1 && (
-                      <span
-                        className="micro-task-history-row__progress"
-                        role="progressbar"
-                        aria-valuemin={0}
-                        aria-valuemax={item.milestones.length}
-                        aria-valuenow={countPaidMilestones(item)}
-                        aria-label={`${countPaidMilestones(item)} / ${item.milestones.length} Milestones Paid`}
-                      >
-                        <span className="micro-task-history-row__progress-track">
-                          <span
-                            className="micro-task-history-row__progress-fill"
-                            style={{
-                              width: `${Math.round((countPaidMilestones(item) / item.milestones.length) * 100)}%`,
-                            }}
-                          />
-                        </span>
-                        <small>
-                          {countPaidMilestones(item)} / {item.milestones.length} Milestones Paid
-                        </small>
-                      </span>
-                    )}
-                    <span className="micro-task-history-row__eta">
-                      {item.typicalCreditMinutes ? (
-                        <span>Typical Credit: ~{item.typicalCreditMinutes} Min</span>
-                      ) : null}
-                      {!alreadyClaimed && !item.canClaimMissing && claimCountdown && (
-                        <span className="micro-task-history-row__countdown">
-                          · Missing Diamonds? Unlocks In {claimCountdown}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="micro-task-history-row__actions">
-                    {item.clickUrl && (
-                      <button
-                        type="button"
-                        className="micro-task-history-btn"
-                        onClick={() => handleOpenInProgressItem(item)}
-                      >
-                        Resume
-                      </button>
-                    )}
-                    {alreadyClaimed ? (
-                      <span className="micro-task-card__badge micro-task-card__badge--matched">
-                        Claim Sent
-                      </span>
-                    ) : (
-                      item.canClaimMissing && (
-                        <button
-                          type="button"
-                          className="micro-task-history-btn micro-task-history-btn--claim"
-                          disabled={claimingId === item.id}
-                          onClick={() => void handleMissingClaim(item)}
-                        >
-                          {claimingId === item.id ? 'Sending...' : 'Report Missing Diamonds'}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-              );
-            })
+            feed.inProgressOffers.map((item) => (
+              <InProgressRow
+                key={item.id}
+                item={item}
+                claimed={item.claimSubmitted || Boolean(claimedIds[item.id])}
+                claiming={claimingId === item.id}
+                onContinue={handleOpenInProgressItem}
+                onClaim={(row) => void handleMissingClaim(row)}
+              />
+            ))
           )}
         </div>
       )}
@@ -1116,38 +1203,7 @@ export default function MicroTasksMenu({
               No Completed Micro Tasks Yet. Finished Tasks And Credited Diamonds Appear Here.
             </div>
           ) : (
-            feed.completedOffers.map((item) => {
-              const image = item.image || promoBannerUrl('fallback');
-              const srcSet = microTaskImageSrcSet(image);
-              return (
-                <div key={item.id} className="micro-task-history-row">
-                  <img
-                    className="micro-task-compact-row__thumb"
-                    src={image}
-                    srcSet={srcSet}
-                    sizes={srcSet ? '56px' : undefined}
-                    alt=""
-                    width={112}
-                    height={112}
-                    loading="lazy"
-                    decoding="async"
-                    onError={showFallbackArt}
-                  />
-                  <div className="micro-task-compact-row__body">
-                    <span className="micro-task-compact-row__title">{item.title}</span>
-                    <span className="micro-task-compact-row__meta">
-                      {item.categoryLabel} ·{' '}
-                      {item.status === 'screened_out' ? 'Screen-Out Paid' : 'Credited'}
-                    </span>
-                  </div>
-                  <div className="micro-task-history-row__actions">
-                    <b className="micro-task-compact-row__payout">
-                      +{item.payoutDiamonds.toLocaleString('en-US')} Diamonds
-                    </b>
-                  </div>
-                </div>
-              );
-            })
+            feed.completedOffers.map((item) => <CompletedRow key={item.id} item={item} />)
           )}
         </div>
       )}
@@ -1184,123 +1240,132 @@ export default function MicroTasksMenu({
               </div>
             </div>
 
-            <div className="micro-task-modal__header">
-              <div className="micro-task-modal__titles">
-                <p>
-                  {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
-                  {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
-                </p>
-                {isFastCreditOffer(modal.offer) && (
-                  <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                    Fast Credit
+            <div className="micro-task-modal__scroll">
+              <div className="micro-task-modal__header">
+                <div className="micro-task-modal__titles">
+                  <p>
+                    {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
+                    {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
+                  </p>
+                  {isFastCreditOffer(modal.offer) && (
+                    <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                      Fast Credit
+                    </span>
+                  )}
+                  <span className="micro-task-card__badges">
+                    <EffortLabel offer={modal.offer} />
+                    <OfferFlagBadges offer={modal.offer} />
                   </span>
-                )}
-                <OfferFlagBadges offer={modal.offer} />
+                  <OfferFacts offer={modal.offer} />
+                </div>
               </div>
-            </div>
 
-            {eligibilityChecklist.length > 0 && (
-              <ul className="micro-task-modal__eligibility" aria-label="Eligibility Checklist">
-                {eligibilityChecklist.map((pill) => (
-                  <li key={pill}>
-                    <CheckSvg />
-                    <span>{pill}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {modal.offer.category === 'surveys' && (
-              <div className="micro-task-modal__guarantee">
-                Screened Out? When The Partner Reports It, You Get Half The Listed Diamonds, Up To
-                500 A Day.
-              </div>
-            )}
-
-            <div className="micro-task-modal__tracking-tip">
-              Tracking Heads-Up: Disable VPNs And Ad-Blockers Before Launching So Partner Credits
-              Track Properly.
-            </div>
-
-            <div className="micro-task-modal__rating">
-              {modal.offer.rating === null ? (
-                <span className="micro-task-modal__rating-badge">No Player Ratings Yet</span>
-              ) : (
-                <span
-                  className="micro-task-modal__rating-badge"
-                  role="img"
-                  aria-label={`Rated ${modal.offer.rating.toFixed(1)} Out Of 5 From ${modal.offer.ratingCount} Player ${modal.offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`}
-                >
-                  <StarSvg filled size={13} />
-                  <span>
-                    {modal.offer.rating.toFixed(1)} ({modal.offer.ratingCount} Player{' '}
-                    {modal.offer.ratingCount === 1 ? 'Rating' : 'Ratings'})
-                  </span>
-                </span>
+              {eligibilityChecklist.length > 0 && (
+                <ul className="micro-task-modal__eligibility" aria-label="Eligibility Checklist">
+                  {eligibilityChecklist.map((pill) => (
+                    <li key={pill}>
+                      <CheckSvg />
+                      <span>{pill}</span>
+                    </li>
+                  ))}
+                </ul>
               )}
-              <div
-                className="micro-task-modal__rating-stars"
-                role="group"
-                aria-label="Rate This Micro Task"
-              >
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    disabled={ratingBusy}
-                    aria-label={`Rate ${star} Stars`}
-                    className={
-                      (modal.offer.userRating ?? 0) >= star
-                        ? 'micro-task-modal__star micro-task-modal__star--on'
-                        : 'micro-task-modal__star'
-                    }
-                    onClick={() => void handleRateOffer(modal.offer, star)}
-                  >
-                    <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
-                  </button>
-                ))}
-              </div>
-              {ratingFeedback && <small role="status">{ratingFeedback}</small>}
-            </div>
 
-            {modal.offer.milestones.length > 0 && (
-              <div className="micro-task-modal__milestones">
-                <h4>Milestone Checklist ({modal.offer.milestones.length})</h4>
-                <ol>
-                  {modal.offer.milestones.map((step, index) => {
-                    const paid = isMilestonePaid(step, [
-                      ...(modal.offer.paidMilestones ?? []),
-                      ...(modal.inProgressItem?.paidMilestones ?? []),
-                    ]);
-                    return (
-                      <li
-                        key={step.id ?? `${step.title}-${index}`}
-                        className={paid ? 'micro-task-milestone--paid' : undefined}
-                      >
-                        <span className="micro-task-milestone__label">
-                          {paid && (
-                            <span className="micro-task-milestone__paid" aria-label="Paid">
-                              <CheckSvg />
-                              <span>Paid</span>
-                            </span>
-                          )}
-                          <span>{step.title}</span>
-                        </span>
-                        <b>+{step.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            )}
-
-            <div className="micro-task-modal__body">
-              {(modal.offer.details || modal.offer.description) && (
-                <div className="micro-task-modal__notice">
-                  <p>{modal.offer.details || modal.offer.description}</p>
+              {modal.offer.category === 'surveys' && (
+                <div className="micro-task-modal__guarantee">
+                  Screened Out? When The Partner Reports It, You Get Half The Listed Diamonds, Up To
+                  500 A Day.
                 </div>
               )}
 
+              <div className="micro-task-modal__tracking-tip">
+                Tracking Heads-Up: Disable VPNs And Ad-Blockers Before Launching So Partner Credits
+                Track Properly.
+              </div>
+
+              <div className="micro-task-modal__rating">
+                {modal.offer.rating === null ? (
+                  <span className="micro-task-modal__rating-badge">No Player Ratings Yet</span>
+                ) : (
+                  <span
+                    className="micro-task-modal__rating-badge"
+                    role="img"
+                    aria-label={`Rated ${modal.offer.rating.toFixed(1)} Out Of 5 From ${modal.offer.ratingCount} Player ${modal.offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`}
+                  >
+                    <StarSvg filled size={13} />
+                    <span>
+                      {modal.offer.rating.toFixed(1)} ({modal.offer.ratingCount} Player{' '}
+                      {modal.offer.ratingCount === 1 ? 'Rating' : 'Ratings'})
+                    </span>
+                  </span>
+                )}
+                <div
+                  className="micro-task-modal__rating-stars"
+                  role="group"
+                  aria-label="Rate This Micro Task"
+                >
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      disabled={ratingBusy}
+                      aria-label={`Rate ${star} Stars`}
+                      className={
+                        (modal.offer.userRating ?? 0) >= star
+                          ? 'micro-task-modal__star micro-task-modal__star--on'
+                          : 'micro-task-modal__star'
+                      }
+                      onClick={() => void handleRateOffer(modal.offer, star)}
+                    >
+                      <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
+                    </button>
+                  ))}
+                </div>
+                {ratingFeedback && <small role="status">{ratingFeedback}</small>}
+              </div>
+
+              {modal.offer.milestones.length > 0 && (
+                <div className="micro-task-modal__milestones">
+                  <h4>Milestone Checklist ({modal.offer.milestones.length})</h4>
+                  <ol>
+                    {modal.offer.milestones.map((step, index) => {
+                      const paid = isMilestonePaid(step, [
+                        ...(modal.offer.paidMilestones ?? []),
+                        ...(modal.inProgressItem?.paidMilestones ?? []),
+                      ]);
+                      return (
+                        <li
+                          key={step.id ?? `${step.title}-${index}`}
+                          className={paid ? 'micro-task-milestone--paid' : undefined}
+                        >
+                          <span className="micro-task-milestone__label">
+                            {paid && (
+                              <span className="micro-task-milestone__paid" aria-label="Paid">
+                                <CheckSvg />
+                                <span>Paid</span>
+                              </span>
+                            )}
+                            <span>{step.title}</span>
+                          </span>
+                          <b>+{step.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+
+              <div className="micro-task-modal__body">
+                {(modal.offer.details || modal.offer.description) && (
+                  <div className="micro-task-modal__notice">
+                    <p>{modal.offer.details || modal.offer.description}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* The next press stays on screen however long the partner's text is. */}
+            <div className="micro-task-modal__act">
               {modal.launching && (
                 <div className="micro-task-modal__notice" role="status">
                   Preparing Task Launch...
@@ -1309,10 +1374,6 @@ export default function MicroTasksMenu({
 
               {!modal.launching && !modal.outcome && (
                 <div className="micro-task-modal__notice">
-                  <p>
-                    Review The Reward And Objectives Above, Then Tap Launch Task To Begin And Track
-                    Your Progress Here.
-                  </p>
                   <button
                     type="button"
                     className="micro-task-modal__cta"
@@ -1361,6 +1422,15 @@ export default function MicroTasksMenu({
               {!modal.launching && modal.outcome?.mode === 'refused' && (
                 <div className="micro-task-modal__notice" role="alert">
                   <p>{modal.outcome.error}</p>
+                  {modal.outcome.retry && (
+                    <button
+                      type="button"
+                      className="micro-task-modal__cta"
+                      onClick={() => void handleLaunchFromModal(modal.offer)}
+                    >
+                      Try Again
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -1,6 +1,9 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
+  EFFORT_LABELS,
+  firstPayoutLine,
+  holdLine,
   isFastCreditOffer,
   microTaskImageSrcSet,
   microTaskTimeLine,
@@ -8,6 +11,7 @@ import {
   type MicroTaskViewMode,
 } from '../../lib/earnDiamondsFeed';
 import './ClubPromotions.css';
+import './MicroTasksGuide.css';
 
 export { microTaskImageSrcSet };
 
@@ -49,6 +53,37 @@ export function OfferFlagBadges({ offer }: { offer: EarnOffer }) {
   );
 }
 
+/** How much work it is, said first. Nothing when the server did not say. */
+export function EffortLabel({ offer }: { offer: EarnOffer }) {
+  if (!offer.effort) return null;
+  return (
+    <span className="micro-effort" data-effort={offer.effort}>
+      {EFFORT_LABELS[offer.effort]}
+    </span>
+  );
+}
+
+/** What a player should know before pressing Start: first money, waits, cautions. */
+export function OfferFacts({ offer }: { offer: EarnOffer }) {
+  const first = firstPayoutLine(offer);
+  const hold = holdLine(offer);
+  if (!first && !hold && !offer.warnings && !offer.paidBefore) return null;
+  return (
+    <span className="micro-facts">
+      {first && <span className="micro-facts__first">{first}</span>}
+      {offer.paidBefore && <span>Players Have Been Paid For This</span>}
+      {hold && <span>{hold}</span>}
+      {offer.warnings && (
+        <span className="micro-facts__warnings">
+          {offer.warnings.map((warning) => (
+            <span key={warning}>{warning}</span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function BookmarkIcon({ saved }: { saved: boolean }) {
   return (
     <svg
@@ -75,13 +110,17 @@ export default function MicroTaskCard({
   actionLabel = 'Start',
   saved = false,
   onToggleSave,
+  reason,
 }: {
   offer: EarnOffer;
   onStart: (offer: EarnOffer) => void;
   viewMode?: MicroTaskViewMode;
   actionLabel?: string;
   saved?: boolean;
+  /** Without it the card has no save key. */
   onToggleSave?: (offerId: string) => void;
+  /** One line on why this card leads. */
+  reason?: string;
 }) {
   const image = offer.image || promoBannerUrl('fallback');
   const srcSet = microTaskImageSrcSet(image);
@@ -127,7 +166,9 @@ export default function MicroTaskCard({
         />
         <span className="micro-task-compact-row__body">
           <span className="micro-task-compact-row__title">{offer.title}</span>
+          {reason && <span className="micro-reason">{reason}</span>}
           <span className="micro-task-compact-row__meta">
+            <EffortLabel offer={offer} />
             {rating && (
               <span className="micro-task-card__rating-inline" role="img" aria-label={ratingWords}>
                 <StarIcon />
@@ -154,25 +195,28 @@ export default function MicroTaskCard({
               </span>
             )}
           </span>
+          <OfferFacts offer={offer} />
         </span>
         <span className="micro-task-compact-row__cta">
           <b className="micro-task-compact-row__payout">
             {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
           </b>
           <span className="micro-task-compact-row__cta-actions">
-            <button
-              type="button"
-              className={
-                saved
-                  ? 'micro-task-card__save micro-task-card__save--compact micro-task-card__save--saved'
-                  : 'micro-task-card__save micro-task-card__save--compact'
-              }
-              aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
-              aria-pressed={saved}
-              onClick={handleSaveClick}
-            >
-              <BookmarkIcon saved={saved} />
-            </button>
+            {onToggleSave && (
+              <button
+                type="button"
+                className={
+                  saved
+                    ? 'micro-task-card__save micro-task-card__save--compact micro-task-card__save--saved'
+                    : 'micro-task-card__save micro-task-card__save--compact'
+                }
+                aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
+                aria-pressed={saved}
+                onClick={handleSaveClick}
+              >
+                <BookmarkIcon saved={saved} />
+              </button>
+            )}
             <span className="micro-task-compact-row__go">{actionLabel}</span>
           </span>
         </span>
@@ -203,17 +247,19 @@ export default function MicroTaskCard({
           decoding="async"
           onError={showFallbackArt}
         />
-        <button
-          type="button"
-          className={
-            saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
-          }
-          aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
-          aria-pressed={saved}
-          onClick={handleSaveClick}
-        >
-          <BookmarkIcon saved={saved} />
-        </button>
+        {onToggleSave && (
+          <button
+            type="button"
+            className={
+              saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
+            }
+            aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
+            aria-pressed={saved}
+            onClick={handleSaveClick}
+          >
+            <BookmarkIcon saved={saved} />
+          </button>
+        )}
         {rating && (
           <span className="micro-task-card__rating" role="img" aria-label={ratingWords}>
             <StarIcon />
@@ -227,9 +273,12 @@ export default function MicroTaskCard({
       </span>
 
       <span className="micro-task-card__body">
+        {reason && <span className="micro-reason">{reason}</span>}
         <span className="micro-task-card__desc">{offer.description}</span>
+        <OfferFacts offer={offer} />
         <span className="micro-task-card__footer">
           <span className="micro-task-card__meta">
+            <EffortLabel offer={offer} />
             <span>{microTaskTimeLine(offer)}</span>
             {offer.payoutDiamonds > 0 && (
               <b className="micro-task-card__diamonds">
