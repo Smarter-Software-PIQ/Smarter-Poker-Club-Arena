@@ -1,7 +1,7 @@
 /**
  * The account's live-seat read that MultiTablePage sends on visibility and
  * online recovery (requestSeatResync): GET table_seats selecting
- * `table_id,joined_at` with `user_id=eq.<owner>` and `left_at=is.null`.
+ * `table_id,joined_at,leave_pending` with `user_id=eq.<owner>` and `left_at=is.null`.
  *
  * Match the read by its role, not by a column list frozen in time. #10887
  * added `joined_at` (one tournament, one chair), and the exact

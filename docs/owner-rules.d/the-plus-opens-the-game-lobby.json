@@ -1,0 +1,15 @@
+{
+  "id": "the-plus-opens-the-game-lobby",
+  "rule": "The \"+\" at a live table opens the game lobby in a new tab at once, never a sheet of similar games.",
+  "words": "WHEN YOU ARE INSIDE A LIVE GAME, AND HIT THE + BUTTON, IT SHOULD JUST OPEN A NEW TAB DIRECTLY INTO THE GAME LOBBY, INSTEAD OF SHOWING YOU SIMILAR GAMES",
+  "wordsKind": "verbatim",
+  "date": "2026-12-24",
+  "dateSource": "stated in the law",
+  "law": "tests/the-plus-opens-the-lobby-and-a-live-seat-comes-back.law.test.ts",
+  "supersedes": [
+    {
+      "words": "IF YOU ARE CURRENTLY ON A MTT TABLE, AND CLICK THE + BUTTON TO ADD ANOTHER, IT SHOULD BRING YOU TO MORE MTT'S, IT CURRENTLY ONLY IDENTIFIES THE 'GAME TYPE' (NO LIMIT HOLDEM) AND SHOWS YOU CASH GAMES, INSTEAD OF THE CURRENT TOURNAMENTS FOR 'QUICK JOIN' FUNCTIONALITY.",
+      "date": "2026-10-04"
+    }
+  ]
+}

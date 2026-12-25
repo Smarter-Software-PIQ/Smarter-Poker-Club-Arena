@@ -246,8 +246,8 @@ export interface TableTabBarProps {
   onTabSelect: (tabId: string) => void;
   onAddTable: () => void;
   /**
-   * Dan 2026-09-04: the "+" long-press / right-click menu. A tap on "+" is
-   * still the Quick Join sheet; holding it offers the lobby and World Hub
+   * Dan 2026-09-04: the "+" long-press / right-click menu. A tap on "+"
+   * opens the game lobby; holding it offers the lobby and World Hub
    * pages directly, in a NEW tab, so a player on a felt reaches Social or
    * Messages in one gesture. Both optional: without them "+" is only a tap.
    */
@@ -518,7 +518,7 @@ export function TableTabBar({
     const a = addPressRef.current;
     cancelAddPress();
     // The long-press opened the menu; the click that follows the release is
-    // the same gesture, not a second request for Quick Join.
+    // the same gesture, not a second request for the lobby.
     if (a.fired) {
       a.fired = false;
       return;

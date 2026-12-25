@@ -13,7 +13,7 @@
  *   - folded-tab dimming
  *   - the win/loss showdown flash
  *   - transient last-action chips
- *   - the long-press quick menu and quick-join sheet entrances
+ *   - the long-press quick menu entrance
  *   - the playable tile-view action strip
  *   - prefers-reduced-motion flattening all of it
  *
@@ -204,7 +204,7 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
     expect(lost.tabResultLost, 'a loss must flash red for the same moment').toBe(2500);
   });
 
-  test('the long-press quick menu and quick-join sheet both make an entrance', async ({ page }) => {
+  test('the long-press quick menu makes an entrance', async ({ page }) => {
     const menu = await beat(
       page,
       `const m=document.createElement('div');m.className='table-tab-bar__qmenu';
@@ -216,17 +216,6 @@ test.describe('LIVE E2E — the multi-table tab bar, beat by beat', () => {
        document.body.appendChild(m);`
     );
     expect(menu.qmenuIn, 'the quick menu must slide in').toBe(140);
-
-    const sheet = await beat(
-      page,
-      `const q=document.createElement('div');q.className='multi-table-page__quickjoin';
-       q.innerHTML='<div class="multi-table-page__quickjoin-title">Quick Join</div>'+
-         '<button class="multi-table-page__quickjoin-row">'+
-         '<span class="multi-table-page__quickjoin-name">NLH Deep</span>'+
-         '<span class="multi-table-page__quickjoin-cta">Join</span></button>';
-       document.body.appendChild(q);`
-    );
-    expect(sheet.quickJoinIn, 'the quick-join sheet must drop in').toBe(160);
   });
 
   test('the tile-view action strip: fold reads red, call reads green, clock reads gold', async ({

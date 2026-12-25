@@ -806,7 +806,7 @@ import { useDiamondFreerollCountdown } from '../hooks/useNextDiamondFreeroll';
 
 /**
  * Dan 2026-10-04: `initialGameType` opens the embedded lobby ON a named list.
- * The Quick Join sheet's Browse Full Lobby passes it from a tournament table,
+ * The /tournaments backstop passes it,
  * where the lobby a player means is the club's tournaments, not its cash board.
  * It is a landing, not a preference: nothing is saved, and the first tab the
  * player taps takes over exactly as it does on any other visit.

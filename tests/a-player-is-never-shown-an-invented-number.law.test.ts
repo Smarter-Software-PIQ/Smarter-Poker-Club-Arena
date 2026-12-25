@@ -67,7 +67,6 @@ const ALLOWED: Record<string, Reason> = {
   'src/components/messenger/dock/MessengerDock.jsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/CashierPage.tsx': 'identifier', // uuid v4 fallback for an idempotency key
   'src/pages/CashierTradePage.tsx': 'identifier', // uuid v4 fallback for an idempotency key
-  'src/pages/MultiTablePage.tsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/TablePage.tsx': 'identifier', // per-instance realtime channel topic suffix
   'src/pages/tournament/TournamentDetails.tsx': 'identifier', // request key
 };
