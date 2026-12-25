@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { ghRunner, passClean, publish } from '../scripts/ci/migration-merge-window.mjs';
 import {
   RELEASE_POLLS,
@@ -22,6 +23,7 @@ import {
   releaseOutcome,
   releasesAutoMerge,
   turnVerdict,
+  waitForTurn,
 } from '../scripts/ci/one-merge-at-a-time.mjs';
 
 const CONTEXT = 'Migration merge window';
@@ -353,19 +355,45 @@ describe('the decisions', () => {
     expect(say(own, { number: 2, armed: true, status: null })).toBe('quiet');
     expect(say(row(1, true, 'SUCCESS', 1_000))).toBe('opened');
     expect(say()).toBe('opened');
+    // Arming a dropped one: its own green is no answer, another merge still is.
+    const arming = (...rows: unknown[]) =>
+      turnVerdict(rows as never, { number: 1, nowMs: OPEN, arming: true });
+    const dropped = row(1, false, 'SUCCESS', 30_000);
+    expect(arming(dropped)).toBe('quiet');
+    expect(arming(dropped, row(2, true, 'SUCCESS', 1_000))).toBe('busy');
+  });
+
+  it('a dropped pull request is armed only after the merge under way has landed', () => {
+    pulls = [pull(14394), pull(14397, { armed: false, window: 'SUCCESS', greenAt: OPEN - 60_000 })];
+    green(pulls[0]);
+    const turn = waitForTurn(ghRunner, {
+      repo: 'o/r',
+      number: 14397,
+      now: () => clock,
+      deadline: Infinity,
+      arming: true,
+    });
+    expect(turn).toBe('go');
+    expect(pulls[0].state).toBe('MERGED');
   });
 });
 
 describe('the keeper cannot arm, disarm or merge anything', () => {
   it('has no permission to and no call that does', () => {
-    const workflow = readFileSync(
-      resolve(__dirname, '../.github/workflows/migration-merge-window.yml'),
-      'utf8'
-    );
-    expect(workflow).toMatch(
-      /\npermissions:\n {2}contents: read\n {2}pull-requests: read\n {2}statuses: write\n/
-    );
-    expect(workflow).not.toMatch(/contents: write|pull-requests: write/);
+    const workflow = parse(
+      readFileSync(resolve(__dirname, '../.github/workflows/migration-merge-window.yml'), 'utf8')
+    ) as Record<string, any>;
+    const readOnly = { contents: 'read', 'pull-requests': 'read', statuses: 'write' };
+    expect(workflow.permissions).toEqual(readOnly);
+    const keeper = workflow.jobs['merge-window'];
+    expect(keeper.permissions ?? readOnly).toEqual(readOnly);
+    // The one token that can arm (dropped-auto-merge.mjs) is minted in another job.
+    expect(keeper.environment).toBeUndefined();
+    expect(JSON.stringify(keeper)).not.toMatch(/secrets\.|app-token|dropped-auto-merge/);
+    // A pull request event starts the keeper and nothing that holds a stronger token.
+    for (const [name, job] of Object.entries<Record<string, any>>(workflow.jobs))
+      if (name !== 'merge-window')
+        expect(job.if, name).toContain("github.event_name != 'pull_request_target'");
     for (const file of ['migration-merge-window.mjs', 'one-merge-at-a-time.mjs']) {
       const src = readFileSync(resolve(__dirname, '../scripts/ci', file), 'utf8');
       expect(src).not.toMatch(/mutation|['"]pr['"], *['"]merge['"]|\/merge['"`]/);

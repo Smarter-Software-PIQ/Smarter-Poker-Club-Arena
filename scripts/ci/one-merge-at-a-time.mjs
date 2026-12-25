@@ -12,10 +12,11 @@
  * merged.
  *
  * So the keeper now gives the next armed pull request its green only once the
- * one before it has merged (or plainly is not merging: RELEASE_POLLS). Nothing
- * is armed again afterwards, on purpose: the job token would need
- * contents: write, and a merge made by the job token starts no push workflow,
- * so its migration would land and never be dispatched.
+ * one before it has merged (or plainly is not merging: RELEASE_POLLS). The
+ * keeper arms nothing: its token cannot. A pull request dropped all the same (a
+ * hand merge at that second) is armed again by the job beside it
+ * (dropped-auto-merge.mjs), which waits for a quiet moment here too, so that
+ * arming one never drops the next.
  *
  * A keeper of ONE pull request (its own event started it) runs beside the shared
  * keeper, so it first waits for a quiet moment (waitForTurn). Usually the
@@ -56,11 +57,13 @@ export function releaseOutcome(row) {
  * What one read of the open pull requests says to the keeper of `number`:
  * 'opened' (another keeper turned it green, or it is no longer open), 'busy'
  * (another armed pull request was turned green moments ago) or 'quiet'.
+ * `arming`: the caller arms `number` instead of turning it green, so its own
+ * green is no answer.
  */
-export function turnVerdict(rows, { number, nowMs }) {
+export function turnVerdict(rows, { number, nowMs, arming = false }) {
   const green = (row) => row.status?.state === 'SUCCESS';
   const own = rows.find((row) => row.number === number);
-  if (!own || green(own)) return 'opened';
+  if (!arming && (!own || green(own))) return 'opened';
   const merging = rows.some(
     (row) =>
       row.number !== number &&
@@ -107,7 +110,7 @@ export function waitForRelease(runner, { repo, number, now, deadline, log }) {
   }
   if (outcome === 'dropped') {
     log(
-      `::warning title=Auto-merge went off on #${number}::It is open with its window green and auto-merge off. Arm it again: gh pr merge ${number} --auto --squash`
+      `::warning title=Auto-merge went off on #${number}::It is open with its window green and auto-merge off. The job beside this one arms it again if GitHub dropped it.`
     );
   } else if (outcome === 'waiting') {
     log(`#${number} did not merge on its green (another check is not green yet); going on.`);
@@ -121,7 +124,7 @@ export function waitForRelease(runner, { repo, number, now, deadline, log }) {
  * went quiet (the next pass, a minute later, tries again). A failed read is
  * never quiet.
  */
-export function waitForTurn(runner, { repo, number, now, deadline }) {
+export function waitForTurn(runner, { repo, number, now, deadline, arming = false }) {
   let quiet = 0;
   for (let i = 0; i < TURN_READS && now() < deadline; i += 1) {
     let verdict = 'busy';
@@ -137,7 +140,7 @@ export function waitForTurn(runner, { repo, number, now, deadline }) {
         armed: Boolean(n.autoMergeRequest),
         status: n.commits.nodes[0]?.commit.status?.context ?? null,
       }));
-      verdict = turnVerdict(rows, { number, nowMs: now() });
+      verdict = turnVerdict(rows, { number, nowMs: now(), arming });
     } catch {
       verdict = 'busy';
     }

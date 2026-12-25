@@ -17,12 +17,12 @@ For an armed pull request the "Migration merge window" status is the last thing 
 - The keeper waits for each armed pull request to merge before it opens the next. When another check still holds one, the wait ends after ten looks (about 15 s). Closing a window waits for nothing.
 - Armed pull requests open before unarmed ones, so a hand merge does not land in the middle of them.
 - The keeper of a single pull request, which runs beside the shared one, waits for a quiet moment first.
-- If auto-merge still goes off while the keeper watches, its run says so and gives the command.
+- If auto-merge still goes off while the keeper watches, its run says so.
 
-## Why nothing arms a pull request again
+## With the job that arms a dropped pull request again
 
-The keeper's token cannot (`contents: read`, `pull-requests: read`), and giving it write access would be wrong as well as larger: GitHub starts no push workflow for a merge made by the job token, so a migration would land and never be dispatched.
+#14431 landed the same day: a job beside the keeper arms again what GitHub dropped. It stays, for the collisions this change cannot prevent. Arming a green pull request merges it at once, so in the middle of a window it could have dropped the next one. It now waits for the same quiet moment, then reads and judges the pull request again before arming it. The keeper's own token still cannot arm anything.
 
 ## What this does not cover
 
-A hand merge, or an ordinary pull request whose checks finish, in the same second as a window merge can still collide. So can two single keepers when no shared keeper is running.
+A hand merge, or an ordinary pull request whose checks finish, in the same second as a window merge can still collide. So can two single keepers when no shared keeper is running. The other job arms those again.

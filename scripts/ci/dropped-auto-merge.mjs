@@ -39,9 +39,11 @@ import { declaredCutoverCadence } from './release-freeze-admission.mjs';
 import {
   KEEPER_HORIZON_MINUTES,
   chicagoTime,
+  ghRunner,
   mergeWindowCloses,
   nextMergeWindow,
 } from './migration-merge-window.mjs';
+import { waitForTurn } from './one-merge-at-a-time.mjs';
 import { CLOSED, FLEET_TASK_ID, lastClosedWindow } from './merge-window-watch.mjs';
 
 export const SOURCE = 'club-arena.dropped-auto-merge';
@@ -163,6 +165,8 @@ export const github = {
         pr.timelineItems.nodes[0].reasonCode !== DISARMED_BY_A_PERSON
     ),
   one: (repo, number) => ask(ONE, repo, ['-F', `number=${number}`]).pullRequest,
+  /** Waits, about 100 s at most, until no other armed pull request is merging. */
+  quiet: (repo, number) => waitForTurn(ghRunner, { repo, number, now: Date.now, deadline: Infinity, arming: true }),
   // On a pull request that is already clean, gh merges it now: what auto-merge would have done.
   arm: (repo, pr) =>
     gh(
@@ -176,8 +180,16 @@ export function pass({ repo, api = github, held = guardHold, log = console.log, 
   const results = [];
   for (const { number } of api.unarmed(repo)) {
     try {
-      const pr = api.one(repo, number);
-      const verdict = judge(pr, held, now());
+      let pr = api.one(repo, number);
+      let verdict = judge(pr, held, now());
+      if (verdict.state === 'rearm') {
+        // The keeper opens one merge at a time (one-merge-at-a-time.mjs). Arming a
+        // green pull request merges it at once, so it takes its turn, and is read
+        // and judged again after the wait.
+        api.quiet(repo, number);
+        pr = api.one(repo, number);
+        verdict = judge(pr, held, now());
+      }
       if (verdict.state === 'none') continue;
       if (verdict.state === 'rearm') api.arm(repo, pr);
       results.push({ number, ...verdict, done: verdict.state === 'rearm' });
