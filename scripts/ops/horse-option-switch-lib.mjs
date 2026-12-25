@@ -1415,6 +1415,14 @@ export function evaluatePreflight(input) {
       else warnings.push(row);
     }
     for (const row of refutedPopulations.rows ?? []) {
+      // a pooled curve nobody has tested against people (sweepB, 2026-12-25): not known to be wrong, so not refuted, and
+      // not known to be right, so nothing acts on it. No flag, no rollback and no recorded reason opens it.
+      if (row.untested) {
+        const reason = `${row.table} pools people and Horses (${row.what}) and was never shown to hold for people: ${row.found}. The option may be watched (shadow) and may not act. It opens with: ${row.closes}`;
+        if (acts) failures.push({ code: 'CURVE_UNTESTED_AGAINST_PEOPLE', reason });
+        else warnings.push({ code: 'CURVE_UNTESTED_AGAINST_PEOPLE_WATCH_ONLY', reason });
+        continue;
+      }
       const said = `${row.table} is fitted on Horses and people together, and the data refute that they play alike there (${row.found})`;
       if (!acts)
         warnings.push({
