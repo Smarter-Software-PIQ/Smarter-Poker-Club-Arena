@@ -27,7 +27,7 @@ Five boots, Dec 24 4:00 AM to Dec 25 7:00 AM Central, read-only: `unknown_contex
 
 ## Bars (hashed before the option code)
 
-B0 flag-off 0 differences of 34,254. B1 the context law. B2 the decision law through the real observer store. B3 cost. B4 the live readback on the first complete boot after it is on (unknown-context decisions in minute 55-59 at most 2% of tournament decisions of those minutes; C3 from them 0; the same view serial as the hand's earlier decision; no rise in fallback counters). B0 to B3 are the evidence for the switch; B4 failing switches it off the same day.
+B0 flag-off 0 differences of 34,254. B1 the context law. B2 the decision law through the real observer store. B3 cost: under 50 microseconds a derivation (measured 2.18) and at most 2x the complete-context derivation; the 2x line is NOT MET as written (measured 2.74x: a complete context skips every check of an incomplete snapshot; against the paused satellite path that is live today it is 0.99x), recorded in `seat37/BARS-NOTE-B3.md` for the lead's ruling. B4 the live readback on the first complete boot after it is on (unknown-context decisions in minute 55-59 at most 2% of tournament decisions of those minutes; C3 from them 0; the same view serial as the hand's earlier decision; no rise in fallback counters). B0 to B3 are the evidence for the switch; B4 failing switches it off the same day.
 
 ## Replay
 

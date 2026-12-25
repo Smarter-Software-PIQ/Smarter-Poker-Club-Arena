@@ -20829,7 +20829,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
   // aTournamentBreakKeepsTheHorsesMemory PER-HAND RECEIPT (seat37, telemetry only): this decision read its observer
   // memory while the level clock was paused, through the engine's mark (the option is on in the delivered switch).
-  if (omahaDecideDepth === 1 && takeTournamentBreakMemoryKept() && telemetryOn(opts))
+  if (
+    omahaDecideDepth === 1 &&
+    takeTournamentBreakMemoryKept() &&
+    opts.aTournamentBreakKeepsTheHorsesMemory === true &&
+    telemetryOn(opts)
+  )
     noteDecisionRuleReceipt('tournament_break_memory_kept_decided', null, final);
   // styleEvidenceIsTheSameOnEveryWorker PER-HAND RECEIPTS (styleA23, telemetry only): this decision's style read took
   // the seated players' rows from the worker's style evidence floor as of its own time. The receipts name the action
