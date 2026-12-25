@@ -1721,7 +1721,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     ).toHaveLength(1);
     expect(browserJob.steps[guardIndex]).toEqual({
       name: "Require the producer's browser artifact",
-      if: "needs.changes.outputs.server == 'true'",
+      if: "needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'",
       env: {
         BROWSER_ARTIFACT_NAME: '${{ needs.css-beats-build.outputs.artifact_name }}',
         EXPECTED_RUN_ID: '${{ github.run_id }}',
@@ -1741,7 +1741,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     // Repinned 2026-12-17: its if now mirrors css-beats-e2e's daily-run
     // admission (still needs a server change, so main's daily run skips it).
     expect(exactHash(browserBuild)).toBe(
-      '45833dec6aaf6e84d3e611dbefdaf7f63c035b5908d308114ebdff8b5b8de76f'
+      '38325757499600caac6fa4a5120ecc4411cac912c7d306bab0f04f41a06c9123'
     );
     expect(browserJob.needs).toEqual(['changes', 'css-beats-build']);
     browserJob.needs = 'changes';
@@ -1759,13 +1759,15 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         .map((step: { name: string }) => step.name)
     ).toEqual(transferNames);
     expect(exactHash(browserJob.steps.slice(transferStart, transferStart + 2))).toBe(
-      'ff193edb18cbf4c4ddc745ada4cac0d08e589b177afc226b5e40b0b647aadc15'
+      'a5650357527df2a91419dadca798057ceb636f743e8c4e7e5396a98d4e9f5ea6'
     );
     browserJob.steps.splice(transferStart, 2);
     for (const name of ['Cache optimized dist media', 'Build this commit']) {
       const selected = browserJob.steps.filter((step: { name: string }) => step.name === name);
       expect(selected).toHaveLength(1);
-      expect(selected[0].if).toBe("needs.changes.outputs.server != 'true'");
+      expect(selected[0].if).toBe(
+        "needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'"
+      );
       delete selected[0].if;
     }
     delete normalized.jobs['css-beats-build'];
@@ -1868,7 +1870,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // commits without trees (filter: tree:0); no command changed.
       // Moved 2026-12-24: `changes` publishes engine, server_shards asks it, and
       // `server` also requires server_repository_readers.
-      changes: '1bf7f49ccf1af20748690a5538cafd9060fb98ebb9de850eee7320891e36eac9',
+      changes: 'a3c5427effad78a9623c63b50dd6dbc8bdf082dc5487318333d6829fcf9a6311',
       retire_superseded: 'fa5219bebe82fd707e0a7f21dac8b96902727de56d63f864986b252a0720425b',
       source_windows: 'a9830648dfc81b5558d0e9a45d75307210fa1535926da65e087f6647e1fa4189',
       stub_gate: '118f1b051bd24a3616cea41a6892985553c577d67f9cb39b2120f3d5a74391ca',
@@ -1896,7 +1898,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // Every other normalized job and prior accounting command is unchanged.
       // November 12: retain the exact added #10498 real PostgreSQL socket-loss step.
       // November 20: retain the exact added shard 4 Horse dealt hole cards PostgreSQL proof.
-      accounting_postgres: '36237b6221a814e849226ae223616b1dc59fd1f69051687026adc5b822e4ad62',
+      accounting_postgres: '8f8024b26efd9a8c2c1aaa9a762d0f304cf208e82fed03987b72326046c2fb7b',
       // 2026-12-02 (Wave G): drop duplicate `npx tsc --noEmit` on Shard 2 (`npm run build` compiles
       // the exact same server/tsconfig.json with NODE_OPTIONS=--max-old-space-size=6144).
       // Moved 2026-12-25: an empty `engine` beside a server change runs the shards.
@@ -1905,15 +1907,22 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // place of the shards when nothing under server/ changed
       // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).
       // Moved 2026-12-25: the drivers' TMPDIR, and the two native qualifications alone first.
-      server_repository_readers: 'cb6959b6aa13c9e8ef449dff719084ca8fb4f0c4fcbed055ae060262886fc4c7',
+      server_repository_readers: '97f8b0f297b375e6ee0b9e3b4293a960fc8aab0435401d08494665dd4eea8449',
+      // Added 2026-12-25: the engine tests that read a changed client file, in place of the
+      // whole server side when nothing else server-bound changed. `changes` publishes the
+      // answer; accounting, the readers and the Dockerfile smoke stand down on it, and
+      // `server` requires this job instead. No command, budget or permission changed in any
+      // of them (tests/a-listed-client-file-runs-only-the-server-tests-that-read-it.law.test.ts).
+      server_listed_client_tests:
+        '5183aaef65b3f5ce23185a434eb15f6b97180d788dca67a61de4eab5a41d510f',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
       // Added 2026-11-28 (Wave A-1): builds server/Dockerfile and runs offline hist215 native smoke on server PRs.
-      server_dockerfile_smoke: '45f97eb4b24ce8c1cd4de0776b7ec1560033d6dce5211777473f9b3c2c48dea5',
+      server_dockerfile_smoke: 'db784a0eb43d883ca49baf0c049062b7333ff9530d992acf27d007f5f6853fed',
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
-      server: 'b71f2b90bbe83badb2a50cd8bf8798d9714f0cf31a074e06ee1b46f8c88516f0',
+      server: '3d1cadfba58f2dc07ea65dd32117e76d626efaf2a0309b6fc53a3a0696e751c2',
       verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
       build: '3c2abbcf04d04b9197d74684eeba3ad1822d0b309eb700b3de015ce849140b60',

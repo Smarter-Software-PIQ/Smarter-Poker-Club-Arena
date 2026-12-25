@@ -462,7 +462,9 @@ describe('one exact-run disposable browser artifact', () => {
 
   it('retains admission, free runners, same-run identity and a separate production build', () => {
     expect(producer.if.trim()).toBe(
-      browser.if.trim() + " && needs.changes.outputs.server == 'true'"
+      browser.if.trim() +
+        " && needs.changes.outputs.server == 'true'" +
+        " && needs.changes.outputs.listed_client_only != 'true'"
     );
     expect(producer.needs).toBe('changes');
     expect(browser.needs).toEqual(['changes', 'css-beats-build']);
@@ -486,9 +488,14 @@ describe('one exact-run disposable browser artifact', () => {
     expect(upload.with['retention-days']).toBe(1);
     expect(upload.with['include-hidden-files']).toBe(true);
     expect(upload.with['if-no-files-found']).toBe('error');
-    expect(step('Build this commit').if).toBe("needs.changes.outputs.server != 'true'");
-    expect(step('Cache optimized dist media').if).toBe("needs.changes.outputs.server != 'true'");
-    expect(download.if).toBe("needs.changes.outputs.server == 'true'");
+    // A client file a server test reads builds in the shard, like any client change (2026-12-25).
+    const ownBuild =
+      "needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'";
+    expect(step('Build this commit').if).toBe(ownBuild);
+    expect(step('Cache optimized dist media').if).toBe(ownBuild);
+    expect(download.if).toBe(
+      "needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'"
+    );
     expect(verify.if).toBe(download.if);
     expect(
       producer.steps.filter((s: { run?: string }) => s.run === 'npm run build:ci')
@@ -514,7 +521,9 @@ describe('one exact-run disposable browser artifact', () => {
 
   it('retains the producer attempt when only consumers are retried and refuses absent or foreign output', () => {
     const guard = step("Require the producer's browser artifact");
-    expect(guard.if).toBe("needs.changes.outputs.server == 'true'");
+    expect(guard.if).toBe(
+      "needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'"
+    );
     const download = step("Download this run's browser build");
     expect(browser.steps.indexOf(guard) + 1).toBe(browser.steps.indexOf(download));
     expect(download.with.name).not.toContain('github.run_attempt');

@@ -62,7 +62,9 @@ describe('the CSS Beat gate requires both halves', () => {
   it('is admitted exactly when each half is', () => {
     const own = admission(gate.if, 'always() && ');
     expect(admission(ci.jobs['css-beats-build'].if, '!cancelled() && ')).toBe(
-      own + " && needs.changes.outputs.server == 'true'"
+      own +
+        " && needs.changes.outputs.server == 'true'" +
+        " && needs.changes.outputs.listed_client_only != 'true'"
     );
     expect(admission(ci.jobs['css-beats-e2e'].if, '!cancelled() && ')).toBe(own);
     expect(admission(ci.jobs['diamond-playfield-e2e'].if, '!cancelled() && ')).toBe(own);
