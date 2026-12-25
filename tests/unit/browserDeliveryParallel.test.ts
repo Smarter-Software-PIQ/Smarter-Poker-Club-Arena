@@ -159,7 +159,8 @@ describe('browser qualification parallel delivery', () => {
     expect(beats.run).toContain('tests/e2e/css/club-data-report.spec.ts');
     expect(beats.run).toContain('tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts');
     expect(beats.run).toContain('tests/e2e/live-hand-and-high-dpi-hardening.spec.ts');
-    expect((beats.run.match(/tests\/e2e\//g) || []).length).toBe(32);
+    expect(beats.run).toContain('tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts');
+    expect((beats.run.match(/tests\/e2e\//g) || []).length).toBe(33);
     for (const value of browser.steps) expect(value['continue-on-error']).toBeUndefined();
     const evidence = step('Preserve failed CSS beat browser evidence');
     expect(evidence.if).toContain("steps.css-beats.outcome == 'failure'");
