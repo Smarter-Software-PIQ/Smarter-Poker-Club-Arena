@@ -35411,6 +35411,14 @@ export class HorseLogic {
     };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
+      // The one action the core below never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for
+      // a big blind): folding it, a Horse at a floored table falls under the line and loses the seat.
+      if (
+        opts.omahaMathCore === true &&
+        vpipFloorLimpIsThisDecision &&
+        ruled.decision.action === 'call'
+      )
+        return { decision: ruled.decision };
       return {
         // omahaMathCore (default OFF, lane MATHCORE 2026-11-19): the math-first
         // PLO4/PLO5 cash core is the outermost owner of this node. Every owner
@@ -35423,14 +35431,9 @@ export class HorseLogic {
         // by cent / chip-unit rounding only (omahaMathCoreExactLegalize), never by
         // this.legalize's near-pot snap, 92% / 95% stack jam or whole-dollar
         // rounding: the size the core priced is the size the table plays.
-        // The one action it never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for a big
-        // blind): with the core folding it, a Horse at a floored table folds its way under the line and loses the seat.
-        decision:
-          vpipFloorLimpIsThisDecision && ruled.decision.action === 'call'
-            ? ruled.decision
-            : omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
-                omahaMathCoreExactLegalize(d, player, gs)
-              ),
+        decision: omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
+          omahaMathCoreExactLegalize(d, player, gs)
+        ),
       };
     }).decision;
     // Forced-phase authority (2026-11-07): an owner wager rule above may replace
