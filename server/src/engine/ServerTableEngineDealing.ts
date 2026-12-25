@@ -60,6 +60,7 @@ import {
   markSeatAsLeft,
   atomicCashout,
   processLeavePending,
+  isOccupancyCashedOut,
   readSeatWalletBalances,
   type KnownLeavingSeat,
   type LeavePendingTrailingArgs,
@@ -4343,7 +4344,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             this.isBlindedOff(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
             !this.isHeldForSwap(p.user_id) &&
-            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
+            // Paid and gone, whatever an older roster read says (2026-12-25).
+            !isOccupancyCashedOut(p.occupancy_id)))
     );
   }
 
