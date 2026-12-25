@@ -378,7 +378,7 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
     key: 'show_stack_in_bb',
     label: 'Show Stack In Big Blinds',
     description:
-      'Display Every Chip Amount As Big Blinds. You Can Also Hold Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
     quick: true,
   },
   {

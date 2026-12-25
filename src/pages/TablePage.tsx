@@ -12044,7 +12044,7 @@ function LiveTablePage({
     toggleSetting: toggleV8Setting,
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
-  /* Dan 2026-12-24: hold any chip amount on the felt to switch chips / BB. */
+  /* Dan 2026-12-25: click (or hold) any chip amount on the felt to switch chips / BB. */
   const holdToSwitchChipDisplay = useHoldToSwitchChipDisplay(
     () => void toggleV8Setting('show_stack_in_bb')
   );

@@ -1,6 +1,9 @@
 /**
- * HOLD ANY CHIP AMOUNT ON THE FELT TO SWITCH CHIPS / BB (Dan 2026-12-24)
+ * CLICK OR HOLD ANY CHIP AMOUNT ON THE FELT TO SWITCH CHIPS / BB
  *
+ * Dan 2026-12-25: "CLICK ANY CHIP STACK ON THE TABLE TO CHANGE IT FROM TOTAL
+ * TO BB, AND ALSO THE SAME TO CHANGE IT BACK FROM BB TO ACTUAL TOTALS."
+ * Dan 2026-12-24:
  * "HOLD DOWN ANY CHIP AMOUNT ON THE TABLE AND IT INSTANTLY CHANGES ANY CHIPS
  * TO BB'S OR CLICK TO HOLD AGAIN, AND IT CONVERTS INSTANTLY TO TOTAL CHIPS."
  *
@@ -13,9 +16,10 @@
  * of a touch. Their boxes are read at press time instead, which leaves every
  * existing tap (sit, avatar, pot, cards) exactly as it was.
  *
- * Why the click after a hold is swallowed: the pot already switches on a tap,
- * so an unswallowed click would switch the display straight back, and on a
- * seat it would run the seat's own tap.
+ * One press switches once: a quick click switches on release, a hold switches
+ * while the finger is still down and its closing click does nothing more. Either
+ * way the click stops here, because the pot has a click of its own that would
+ * switch the display straight back.
  */
 import {
   useCallback,
@@ -45,7 +49,7 @@ export const CHIP_AMOUNT_SELECTOR = [
   '.pot-display__total',
 ].join(',');
 
-/** A hold that starts on one of these belongs to that control, not to us. */
+/** A press that starts on one of these belongs to that control, not to us. */
 const OWN_GESTURE_SELECTOR =
   'button, input, textarea, select, a[href], [role="slider"], [role="dialog"], .seat__cards--hero';
 
@@ -71,7 +75,7 @@ export function chipAmountAt(felt: Element, target: Element, x: number, y: numbe
   return false;
 }
 
-/** Capture handlers for the table root. `onSwitch` runs once per completed hold. */
+/** Capture handlers for the table root. `onSwitch` runs once per click or hold. */
 export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
   const onSwitchRef = useRef(onSwitch);
   onSwitchRef.current = onSwitch;
@@ -79,6 +83,8 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
   const releaseRef = useRef<(() => void) | null>(null);
   /** This press already switched the display: its click and menu are spent. */
   const spentRef = useRef(false);
+  /** The press that began on a figure and is not a drag: its click is ours. */
+  const pressRef = useRef<Event | null>(null);
 
   useEffect(() => () => releaseRef.current?.(), []);
 
@@ -86,6 +92,7 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
     const alreadyHolding = releaseRef.current !== null;
     releaseRef.current?.();
     spentRef.current = false;
+    pressRef.current = null;
     // A second finger is a pinch, and only the main button holds.
     if (alreadyHolding || !e.isPrimary || e.button !== 0) return;
 
@@ -95,6 +102,10 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
     const felt = target.closest('.table-scaler');
     if (!felt || !e.currentTarget.contains(felt)) return;
     const { clientX, clientY, pointerId } = e;
+    // An open bet-sizing panel takes the first press on the felt to close itself
+    // (ActionPanel), after this handler has run. It says so with preventDefault,
+    // and a press it took switches nothing.
+    const press = e.nativeEvent;
     if (!chipAmountAt(felt, target, clientX, clientY)) return;
 
     const release = () => {
@@ -110,6 +121,7 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
         ev.pointerId === pointerId &&
         Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > CHIP_HOLD_SLOP_PX
       ) {
+        pressRef.current = null;
         release();
       }
     };
@@ -118,6 +130,8 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
     };
     const timer = setTimeout(() => {
       release();
+      if (press.defaultPrevented) return;
+      pressRef.current = null;
       spentRef.current = true;
       fireVibration(10);
       onSwitchRef.current();
@@ -128,14 +142,19 @@ export function useHoldToSwitchChipDisplay(onSwitch: () => void) {
     window.addEventListener('pointercancel', onEnd, true);
     window.addEventListener('blur', release);
     releaseRef.current = release;
+    pressRef.current = press;
   }, []);
 
   const onClickCapture = useCallback((e: ReactMouseEvent<HTMLElement>) => {
-    // detail 0 is a keyboard or scripted click, never the end of a hold.
-    if (!spentRef.current || e.detail === 0) return;
+    // detail 0 is a keyboard or scripted click, never the end of a press.
+    if (e.detail === 0) return;
+    const press = pressRef.current;
+    if (!press && !spentRef.current) return;
+    pressRef.current = null;
     spentRef.current = false;
     e.preventDefault();
     e.stopPropagation();
+    if (press && !press.defaultPrevented) onSwitchRef.current();
   }, []);
 
   const onContextMenuCapture = useCallback((e: ReactMouseEvent<HTMLElement>) => {
