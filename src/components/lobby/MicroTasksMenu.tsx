@@ -184,9 +184,13 @@ export default function MicroTasksMenu({
     [assignOut, inTabLobby, userId]
   );
 
-  // Reload per-user saved bookmarks when userId changes.
+  // Reload per-user saved bookmarks and reset player-scoped ephemeral state when userId changes.
   useEffect(() => {
     setSavedIds(readSavedMicroTaskIds(userId));
+    setRatingOverrides({});
+    setClaimedIds({});
+    setPostCreditToast(null);
+    setModal(null);
   }, [userId]);
 
   // If My Device yields zero compatible offers once the feed loads, fall back to All Devices automatically.
@@ -274,18 +278,48 @@ export default function MicroTasksMenu({
     };
   }, [modalOpen]);
 
+  const effectiveOffers = useMemo(
+    () =>
+      feed.offers.map((rawOffer) => {
+        const override = ratingOverrides[rawOffer.id];
+        return override ? { ...rawOffer, ...override } : rawOffer;
+      }),
+    [feed.offers, ratingOverrides]
+  );
+
+  // Keep open modal offer & in-progress item reconciled against live feed updates.
+  useEffect(() => {
+    setModal((current) => {
+      if (!current) return null;
+      const liveOffer = effectiveOffers.find((o) => o.id === current.offer.id);
+      const liveInProgress =
+        feed.inProgressOffers.find(
+          (row) => row.id === current.offer.id || row.offerId === current.offer.id
+        ) ?? null;
+      const nextOffer = liveOffer ?? current.offer;
+      if (nextOffer === current.offer && liveInProgress === current.inProgressItem) {
+        return current;
+      }
+      return {
+        ...current,
+        offer: nextOffer,
+        inProgressItem: liveInProgress,
+      };
+    });
+  }, [effectiveOffers, feed.inProgressOffers]);
+
   const partnerOptions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const offer of feed.offers) {
+    for (const offer of effectiveOffers) {
       const key = offer.provider.trim().toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.set(key, partnerLabel(key));
     }
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [feed.offers]);
+  }, [effectiveOffers]);
 
   // "Highest Rated" and "Top Rated" appear once players have rated something.
-  const anyRated = feed.offers.some((offer) => offer.rating !== null);
+  const anyRated = effectiveOffers.some((offer) => offer.rating !== null);
   const sortOptions = MICRO_TASK_SORT_OPTIONS.filter((o) => anyRated || o.id !== 'rating_desc');
   const quickFilterOptions = MICRO_TASK_QUICK_FILTER_OPTIONS.filter(
     (o) => anyRated || o.id !== 'top_rated'
@@ -314,7 +348,7 @@ export default function MicroTasksMenu({
   // Live category counts respect current device/time/partner/search/quick-filter selections.
   const baseScopedOffers = useMemo(
     () =>
-      sortAndFilterMicroTasks(feed.offers, {
+      sortAndFilterMicroTasks(effectiveOffers, {
         category: 'all',
         sortBy,
         device,
@@ -324,7 +358,7 @@ export default function MicroTasksMenu({
         quickFilters,
         savedIds: savedIdSet,
       }),
-    [feed.offers, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
+    [effectiveOffers, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
   );
 
   const quickFilterCounts = useMemo(() => {
@@ -332,13 +366,23 @@ export default function MicroTasksMenu({
     const counts = {} as Record<MicroTaskQuickFilterId, number>;
     for (const preset of MICRO_TASK_QUICK_FILTER_OPTIONS) {
       counts[preset.id] = countQuickFilterMatches(
-        feed.offers,
+        effectiveOffers,
         { ...scope, quickFilters },
         preset.id
       );
     }
     return counts;
-  }, [feed.offers, category, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]);
+  }, [
+    effectiveOffers,
+    category,
+    sortBy,
+    device,
+    timeBucket,
+    partner,
+    query,
+    quickFilters,
+    savedIdSet,
+  ]);
 
   const bestInProgress = useMemo(
     () => pickBestInProgressTask(feed.inProgressOffers),
@@ -353,6 +397,7 @@ export default function MicroTasksMenu({
       'app-installs': 0,
       videos: 0,
       signups: 0,
+      shopping: 0,
       quizzes: 0,
       other: 0,
     };
@@ -365,7 +410,7 @@ export default function MicroTasksMenu({
   const filteredOffers = useMemo(
     () =>
       dedupeAdjacentOfferArt(
-        sortAndFilterMicroTasks(feed.offers, {
+        sortAndFilterMicroTasks(effectiveOffers, {
           category,
           sortBy,
           device,
@@ -376,22 +421,32 @@ export default function MicroTasksMenu({
           savedIds: savedIdSet,
         })
       ),
-    [feed.offers, category, sortBy, device, timeBucket, partner, query, quickFilters, savedIdSet]
+    [
+      effectiveOffers,
+      category,
+      sortBy,
+      device,
+      timeBucket,
+      partner,
+      query,
+      quickFilters,
+      savedIdSet,
+    ]
   );
 
   const nextBestAvailableOffer = useMemo(() => {
     const completedSet = new Set(feed.completedOffers.map((item) => item.id));
-    const ranked = sortAndFilterMicroTasks(feed.offers, {
+    const ranked = sortAndFilterMicroTasks(effectiveOffers, {
       sortBy: 'reward_desc',
       device: 'my_device',
     }).filter((offer) => !completedSet.has(offer.id));
     if (ranked.length > 0) return ranked[0];
     return (
-      sortAndFilterMicroTasks(feed.offers, { sortBy: 'reward_desc' }).find(
+      sortAndFilterMicroTasks(effectiveOffers, { sortBy: 'reward_desc' }).find(
         (offer) => !completedSet.has(offer.id)
       ) ?? null
     );
-  }, [feed.completedOffers, feed.offers]);
+  }, [feed.completedOffers, effectiveOffers]);
 
   const pagedOffers = useMemo(
     () => filteredOffers.slice(0, visibleCount),
@@ -446,6 +501,7 @@ export default function MicroTasksMenu({
         null;
 
       setClaimFeedback('');
+      setRatingFeedback('');
       setModal({
         offer,
         launching: false,
@@ -523,7 +579,9 @@ export default function MicroTasksMenu({
 
   const handleOpenInProgressItem = useCallback(
     (item: EarnInProgressOffer) => {
-      const matchedOffer = feed.offers.find((o) => o.id === item.id || o.id === item.offerId) ?? {
+      const matchedOffer = effectiveOffers.find(
+        (o) => o.id === item.id || o.id === item.offerId
+      ) ?? {
         id: item.id,
         provider: item.provider,
         title: item.title,
@@ -533,12 +591,18 @@ export default function MicroTasksMenu({
         categoryLabel: item.categoryLabel,
         payoutDiamonds: item.payoutDiamonds,
         estimatedMinutes: item.estimatedMinutes,
+        ...(item.typicalCreditMinutes != null
+          ? { typicalCreditMinutes: item.typicalCreditMinutes }
+          : {}),
         devices: [],
         rating: null,
         ratingCount: 0,
         conversion: null,
         recommended: false,
         milestones: item.milestones,
+        ...(item.paidMilestones && item.paidMilestones.length > 0
+          ? { paidMilestones: item.paidMilestones }
+          : {}),
         clickUrl: item.clickUrl,
         startUrl: item.startUrl,
         kind: 'offer' as const,
@@ -556,7 +620,7 @@ export default function MicroTasksMenu({
         inProgressItem: item,
       });
     },
-    [feed.offers]
+    [effectiveOffers]
   );
 
   const handleMissingClaim = useCallback(async (item: EarnInProgressOffer) => {
@@ -691,6 +755,7 @@ export default function MicroTasksMenu({
           {feed.streak && feed.streak.currentDays > 0 && (
             <span
               className="micro-tasks-streak-pill"
+              role="status"
               aria-label={`Daily Streak ${feed.streak.currentDays} Days`}
             >
               <StreakFlameSvg />
@@ -935,23 +1000,19 @@ export default function MicroTasksMenu({
               viewMode === 'compact' ? 'micro-tasks-list--compact' : 'micro-tasks-list--cards'
             }
           >
-            {pagedOffers.map((rawOffer) => {
-              const override = ratingOverrides[rawOffer.id];
-              const offer = override ? { ...rawOffer, ...override } : rawOffer;
-              return (
-                <MicroTaskCard
-                  key={offer.id}
-                  offer={offer}
-                  viewMode={viewMode}
-                  saved={savedIdSet.has(offer.id)}
-                  onToggleSave={handleToggleSave}
-                  onStart={(item) => {
-                    setRatingFeedback('');
-                    void handleSelectOffer(item);
-                  }}
-                />
-              );
-            })}
+            {pagedOffers.map((offer) => (
+              <MicroTaskCard
+                key={offer.id}
+                offer={offer}
+                viewMode={viewMode}
+                saved={savedIdSet.has(offer.id)}
+                onToggleSave={handleToggleSave}
+                onStart={(item) => {
+                  setRatingFeedback('');
+                  void handleSelectOffer(item);
+                }}
+              />
+            ))}
           </div>
 
           {hasMore && (
@@ -973,7 +1034,7 @@ export default function MicroTasksMenu({
       )}
 
       {statusTab === 'in_progress' && (
-        <div className="micro-tasks-history" aria-label="In Progress Micro Tasks">
+        <div className="micro-tasks-history" role="tabpanel" aria-label="In Progress Micro Tasks">
           {claimFeedback && (
             <div className="micro-tasks-feedback" role="status">
               {claimFeedback}
@@ -1043,7 +1104,7 @@ export default function MicroTasksMenu({
                     </span>
                   </div>
                   <div className="micro-task-history-row__actions">
-                    {item.clickUrl && (
+                    {(item.clickUrl || item.startUrl) && (
                       <button
                         type="button"
                         className="micro-task-history-btn"
@@ -1077,7 +1138,7 @@ export default function MicroTasksMenu({
       )}
 
       {statusTab === 'completed' && (
-        <div className="micro-tasks-history" aria-label="Completed Micro Tasks">
+        <div className="micro-tasks-history" role="tabpanel" aria-label="Completed Micro Tasks">
           {feed.referralProgress && (
             <section className="micro-tasks-referral-card" aria-label="Referral Progress">
               <div className="micro-tasks-referral-card__head">
@@ -1110,6 +1171,7 @@ export default function MicroTasksMenu({
             feed.completedOffers.map((item) => {
               const image = item.image || promoBannerUrl('fallback');
               const srcSet = microTaskImageSrcSet(image);
+              const isReversed = item.status.toLowerCase() === 'reversed';
               return (
                 <div key={item.id} className="micro-task-history-row">
                   <img
@@ -1128,13 +1190,19 @@ export default function MicroTasksMenu({
                     <span className="micro-task-compact-row__title">{item.title}</span>
                     <span className="micro-task-compact-row__meta">
                       {item.categoryLabel} ·{' '}
-                      {item.status === 'screened_out' ? 'Screen-Out Paid' : 'Credited'}
+                      {isReversed
+                        ? 'Reversed'
+                        : item.status === 'screened_out'
+                          ? 'Screen-Out Paid'
+                          : 'Credited'}
                     </span>
                   </div>
                   <div className="micro-task-history-row__actions">
-                    <b className="micro-task-compact-row__payout">
-                      +{item.payoutDiamonds.toLocaleString('en-US')} Diamonds
-                    </b>
+                    {!isReversed && (
+                      <b className="micro-task-compact-row__payout">
+                        +{item.payoutDiamonds.toLocaleString('en-US')} Diamonds
+                      </b>
+                    )}
                   </div>
                 </div>
               );
@@ -1148,7 +1216,10 @@ export default function MicroTasksMenu({
           className="micro-task-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={modal.offer.title}
+          aria-labelledby="micro-task-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModal(null);
+          }}
         >
           <div className="micro-task-modal" ref={modalRef}>
             <div className="micro-task-modal__hero">
@@ -1171,7 +1242,9 @@ export default function MicroTasksMenu({
                 Close
               </button>
               <div className="micro-task-modal__hero-overlay">
-                <h3 className="micro-task-modal__title">{modal.offer.title}</h3>
+                <h3 id="micro-task-modal-title" className="micro-task-modal__title">
+                  {modal.offer.title}
+                </h3>
               </div>
             </div>
 

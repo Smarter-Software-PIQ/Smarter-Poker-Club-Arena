@@ -187,7 +187,9 @@ export default function ClubPromotions({
   }, [clubId, userId]);
   /* A task being waited on asks every minute, so it re-reads the tasks alone. */
   const reloadTasks = useCallback(async () => {
+    const request = ++latest.current;
     const feed = await readEarnDiamondsFeed({ expectedUserId: userId });
+    if (request !== latest.current) return;
     if (feed.status === 'error') return;
     setData((held) => (held ? { ...held, feed } : held));
   }, [userId]);
@@ -634,23 +636,30 @@ export default function ClubPromotions({
                   </button>
                 ))}
               {showNow && standing}
-              {view === 'all' && microCount > 0 && (
-                <button
-                  type="button"
-                  className="promo-card"
-                  data-action="See All"
-                  onClick={() => onView?.('micro')}
-                >
-                  <PromoArt banner="micro-tasks" icon="claim-reward" />
-                  <span className="promo-card__name">Micro Tasks</span>
-                  <small>
-                    <b className="promo-card__live">
-                      {microCount.toLocaleString('en-US')} Tasks And Surveys Open Now
-                    </b>
-                    Finish One On A Partner Site And Earn Diamonds
-                  </small>
-                </button>
-              )}
+              {view === 'all' &&
+                (microCount > 0 ||
+                  feed.inProgressOffers.length > 0 ||
+                  feed.completedOffers.length > 0) && (
+                  <button
+                    type="button"
+                    className="promo-card"
+                    data-action="See All"
+                    onClick={() => onView?.('micro')}
+                  >
+                    <PromoArt banner="micro-tasks" icon="claim-reward" />
+                    <span className="promo-card__name">Micro Tasks</span>
+                    <small>
+                      <b className="promo-card__live">
+                        {microCount > 0
+                          ? `${microCount.toLocaleString('en-US')} Tasks And Surveys Open Now`
+                          : feed.inProgressOffers.length > 0
+                            ? `${feed.inProgressOffers.length.toLocaleString('en-US')} Tasks In Progress`
+                            : `${feed.completedOffers.length.toLocaleString('en-US')} Tasks Completed`}
+                      </b>
+                      Finish One On A Partner Site And Earn Diamonds
+                    </small>
+                  </button>
+                )}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
             {(data?.partial ||
@@ -695,7 +704,12 @@ export default function ClubPromotions({
               microCount === 0 &&
               feed.inProgressOffers.length === 0 &&
               feed.completedOffers.length === 0 && (
-                <div role="status">No Micro Tasks Available Yet</div>
+                <div className="club-offers-retry" role="status">
+                  No Micro Tasks Available Yet
+                  <button type="button" onClick={() => void reload()}>
+                    Try Again
+                  </button>
+                </div>
               )}
             {feed.status !== 'signed_out' &&
               feed.status !== 'error' &&

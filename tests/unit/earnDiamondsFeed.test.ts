@@ -42,6 +42,7 @@ import {
 
 const authMock = vi.hoisted(() => ({
   getSession: vi.fn(),
+  refreshSession: vi.fn(),
 }));
 const reporterMock = vi.hoisted(() => ({
   reportError: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     auth: {
       getSession: authMock.getSession,
+      refreshSession: authMock.refreshSession,
     },
   },
 }));
@@ -100,6 +102,11 @@ beforeEach(() => {
   authMock.getSession.mockResolvedValue({
     data: { session: { access_token: 'tok', user: { id: 'player-1' } } },
     error: null,
+  });
+  authMock.refreshSession.mockReset();
+  authMock.refreshSession.mockResolvedValue({
+    data: { session: null },
+    error: new Error('no refresh session'),
   });
   reporterMock.reportError.mockReset();
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -314,6 +321,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       'app-installs',
       'videos',
       'signups',
+      'shopping',
       'quizzes',
       'other',
     ]);
@@ -935,5 +943,193 @@ describe('v5 feed flags, For You sort, eligibility, quick-filter counts', () => 
       { ...base, id: 'high', milestones: steps, paidMilestones: ['1', '2'] },
     ]);
     expect(best?.id).toBe('high');
+  });
+});
+
+describe('LAW: Kings Club audit hardening — wire contracts, launch refusal, 401 refresh, reversed truth, shopping category', () => {
+  it('accepts World Hub live referralProgress and streak wire keys without fabricating bestDays', () => {
+    const bundle = readEarnFeedBundle({
+      offers: [videoRaw],
+      streak: {
+        currentDays: 4,
+        startDay: '2026-12-20',
+        earnedTodayCount: 1,
+        nextMilestoneDays: 7,
+        nextBonusDiamonds: 500,
+      },
+      referralProgress: {
+        totalInvited: 5,
+        verifiedCount: 3,
+        paidCount: 2,
+        chipsPaid: 20,
+      },
+    });
+    expect(bundle.streak).toEqual({
+      currentDays: 4,
+      bestDays: 0,
+      activeToday: true,
+    });
+    expect(bundle.referralProgress).toEqual({
+      completedCount: 3,
+      pendingCount: 2,
+      chipsEarned: 20,
+      totalReferrals: 5,
+    });
+
+    const inactiveStreak = readEarnFeedBundle({
+      offers: [videoRaw],
+      streak: { currentDays: 2, earnedTodayCount: 0 },
+    });
+    expect(inactiveStreak.streak).toEqual({
+      currentDays: 2,
+      bestDays: 0,
+      activeToday: false,
+    });
+  });
+
+  it('refuses 400/401/403/502/503 launch responses and never records a false start before acceptance', async () => {
+    const partnerOffer = makeOffer({
+      id: 'offerwallgg:dead-offer',
+      provider: 'offerwallgg',
+      title: 'Expired Promo',
+      category: 'games',
+      payoutDiamonds: 400,
+      clickUrl: 'https://offerwall.gg/click/dead-offer',
+    });
+
+    for (const status of [400, 401, 403, 502, 503]) {
+      window.localStorage.clear();
+      const calls: string[] = [];
+      const fetchImpl = vi.fn(async (input: RequestInfo) => {
+        const url = String(input);
+        calls.push(url);
+        return {
+          ok: false,
+          status,
+          json: async () => (status === 400 ? { error: 'Offer Expired' } : {}),
+        };
+      });
+
+      const outcome = await launchPartnerMicroTask(partnerOffer, {
+        userId: 'player-refuse',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      expect(outcome.mode).toBe('refused');
+      if (outcome.mode === 'refused') {
+        expect(outcome.error).toBe(
+          status === 400 ? 'Offer Expired' : 'This Offer Is No Longer Available. Try Another Task.'
+        );
+      }
+      // Never called /api/offerwall/activity and never recorded local In Progress
+      expect(calls.some((u) => u.startsWith(OFFERWALL_ACTIVITY_PATH))).toBe(false);
+      expect(
+        window.localStorage.getItem('smarter_kings_started_micro_tasks:player-refuse')
+      ).toBeNull();
+    }
+  });
+
+  it('catches fetch rejections and distinguishes SESSION_REVOKED from refreshable 401 JWT expiry', async () => {
+    const networkFailure = await readEarnDiamondsFeed({
+      expectedUserId: 'player-1',
+      fetchImpl: vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }) as unknown as typeof fetch,
+    });
+    expect(networkFailure).toEqual({
+      status: 'error',
+      offers: [],
+      inProgressOffers: [],
+      completedOffers: [],
+      error: 'Micro Tasks Could Not Be Loaded',
+    });
+
+    // SESSION_REVOKED must NOT attempt refreshSession
+    const revoked = await readEarnDiamondsFeed({
+      expectedUserId: 'player-1',
+      fetchImpl: vi.fn(async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: 'SESSION_REVOKED' }),
+      })) as unknown as typeof fetch,
+    });
+    expect(revoked.status).toBe('signed_out');
+    expect(authMock.refreshSession).not.toHaveBeenCalled();
+
+    // Expired JWT (non-SESSION_REVOKED 401) refreshes once and retries with the new token
+    authMock.refreshSession.mockResolvedValueOnce({
+      data: { session: { access_token: 'tok-refreshed', user: { id: 'player-1' } } },
+      error: null,
+    });
+    const retryFetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: 'Invalid token' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ offers: [videoRaw] }),
+      });
+    const recovered = await readEarnDiamondsFeed({
+      expectedUserId: 'player-1',
+      fetchImpl: retryFetch as unknown as typeof fetch,
+    });
+    expect(authMock.refreshSession).toHaveBeenCalledTimes(1);
+    expect(retryFetch).toHaveBeenCalledTimes(2);
+    expect(retryFetch).toHaveBeenLastCalledWith(
+      EARN_DIAMONDS_FEED_PATH,
+      expect.objectContaining({ headers: { Authorization: 'Bearer tok-refreshed' } })
+    );
+    expect(recovered.status).toBe('ready');
+    expect(recovered.offers).toHaveLength(1);
+  });
+
+  it('ignores reversed completed items in detectNewlyCompletedOffer and keeps shopping offers in Shopping/Cashback', () => {
+    const initial = [
+      {
+        id: 'offery:c1',
+        provider: 'offery',
+        title: 'Credited Task',
+        payoutDiamonds: 100,
+        completedAt: '2026-12-23T10:00:00Z',
+        status: 'credited',
+        category: 'surveys' as const,
+        categoryLabel: 'Surveys',
+        image: '',
+      },
+    ];
+    expect(detectNewlyCompletedOffer('player-rev', initial)).toBeNull();
+    const withReversed = [
+      {
+        id: 'offery:rev-1',
+        provider: 'offery',
+        title: 'Reversed Chargeback Task',
+        payoutDiamonds: 500,
+        completedAt: '2026-12-23T11:00:00Z',
+        status: 'reversed',
+        category: 'games' as const,
+        categoryLabel: 'Games',
+        image: '',
+      },
+      ...initial,
+    ];
+    expect(detectNewlyCompletedOffer('player-rev', withReversed)).toBeNull();
+
+    const shopOffer = normalizeEarnOffer({
+      id: 'offery:shop-1',
+      provider: 'offery',
+      title: 'Cashback Grocery Offer',
+      category: 'shopping',
+      payoutDiamonds: 350,
+      clickUrl: 'https://offery.io/click/shop-1',
+    })!;
+    expect(shopOffer.category).toBe('shopping');
+    expect(shopOffer.categoryLabel).toBe('Shopping/Cashback');
+    expect(sortAndFilterMicroTasks([shopOffer], { category: 'shopping' }).map((o) => o.id)).toEqual(
+      ['offery:shop-1']
+    );
   });
 });

@@ -348,11 +348,6 @@
   transform: none;
 }
 
-/* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
-.club-offers-list .micro-task-card .promo-card__icon {
-  object-fit: cover;
-}
-
 /* MICRO TASKS: the card opens its own steps, link and answer box beneath it. */
 .club-offers-list > .promo-task,
 .promo-grid .promo-task {
@@ -722,6 +717,7 @@
 /* Upgraded v3 Micro Task Card: single-line title overlaid on hero image, player rating pill,
    and task description below the image. */
 .micro-task-card-v3 {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -736,14 +732,28 @@
   color: #fff;
   text-align: left;
   overflow: hidden;
+}
+
+.micro-task-card__trigger {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.micro-task-card-v3:focus-visible {
+.micro-task-card__trigger:focus-visible {
   outline: 2px solid #8adcff;
+  outline-offset: -2px;
 }
 
-.micro-task-card-v3:active {
+.micro-task-card__trigger:active {
   filter: brightness(1.12);
 }
 
@@ -898,13 +908,6 @@
   gap: 6px;
 }
 
-.micro-task-card__badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
 .micro-task-card__badge {
   display: inline-flex;
   align-items: center;
@@ -928,7 +931,40 @@
   color: #bfdbfe;
 }
 
-.micro-task-compact-row,
+.micro-task-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #335478;
+  border-radius: 10px;
+  background: #031124;
+  color: #fff;
+  text-align: left;
+}
+
+.micro-task-compact-row__trigger {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.micro-task-compact-row__trigger:focus-visible {
+  outline: 2px solid #8adcff;
+  outline-offset: 2px;
+}
+
 .micro-task-history-row {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto;
@@ -942,14 +978,6 @@
   background: #031124;
   color: #fff;
   text-align: left;
-}
-
-.micro-task-compact-row {
-  cursor: pointer;
-}
-
-.micro-task-compact-row:focus-visible {
-  outline: 2px solid #8adcff;
 }
 
 .micro-task-compact-row__thumb {
@@ -967,6 +995,10 @@
 }
 
 .micro-task-compact-row__title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: #fff;
   font:
     700 14px/1.25 Inter,
@@ -1065,22 +1097,6 @@
   padding: 12px 0 4px;
 }
 
-.micro-task-toast {
-  position: sticky;
-  top: 8px;
-  z-index: 30;
-  margin-bottom: 10px;
-  padding: 10px 14px;
-  border: 1px solid #2dd4bf;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #063b3a, #041d2e);
-  color: #ccfbf1;
-  font:
-    800 14px/1.3 Inter,
-    sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-
 .micro-task-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1122,15 +1138,6 @@
   min-width: 0;
 }
 
-.micro-task-modal__titles h3 {
-  margin: 0;
-  color: #fff;
-  font:
-    800 16px/1.25 Inter,
-    sans-serif;
-  overflow-wrap: anywhere;
-}
-
 .micro-task-modal__titles p {
   margin: 4px 0 0;
   color: #8ee3ff;
@@ -1169,8 +1176,12 @@
 }
 
 .micro-task-modal__star {
-  min-width: 32px;
-  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
   border: 1px solid rgba(134, 218, 255, 0.45);
   border-radius: 8px;
   background: #041122;
@@ -1362,8 +1373,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 1px solid rgba(134, 218, 255, 0.72);
   border-radius: 999px;
@@ -1380,14 +1393,11 @@
 
 .micro-task-card__save--compact {
   position: static;
-  width: 30px;
-  height: 30px;
-}
-
-.micro-task-compact-row__cta-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
 }
 
 .micro-task-card__rating-inline {
@@ -1690,6 +1700,7 @@
   font:
     700 13px/1 Inter,
     sans-serif;
+  cursor: pointer;
 }
 
 .micro-task-history-row__progress {

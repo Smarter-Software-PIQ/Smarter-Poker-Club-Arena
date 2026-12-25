@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   isFastCreditOffer,
@@ -90,14 +90,6 @@ export default function MicroTaskCard({
   const ratingWords = `Rated ${rating} Out Of 5 From ${offer.ratingCount} Player ${offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`;
   const fastCredit = isFastCreditOffer(offer);
 
-  const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onStart(offer);
-    }
-  };
-
   const handleSaveClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     onToggleSave?.(offer.id);
@@ -105,108 +97,71 @@ export default function MicroTaskCard({
 
   if (viewMode === 'compact') {
     return (
-      <div
-        role="button"
-        tabIndex={0}
-        className="micro-task-compact-row"
-        data-featured={offer.featured ? 'true' : undefined}
-        onClick={() => onStart(offer)}
-        onKeyDown={handleCardKeyDown}
-      >
-        <img
-          className="micro-task-compact-row__thumb"
-          src={image}
-          srcSet={srcSet}
-          sizes={srcSet ? '56px' : undefined}
-          alt=""
-          width={112}
-          height={112}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
-        <span className="micro-task-compact-row__body">
-          <span className="micro-task-compact-row__title">{offer.title}</span>
-          <span className="micro-task-compact-row__meta">
-            {rating && (
-              <span className="micro-task-card__rating-inline" role="img" aria-label={ratingWords}>
-                <StarIcon />
-                <span>
-                  {rating} ({offer.ratingCount})
+      <div className="micro-task-compact-row" data-featured={offer.featured ? 'true' : undefined}>
+        <button
+          type="button"
+          className="micro-task-compact-row__trigger"
+          onClick={() => onStart(offer)}
+        >
+          <img
+            className="micro-task-compact-row__thumb"
+            src={image}
+            srcSet={srcSet}
+            sizes={srcSet ? '56px' : undefined}
+            alt=""
+            width={112}
+            height={112}
+            loading="lazy"
+            decoding="async"
+            onError={showFallbackArt}
+          />
+          <span className="micro-task-compact-row__body">
+            <span className="micro-task-compact-row__title">{offer.title}</span>
+            <span className="micro-task-compact-row__meta">
+              {rating && (
+                <span
+                  className="micro-task-card__rating-inline"
+                  role="img"
+                  aria-label={ratingWords}
+                >
+                  <StarIcon />
+                  <span>
+                    {rating} ({offer.ratingCount})
+                  </span>
                 </span>
-              </span>
-            )}
-            <span>{microTaskTimeLine(offer)}</span>
-            {fastCredit && (
-              <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                Fast Credit
-              </span>
-            )}
-            {offer.recommended && (
-              <span className="micro-task-card__badge micro-task-card__badge--matched">
-                Matched
-              </span>
-            )}
-            <OfferFlagBadges offer={offer} />
-            {milestoneCount > 0 && (
-              <span className="micro-task-card__badge micro-task-card__badge--milestones">
-                {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
-              </span>
-            )}
+              )}
+              <span>{microTaskTimeLine(offer)}</span>
+              {fastCredit && (
+                <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                  Fast Credit
+                </span>
+              )}
+              {offer.recommended && (
+                <span className="micro-task-card__badge micro-task-card__badge--matched">
+                  Matched
+                </span>
+              )}
+              <OfferFlagBadges offer={offer} />
+              {milestoneCount > 0 && (
+                <span className="micro-task-card__badge micro-task-card__badge--milestones">
+                  {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
+                </span>
+              )}
+            </span>
           </span>
-        </span>
-        <span className="micro-task-compact-row__cta">
-          <b className="micro-task-compact-row__payout">
-            {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
-          </b>
-          <span className="micro-task-compact-row__cta-actions">
-            <button
-              type="button"
-              className={
-                saved
-                  ? 'micro-task-card__save micro-task-card__save--compact micro-task-card__save--saved'
-                  : 'micro-task-card__save micro-task-card__save--compact'
-              }
-              aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
-              aria-pressed={saved}
-              onClick={handleSaveClick}
-            >
-              <BookmarkIcon saved={saved} />
-            </button>
+          <span className="micro-task-compact-row__cta">
+            <b className="micro-task-compact-row__payout">
+              {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
+            </b>
             <span className="micro-task-compact-row__go">{actionLabel}</span>
           </span>
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className="micro-task-card micro-task-card-v3"
-      data-action={actionLabel}
-      data-featured={offer.featured ? 'true' : undefined}
-      onClick={() => onStart(offer)}
-      onKeyDown={handleCardKeyDown}
-    >
-      <span className="micro-task-card__hero">
-        <img
-          className="micro-task-card__banner"
-          src={image}
-          srcSet={srcSet}
-          sizes={srcSet ? '(max-width: 640px) 100vw, 420px' : undefined}
-          alt=""
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          onError={showFallbackArt}
-        />
+        </button>
         <button
           type="button"
           className={
-            saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
+            saved
+              ? 'micro-task-card__save micro-task-card__save--compact micro-task-card__save--saved'
+              : 'micro-task-card__save micro-task-card__save--compact'
           }
           aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
           aria-pressed={saved}
@@ -214,48 +169,84 @@ export default function MicroTaskCard({
         >
           <BookmarkIcon saved={saved} />
         </button>
-        {rating && (
-          <span className="micro-task-card__rating" role="img" aria-label={ratingWords}>
-            <StarIcon />
-            <b>{rating}</b>
-            <small>({offer.ratingCount})</small>
-          </span>
-        )}
-        <span className="micro-task-card__hero-overlay">
-          <span className="micro-task-card__title">{offer.title}</span>
-        </span>
-      </span>
+      </div>
+    );
+  }
 
-      <span className="micro-task-card__body">
-        <span className="micro-task-card__desc">{offer.description}</span>
-        <span className="micro-task-card__footer">
-          <span className="micro-task-card__meta">
-            <span>{microTaskTimeLine(offer)}</span>
-            {offer.payoutDiamonds > 0 && (
-              <b className="micro-task-card__diamonds">
-                {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
-              </b>
-            )}
-            {fastCredit && (
-              <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                Fast Credit
-              </span>
-            )}
-            {offer.recommended && (
-              <span className="micro-task-card__badge micro-task-card__badge--matched">
-                Matched
-              </span>
-            )}
-            <OfferFlagBadges offer={offer} />
-            {milestoneCount > 0 && (
-              <span className="micro-task-card__badge micro-task-card__badge--milestones">
-                {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
-              </span>
-            )}
+  return (
+    <div
+      className="micro-task-card micro-task-card-v3"
+      data-action={actionLabel}
+      data-featured={offer.featured ? 'true' : undefined}
+    >
+      <button type="button" className="micro-task-card__trigger" onClick={() => onStart(offer)}>
+        <span className="micro-task-card__hero">
+          <img
+            className="micro-task-card__banner"
+            src={image}
+            srcSet={srcSet}
+            sizes={srcSet ? '(max-width: 640px) 100vw, 420px' : undefined}
+            alt=""
+            width={1600}
+            height={800}
+            loading="lazy"
+            decoding="async"
+            onError={showFallbackArt}
+          />
+          {rating && (
+            <span className="micro-task-card__rating" role="img" aria-label={ratingWords}>
+              <StarIcon />
+              <b>{rating}</b>
+              <small>({offer.ratingCount})</small>
+            </span>
+          )}
+          <span className="micro-task-card__hero-overlay">
+            <span className="micro-task-card__title">{offer.title}</span>
           </span>
-          <span className="micro-task-card__go">{actionLabel}</span>
         </span>
-      </span>
+
+        <span className="micro-task-card__body">
+          <span className="micro-task-card__desc">{offer.description}</span>
+          <span className="micro-task-card__footer">
+            <span className="micro-task-card__meta">
+              <span>{microTaskTimeLine(offer)}</span>
+              {offer.payoutDiamonds > 0 && (
+                <b className="micro-task-card__diamonds">
+                  {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
+                </b>
+              )}
+              {fastCredit && (
+                <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                  Fast Credit
+                </span>
+              )}
+              {offer.recommended && (
+                <span className="micro-task-card__badge micro-task-card__badge--matched">
+                  Matched
+                </span>
+              )}
+              <OfferFlagBadges offer={offer} />
+              {milestoneCount > 0 && (
+                <span className="micro-task-card__badge micro-task-card__badge--milestones">
+                  {milestoneCount} {milestoneCount === 1 ? 'Milestone' : 'Milestones'}
+                </span>
+              )}
+            </span>
+            <span className="micro-task-card__go">{actionLabel}</span>
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        className={
+          saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
+        }
+        aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
+        aria-pressed={saved}
+        onClick={handleSaveClick}
+      >
+        <BookmarkIcon saved={saved} />
+      </button>
     </div>
   );
 }

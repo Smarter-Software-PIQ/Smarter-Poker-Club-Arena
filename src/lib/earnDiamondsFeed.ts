@@ -42,6 +42,7 @@ export type MicroTaskCategoryId =
   | 'app-installs'
   | 'videos'
   | 'signups'
+  | 'shopping'
   | 'quizzes'
   | 'other';
 
@@ -112,6 +113,7 @@ export const MICRO_TASK_CATEGORIES: readonly { id: MicroTaskCategoryId; label: s
   { id: 'app-installs', label: 'App Installs' },
   { id: 'videos', label: 'Videos' },
   { id: 'signups', label: 'Sign-Ups' },
+  { id: 'shopping', label: 'Shopping/Cashback' },
   { id: 'quizzes', label: 'Quizzes' },
   { id: 'other', label: 'Other' },
 ] as const;
@@ -313,6 +315,15 @@ export function normalizeMicroTaskCategory(rawCategory: unknown): MicroTaskOffer
     key === 'trials'
   ) {
     return 'signups';
+  }
+  if (
+    key === 'shopping' ||
+    key === 'shop' ||
+    key === 'cashback' ||
+    key === 'shopping-cashback' ||
+    key === 'shopping/cashback'
+  ) {
+    return 'shopping';
   }
   if (key === 'quiz' || key === 'quizzes') return 'quizzes';
   return 'other';
@@ -740,6 +751,8 @@ export function describeMicroTaskFallback(params: {
       return `Watch the featured clip in ${params.title} through to completion${takes} to earn ${reward}.`;
     case 'signups':
       return `Create a free account and complete the quick registration steps on ${params.title} to earn ${reward}.`;
+    case 'shopping':
+      return `Complete the shopping or cashback offer on ${params.title}${takes} to earn ${reward}.`;
     case 'quizzes':
       return `Complete the interactive quiz in ${params.title}${takes} to earn ${reward}.`;
     default:
@@ -1173,7 +1186,10 @@ export function detectNewlyCompletedOffer(
 ): EarnCompletedOffer | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
   const key = completedSnapshotStorageKey(userId);
-  const currentIds = completedOffers.map((item) => item.id).filter(Boolean);
+  const creditableOffers = completedOffers.filter(
+    (item) => text(item.status).toLowerCase() !== 'reversed'
+  );
+  const currentIds = creditableOffers.map((item) => item.id).filter(Boolean);
   let previousIds: Set<string> | null = null;
   try {
     const raw = window.localStorage.getItem(key);
@@ -1194,7 +1210,7 @@ export function detectNewlyCompletedOffer(
   }
 
   if (!previousIds) return null;
-  for (const item of completedOffers) {
+  for (const item of creditableOffers) {
     if (item.id && !previousIds.has(item.id)) {
       return item;
     }
@@ -1424,20 +1440,37 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
   const currentDays = finiteNumber(raw.currentDays ?? raw.current_days);
   const bestDays = finiteNumber(raw.bestDays ?? raw.best_days);
   if (currentDays === null && bestDays === null) return null;
+  const rawActiveToday = raw.activeToday ?? raw.active_today;
+  const earnedTodayCount = finiteNumber(raw.earnedTodayCount ?? raw.earned_today_count);
+  const activeToday =
+    rawActiveToday !== undefined && rawActiveToday !== null
+      ? Boolean(rawActiveToday)
+      : (earnedTodayCount ?? 0) > 0;
   return {
     currentDays: Math.max(0, Math.floor(currentDays ?? 0)),
-    bestDays: Math.max(0, Math.floor(bestDays ?? currentDays ?? 0)),
-    activeToday: Boolean(raw.activeToday ?? raw.active_today),
+    bestDays: bestDays !== null ? Math.max(0, Math.floor(bestDays)) : 0,
+    activeToday,
   };
 }
 
 function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
-  const completedCount = finiteNumber(raw.completedCount ?? raw.completed_count);
+  const completedCount = finiteNumber(
+    raw.completedCount ??
+      raw.completed_count ??
+      raw.verifiedCount ??
+      raw.verified_count ??
+      raw.paidCount ??
+      raw.paid_count
+  );
   const pendingCount = finiteNumber(raw.pendingCount ?? raw.pending_count);
-  const chipsEarned = finiteNumber(raw.chipsEarned ?? raw.chips_earned);
-  const totalReferrals = finiteNumber(raw.totalReferrals ?? raw.total_referrals);
+  const chipsEarned = finiteNumber(
+    raw.chipsEarned ?? raw.chips_earned ?? raw.chipsPaid ?? raw.chips_paid
+  );
+  const totalReferrals = finiteNumber(
+    raw.totalReferrals ?? raw.total_referrals ?? raw.totalInvited ?? raw.total_invited
+  );
   if (
     completedCount === null &&
     pendingCount === null &&
@@ -1447,12 +1480,17 @@ function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | n
     return null;
   }
   const completed = Math.max(0, Math.floor(completedCount ?? 0));
-  const pending = Math.max(0, Math.floor(pendingCount ?? 0));
+  const total =
+    totalReferrals !== null
+      ? Math.max(0, Math.floor(totalReferrals))
+      : Math.max(0, completed + Math.max(0, Math.floor(pendingCount ?? 0)));
+  const pending =
+    pendingCount !== null ? Math.max(0, Math.floor(pendingCount)) : Math.max(0, total - completed);
   return {
     completedCount: completed,
     pendingCount: pending,
     chipsEarned: Math.max(0, Math.floor(chipsEarned ?? 0)),
-    totalReferrals: Math.max(0, Math.floor(totalReferrals ?? completed + pending)),
+    totalReferrals: total,
   };
 }
 
@@ -1570,19 +1608,61 @@ export async function readEarnDiamondsFeed(
   }
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const response = await fetchImpl(EARN_DIAMONDS_FEED_PATH, {
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: { Authorization: `Bearer ${token}` },
-    signal: opts.signal,
-  });
-  if (response.status === 401) {
+  let response: Response;
+  try {
+    response = await fetchImpl(EARN_DIAMONDS_FEED_PATH, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: opts.signal,
+    });
+    if (response.status === 401) {
+      const authPayload = await response.json().catch(() => ({}));
+      const authError =
+        authPayload && typeof authPayload === 'object' && 'error' in authPayload
+          ? text((authPayload as { error?: unknown }).error)
+          : '';
+      if (authError !== 'SESSION_REVOKED' && typeof supabase.auth.refreshSession === 'function') {
+        let refreshedToken: string | undefined;
+        let refreshedUserId: string | undefined;
+        try {
+          const refreshed = await supabase.auth.refreshSession();
+          if (!refreshed?.error) {
+            refreshedToken = refreshed?.data?.session?.access_token;
+            refreshedUserId = refreshed?.data?.session?.user?.id;
+          }
+        } catch {
+          // Treat failed refresh as signed out below.
+        }
+        if (
+          refreshedToken &&
+          (!opts.expectedUserId || !refreshedUserId || refreshedUserId === opts.expectedUserId)
+        ) {
+          response = await fetchImpl(EARN_DIAMONDS_FEED_PATH, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { Authorization: `Bearer ${refreshedToken}` },
+            signal: opts.signal,
+          });
+        }
+      }
+      if (response.status === 401) {
+        return {
+          status: 'signed_out',
+          offers: [],
+          inProgressOffers: [],
+          completedOffers: [],
+          error: '',
+        };
+      }
+    }
+  } catch {
     return {
-      status: 'signed_out',
+      status: 'error',
       offers: [],
       inProgressOffers: [],
       completedOffers: [],
-      error: '',
+      error: 'Micro Tasks Could Not Be Loaded',
     };
   }
   const payload = await response.json().catch(() => ({}));
@@ -1664,14 +1744,17 @@ export async function launchPartnerMicroTask(
   const resolvedUserId = opts.userId ?? session?.user?.id;
   const fetchImpl = opts.fetchImpl ?? fetch;
 
-  if (token) {
-    await recordMicroTaskStart(offer, token, fetchImpl);
-  }
-  if (!offer.featured) {
-    rememberStartedMicroTask(offer, resolvedUserId);
-  }
+  const recordAcceptedStart = async () => {
+    if (token) {
+      await recordMicroTaskStart(offer, token, fetchImpl);
+    }
+    if (!offer.featured) {
+      rememberStartedMicroTask(offer, resolvedUserId);
+    }
+  };
 
   if (directPath) {
+    await recordAcceptedStart();
     if (directPath.startsWith(`${OFFERWALL_OUT_PATH}?`)) {
       const storeUrl =
         allowedStoreUrl(offer.startUrl) ?? allowedStoreUrl(offer.clickUrl) ?? offer.clickUrl;
@@ -1698,11 +1781,11 @@ export async function launchPartnerMicroTask(
       signal: opts.signal,
     });
 
-    if (response.status === 403) {
+    if (!response.ok && response.status !== 404) {
       const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       return {
         mode: 'refused',
-        error: text(body.error) || 'This Micro Task Is Unavailable For Your Account.',
+        error: text(body.error) || 'This Offer Is No Longer Available. Try Another Task.',
       };
     }
 
@@ -1711,6 +1794,7 @@ export async function launchPartnerMicroTask(
       if (body.mode === 'store') {
         const store = allowedStoreUrl(text(body.storeUrl));
         if (store) {
+          await recordAcceptedStart();
           return {
             mode: 'store',
             storeOutPath: `${OFFERWALL_OUT_PATH}?u=${encodeURIComponent(store)}`,
@@ -1719,18 +1803,21 @@ export async function launchPartnerMicroTask(
         }
       }
       if (body.frameBlocked === true) {
+        await recordAcceptedStart();
         return {
           mode: 'blocked',
           fallbackPath: buildFrameBlockedFallbackPath(offer),
         };
       }
       const frameUrl = text(body.frameUrl) || targetUrl;
+      await recordAcceptedStart();
       return { mode: 'frame', frameUrl };
     }
   } catch {
     // Graceful fallback while /api/offerwall/launch rolls out or if transient probe times out.
   }
 
+  await recordAcceptedStart();
   return { mode: 'frame', frameUrl: targetUrl };
 }
 

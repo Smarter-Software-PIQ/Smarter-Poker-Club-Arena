@@ -134,7 +134,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(cardSrc).not.toMatch(/<iframe\b/i);
   });
 
-  it('exposes all 9 required bidirectional & smart sort modes and all 8 category tabs', () => {
+  it('exposes all 9 required bidirectional & smart sort modes and all 9 category tabs', () => {
     expect(MICRO_TASK_SORT_OPTIONS).toEqual([
       { id: 'reward_desc', label: 'Earn: High To Low' },
       { id: 'reward_asc', label: 'Earn: Low To High' },
@@ -153,6 +153,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       'App Installs',
       'Videos',
       'Sign-Ups',
+      'Shopping/Cashback',
       'Quizzes',
       'Other',
     ]);
@@ -297,7 +298,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(searchedCards[0]?.textContent).toContain('Matched');
 
     // Clicking partner offer opens in-place Kings Club Offer Detail & Milestone Modal (ZERO immediate bounce!)
-    fireEvent.click(searchedCards[0] as HTMLElement);
+    fireEvent.click(searchedCards[0]?.querySelector('.micro-task-card__trigger') as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Galactic Empire Quest' });
     expect(within(dialog).getByText(/Milestone Checklist \(2\)/)).toBeTruthy();
     // A game cannot screen anyone out, so it promises nothing about it.
@@ -421,12 +422,12 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     // 1. When inTabLobby.openHub returns true, Smarter.Poker Player Survey opens inside the in-tab HubFrame
     openHub.mockReturnValueOnce(true);
-    fireEvent.click(cards[0] as HTMLElement);
+    fireEvent.click(cards[0]?.querySelector('.micro-task-card__trigger') as HTMLElement);
     await waitFor(() => expect(openHub).toHaveBeenCalledWith('/hub/player-survey'));
     expect(onAssignOut).not.toHaveBeenCalled();
 
     // 2. Store install task opens Kings Club modal, and tapping Launch Task triggers /api/offerwall/out while keeping In-Progress modal open
-    fireEvent.click(cards[1] as HTMLElement);
+    fireEvent.click(cards[1]?.querySelector('.micro-task-card__trigger') as HTMLElement);
     const storeDialog = await screen.findByRole('dialog', { name: 'Install Poker Companion' });
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Launch Task' }));
     await waitFor(() =>
@@ -440,7 +441,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     // 3. With live tables open (data-ca-live-tables > 0) and openHub returning false, web/survey task emits OPEN_HUB_TAB
     document.body.setAttribute('data-ca-live-tables', '2');
-    fireEvent.click(cards[2] as HTMLElement);
+    fireEvent.click(cards[2]?.querySelector('.micro-task-card__trigger') as HTMLElement);
     const webDialog = await screen.findByRole('dialog', { name: 'Opinion Web Survey' });
     fireEvent.click(within(webDialog).getByRole('button', { name: 'Launch Task' }));
     await waitFor(() =>
@@ -628,7 +629,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(document.querySelectorAll('.micro-task-card').length).toBe(1);
 
     // 7. Offer Detail Modal full parity: hero preview, Fast Credit, VPN/ad-blocker heads-up, Paid milestone checkmark
-    fireEvent.click(document.querySelectorAll('.micro-task-card')[0] as HTMLElement);
+    fireEvent.click(
+      document
+        .querySelectorAll('.micro-task-card')[0]
+        ?.querySelector('.micro-task-card__trigger') as HTMLElement
+    );
     const modal = await screen.findByRole('dialog', { name: 'Lightning Poker Quiz' });
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
@@ -750,9 +755,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     );
     expect(titles[0]).toBe('Boosted Game');
 
-    const card = document.querySelectorAll('.micro-task-card')[0] as HTMLElement;
-    card.focus();
-    fireEvent.click(card);
+    const cardTrigger = document
+      .querySelectorAll('.micro-task-card')[0]
+      ?.querySelector('.micro-task-card__trigger') as HTMLElement;
+    cardTrigger.focus();
+    fireEvent.click(cardTrigger);
     const modal = await screen.findByRole('dialog', { name: 'Boosted Game' });
     const checklist = within(modal).getByRole('list', { name: 'Eligibility Checklist' });
     expect(within(checklist).getByText('New Users Only')).toBeTruthy();
@@ -767,7 +774,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(document.activeElement).toBe(focusables[focusables.length - 1]);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(card);
+    expect(document.activeElement).toBe(cardTrigger);
   });
 
   it('v5: In Progress milestone bar, Resume banner, and a credit read from the feed while a task is open', async () => {
@@ -851,5 +858,151 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     expect(menuSrc + cardSrc).not.toContain('Math.random');
     expect(menuSrc + cardSrc).not.toMatch(/<iframe\b/i);
     expect(cardSrc).toContain('micro-task-card micro-task-card-v3');
+    expect(cardSrc).not.toContain('role="button"');
+  });
+
+  it('audit law: propagates ratingOverrides live, isolates state on userId switch, renders Reversed truth, supports backdrop close, and enforces zero nested interactive controls & valid ARIA roles', async () => {
+    const unratedOffer = buildOffer({
+      id: 'offery:unrated-1',
+      provider: 'offery',
+      title: 'Fresh Quest',
+      category: 'games',
+      payoutDiamonds: 800,
+      estimatedMinutes: 5,
+      clickUrl: 'https://offery.io/click/unrated-1',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, rating: 5.0, playerRatingsCount: 1 }),
+      }))
+    );
+
+    const feed: EarnFeedState = {
+      status: 'ready',
+      offers: [unratedOffer],
+      inProgressOffers: [
+        {
+          id: 'offery:start-only',
+          offerId: 'start-only',
+          provider: 'offery',
+          title: 'StartUrl Only Task',
+          payoutDiamonds: 300,
+          estimatedMinutes: 4,
+          typicalCreditMinutes: 10,
+          category: 'surveys',
+          categoryLabel: 'Surveys',
+          startedAt: new Date().toISOString(),
+          canClaimMissing: false,
+          claimSubmitted: false,
+          image: '',
+          clickUrl: '',
+          startUrl: 'https://offery.io/start/start-only',
+          milestones: [{ id: 'm1', title: 'Step One', payoutDiamonds: 300 }],
+          paidMilestones: ['m1'],
+        },
+      ],
+      completedOffers: [
+        {
+          id: 'offery:rev-99',
+          provider: 'offery',
+          title: 'Reversed Offer',
+          payoutDiamonds: 900,
+          completedAt: '2026-12-23T12:00:00Z',
+          status: 'reversed',
+          category: 'games',
+          categoryLabel: 'Games',
+          image: '',
+        },
+      ],
+      streak: { currentDays: 3, bestDays: 0, activeToday: true },
+      error: '',
+    };
+
+    const { container, rerender } = render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed,
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+
+    // 1. Valid ARIA roles: streak pill has role="status" and does not show fabricated Best 3d
+    const streakPill = screen.getByRole('status', { name: 'Daily Streak 3 Days' });
+    expect(streakPill.textContent).not.toContain('Best');
+
+    // 2. Zero nested interactive controls in cards mode AND compact mode
+    const assertNoNestedInteractive = () => {
+      const interactives = container.querySelectorAll('button, a[href], [role="button"]');
+      expect(interactives.length).toBeGreaterThan(0);
+      for (const el of interactives) {
+        const ancestor = el.parentElement?.closest('button, a[href], [role="button"]');
+        expect(ancestor).toBeNull();
+      }
+    };
+    assertNoNestedInteractive();
+    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    assertNoNestedInteractive();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cards' }));
+
+    // 3. Before rating: Top Rated 4.5+ is hidden; after rating 5 stars inside modal, ratingOverrides propagates everywhere
+    expect(screen.queryByRole('button', { name: /^Top Rated 4\.5\+/ })).toBeNull();
+    fireEvent.click(document.querySelector('.micro-task-card__trigger') as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'Fresh Quest' });
+    expect(dialog.getAttribute('aria-labelledby')).toBe('micro-task-modal-title');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rate 5 Stars' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Top Rated 4.5+ (1)' })).toBeTruthy()
+    );
+    expect(
+      within(screen.getByLabelText('Sort Micro Tasks')).getByRole('option', {
+        name: 'Highest Rated',
+      })
+    ).toBeTruthy();
+
+    // 4. Backdrop click closes modal
+    fireEvent.click(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // 5. Re-open modal then switch userId -> modal & ratingOverrides reset cleanly
+    fireEvent.click(document.querySelector('.micro-task-card__trigger') as HTMLElement);
+    expect(await screen.findByRole('dialog', { name: 'Fresh Quest' })).toBeTruthy();
+    rerender(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-99',
+          feed,
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Top Rated 4\.5\+/ })).toBeNull();
+
+    // 6. In Progress tab has role="tabpanel", shows Resume for startUrl-only item, and preserves paidMilestones & typicalCreditMinutes
+    fireEvent.click(screen.getByRole('tab', { name: /In Progress/ }));
+    const inProgressPanel = screen.getByRole('tabpanel', { name: 'In Progress Micro Tasks' });
+    fireEvent.click(within(inProgressPanel).getByRole('button', { name: 'Resume' }));
+    const resumeDialog = await screen.findByRole('dialog', { name: 'StartUrl Only Task' });
+    expect(within(resumeDialog).getByText('Fast Credit')).toBeTruthy();
+    expect(within(resumeDialog).getByLabelText('Paid')).toBeTruthy();
+    fireEvent.click(within(resumeDialog).getByRole('button', { name: 'Close Task Drawer' }));
+
+    // 7. Completed tab has role="tabpanel" and renders Reversed (never Credited or +900 Diamonds)
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }));
+    const completedPanel = screen.getByRole('tabpanel', { name: 'Completed Micro Tasks' });
+    expect(within(completedPanel).getByText('Reversed Offer')).toBeTruthy();
+    expect(within(completedPanel).getByText(/Reversed$/)).toBeTruthy();
+    expect(within(completedPanel).queryByText(/Credited/)).toBeNull();
+    expect(within(completedPanel).queryByText(/\+900 Diamonds/)).toBeNull();
   });
 });
