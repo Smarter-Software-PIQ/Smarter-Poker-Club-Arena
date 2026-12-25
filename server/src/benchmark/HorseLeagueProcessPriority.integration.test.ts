@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 
 import { sliceYamlBlock } from '../testHelpers/sourceWindow.js';
+import { WAIT_BUDGET_MS } from '../testing/waitBudget.js';
 
 const requiredCases = [
   'original scalar READY negative control',
@@ -126,7 +127,7 @@ it.runIf(hostQualifies)(
     const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: serverRoot,
       encoding: 'utf8',
-      timeout: 5_000,
+      timeout: WAIT_BUDGET_MS,
     }).trim();
     const request = {
       executionId: randomUUID(),
