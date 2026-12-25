@@ -427,6 +427,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'holdem_raise_defence',
   'holdem_river_chop_and_raise',
   'holdem_river_facing_bet_on_people',
+  'holdem_river_facing_bet_on_recent_people',
   'holdem_river_raise_with_ties',
   'holdem_short_stack_all_seat',
   'holdem_tournament_bluff_priced',

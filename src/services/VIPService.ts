@@ -233,6 +233,8 @@ export interface FeaturePrice {
   monthlyFreeWithoutVip?: number;
   usageType: 'per_use' | 'per_session' | 'permanent';
   description: string;
+  /** False: a key other code names, that no player is ever offered to buy. */
+  sold?: false;
 }
 
 export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
@@ -273,12 +275,14 @@ export const FEATURE_PRICING: Record<VIPFeature, FeaturePrice> = {
     costWithoutVip: 25,
     usageType: 'permanent',
     description: 'Unlock Table Theme',
+    sold: false,
   },
   club_creation: {
     cost: 100,
     costWithoutVip: 100,
     usageType: 'permanent',
     description: 'Create Club',
+    sold: false,
   },
   /* 200 each since 2026-12-22 (migration 20261223045248). Both were 1 Diamond,
      the January seed price, for a permanent unlock. */

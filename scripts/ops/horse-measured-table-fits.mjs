@@ -640,6 +640,42 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (t) => notTopOfRegions(t.cells),
     rowAdapter: 'holdem-facing-bet-people-prior',
   },
+  // holdemfb24 (2026-12-21): the ROLLING refit of the table above, each person counted once, read by the default-off
+  // holdemRiverFacingBetPriorIsRecentPeopleMeasured. Its window is the 14 days before the fit (never a fixed window
+  // that straddles a change): the next refit is `--table holdem-facing-bet-people-prior-recent --rolling-days 14`, the
+  // table copied into server/src/engine, its reproduction recorded, and a PR. originalWindow = THIS build's window.
+  'holdem-facing-bet-people-prior-recent': {
+    table: 'src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+    rollingDays: 14,
+    originalWindow: {
+      from: '2026-12-07T06:00:00Z',
+      to: '2026-12-21T18:00:00Z',
+      how: 'declared before the fit (holdemfb24 LOG, 2026-12-21 12:04 PM Chicago): the 14.5 days to the pull, Dec 7 00:00 .. Dec 21 12:00 Chicago; the table source.from / source.to are the first and last hand read inside it',
+    },
+    prepare: (ctx) => {
+      mkdirSync(join(ctx.work, 'in'), { recursive: true });
+      writeFileSync(join(ctx.work, 'in', 'pages.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages)));
+    },
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-people-facing-bet-prior-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+        '--each-person-once',
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => notTopOfRegions(t.cells),
+    rowAdapter: 'holdem-facing-bet-people-prior-recent',
+  },
   'holdem-people-river-fold': {
     table: 'src/engine/HorseHoldemPeopleRiverFoldTables.json',
     kind: 'nlh-actions',

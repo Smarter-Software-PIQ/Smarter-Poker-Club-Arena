@@ -73,6 +73,9 @@ vi.mock('../../src/components/agent/ChipTransferModal', () => ({
   default: ({ isOpen, onTransferComplete }: { isOpen: boolean; onTransferComplete: () => void }) =>
     isOpen ? <button onClick={onTransferComplete}>Complete Transfer</button> : null,
 }));
+vi.mock('../../src/components/agent/AgentReferralCases', () => ({
+  AgentReferralCases: () => null,
+}));
 vi.mock('../../src/components/agent/AgentTree', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/CommissionHistoryModal', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/DistributionHistory', () => ({ default: () => null }));

@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemRiverFacingBetPriorIsRecentPeopleMeasured (do not edit by hand)",
+  "option": "holdemRiverFacingBetPriorIsRecentPeopleMeasured",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "holdem_river_recent_people_prior_call",
+      "holdem_river_recent_people_prior_fold_stands",
+      "holdem_river_recent_people_prior_own_record_read",
+      "holdem_river_recent_people_prior_unpriced"
+    ],
+    "prefixes": ["holdem_river_recent_people_prior_call"],
+    "unlessOn": []
+  }
+}

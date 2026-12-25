@@ -1,0 +1,10 @@
+{
+  "_owner": "20261224201802_promo_deposits_are_asked_for_reloaded_targeted_and_measured.sql",
+  "functions": [
+    "fn_club_promo_deposit_request",
+    "fn_club_promo_deposit_requests",
+    "fn_club_promo_opened",
+    "fn_club_promo_recent_payouts",
+    "fn_club_promo_results"
+  ]
+}

@@ -90,6 +90,7 @@ import {
   HOLDEM_FACING_BET_TOP_REGIONS,
   HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
+import { holdemFacingBetRecentOwnShares } from './HorseHoldemFacingBetPeoplePriorRecent.js';
 import {
   holdemRiverChopBetGain,
   holdemRiverChopOnly,
@@ -436,6 +437,7 @@ import {
   omahaPeopleNonTop20Reference,
   omahaPeopleNonTop20 as omahaOwnRecordPeopleShareOf,
   omahaPeoplePriorShare,
+  omahaPeoplePriorTurnAddIsCarriedByHisRecord,
   omahaPeoplePriorTurnCallIsOpenToTwoStreets,
   omahaRiverOnlyPeoplePriorActs,
   type OmahaPeoplePriorShare,
@@ -22537,6 +22539,13 @@ function omahaFacingBetEvRule(
       );
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
+      // omahaPeoplePriorTurnAddNeedsHisOwnShownBets: per hand, whether the bettor's own record carried the added turn call
+      if (ev.peopleTurnOwnEvidence)
+        noteFire(
+          ev.peopleTurnOwnEvidence.refused
+            ? 'omaha_people_prior_turn_add_own_record_refused'
+            : 'omaha_people_prior_turn_add_own_record_kept'
+        );
       // omahaPeoplePriorTurnCallIsPricedOverTwoStreets: per hand, whether the added turn call stood
       if (ev.peopleTurnTwoStreet)
         noteFire(
@@ -22859,6 +22868,9 @@ type OmahaFacingBetEvAnswer = {
   /** omahaPeoplePriorTurnCallIsPricedOverTwoStreets: a turn call the people share added was priced over two streets
    *  (refused: the two-street price did not carry it and the fold before the share stood) */
   peopleTurnTwoStreet?: { refused: boolean };
+  /** omahaPeoplePriorTurnAddNeedsHisOwnShownBets: a turn call the people share added was asked for the bettor's own
+   *  shown turn bets (refused: under the count, the fold before the share stood) */
+  peopleTurnOwnEvidence?: { refused: boolean };
   /** omahaObservedManiacBetIsPricedOnHisOwnRecord: his own record changed the served verdict (offCall: the served one) */
   observedManiac?: { changed: true; offCall: boolean };
   /** omahaTurnCallAgainstAnAllInIsFinal: pricing the turn call as final (every other live player all in) changed the
@@ -23097,6 +23109,7 @@ let omahaFacingBetEvCountMemo: {
   /** omahaTurnBetPriorIsPotTypeSplit */
   turnPotSplit: boolean;
   peopleTurnTwoStreet: boolean;
+  peopleTurnOwnEvidence: boolean;
   /** omahaOwnRecordIsRecencyWeighted */
   recencyOwnRecord: boolean;
   /** omahaFacingBetOwnRecordPricesBothWays */
@@ -23529,6 +23542,13 @@ function omahaFacingBetEvCount(
     opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default off): acts only on a turn call the people-measured share adds
+  // (its parent on; PLO4/PLO5 cash)
+  const peopleTurnOwnEvidence =
+    opts.omahaPeoplePriorTurnAddNeedsHisOwnShownBets === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaMultiwayRiverBetPriorIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const riverMultiwayPeople =
     opts.omahaMultiwayRiverBetPriorIsPeopleMeasured === true &&
@@ -23584,6 +23604,7 @@ function omahaFacingBetEvCount(
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
     memo.peopleTurnTwoStreet === peopleTurnTwoStreet &&
+    memo.peopleTurnOwnEvidence === peopleTurnOwnEvidence &&
     memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
     memo.riverMuckedBets === riverMuckedBets &&
     memo.hiddenGiveUps === hiddenGiveUps &&
@@ -24411,6 +24432,26 @@ function omahaFacingBetEvCount(
           // verdict still calls with the call's realization read river by river from the hand's own exact counts
           // (HorseOmahaRunoutRealization: can it call a river bet there?). Where it does not, the verdict before the
           // share (the fold) stands. Call -> fold only; the river, a final call and every other read are untouched.
+          // omahaPeoplePriorTurnAddNeedsHisOwnShownBets (default off): it answers FIRST on the same added turn call. The
+          // pooled people cell alone does not add a heads-up turn call with chips behind: the bettor's own shown turn bets
+          // of this size and line must number at least the weight the share gives the pool against them. Under that count
+          // the fold before the share stands (and the two-street price below is not asked: one owner per decision).
+          let peopleTurnOwnEvidenceAnswer: { refused: boolean } | null = null;
+          if (
+            peopleTurnOwnEvidence &&
+            equilibriumAnchored !== null &&
+            omahaPeoplePriorTurnCallIsOpenToTwoStreets(spot) &&
+            verdict?.call === true
+          ) {
+            const before = verdictOf(spot, readBeforeAnchor);
+            if (before && !before.call) {
+              const carried = omahaPeoplePriorTurnAddIsCarriedByHisRecord(
+                (equilibriumAnchored as OmahaPeoplePriorShare).shown
+              );
+              peopleTurnOwnEvidenceAnswer = { refused: !carried };
+              if (!carried) verdict = before;
+            }
+          }
           let peopleTurnTwoStreetAnswer: { refused: boolean } | null = null;
           if (
             peopleTurnTwoStreet &&
@@ -24753,6 +24794,8 @@ function omahaFacingBetEvCount(
             answer = { ...answer, deepTurnRealization: deepTurnRealizationAnswer };
           if (answer && peopleTurnTwoStreetAnswer)
             answer = { ...answer, peopleTurnTwoStreet: peopleTurnTwoStreetAnswer };
+          if (answer && peopleTurnOwnEvidenceAnswer)
+            answer = { ...answer, peopleTurnOwnEvidence: peopleTurnOwnEvidenceAnswer };
           if (answer && owfAnswer) answer = { ...answer, owf: owfAnswer };
         }
         return answer;
@@ -25024,6 +25067,7 @@ function omahaFacingBetEvCount(
     checkedFlopRecord,
     turnPotSplit,
     peopleTurnTwoStreet,
+    peopleTurnOwnEvidence,
     recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     riverMuckedBets,
     hiddenGiveUps,
@@ -32617,8 +32661,18 @@ export class HorseLogic {
           decision = namedStep('holdem_turn_river_plan_on_people', decision, (stepIn) =>
             this.holdemTurnRiverPlanOnPeople(stepIn, player, gs, vi, opts)
           );
+        // holdemRiverFacingBetPriorIsRecentPeopleMeasured (holdemfb24, default off): the same river price on people's
+        // RECENT river bets, each person counted once; when on it supersedes the live table (the live path is skipped).
+        if (
+          opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured === true &&
+          opts.holdemFacingBetIsTwoSidedAndRecencyPriced !== true
+        )
+          decision = namedStep('holdem_river_facing_bet_on_recent_people', decision, (stepIn) =>
+            this.holdemRiverFacingBetOnRecentPeople(stepIn, player, gs, vi, opts)
+          );
         if (
           opts.holdemRiverFacingBetPriorIsPeopleMeasured === true &&
+          opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured !== true &&
           opts.holdemFacingBetIsTwoSidedAndRecencyPriced !== true
         )
           decision = namedStep('holdem_river_facing_bet_on_people', decision, (stepIn) =>
@@ -54631,6 +54685,123 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_river_people_prior_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemRiverFacingBetPriorIsRecentPeopleMeasured (PLO lead-24 worker holdemfb24 2026-12-21, default off, read
+   * `=== true`): the live holdemRiverFacingBetOnPeople's scope and price (NLH cash table and Lightning, one board,
+   * heads-up at the bet, the river's FIRST bet, the brain's FOLD becomes a call when the call's value clears its
+   * error), with people's population cells read from the RECENT table, each person counted once, a cell with fewer
+   * than 5 people or one person above 0.30 of its bets falling back to its parent
+   * (HorseHoldemFacingBetPeoplePriorRecent.ts). The bettor's own shown river bets are read as the live price reads
+   * them. Reads no other option's switch (the mean-error margin is not read). Never folds a call, never raises,
+   * prices nothing facing a raise. Draws nothing from fastRandom.
+   */
+  private static holdemRiverFacingBetOnRecentPeople(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured !== true) return decision;
+    if (decision.action !== 'fold' || gs.stage !== 'river') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const tele = telemetryOn(opts);
+    try {
+      const board = gs.communityCards ?? [];
+      if (board.length !== 5) return decision;
+      const heroIn = Math.max(0, Number(player.bet ?? 0));
+      const villainIn = Math.max(0, Number(opp.bet ?? 0));
+      const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+      const heroStack = Math.max(0, Number(player.stack ?? 0));
+      const owed = currentBet - heroIn;
+      if ((gs.actionHistory ?? []).some((x) => x.stage === 'river' && x.action === 'fold'))
+        return decision;
+      const riverWagers = (gs.actionHistory ?? []).filter(
+        (x) =>
+          x.stage === 'river' &&
+          (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in')
+      );
+      if (
+        !(owed > 0) ||
+        heroIn > 0 ||
+        !(heroStack > 0) ||
+        riverWagers.length !== 1 ||
+        (riverWagers[0] as { seat: number }).seat !== opp.seat
+      )
+        return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      const winnable = pot - (owed - toCall);
+      const before = pot - villainIn;
+      if (!(before > 0) || !(winnable > 0)) return decision;
+      const ratio = villainIn / before;
+      const wins = holdemFacingBetRegionWins(player.cards, board);
+      if (wins === null) {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      const line = holdemFacingBetLineOf(gs.actionHistory, opp.seat);
+      const shares = holdemFacingBetRecentOwnShares(
+        ratio,
+        line,
+        holdemFacingBetPotOf(gs.actionHistory),
+        opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null
+      );
+      if (tele && shares.shown > 0) noteFire('holdem_river_recent_people_prior_own_record_read');
+      const price = holdemFacingBetPrice(
+        wins.wins,
+        shares,
+        winnable,
+        toCall,
+        rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat))
+      );
+      if (price === null) {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      if (!price.call) {
+        if (tele) noteFire('holdem_river_recent_people_prior_fold_stands');
+        return decision;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_river_recent_people_prior_call');
+        noteDecisionRuleReceipt('holdem_river_recent_people_prior_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
       return decision;
     }
   }
