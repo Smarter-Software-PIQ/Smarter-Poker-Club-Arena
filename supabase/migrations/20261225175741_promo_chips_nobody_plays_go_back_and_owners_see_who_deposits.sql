@@ -320,7 +320,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
-  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-9f64e1192a62bc1b'];
+  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-0ba5624a4e7db772'];
   accepted_at timestamptz;
   revision text;
 BEGIN
