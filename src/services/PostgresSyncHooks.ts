@@ -14,6 +14,8 @@ const USER_TABLE_SETTING_COLUMNS = [
   'card_slide',
   'card_squeeze',
   'show_stack_in_bb',
+  'show_stack_in_bb_tournament',
+  'confirm_bb_switch',
   'auto_time_bank',
   'enhanced_view',
   'voice_message',
