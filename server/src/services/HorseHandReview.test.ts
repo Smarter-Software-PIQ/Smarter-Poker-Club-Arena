@@ -456,6 +456,85 @@ describe('Omaha straight into a flush board', () => {
   });
 });
 
+/**
+ * THE NUT TAGS READ THE BOARD HERO COMMITTED ON (2026-12-25)
+ *
+ * The first two cases are real hands of 2026-12-24 that got the stack in on
+ * the turn with the nut straight and were tagged for the river card.
+ */
+describe('nut-discipline tags are judged on the commitment board', () => {
+  const NUT_TAGS = [
+    'nonnut_flush_stackoff',
+    'second_nut_flush_stackoff',
+    'straight_into_flush_stackoff',
+    'dominated_straight_stackoff',
+    'nonnut_straight_stackoff',
+    'underfull_stackoff',
+  ];
+  const nutTags = (
+    variant: string,
+    holeCards: Card[],
+    board: Card[],
+    heroActions: Array<{ action: string; stage: string; amount?: number }>
+  ): string[] =>
+    detectLeaks({
+      netBB: -300,
+      invested: 600,
+      bigBlind: 2,
+      variant,
+      holeCards,
+      board,
+      heroActions,
+      wentToShowdown: true,
+    }).filter((t) => NUT_TAGS.includes(t));
+
+  const turnJam = [{ action: 'all_in', stage: 'turn', amount: 500 }];
+  const riverCall = [{ action: 'call', stage: 'river', amount: 500 }];
+
+  // Review 4344771: T9 on 8-J-4-Q is the nut straight; the river K brings AT.
+  const hole4344771 = [c('K', cl), c('T', cl), c('9', h), c('7', h)];
+  const board4344771 = [c('8', s), c('J', cl), c('4', h), c('Q', h), c('K', s)];
+  // Review 4344195: 54 on 3-Q-6-7 is the nut straight; the river brings a third heart.
+  const hole4344195 = [c('Q', cl), c('5', cl), c('4', s), c('7', h), c('8', cl)];
+  const board4344195 = [c('3', h), c('Q', h), c('6', d), c('7', cl), c('J', h)];
+
+  it('does not tag a turn stack-off with the nut straight for the river card (Omaha)', () => {
+    expect(nutTags('plo4', hole4344771, board4344771, turnJam)).toEqual([]);
+    expect(nutTags('plo5', hole4344195, board4344195, turnJam)).toEqual([]);
+  });
+
+  it('still tags the same hands when the river itself was paid', () => {
+    expect(nutTags('plo4', hole4344771, board4344771, riverCall)).toEqual([
+      'dominated_straight_stackoff',
+    ]);
+    expect(nutTags('plo5', hole4344195, board4344195, riverCall)).toEqual([
+      'straight_into_flush_stackoff',
+    ]);
+  });
+
+  it('still tags a turn stack-off that was already dominated on the turn', () => {
+    const board = [c('K', s), c('T', s), c('4', s), c('7', d), c('2', h)];
+    expect(nutTags('plo4', [c('9', s), c('6', s), c('A', h), c('J', d)], board, turnJam)).toEqual([
+      'nonnut_flush_stackoff',
+    ]);
+  });
+
+  it('gives a preflop all-in no made-hand tag', () => {
+    const board = [c('K', s), c('T', s), c('4', s), c('7', d), c('2', h)];
+    const jam = [{ action: 'all_in', stage: 'preflop', amount: 600 }];
+    expect(nutTags('plo4', [c('9', s), c('6', s), c('A', h), c('J', d)], board, jam)).toEqual([]);
+    expect(nutTags('nlh', [c('9', s), c('6', s)], board, jam)).toEqual([]);
+  });
+
+  it('reads the hold em mirror the same way', () => {
+    // 98 on 7-6-5 is the nut straight until the third heart on the river.
+    const hole = [c('9', s), c('8', d)];
+    const board = [c('7', h), c('6', h), c('5', cl), c('2', s), c('K', h)];
+    expect(nutTags('nlh', hole, board, turnJam)).toEqual([]);
+    expect(nutTags('nlh', hole, board, riverCall)).toEqual(['straight_into_flush_stackoff']);
+  });
+});
+
 describe('V87 Hold em cash and tournament leak detectors', () => {
   const dryBoard = [c('K', s), c('9', d), c('4', cl), c('7', h), c('2', s)];
 

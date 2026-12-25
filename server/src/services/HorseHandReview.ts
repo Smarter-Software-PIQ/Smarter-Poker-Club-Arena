@@ -1106,8 +1106,15 @@ export function detectLeaks(row: {
   }
 
   // Omaha nut discipline: the horse lost a 20bb+ pot at showdown holding a
-  // non-nut flush or a dominated straight on the final board — the exact
-  // "small flush pays off the bigger one" hand.
+  // non-nut flush or a dominated straight — the exact "small flush pays off
+  // the bigger one" hand.
+  // ── JUDGED ON THE BOARD HERO COMMITTED ON (2026-12-25) ──
+  // Every branch reads the board at hero's last voluntary chip, the rule
+  // plo_paired_board_nut_stackoff got on 2026-11-25 and the flush and straight
+  // branches did not. Review 4344771 (2026-12-24, PLO4) got it in on the turn
+  // with T9 on 8-J-4-Q, the nut straight with a flush draw, and was tagged
+  // dominated because the river K made AT a better one. A preflop commit has
+  // no made hand to judge and carries none of these tags.
   // ── ONE BOARD OF SEVERAL IS NOT THE HAND (2026-09-30) ──
   // A double-board bomb pot is split between two boards, and `row.board` is
   // board 1 only. Judging hero's made hand there tagged top set on board 2
@@ -1124,7 +1131,8 @@ export function detectLeaks(row: {
     row.board.length >= 3
   ) {
     try {
-      const st = omahaNutStatus(row.holeCards, row.board);
+      const boardAt = boardAtLastCommitment(row.heroActions, row.board) ?? row.board;
+      const st = omahaNutStatus(row.holeCards, boardAt);
       if (st.category === 6 && st.higherFlushRanks >= 2) {
         flag('nonnut_flush_stackoff');
       } else if (st.category === 6 && st.higherFlushRanks === 1) {
@@ -1152,7 +1160,7 @@ export function detectLeaks(row: {
       } else if (
         ((st.category === 6 && st.higherFlushRanks === 0) ||
           (st.category === 5 && st.straightIsNut && !st.flushPossible)) &&
-        boardHasPair(boardAtLastCommitment(row.heroActions, row.board) ?? row.board)
+        boardHasPair(boardAt)
       ) {
         // ── A PAIRED BOARD DEMOTES THE NUTS (2026-09-28) ──
         // V15 demotes a nut flush or nut straight on a paired board: every
@@ -1218,6 +1226,7 @@ export function detectLeaks(row: {
   // V21 NLH nut discipline at showdown — the holdem mirror of the Omaha
   // block above. A 20bb+ showdown loss holding a hand the BOARD demotes:
   // a straight on a three-flush board, a non-nut flush, the bottom boat.
+  // Read on the board hero committed on, as in the Omaha block (2026-12-25).
   if (
     !vi.isOmaha &&
     row.wentToShowdown &&
@@ -1227,7 +1236,8 @@ export function detectLeaks(row: {
     investedBB >= FLAG_BB
   ) {
     try {
-      const ns = nlhNutStatus(row.holeCards, row.board, vi.isShortDeck);
+      const boardAt = boardAtLastCommitment(row.heroActions, row.board) ?? row.board;
+      const ns = nlhNutStatus(row.holeCards, boardAt, vi.isShortDeck);
       const flushCat = vi.isShortDeck ? 7 : 6;
       const boatCat = vi.isShortDeck ? 6 : 7;
       if (ns.cat === 5 && ns.flushPossible) {
