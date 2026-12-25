@@ -81,6 +81,8 @@ export const formatStackChips = (n: number | null | undefined): string => {
  *   - 100 BB and deeper: whole, grouped ("1,250 BB");
  *   - a whole number of big blinds: no decimal ("50 BB");
  *   - otherwise one decimal ("37.5 BB"), never a third digit of noise.
+ *   - chips too few to round to a tenth: "<0.1 BB". A live stack or a posted
+ *     ante never reads "0 BB", which is what a busted player's reads.
  * Returns null when there is no big blind to divide by, so the caller prints
  * the chip figure instead of a "0 BB" that is not true.
  */
@@ -93,6 +95,7 @@ export const formatBigBlinds = (
   const n = Number(amount || 0) / bb;
   if (Math.abs(n) >= 100) return `${Math.round(n).toLocaleString('en-US')} BB`;
   const tenths = Math.round(n * 10) / 10;
+  if (tenths === 0 && n !== 0) return `${n < 0 ? '-' : ''}<0.1 BB`;
   return Number.isInteger(tenths) ? `${tenths} BB` : `${tenths.toFixed(1)} BB`;
 };
 

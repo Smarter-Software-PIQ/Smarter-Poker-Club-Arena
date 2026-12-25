@@ -58,6 +58,7 @@ import {
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
 import { isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
+import { releasesAutoMerge, waitForRelease, waitForTurn } from './one-merge-at-a-time.mjs';
 import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodies.mjs';
 
 export const MERGE_WINDOW_CONTEXT = 'Migration merge window';
@@ -473,7 +474,15 @@ export const GH_WRITE_TIMEOUT_MS = 20_000;
 /** The longest one pass may spend writing; the keeper's hard stop cuts it shorter. */
 export const PASS_BUDGET_MS = 4 * 60_000;
 /** The deadline of the pass being written; keep() sets it, publish() reads it. */
-export const passLimit = { deadline: Infinity };
+export const passLimit = { deadline: Infinity, releasesUntil: Infinity };
+/**
+ * Opening one merge at a time takes seconds each, and a pass must still end
+ * within its minute: a turn that ended is closed on time, and every verdict
+ * rests on a read under a minute old (sharedFunctionTurns opens the next turn a
+ * minute after the last one closed). A pull request not opened by then is opened
+ * by the next pass.
+ */
+export const RELEASES_BUDGET_MS = 35_000;
 export const TRANSIENT_GH_ERROR =
   /HTTP 5\d\d|secondary rate limit|abuse detection|was submitted too quickly|ETIMEDOUT|ECONNRESET|EAI_AGAIN|connection reset|TLS handshake timeout|unexpected EOF/i;
 
@@ -516,7 +525,7 @@ export function gh(args, input, { giveUpOn = null, timeoutMs = GH_READ_TIMEOUT_M
 // files), and only a head it has not seen costs a file read. 369 open pull
 // requests made each minute of a window cost ten file-heavy pages.
 const filesByHead = new Map();
-const PR_FIELDS_SLIM = `number state isDraft updatedAt headRefOid baseRefName body
+const PR_FIELDS_SLIM = `number state isDraft updatedAt headRefOid baseRefName body autoMergeRequest{enabledAt}
   labels(first:30){nodes{name}}
   commits(last:1){nodes{commit{status{contexts{context state description}}}}}`;
 
@@ -530,7 +539,7 @@ const PR_QUERY = `query($owner:String!,$name:String!,$after:String,$number:Int!,
   }
 }
 fragment pr on PullRequest{
-  number state isDraft updatedAt headRefOid baseRefName body
+  number state isDraft updatedAt headRefOid baseRefName body autoMergeRequest{enabledAt}
   labels(first:30){nodes{name}}
   files(first:100){totalCount nodes{path changeType}}
   commits(last:1){nodes{commit{status{contexts{context state description}}}}}
@@ -624,10 +633,18 @@ function currentStatus(pr) {
  */
 export const PREFETCH_LEAD_MS = 25_000;
 
-/** Write order: ready before draft, then most recently updated, then newest number. */
+/**
+ * Write order: ready before draft, then green before held, then armed before
+ * not armed, then most recently updated, then newest number. One that is green
+ * now can only be closed, which waits for nothing and must not wait for a merge.
+ * Armed ones come before the rest because they are opened one merge at a time
+ * (one-merge-at-a-time.mjs), and a person merging an unarmed one by hand in the
+ * middle of that would move main under them.
+ */
 export function publishOrder(prs) {
   const ts = (p) => Date.parse(p.updatedAt ?? '') || 0;
-  return [...prs].sort((a, b) => Number(Boolean(a.isDraft)) - Number(Boolean(b.isDraft)) || ts(b) - ts(a) || b.number - a.number);
+  const held = (p) => Number(currentStatus(p)?.state !== 'SUCCESS');
+  return [...prs].sort((a, b) => Number(Boolean(a.isDraft)) - Number(Boolean(b.isDraft)) || held(a) - held(b) || Number(!a.autoMergeRequest) - Number(!b.autoMergeRequest) || ts(b) - ts(a) || b.number - a.number);
 }
 
 const bodies = {}; // one reader a repository, kept across a keeper's passes
@@ -636,6 +653,7 @@ const bodies = {}; // one reader a repository, kept across a keeper's passes
 export function prepare({ repo, number = null }) {
   const slim = number === null && sweepState.fullPassDone;
   const prepared = [];
+  prepared.single = number !== null; // this keeper runs beside the shared one
   for (const pr of readPullRequests(repo, number, slim)) {
     let files = null;
     let error = null;
@@ -745,40 +763,46 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
     });
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
     const { files, error, bodyHold } = byNumber.get(pr.number);
-    let verdict;
     let takesTurns = false;
-    try {
-      if (error) throw error;
-      const nowMs = now();
-      verdict = mergeWindowVerdict({
-        nowMs,
-        cadence,
-        baseRef: pr.baseRefName,
-        files,
-        labels: pr.labels.nodes.map((l) => l.name),
-        body: pr.body,
-        isDraft: Boolean(pr.isDraft),
-        updatedAt: pr.updatedAt ?? null,
-      });
-      // A clash is never opened, not by a window and not by an outage override:
-      // the second file would merge and never install.
-      const held = holdsAt(nowMs).get(pr.number);
-      if (held) verdict = { state: 'failure', description: held };
-      const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
-      if (lawHold) verdict = { state: 'failure', description: lawHold };
-      // Like a clash, not opened by an outage override either.
-      if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
-      if (verdict.state === 'success' && functionsOf(files).size > 0) {
-        const { holds: waiting, sharing } = turnsAt(nowMs);
-        takesTurns = sharing.has(pr.number);
-        const turn = waiting.get(pr.number);
-        if (turn) verdict = { state: 'failure', description: turn };
+    const judge = () => {
+      let verdict;
+      try {
+        if (error) throw error;
+        const nowMs = now();
+        verdict = mergeWindowVerdict({
+          nowMs,
+          cadence,
+          baseRef: pr.baseRefName,
+          files,
+          labels: pr.labels.nodes.map((l) => l.name),
+          body: pr.body,
+          isDraft: Boolean(pr.isDraft),
+          updatedAt: pr.updatedAt ?? null,
+        });
+        // A clash is never opened, not by a window and not by an outage override:
+        // the second file would merge and never install.
+        const held = holdsAt(nowMs).get(pr.number);
+        if (held) verdict = { state: 'failure', description: held };
+        const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
+        if (lawHold) verdict = { state: 'failure', description: lawHold };
+        // Like a clash, not opened by an outage override either.
+        if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
+        takesTurns = false;
+        if (verdict.state === 'success' && functionsOf(files).size > 0) {
+          const { holds: waiting, sharing } = turnsAt(nowMs);
+          takesTurns = sharing.has(pr.number);
+          const turn = waiting.get(pr.number);
+          if (turn) verdict = { state: 'failure', description: turn };
+        }
+      } catch (e) {
+        verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
       }
-    } catch (e) {
-      verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
-    }
+      return verdict;
+    };
+    let verdict = judge();
     const current = currentStatus(pr);
-    const changed = !current || current.state.toLowerCase() !== verdict.state || current.description !== verdict.description;
+    const differs = () => !current || current.state.toLowerCase() !== verdict.state || current.description !== verdict.description;
+    let changed = differs();
     let writeFailed = false;
     if (changed && stopped === null && now() >= deadline) stopped = 'the pass deadline passed';
     if (changed && stopped !== null) {
@@ -786,6 +810,22 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       unwritten += 1;
       resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, takesTurns, writeFailed: true });
       continue;
+    }
+    const releases = () => changed && releasesAutoMerge({ pr, current, state: verdict.state });
+    if (releases() && now() >= passLimit.releasesUntil) {
+      // The next pass, on the next minute, opens it from a fresh read.
+      resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, takesTurns, writeFailed: true });
+      continue;
+    }
+    if (prepared.single && releases()) {
+      const turn = waitForTurn(ghRunner, { repo, number: pr.number, now, deadline });
+      if (turn !== 'go') {
+        log(`#${pr.number} ${turn === 'opened' ? 'was opened by another keeper' : 'waits for its turn: other merges are landing'}`);
+        resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed: false, takesTurns, writeFailed: turn === 'busy' });
+        continue;
+      }
+      verdict = judge(); // the wait may have reached the close
+      changed = differs();
     }
     if (changed) {
       const args = ['api', '-X', 'POST', `repos/${repo}/statuses/${pr.headRefOid}`, '-f', `state=${verdict.state}`, '-f', `context=${MERGE_WINDOW_CONTEXT}`, '-f', `description=${verdict.description}`];
@@ -809,6 +849,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
     }
     if (!writeFailed) log(`#${pr.number} ${pr.headRefOid.slice(0, 12)} ${verdict.state}${changed ? '' : ' (unchanged)'}: ${verdict.description}`);
     resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, takesTurns, writeFailed });
+    if (!writeFailed && releases()) waitForRelease(ghRunner, { repo, number: pr.number, now, deadline, log });
   }
   if (stopped !== null) log(`PASS STOPPED EARLY: ${stopped}; ${unwritten} changed status(es) not attempted, left for the next pass.`);
   return prepared.map((p) => resultByNumber.get(p.pr.number));
@@ -906,12 +947,14 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
       clean = true; // nothing is open after the close: nothing to write
     } else if (prepared !== null) {
       passLimit.deadline = Math.min(t + PASS_BUDGET_MS, hardStop);
+      passLimit.releasesUntil = t + RELEASES_BUDGET_MS;
       try {
         clean = passClean(write(prepared, { repo, now, cadence, targetUrl, log }));
       } catch (e) {
         log(`Pass failed: ${String(ghErrorText(e)).trim().slice(0, 200)}`);
       } finally {
         passLimit.deadline = Infinity;
+        passLimit.releasesUntil = Infinity;
       }
     }
     if (number !== null && clean && prepared.length > 0 && prepared.every((p) => nothingToOpen(p, { confirmed: tick !== null }))) {

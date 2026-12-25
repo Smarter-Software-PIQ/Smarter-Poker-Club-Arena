@@ -13,6 +13,7 @@ import {
 import { resolve, dirname, relative, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
+import { runBalancedShard } from './css-beat-shards.mjs';
 
 // A positive proof, never a filename-only exemption for executable UI logic.
 // Only scoped styles without global escapes, or JSX text with identical code,
@@ -888,7 +889,12 @@ export function runSelection(root, args, env = process.env) {
     const specs = args.slice(0, split);
     const selected = proof.focused ? browserSpecs(root, proof.changed, specs) : specs;
     // An empty selection is uncertainty, never a successful zero-test gate.
-    invoke('playwright', ['test', ...(selected.length ? selected : specs), ...args.slice(split)]);
+    const chosen = selected.length ? selected : specs;
+    const { shard, rest } = parseShardArg(args.slice(split));
+    if (!shard) return invoke('playwright', ['test', ...chosen, ...args.slice(split)]);
+    // Playwright's own --shard deals cases by count; this one by measured time.
+    const status = runBalancedShard(root, chosen, specs, rest, shard.index, shard.total, env);
+    if (status !== 0) throw Error(`playwright failed (${status})`);
   } else throw Error('Unknown selection mode');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

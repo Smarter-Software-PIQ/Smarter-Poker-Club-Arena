@@ -41,6 +41,42 @@ export function proofBudget(now = () => performance.now(), limitMs = 120_000) {
   };
 }
 
+/**
+ * Admission checks out ONE commit (2026-12-25). Until then it fetched the
+ * history of every branch head (1,579 of them) on every publication, 19 of the
+ * job's 28 seconds, in front of the build and all sixteen test runners. The
+ * proof below asks Git nothing until both origins already serve this exact
+ * target, which a new merge never does: its first question is the build-info
+ * read. So the history is fetched here, once, at the first question that needs
+ * it. A fetch that fails throws, and the proof then answers "not published",
+ * the same full path as any other unreadable proof.
+ *   git(...args)   runs git in the checkout and returns trimmed stdout
+ *   fetch(args)    runs one git fetch
+ */
+export function targetAncestry({ git, fetch, target }) {
+  let complete = false;
+  return () => {
+    if (complete) return;
+    if (!SHA.test(target || '')) fail('Invalid target');
+    if (git('rev-parse', '--is-shallow-repository') !== 'false')
+      fetch([
+        '-c',
+        'protocol.version=2',
+        'fetch',
+        '--no-tags',
+        '--no-recurse-submodules',
+        '--filter=blob:none',
+        '--unshallow',
+        'origin',
+        target,
+      ]);
+    if (git('rev-parse', '--is-shallow-repository') !== 'false')
+      fail('Target ancestry is incomplete');
+    if (git('rev-parse', 'HEAD') !== target) fail('Checkout is not the selected target');
+    complete = true;
+  };
+}
+
 // This is a standdown after an ACTUAL successful publication, never an
 // in-flight test cache or permission to borrow another run's production dist.
 export async function publishedClientAtTarget({
@@ -259,6 +295,16 @@ async function main() {
       env: gitEnvironmentForCwd(),
       maxBuffer: 600_000,
     }).trim();
+  const ancestry = targetAncestry({
+    git,
+    target,
+    fetch: (args) =>
+      execFileSync('git', args, {
+        stdio: ['ignore', 'ignore', 'inherit'],
+        timeout: budget(90_000),
+        env: gitEnvironmentForCwd(),
+      }),
+  });
   const api = (path) =>
     JSON.parse(
       execFileSync('gh', ['api', `repos/${repo}/${path}`], {
@@ -317,13 +363,21 @@ async function main() {
         )
       );
     },
-    sameControls: (producer, selected) =>
-      CONTROL.every(
+    sameControls: (producer, selected) => {
+      ancestry();
+      return CONTROL.every(
         (path) =>
           git('rev-parse', `${producer}:${path}`) === git('rev-parse', `${selected}:${path}`)
-      ),
-    ancestor: (base, head) => git('merge-base', '--is-ancestor', base, head),
-    producerShards: (sha) => readImmutablePublisherClientShards(process.cwd(), sha, budget(5000)),
+      );
+    },
+    ancestor: (base, head) => {
+      ancestry();
+      return git('merge-base', '--is-ancestor', base, head);
+    },
+    producerShards: (sha) => {
+      ancestry();
+      return readImmutablePublisherClientShards(process.cwd(), sha, budget(5000));
+    },
   });
   writeFileSync(
     'client-inputs.json',

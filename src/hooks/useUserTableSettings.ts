@@ -283,10 +283,6 @@ export const DEFAULT_USER_TABLE_SETTINGS: UserTableSettings = {
 
 /** Which saved choice a table reads: cash and tournaments each keep their own. */
 export type StackDisplayKey = 'show_stack_in_bb' | 'show_stack_in_bb_tournament';
-export const STACK_DISPLAY_KEYS: readonly StackDisplayKey[] = [
-  'show_stack_in_bb',
-  'show_stack_in_bb_tournament',
-];
 export function stackDisplayKey(isTournament: boolean): StackDisplayKey {
   return isTournament ? 'show_stack_in_bb_tournament' : 'show_stack_in_bb';
 }
@@ -864,42 +860,6 @@ function announceSaveFailure(): void {
     severity: 'warning',
     message: SAVE_FAILED_TOAST,
     source: 'useUserTableSettings',
-  });
-}
-
-/**
- * Save one setting from a surface that does not otherwise need them (a hand
- * replay), without mounting the hook and its row read. Same cache, broadcast
- * and ordered queue as a toggle, so every open table follows it at once.
- */
-export function saveUserTableSetting<K extends keyof UserTableSettings>(
-  userId: string,
-  key: K,
-  value: UserTableSettings[K]
-): void {
-  invalidateUserTableSettingsRowCache(userId);
-  try {
-    localStorage.setItem(
-      cacheKeyForUser(userId),
-      JSON.stringify({ ...readCachedSettings(userId), [key]: value })
-    );
-  } catch {
-    /* private mode */
-  }
-  masterBus.emit('SETTINGS_CHANGED', {
-    setting: key,
-    value,
-    userId,
-    origin: 'saveUserTableSetting',
-  });
-  postUserSettingsBroadcast(userId, key, value);
-  const intentId = beginTableSettingIntent(userId, key, value);
-  void orderTableSettingWrite(userId, key, () =>
-    persistSettingColumn(userId, key, value, () => true, intentId)
-  ).then((outcome) => {
-    if (outcome.status !== 'failed') return;
-    reportError(outcome.error, 'useUserTableSettings.Save_failed');
-    announceSaveFailure();
   });
 }
 

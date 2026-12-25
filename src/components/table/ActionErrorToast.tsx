@@ -1,6 +1,7 @@
 import { TopNotice } from '../common/TopNotice';
 import React, { useEffect, useRef } from 'react';
 import './ActionErrorToast.css';
+import { formatBigBlinds } from '../../utils/format';
 import { formatPopupText } from '../../utils/popupStyle';
 
 // lucide-react is not a project dependency; use plain text/unicode glyphs
@@ -24,6 +25,8 @@ interface ActionErrorToastProps {
   errorData: ActionErrorData | null;
   onClear: () => void;
   onApplyHint?: (action: string, amount: number) => void;
+  /** Above 0 the suggested amount reads in big blinds, like the action bar. */
+  bigBlind?: number;
 }
 
 /** How long a refusal stays on the felt before it clears itself. */
@@ -34,6 +37,7 @@ export const ActionErrorToast: React.FC<ActionErrorToastProps> = ({
   errorData,
   onClear,
   onApplyHint,
+  bigBlind = 0,
 }) => {
   /**
    * ═══ THE AUTO-DISMISS THAT NEVER FIRED ════════════════════════════════════
@@ -102,7 +106,8 @@ export const ActionErrorToast: React.FC<ActionErrorToastProps> = ({
                   {/* House rule 5: format numbers with toLocaleString. A suggested
                     min-raise of 12500 printed as "12500". */}
                   Snap To {formatPopupText(hint.suggestedAction)}{' '}
-                  {hint.suggestedAmount.toLocaleString()}
+                  {formatBigBlinds(hint.suggestedAmount, bigBlind) ??
+                    hint.suggestedAmount.toLocaleString()}
                 </span>
                 <ChevronsRight size={14} />
               </button>

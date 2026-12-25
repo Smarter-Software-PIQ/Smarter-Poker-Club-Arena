@@ -57,6 +57,12 @@
     sans-serif;
 }
 
+/* A detail of more than one line: the reason first, in the lit ink. */
+.arena-workspace .agent-ref__name small > span {
+  display: block;
+}
+
+.arena-workspace .agent-ref__reason,
 .arena-workspace .agent-ref__name small[data-asked='true'] {
   color: #74dfff;
 }

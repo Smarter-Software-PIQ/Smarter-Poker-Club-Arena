@@ -13,6 +13,7 @@ import { formatAllInEquity } from '../../lib/allInEquityDisplay';
 import React, { useState, useEffect } from 'react';
 import { CardImage } from './CardImage';
 import type { Card as CardImageCard } from './CardImage';
+import { formatBigBlinds } from '../../utils/format';
 import { formatPopupText } from '../../utils/popupStyle';
 import './RunItTwice.css';
 
@@ -64,6 +65,8 @@ export interface RunItTwicePromptProps {
   boardCards?: Card[];
   /** The full pot at stake. */
   potAmount?: number;
+  /** Above 0 the pot reads in big blinds, like the pot on the felt. */
+  bigBlind?: number;
   /** All-in participants for the consent rows. */
   players?: RitPanelPlayer[];
   /** Countdown denominator — the shared offer window (engine 25s). */
@@ -103,6 +106,7 @@ export function RunItTwicePrompt({
   opponentName,
   boardCards = [],
   potAmount,
+  bigBlind = 0,
   players = [],
   totalSeconds = 10,
   heroAccepted = false,
@@ -166,8 +170,8 @@ export function RunItTwicePrompt({
         <div className="rit-panel__meta">
           {potAmount != null && (
             <span className="rit-panel__pot">
-              Pot: {currency}
-              {potAmount.toLocaleString()}
+              Pot:{' '}
+              {formatBigBlinds(potAmount, bigBlind) ?? `${currency}${potAmount.toLocaleString()}`}
             </span>
           )}
           <span className="rit-panel__countdown">Countdown: {Math.max(0, timeRemaining)}s</span>

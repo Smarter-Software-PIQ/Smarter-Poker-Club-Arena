@@ -10,7 +10,13 @@ const newest = readdirSync(DIR)
   .sort()
   .reverse()
   .map((name) => readFileSync(`${DIR}/${name}`, 'utf8'))
-  .find((sql) => /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.hub_my_games\s*\(/i.test(sql))!;
+  // Any file that writes the function, however it does it, so a patch made
+  // without a full CREATE is not skipped over in favour of an older body.
+  .find((sql) =>
+    /@replaces-md5:\s*public\.hub_my_games\(|FUNCTION\s+"?(?:public"?\.)?"?hub_my_games"?\s*\(/i.test(
+      sql
+    )
+  )!;
 const body = /FUNCTION\s+public\.hub_my_games\s*\([\s\S]*?\bAS\s+(\$\w*\$)([\s\S]*?)\1/i.exec(
   newest
 )![2];
@@ -18,6 +24,17 @@ const body = /FUNCTION\s+public\.hub_my_games\s*\([\s\S]*?\bAS\s+(\$\w*\$)([\s\S
 describe('the World Hub strip opens on the club you play in', () => {
   it('never sorts by a date that stops at the join', () => {
     expect(body).not.toContain('last_active');
+  });
+  it('counts the seat held now and the last tournament as play, not only seats that ended', () => {
+    expect(body).toMatch(
+      /SELECT s\.club_id, statement_timestamp\(\) FROM public\.table_seats s\s+WHERE s\.user_id = p_user_id AND s\.left_at IS NULL/
+    );
+    expect(body).toMatch(/ORDER BY tp\.registered_at DESC NULLS LAST LIMIT 1/);
+  });
+  it('counts a game that names both its club and its union once', () => {
+    const games = /games AS MATERIALIZED \(([\s\S]*?)\), open_tables/.exec(body)![1];
+    expect(games).toMatch(/\bUNION\b(?!\s+ALL)/);
+    expect(games).not.toMatch(/UNION\s+ALL/);
   });
   it('opens on the last club played, then the newest joined', () => {
     expect(body).toMatch(
@@ -32,12 +49,24 @@ describe('the World Hub strip opens on the club you play in', () => {
   });
   it('shows a tournament the player is still in and never one they are out of', () => {
     expect(body).toMatch(
-      /tp\.user_id = p_user_id AND tp\.status IN \('registered','playing'\)\s+AND t\.status IN \('REGISTERING','RUNNING'\)/
+      /tp\.user_id = p_user_id AND tp\.status IN \('registered','playing'\)\s+AND \(t\.status IN \('RUNNING','BAGGED'\)\s+OR \(t\.status = 'REGISTERING'/
     );
+    // Late entry keeps an event at REGISTERING while it is being played.
+    expect(body).toMatch(/t\.status = 'RUNNING' OR tp\.status = 'playing'\) AS live/);
   });
   it('counts a cash out request only for its agent or for the management of that club', () => {
+    // The decision card's rule (fn_notice_cashout_card): management, or an agent over
+    // that player while the request is neither sent up nor for promo-only chips.
     expect(body).toMatch(
-      /cr\.status = 'pending'\s+WHERE cr\.agent_id = p_user_id OR c\.role IN \('owner','co_owner','admin'\)/
+      /c\.role IN \('owner','co_owner','admin'\) OR \(\s+public\.fn_club_cashier_can_transact\(cr\.club_id, p_user_id, cr\.player_id\)\s+AND NOT EXISTS \(SELECT 1 FROM public\.club_cashout_escalations x WHERE x\.cashout_id = cr\.id\)\s+AND NOT public\.fn_ca_is_promo_only_player/
+    );
+    expect(body).toContain('cr.player_id <> p_user_id');
+  });
+  it('says who manages, and the agent screen opens on the queue the Hub links to', () => {
+    expect(body).toContain("'staff', c.staff");
+    const dashboard = readFileSync('src/pages/AgentDashboardPage.tsx', 'utf8');
+    expect(dashboard).toMatch(
+      /searchParams\.get\('tab'\) === 'cashouts' \? 'cashouts' : 'overview'/
     );
   });
   it('reads a bounded number of seat records for one player', () => {

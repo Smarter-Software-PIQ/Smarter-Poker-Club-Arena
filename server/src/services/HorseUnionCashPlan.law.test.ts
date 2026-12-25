@@ -119,8 +119,26 @@ describe('the union cash floor follows the November 11 relaunch (zero game-count
   it('does not turn lower-stakes games into human-only games', () => {
     const now = at('2026-11-04T05:00:00-06:00');
     expect(allowed(low, 0, now)).toBe(true);
-    // Unscheduled low stakes stay unscheduled, even with a human present.
-    expect(allowed({ ...low, cluster_id: 'unlisted' }, 1, now)).toBe(false);
+    // Horses never start an unlisted game, but a person at one is played with.
+    expect(allowed({ ...low, cluster_id: 'unlisted' }, 0, now)).toBe(false);
+    expect(allowed({ ...low, cluster_id: 'unlisted' }, 1, now)).toBe(true);
+  });
+  it('a person alone on a feeder whose Main 1 closed is still played with (2026-12-25)', () => {
+    // NLH .05/.10, 2026-12-24 14:19 Chicago: the player sat on the feeder, the
+    // hourly cap closed Main 1 around them, and every fleet cycle after that
+    // answered owner_union_cash_schedule. They left without being dealt a hand.
+    const now = at('2026-12-24T14:21:12-06:00');
+    const micro = { ...low, id: 'lone-feeder', small_blind: 0.05, big_blind: 0.1 };
+    const feeder = { ...micro, role: 'feeder', main_index: null, lifecycle: 'opening' };
+    const primary = horseCashPlanPrimaryTables([feeder]);
+    const second = horseCashPlanSecondTables([feeder], primary, () => true);
+    expect(primary.size + second.size).toBe(0); // no Main 1 to inherit from
+    const ask = (humans: number, ms: number) =>
+      horseUnionCashTableAllowed(feeder, humans, ms, primary, new Set(), new Set(), second);
+    expect(ask(0, now)).toBe(false); // nobody there: Horses never start it
+    expect(ask(1, now)).toBe(true);
+    expect(ask(0, now + 60_000)).toBe(true); // nor does it break as they leave
+    expect(ask(0, now + 61 * 60_000)).toBe(false);
   });
   it('does not seed extra mains, feeders, or unnamed games outside the table budget', () => {
     const now = at('2026-11-04T18:00:00-06:00');

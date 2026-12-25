@@ -367,6 +367,13 @@ export function microTaskImageSrcSet(imageUrl: string): string | undefined {
   return `${base}@600.webp${query} 600w, ${base}.webp${query} 1200w`;
 }
 
+/**
+ * Our own survey, by who runs it, never by the `featured` flag alone. The World
+ * Hub engine also marks its best paying PARTNER tasks featured, so reading the
+ * flag would name a partner's task "Smarter.Poker Player Survey", pin it first
+ * and send its press to our survey page. Same rule as the World Hub's
+ * isFeaturedPlayerSurvey (src/lib/offerwall/feed/aggregate.mjs).
+ */
 export function isFeaturedPlayerSurvey(offer: {
   featured?: unknown;
   provider?: unknown;
@@ -374,7 +381,6 @@ export function isFeaturedPlayerSurvey(offer: {
   category?: unknown;
   kind?: unknown;
 }): boolean {
-  if (offer.featured === true) return true;
   const provider = text(offer.provider).toLowerCase();
   if (
     provider === 'smarterpoker' ||

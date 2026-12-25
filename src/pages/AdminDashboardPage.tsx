@@ -2327,8 +2327,13 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
         const recommendations: Recommendation[] = [];
 
         // Check player engagement
-        const { inactive, total } = await countInactiveMembers(uuid, 7);
-        if (inactive > total * 0.3) {
+        // One unread count says nothing about activity; the other advice still stands.
+        const seen = await countInactiveMembers(uuid, 7).catch((err) => {
+          reportError(err, 'AdminDashboardPage.RecommendationsTab.inactivity');
+          return null;
+        });
+        if (seen && seen.inactive > seen.total * 0.3) {
+          const { inactive, total } = seen;
           recommendations.push({
             severity: 'warning',
             title: 'High Inactivity',

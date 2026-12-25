@@ -14,6 +14,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ClubPromotions from '../src/components/lobby/ClubPromotions';
 import { clearClubPromoReady } from '../src/lib/clubPromoReady';
+import { microTaskStartPath, readEarnFeedBundle } from '../src/lib/earnDiamondsFeed';
 import { vipDollarOfferOpen, type VipMenuOffer } from '../src/lib/vipMenuOffer';
 
 const mock = vi.hoisted(() => ({
@@ -222,6 +223,49 @@ it('never shows the VIP card again once the $1 month was used, or to a member', 
   expect(vipDollarOfferOpen(offer('regular'))).toBe(false);
   expect(vipDollarOfferOpen(offer('member'))).toBe(false);
   expect(vipDollarOfferOpen(null)).toBe(false);
+});
+
+it('never leads the page with a deposit bonus this player cannot take', async () => {
+  for (const [state, reason] of [
+    ['blocked', 'returned'],
+    ['blocked', 'phone_used'],
+    ['gone', 'budget'],
+  ]) {
+    answer = { ...ready, campaigns: [{ ...deposit, state, reason }] };
+    page();
+    await screen.findByRole('region', { name: 'Start Here' });
+    await loaded();
+    expect(screen.queryByRole('region', { name: 'First Deposit Bonus' }), reason).toBeNull();
+    // It still says why, further down.
+    const more = screen.getByRole('region', { name: 'More Ways To Earn' });
+    expect(within(more).getByText('25% First Deposit Bonus'), reason).toBeTruthy();
+    cleanup();
+    clearClubPromoReady();
+  }
+  // The host's own switch keeps its place at the top.
+  answer = { ...ready, campaigns: [{ ...deposit, state: 'blocked', reason: 'setup' }] };
+  page();
+  expect(await screen.findByRole('region', { name: 'First Deposit Bonus' })).toBeTruthy();
+});
+
+it('never dresses a featured partner task as our survey', async () => {
+  const partner = {
+    id: 'offery:1',
+    provider: 'offery',
+    title: 'EarnOS',
+    category: 'apps',
+    payoutDiamonds: 18495,
+    clickUrl: 'https://offery.example/1',
+    featured: true,
+  };
+  feed = { offers: [partner], featured: null };
+  page();
+  await loaded();
+  await screen.findByText('Refer A Friend');
+  expect(screen.queryByText('Smarter.Poker Player Survey')).toBeNull();
+  const [read] = readEarnFeedBundle({ offers: [partner] }).offers;
+  expect(read.featured).toBe(false);
+  expect(microTaskStartPath(read)).toBeNull();
 });
 
 it('drops the survey card once the survey is finished', async () => {

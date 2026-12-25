@@ -112,6 +112,7 @@ describe('a pass', () => {
       api: {
         unarmed: () => [{ number: 1 }, { number: 2 }],
         one: (_repo: string, number: number) => pr([armed, dropped()], { number }),
+        quiet: () => 'go',
         arm,
       },
     });
@@ -119,6 +120,35 @@ describe('a pass', () => {
     expect(results.map((r: { done: boolean }) => r.done)).toEqual([false, true]);
     expect(logs.join('\n')).toContain('::warning::#1');
     expect(logs.join('\n')).toContain('#2: GitHub dropped its auto-merge at 4:15 AM CST');
+  });
+
+  it('waits for its turn, then judges again: a word given during the wait wins', () => {
+    const steps: string[] = [];
+    let waited = false;
+    const results = pass({
+      repo: 'o/r',
+      held: () => null,
+      now: () => NOW,
+      log: () => undefined,
+      api: {
+        unarmed: () => [{ number: 1 }, { number: 2 }],
+        one: (_repo: string, number: number) => {
+          steps.push(`read ${number}`);
+          const disarmed = number === 1 && waited;
+          return pr([armed, dropped(disarmed ? 'manually_disabled' : 'parent_mismatch')], {
+            number,
+          });
+        },
+        quiet: (_repo: string, number: number) => {
+          steps.push(`wait ${number}`);
+          waited = true;
+          return 'go';
+        },
+        arm: (_repo: string, value: { number: number }) => void steps.push(`arm ${value.number}`),
+      },
+    });
+    expect(steps).toEqual(['read 1', 'wait 1', 'read 1', 'read 2', 'wait 2', 'read 2', 'arm 2']);
+    expect(results.map((r: { number: number }) => r.number)).toEqual([2]);
   });
 
   it('arms the head it judged, as a squash, with the App token', () => {

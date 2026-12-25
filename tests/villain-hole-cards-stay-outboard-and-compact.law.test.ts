@@ -47,6 +47,7 @@ import {
 import { CARD_BACK_COMPACT_VERSION } from '../src/components/table/CardImage';
 import {
   countReadyCashPlayers,
+  CASH_SOLO_WAITING_DETAIL,
   shouldShowCashSoloWaitingNotice,
 } from '../src/components/table/cashSoloWaitingNotice';
 
@@ -768,6 +769,11 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
     // Quiet solo-cash waiting indicator wired on the felt with pointer-events: none
     expect(tablePageTsx).toContain('data-testid="cash-solo-waiting-notice"');
     expect(tablePageTsx).toContain('Waiting For Players');
+    // It also says the seat is taken and dealing starts by itself (2026-12-25).
+    expect(tablePageTsx).toContain('{CASH_SOLO_WAITING_DETAIL}');
+    expect(CASH_SOLO_WAITING_DETAIL).toBe(
+      'You Are Seated. Dealing Starts As Soon As Another Player Joins.'
+    );
     const waitingRule = ALL_RULES.find(
       (r) => r.file === 'src/pages/TablePage.css' && r.selector === '.cash-solo-waiting-notice'
     );

@@ -277,11 +277,23 @@ test(`the required job ${JOB} runs all three checks`, () => {
   }
   assert.match(job, /supply-chain-and-sensitive-paths\.test\.mjs/, `${JOB} does not run this test`);
   // Our two steps, and nothing advisory about them (CLAUDE.md: an advisory check is not a check).
-  const from = job.indexOf('- name: Every action is pinned to a commit SHA');
-  const review = job.indexOf('- name: sensitive-paths-reviewed');
-  assert.ok(from >= 0 && review > from, 'the two guardrail steps are missing or out of order');
-  const after = job.slice(review + 1).search(/\n\s*- (?:name|uses):/);
-  const ours = job.slice(from, after === -1 ? job.length : review + 1 + after);
+  // Since 2026-12-25 the review step is the last of the job, so a description
+  // can still be completed while the code checks run.
+  const step = (name) => {
+    const at = job.indexOf(`- name: ${name}`);
+    assert.ok(at >= 0, `${name} is missing`);
+    const after = job.slice(at + 1).search(/\n\s*- (?:name|uses):/);
+    return {
+      at,
+      text: job.slice(at, after === -1 ? job.length : at + 1 + after),
+      last: after === -1,
+    };
+  };
+  const guard = step('Every action is pinned to a commit SHA');
+  const reviewed = step('sensitive-paths-reviewed');
+  assert.ok(reviewed.at > guard.at, 'the two guardrail steps are out of order');
+  assert.ok(reviewed.last, 'the description is judged before the code checks have answered');
+  const ours = guard.text + reviewed.text;
   assert.doesNotMatch(ours, /continue-on-error/, 'an advisory check is not a check');
   assert.match(ours, /if: github\.event_name == 'pull_request'/);
 });

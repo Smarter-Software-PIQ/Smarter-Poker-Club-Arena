@@ -218,10 +218,12 @@ describe('the post-it marks a noted opponent', () => {
     expect(plateAt).toBeGreaterThan(dotAt);
   });
 
-  it('bounds general shard 9 while the live seat scenes share the browser runner', () => {
-    const config = read('playwright.config.ts');
-    expect(config).toContain("process.argv.includes('--shard=9/10')");
-    expect(config).toMatch(/isCI && cssBeatImageShard\s*\? 2/);
+  it('runs the live WebKit seat scenes two at a time, on whichever machine they are dealt to', () => {
+    // Until 2026-12-25 this was bound to one shard number, and most of the
+    // scenes ran on another (scripts/ci/css-beat-shards.mjs deals them now).
+    const { cases } = JSON.parse(read('scripts/ci/css-beat-weights.json'));
+    expect(cases['webkit-footer support/thePostItSeat/sceneCases.ts'].workers).toBe(2);
+    expect(read('scripts/ci/css-beat-shards.mjs')).toContain('`--workers=${mine.workers}`');
   });
 
   it('the browser spec runs in WebKit as well as Chromium, on the markup the real seat renders', () => {
@@ -233,8 +235,13 @@ describe('the post-it marks a noted opponent', () => {
     expect(webkit).toContain('the-post-it-is-never-under-the-plate');
     expect(webkit).toContain("devices['iPhone 13']");
     const ci = read('.github/workflows/ci.yml');
-    const beat = ci.split('\n').find((line) => line.includes('css-beats-report.json')) ?? '';
-    expect(beat).toContain('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
+    const named = 'tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts';
+    const beat =
+      ci
+        .split('\n')
+        .find((line) => line.includes('ui-test-selection.mjs browser ') && line.includes(named)) ??
+      '';
+    expect(beat).toContain('css-beats-report.json');
     expect(beat).toContain('--project=chromium --project=webkit-footer');
     const spec = read('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
     expect(spec).toContain("import { noteMarkerMarkup } from '../support/noteMarkerMarkup';");

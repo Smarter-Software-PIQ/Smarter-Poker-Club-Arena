@@ -1,0 +1,3 @@
+# tests/a-failed-run-ends-at-once.law.test.ts
+
+A pull request run whose compilation, repository checks, credential scan, runtime probes, native fixture, client unit tests or client build failed cancels itself, and only itself, from a job that runs no pull request code. Every required check still reports, and refuses a cancelled or skipped suite. Every checkout in `ci.yml` has a time limit and gives up on a silent connection. Until 2026-12-25 such a run went on for a median of 23 minutes and 249 machine minutes and could not be re-run until it ended; one shard hung 39 minutes in `git fetch` (run 51824541460).

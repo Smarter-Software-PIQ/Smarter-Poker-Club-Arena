@@ -101,3 +101,54 @@ export async function releasePromoIntegrityCase(caseId: string, reason: string) 
     throw new Error(data?.error || 'Source Review Could Not Be Confirmed');
   return data;
 }
+
+export interface ChipDumpReview {
+  case_id: string;
+  club_id: string;
+  club_name: string | null;
+  table_name: string | null;
+  loser_id: string;
+  loser: string | null;
+  winner_id: string;
+  winner: string | null;
+  amount: number;
+  promo_before: number | null;
+  held: number;
+  created_at: string;
+  status: 'pending' | 'released' | 'confirmed';
+  decided_at: string | null;
+  between_them: { case_id: string; created_at: string; loser_id: string; amount: number }[];
+}
+/** The one hand a chip dump message is about. The server decides who may read it. */
+export async function readChipDumpReview(caseId: string, signal?: AbortSignal) {
+  if (!isUUID(caseId)) throw new Error('This Review Is Not Available To You');
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase.rpc('fn_ca_chip_dump_review', { p_case: caseId }).abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  if (data?.success !== true || data.case_id !== caseId)
+    throw new Error(data?.error || 'This Review Could Not Be Read');
+  if (
+    !['pending', 'released', 'confirmed'].includes(data.status) ||
+    !Array.isArray(data.between_them)
+  )
+    throw new Error('This Review Could Not Be Read');
+  return {
+    ...data,
+    amount: amount(data.amount),
+    held: amount(data.held),
+    promo_before: data.promo_before == null ? null : amount(data.promo_before),
+  } as ChipDumpReview;
+}
+/** The chips stay on hold for good. A release can still undo it. */
+export async function confirmChipDump(caseId: string) {
+  if (!isUUID(caseId)) throw new Error('This Review Is Not Available To You');
+  const { data, error } = await runWithRequestDeadline((signal) =>
+    supabase.rpc('fn_ca_chip_dump_confirm', { p_case: caseId }).abortSignal(signal)
+  );
+  if (error) throw error;
+  if (data?.success !== true || data.case_id !== caseId)
+    throw new Error(data?.error || 'The Decision Could Not Be Saved');
+}

@@ -1,0 +1,194 @@
+{
+  "measured": "Seconds of one machine per case, from the start times in the shard logs of run 51814820185 (#14417, 2026-12-25). Balance only: nothing here decides what runs. `workers: 2` marks every group that ran two at a time in that run.",
+  "default": 1,
+  "cases": {
+    "chromium card-squeeze-mobile.spec.ts": {
+      "seconds": 2.9
+    },
+    "chromium card-squeeze-visual-regression.spec.ts": {
+      "seconds": 2.1
+    },
+    "chromium css/club-data-report.spec.ts": {
+      "seconds": 0.9
+    },
+    "chromium css/diamond-wheel-reveal.spec.ts": {
+      "seconds": 3.2
+    },
+    "chromium css/hand-review-awards.spec.ts": {
+      "seconds": 1.3
+    },
+    "chromium css/moneyPopupCases.ts": {
+      "seconds": 4.7
+    },
+    "chromium css/table-surfaces-wear-smarterdesign.spec.ts": {
+      "seconds": 2.6
+    },
+    "chromium css/the-chairs-never-change-order.spec.ts": {
+      "seconds": 2.0
+    },
+    "chromium live-animations.spec.ts": {
+      "seconds": 3.5
+    },
+    "chromium live-hand-and-high-dpi-hardening.spec.ts": {
+      "seconds": 2.5
+    },
+    "chromium mobile-lobby-chrome.spec.ts": {
+      "seconds": 0.9
+    },
+    "chromium multi-table.spec.ts": {
+      "seconds": 1.3
+    },
+    "chromium pot-above-chips.spec.ts": {
+      "seconds": 0.2,
+      "workers": 2
+    },
+    "chromium raise-panel-covers-chat.spec.ts": {
+      "seconds": 0.9,
+      "workers": 2
+    },
+    "chromium river-squeeze-interactive.spec.ts": {
+      "seconds": 2.3,
+      "workers": 2
+    },
+    "chromium spin-wheel-on-a-phone.spec.ts": {
+      "seconds": 2.5,
+      "workers": 2
+    },
+    "chromium support/addOnNoticeContainmentCases.ts": {
+      "seconds": 0.5,
+      "workers": 2
+    },
+    "chromium support/compactLobbyRowsCases.ts": {
+      "seconds": 1.2
+    },
+    "chromium support/desktopAutoFitCases.ts": {
+      "seconds": 0.4,
+      "workers": 2
+    },
+    "chromium support/gameLobbyCardCases.ts": {
+      "seconds": 0.8
+    },
+    "chromium support/observerAvatarSizingCases.ts": {
+      "seconds": 5.6,
+      "workers": 2
+    },
+    "chromium support/thePostItSeat/sceneCases.ts": {
+      "seconds": 5.5
+    },
+    "chromium table-proportions.spec.ts": {
+      "seconds": 5.2,
+      "workers": 2
+    },
+    "chromium tap-sweep-rules.spec.ts": {
+      "seconds": 0.1,
+      "workers": 2
+    },
+    "chromium top-rail-seat.spec.ts": {
+      "seconds": 0.2,
+      "workers": 2
+    },
+    "webkit-footer audio/playerActionAudioCases.ts": {
+      "seconds": 2.3
+    },
+    "webkit-footer css/leaderboardLoadingLayoutCases.ts": {
+      "seconds": 4.5
+    },
+    "webkit-footer css/missionTextReflowCases.ts": {
+      "seconds": 3.6,
+      "workers": 2
+    },
+    "webkit-footer css/moneyPopupCases.ts": {
+      "seconds": 25.8,
+      "workers": 2
+    },
+    "webkit-footer css/note-markers-fit-their-rows.spec.ts": {
+      "seconds": 2.4,
+      "workers": 2
+    },
+    "webkit-footer css/publicLandingWorkspaceCases.ts": {
+      "seconds": 0.8,
+      "workers": 2
+    },
+    "webkit-footer css/rankingNumbersReadabilityCases.ts": {
+      "seconds": 1.1,
+      "workers": 2
+    },
+    "webkit-footer css/signUpConfirmStaysInViewCases.ts": {
+      "seconds": 3.3,
+      "workers": 2
+    },
+    "webkit-footer css/table-surfaces-wear-smarterdesign.spec.ts": {
+      "seconds": 1.8
+    },
+    "webkit-footer css/the-post-it-is-never-under-the-plate.spec.ts": {
+      "seconds": 1.0
+    },
+    "webkit-footer css/tournamentLobbyTabPanelHeightCases.ts": {
+      "seconds": 0.5,
+      "workers": 2
+    },
+    "webkit-footer css/vite-css-preload-retry.fixture.ts": {
+      "seconds": 0.7
+    },
+    "webkit-footer footer-route.spec.ts": {
+      "seconds": 1.2,
+      "workers": 2
+    },
+    "webkit-footer footer-visual-regression.spec.ts": {
+      "seconds": 2.6,
+      "workers": 2
+    },
+    "webkit-footer helpers/diamond-jackpot-readout-cases.ts": {
+      "seconds": 0.6,
+      "workers": 2
+    },
+    "webkit-footer mobile-lobby-chrome.spec.ts": {
+      "seconds": 1.4
+    },
+    "webkit-footer support/compactLobbyRowsCases.ts": {
+      "seconds": 8.7,
+      "workers": 2
+    },
+    "webkit-footer support/gameLobbyCardCases.ts": {
+      "seconds": 5.1,
+      "workers": 2
+    },
+    "webkit-footer support/initialTableReadinessCases.ts": {
+      "seconds": 1.0,
+      "workers": 2
+    },
+    "webkit-footer support/lobbyGameSectionsCases.ts": {
+      "seconds": 1.6,
+      "workers": 2
+    },
+    "webkit-footer support/mobileActionStripCases.ts": {
+      "seconds": 0.5
+    },
+    "webkit-footer support/mobileAvatarPaintCases.ts": {
+      "seconds": 1.4,
+      "workers": 2
+    },
+    "webkit-footer support/mustMoveLobbyRosterCases.ts": {
+      "seconds": 2.3,
+      "workers": 2
+    },
+    "webkit-footer support/observerUpstreamGuardCases.ts": {
+      "seconds": 0.4
+    },
+    "webkit-footer support/thePostItSeat/realSeatCases.ts": {
+      "seconds": 2.4
+    },
+    "webkit-footer support/thePostItSeat/sceneCases.ts": {
+      "seconds": 24.0,
+      "workers": 2
+    },
+    "webkit-footer support/tournamentLobbyActionCases.ts": {
+      "seconds": 1.1,
+      "workers": 2
+    },
+    "webkit-footer css/a-click-reaches-every-chip-amount.spec.ts": {
+      "seconds": 4,
+      "workers": 2
+    }
+  }
+}

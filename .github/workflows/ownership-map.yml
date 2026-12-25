@@ -8,6 +8,8 @@ name: Ownership map
 # fails only when a locked area (release controls) changes without the pull
 # request declaring that area's lane ('Lane: <id>' in the description).
 # `edited` re-runs it when the description (and so the declared lane) changes.
+# It also says at once when the description lacks the "Security review:"
+# section that the required compile job of ci.yml will ask for.
 on:
   pull_request:
     branches: [main]
@@ -44,3 +46,21 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           OWNERSHIP_COMMENT: '1'
         run: node scripts/ci/ownership-check.mjs
+      # THE DESCRIPTION IS JUDGED WHEN IT IS WRITTEN (2026-12-25). The rule is
+      # enforced by the last step of the required compile job in ci.yml; this
+      # says the same thing seconds after the description is opened or edited,
+      # so its author can add the section while that run is still going. Same
+      # script, same rule (tests/a-description-is-judged-when-it-is-written.law.test.ts).
+      - name: The description carries what the required check will ask for
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
+          test -s "$RUNNER_TEMP/files"
+          node scripts/ci/check-sensitive-paths-reviewed.mjs --files "$RUNNER_TEMP/files" --body "$RUNNER_TEMP/body"

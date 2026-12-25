@@ -267,10 +267,14 @@ test('only the production check and two exclusive PR harness build paths select 
   ).toEqual(['build', 'css-beats-build', 'css-beats-e2e']);
   const producer = ci.jobs['css-beats-build'];
   const browser = ci.jobs['css-beats-e2e'];
-  expect(producer.if).toBe(`${browser.if} && needs.changes.outputs.server == 'true'`);
+  // The shared build is for the whole server side; a client file a server test
+  // reads builds in each shard, like any client change (2026-12-25).
+  expect(producer.if).toBe(
+    `${browser.if} && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'`
+  );
   expect(producer.steps?.find((step) => step.run === 'npm run build:ci')?.if).toBeUndefined();
   expect(browser.steps?.find((step) => step.run === 'npm run build:ci')?.if).toBe(
-    "needs.changes.outputs.server != 'true'"
+    "needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'"
   );
   for (const step of builds) {
     const expression = step.env?.CA_BUILD_PURPOSE;

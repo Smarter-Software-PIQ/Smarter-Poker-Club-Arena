@@ -27,7 +27,8 @@ export function captureChip(at: number, e: ChipAnimationEvent, rect: Rect): Shar
     e.delay ?? 0,
     types.indexOf(e.type ?? 'straight'),
     e.chipColor ? colors.indexOf(e.chipColor) : -1,
-    e.showLabel === undefined ? -1 : Number(e.showLabel),
+    // 2 is a shown label that is money, so a replay in BB never divides it.
+    e.showLabel === undefined ? -1 : e.showLabel && e.isMoney ? 2 : Number(e.showLabel),
     e.labelAmount ?? -1,
     e.denomValue ?? -1,
   ];
@@ -51,7 +52,7 @@ export function readSharedChips(value: unknown): SharedChip[] | undefined {
       !Number.isInteger(color) ||
       color < -1 ||
       color >= colors.length ||
-      ![-1, 0, 1].includes(label) ||
+      ![-1, 0, 1, 2].includes(label) ||
       labelAmount < -1 ||
       denom < -1
     )
@@ -76,6 +77,7 @@ export function replayChip(
     type: types[type],
     chipColor: colors[color],
     showLabel: label < 0 ? undefined : !!label,
+    ...(label === 2 ? { isMoney: true } : null),
     labelAmount: labelAmount < 0 ? undefined : labelAmount,
     denomValue: denom < 0 ? undefined : denom,
   };

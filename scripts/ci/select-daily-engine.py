@@ -357,6 +357,40 @@ def inventory(serving, control, target):
     return {'pullRequests': prs, 'migrations': migrations}
 
 
+TOURNAMENT_LOAD_CONTEXT = 'tournament-load/compared'
+TOURNAMENT_LOAD_POLICY = Path(__file__).resolve().with_name('tournament-load-policy.json')
+
+
+def tournament_load(repo, sha, serving):
+    """What the tournament load check says of sha against the serving engine.
+
+    `refuse` is true only when the policy on this control says a slower engine is
+    refused AND the check measured this build slower than this serving engine. No
+    answer, an answer against another engine, `could not tell` and an unreadable
+    status or policy all leave the selection as it was (CLAUDE.md 10.86): they say
+    nothing about the engine. docs/runbooks/tournament-load-check.md"""
+    try:
+        blocking = json.loads(TOURNAMENT_LOAD_POLICY.read_text())['slower'] == 'refuse'
+    except (OSError, ValueError, KeyError, TypeError):
+        blocking = False
+    answer = {'answer': 'unreadable', 'detail': '', 'blocking': blocking, 'refuse': False}
+    try:
+        newest = next((s for s in api(f'repos/{repo}/commits/{sha}/statuses?per_page=100')
+                       if s['context'] == TOURNAMENT_LOAD_CONTEXT), None)
+        if newest is None:
+            answer['answer'] = 'none'
+            return answer
+        answer['detail'] = str(newest.get('description') or '')[:200]
+        if f' vs {serving}: ' not in answer['detail']:
+            answer['answer'] = 'another serving engine'
+        else:
+            answer['answer'] = {'success': 'as fast', 'failure': 'slower'}.get(newest['state'], 'could not tell')
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return answer
+    answer['refuse'] = blocking and answer['answer'] == 'slower'
+    return answer
+
+
 def select(args, report):
     for sha in (args.control, args.serving):
         if not re.fullmatch('[0-9a-f]{40}', sha):
@@ -443,6 +477,12 @@ def select(args, report):
                                     '--control', args.control, '--deadline', str(report.get('ownerExpiresEpoch', report['cutoffEpoch']))], capture_output=True)
             if floor.returncode:
                 report['deferredCandidates'].append({'sha': sha, 'reason': 'protected release controls differ'})
+                continue
+            load = tournament_load(args.repo, sha, args.serving)
+            report.setdefault('tournamentLoad', []).append({'sha': sha, **load})
+            if load['refuse']:
+                report['deferredCandidates'].append({
+                    'sha': sha, 'reason': 'deals tournaments slower than the serving engine', 'detail': load['detail']})
                 continue
             report.update(outcome='selected', targetSha=sha, backup=evidence, qualification=qual,
                           controls={"ownerWindowId": args.owner_window} if getattr(args, "owner_window", None) else json.loads(floor.stdout))

@@ -36,11 +36,17 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
-          fetch-depth: 0
+          # ONE COMMIT (2026-12-25). fetch-depth 0 fetched the history of every
+          # branch head, 1,579 of them: 19 of this job's 28 seconds on every
+          # publication, in front of the build and all sixteen test runners
+          # (66 runs measured). The proof below asks Git nothing until both
+          # origins already serve this exact target; only then does
+          # publisher-client-singleflight.mjs fetch the target's own ancestry
+          # for the producer controls, the shard plan and the base check.
+          fetch-depth: 1
           filter: blob:none
           persist-credentials: false
-          # Admission imports only this source closure. Full Git history remains
-          # available for immutable producer controls, shard plans and ancestry.
+          # Admission imports only this source closure.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/publisher-client-singleflight.mjs
@@ -99,6 +105,45 @@ jobs:
       HUSKY: '0'
       VITEST_MAX_THREADS: 8
     steps:
+      # A COMPLETE CHECKOUT THAT DOES NOT START FROM NOTHING (2026-12-25).
+      # The checkout below fetched the history and all 90,927 files (850 MB)
+      # from an empty folder in every job: 55 seconds each, on the critical
+      # path. It now starts from the packs an earlier publication kept, so Git
+      # fetches only what changed since. The checkout itself is unchanged: the
+      # same commit, the same complete history, the same files. Only packs and
+      # refs are kept, never a config, a hook or a credential. Without them it
+      # starts from an empty folder, as before. Law:
+      # tests/a-publish-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout Club Arena at the publish target
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -150,6 +195,37 @@ jobs:
       HUSKY: '0'
 
     steps:
+      # Law: tests/a-publish-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       # The publish target, not the trigger sha — see "NO COMMIT LEFT BEHIND"
       # in publish-needed. The bundle this job builds IS what production gets,
       # so this checkout is the one that decides whether a queued commit ships.
@@ -431,11 +507,50 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Name this week's packs
+        id: packs-key
+        run: echo "key=source-packs-v1-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # This job keeps the packs the others start from, once a week, from a
+      # checkout that started from nothing: only this week's exact key is
+      # restored here, so old files never pile up in them. Off the critical
+      # path, and nothing about the packs can fail this job.
+      # Law: tests/a-publish-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: ${{ steps.packs-key.outputs.key }}
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout exact selected protected source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Validate exact protected source independently of backlog or runtime reuse
         env:
@@ -445,6 +560,29 @@ jobs:
           python3 -B server/scripts/engine-release-activation-floor.py publish \
             --repo . --target "$TARGET_SHA" --control "$TARGET_SHA" \
             --deadline "$(( $(date +%s) + 120 ))"
+
+      - name: Pack the refs beside the kept packs
+        id: pack-refs
+        if: steps.source-packs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          git update-ref refs/source-packs/checkout "$TARGET_SHA"
+          git pack-refs --all
+          du -sh .git/objects/pack
+
+      - name: Keep this complete checkout's packs for the next publications
+        if: steps.pack-refs.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: ${{ steps.packs-key.outputs.key }}
 
   production:
     needs: [admit, client-tests, build-and-store, publication-floor]

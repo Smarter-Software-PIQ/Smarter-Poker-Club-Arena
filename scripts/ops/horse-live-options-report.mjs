@@ -15,9 +15,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
+import { CALIBRATION_VERSION } from './horse-calibration-lib.mjs';
 import { hashKey } from './horse-option-guard.mjs';
-import { BOOTSTRAP_DRAWS, LIVE_MISMATCH_MAX, calibrationTable, liveCheck, msV, formatCalibration, guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
-import { calibrationOf, fetchBundle, foldContexts, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import { BOOTSTRAP_DRAWS, LIVE_MISMATCH_MAX, calibrationTable, liveCheck, msV, formatCalibration, forwardSources, guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
+import { calibrationOf, fetchBundle, forwardContext, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 import { basisCounts, formatLiveOptionsSummary, liveOptionsReport, readReceiptRegistry } from './horse-live-options-report-lib.mjs';
 
 const EXIT_USAGE = 64;
@@ -90,8 +91,12 @@ export function runCli(argv, deps = {}) {
         });
     if (o.saveBundle) writeFileSync(o.saveBundle, JSON.stringify(bundle));
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
-    // out of sample by date block: every hand priced with the response rates and ranges of the other block's days
-    if (o.foldCache) ctx.folds = foldContexts(o.foldCache, { untilMs }).folds;
+    // every hand priced with the response rates and ranges of EARLIER days (horse-option-guard.mjs says the same)
+    ctx.forward = o.foldCache
+      ? forwardContext(o.foldCache, { untilMs }).forward
+      : bundle.freqDays
+        ? forwardSources(ctx.store, bundle.freqDays)
+        : null;
     // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
     const cal = deps.calibration
       ? { table: deps.calibration, file: 'given', hands: 0 }
@@ -120,7 +125,7 @@ export function runCli(argv, deps = {}) {
         }
       }
     const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
-    const calibration = { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null };
+    const calibration = { file: cal.file, hands: cal.hands ?? 0, version: CALIBRATION_VERSION, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null };
     if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, calibration, basis: basisCounts(rows), rows }, null, 2));
     if (!o.json || o.mdOut) {
       const page = [

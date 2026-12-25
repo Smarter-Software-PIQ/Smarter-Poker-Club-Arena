@@ -279,6 +279,8 @@ export interface TableModalsLayerProps {
   ritBoardCards: RitPanelCard[];
   ritPanelPlayers: RitPanelPlayer[];
   ritPotAmount: number | null;
+  /** The big blind the table prints its figures against, 0 when it prints chips. */
+  shownBigBlind: number;
   ritTotalSeconds: number;
   ritHeroAccepted: boolean;
   ritCurrency: string;
@@ -471,7 +473,6 @@ export interface TableModalsLayerProps {
       animationSpeed: 'slow' | 'normal' | 'fast';
       fourColorDeck: boolean;
       colorBlindDeck: boolean;
-      showStackInBB: boolean;
       confirmAllIn: boolean;
       sitOutNextHand: boolean;
       hapticEnabled: boolean;
@@ -698,6 +699,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     ritBoardCards,
     ritPanelPlayers,
     ritPotAmount,
+    shownBigBlind,
     ritTotalSeconds,
     ritHeroAccepted,
     ritCurrency,
@@ -1193,6 +1195,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
         boardCards={ritBoardCards}
         players={ritPanelPlayers}
         potAmount={ritPotAmount ?? undefined}
+        bigBlind={shownBigBlind}
         totalSeconds={ritTotalSeconds}
         heroAccepted={ritHeroAccepted}
         currency={ritCurrency}
@@ -1562,7 +1565,6 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
                     : 'normal',
               fourColorDeck: userSettings.fourColorDeck,
               colorBlindDeck: Boolean(userSettings.colorBlindDeck),
-              showStackInBB: v8Settings.show_stack_in_bb,
               /* Was hardcoded `true`, so the toggle snapped back ON on every
                  render even though the table honoured the stored value. */
               showBetSizePresets: userSettings.showBetSizePresets,

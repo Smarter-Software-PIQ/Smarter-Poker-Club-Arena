@@ -303,7 +303,7 @@ export function scheduledHorseCashGames(nowMs: number): ReadonlySet<string> {
   );
 }
 
-/** Only an occupied, playing human chair satisfies the higher-stakes exception.
+/** Only an occupied, playing human chair satisfies the human exception.
  * A spectator, waiting list, sitting-out player or departing seat does not.
  * Stack zero can still be a human all-in in the current hand.
  */
@@ -326,7 +326,7 @@ export function playingHumansAtCashTable(
  * "30 MINUTES IS FINE AND WHAT IT SHOULD BE, NEVER BEFORE THAT" and "NOT A
  * FLAT, A MINIMUM... IT SHOULD VARY FROM 30 MINUTES TO AN HOUR". The plan
  * remembers, per table, when it last saw a playing human; for that table's
- * own 30-60 minute dwell after the last one leaves, the higher-stakes human
+ * own 30-60 minute dwell after the last one leaves, the human
  * exception stays granted, so the horses play on and the fleet keeps seating
  * instead of the table emptying on the cycle after a departure. Deterministic
  * per table so the floor does not break every game on one clock. The
@@ -452,12 +452,16 @@ export function horseUnionCashTableAllowed(
   }
   const tableKey = String(table.id ?? '');
   if (Number.isFinite(playingHumans) && playingHumans > 0) notePlayingHumansSeen(tableKey, nowMs);
-  const higherStakes = Number(table.small_blind) > 0.5 || Number(table.big_blind) > 1;
-  if (higherStakes && Number.isFinite(playingHumans) && playingHumans > 0) return true;
+  // A PERSON AT A TABLE IS PLAYED WITH, AT EVERY STAKE (2026-12-25). This used
+  // to hold only above .50/1. Below it, a person on a feeder whose Main 1 had
+  // just closed was refused every Horse and sat alone: 32 sittings by 21
+  // players from Dec 11 to 25, 25 of them never dealt a hand. The variants and
+  // stake ceiling above are still never lifted.
+  if (Number.isFinite(playingHumans) && playingHumans > 0) return true;
   // The human exception outlives the last playing human by this table's own
   // 30-60 minute dwell (Dan 2026-11-29): a game never breaks within 30
   // minutes of a human leaving.
-  if (higherStakes && withinHumanDepartureDwellFor(table, nowMs)) return true;
+  if (withinHumanDepartureDwellFor(table, nowMs)) return true;
   const gameId = String(table.cluster_id ?? '');
   const game = games.get(gameId);
   // Named game and Main 1 prevent the fleet multiplying a slot into feeders

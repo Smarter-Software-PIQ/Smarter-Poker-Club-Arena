@@ -40,6 +40,7 @@ describe('browser qualification parallel delivery', () => {
               'build',
               'live-e2e',
               'css-beats-e2e',
+              'css-beats-components',
               'diamond-playfield-e2e',
               'playwright_browser_cache',
             ].includes(name)) ||
@@ -134,39 +135,50 @@ describe('browser qualification parallel delivery', () => {
     expect(ci.jobs.typecheck.needs).toContain('fixture_native');
   });
 
-  it('balances the complete browser selector across general and portrait shards without waivers', () => {
-    expect(browser.strategy).toEqual({
+  it('names every browser spec once across the built-client job and the components job, without waivers', () => {
+    const components = ci.jobs['css-beats-components'];
+    expect(browser.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } });
+    expect(components.strategy).toEqual({
       'fail-fast': false,
-      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], partition: ['general', 'portrait'] },
+      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
     });
     expect(browser['timeout-minutes']).toBe(60);
-    expect(browser['continue-on-error']).toBeUndefined();
-    const beats = browser.steps.find((value: { id?: string }) => value.id === 'css-beats');
-    expect(beats.if).toBeUndefined();
-    expect(beats.run).toContain('node scripts/ci/ui-test-selection.mjs browser ');
-    expect(beats.run).toContain('--project=chromium --project=webkit-footer');
-    expect(beats.run).toContain('--retries=1');
-    const portrait =
-      'occupied portrait rings keep the board clear, bets on the rail and controls at their approved sizes at';
-    const grep = beats.env?.CSS_BEAT_GREP ?? browser.env?.CSS_BEAT_GREP;
-    expect(grep).toContain(portrait);
-    expect(grep).toContain(`^(?!.*${portrait})`);
-    expect(grep).toContain("matrix.partition == 'portrait'");
-    expect(beats.run).toContain('--grep="$CSS_BEAT_GREP"');
-    expect(browser.name).toContain('${{ matrix.partition }}');
-    expect(beats.run).not.toContain('--pass-with-no-tests');
-    expect(beats.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/10$/);
-    expect(beats.run).toContain('tests/e2e/css/club-data-report.spec.ts');
-    expect(beats.run).toContain('tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts');
-    expect(beats.run).toContain('tests/e2e/live-hand-and-high-dpi-hardening.spec.ts');
-    expect(beats.run).toContain('tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts');
-    expect((beats.run.match(/tests\/e2e\//g) || []).length).toBe(33);
-    for (const value of browser.steps) expect(value['continue-on-error']).toBeUndefined();
-    const evidence = step('Preserve failed CSS beat browser evidence');
-    expect(evidence.if).toContain("steps.css-beats.outcome == 'failure'");
-    expect(evidence.with.name).toContain('${{ matrix.shard }}');
-    expect(evidence.with.name).toContain('${{ matrix.partition }}');
-    expect(evidence.with.path).toBe('test-results/');
+    expect(components['timeout-minutes']).toBe(45);
+    const specs: string[] = [];
+    for (const job of [browser, components]) {
+      expect(job['continue-on-error']).toBeUndefined();
+      const beats = job.steps.find((value: { id?: string }) => value.id === 'css-beats');
+      expect(beats.run).toContain('node scripts/ci/ui-test-selection.mjs browser ');
+      expect(beats.run).toContain('--project=chromium --project=webkit-footer');
+      expect(beats.run).toContain('--retries=1');
+      expect(beats.run).not.toContain('--grep');
+      expect(beats.run).not.toContain('--pass-with-no-tests');
+      specs.push(...beats.run.match(/tests\/e2e\/[\w./-]+\.spec\.ts/g));
+      for (const value of job.steps) expect(value['continue-on-error']).toBeUndefined();
+      const evidence = job.steps.find(
+        (value: { name?: string }) => value.name === 'Preserve failed CSS beat browser evidence'
+      );
+      expect(evidence.if).toContain("steps.css-beats.outcome == 'failure'");
+      expect(evidence.with.name).toContain('${{ matrix.shard }}');
+      expect(evidence.with.path).toBe('test-results/');
+    }
+    // One machine runs the built-client beats, unsharded; eight share the rest.
+    const built = browser.steps.find((value: { id?: string }) => value.id === 'css-beats');
+    expect(built.if).toBe('matrix.shard == 4');
+    expect(built.run).not.toContain('--shard');
+    const dealt = components.steps.find((value: { id?: string }) => value.id === 'css-beats');
+    expect(dealt.if).toBeUndefined();
+    expect(dealt.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/8$/);
+    expect(specs).toHaveLength(33);
+    expect(new Set(specs).size).toBe(33);
+    for (const spec of [
+      'tests/e2e/table-proportions.spec.ts',
+      'tests/e2e/css/club-data-report.spec.ts',
+      'tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts',
+      'tests/e2e/live-hand-and-high-dpi-hardening.spec.ts',
+      'tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts',
+    ])
+      expect(specs).toContain(spec);
   });
 
   it('retains the portrait consumer for any focused presentation change', async () => {
@@ -211,13 +223,13 @@ describe('browser qualification parallel delivery', () => {
         'npm run test:e2e:customization',
         1,
       ],
-      ['Insurance and Rabbit Hunt 375px decision gate', 'npm run test:e2e:financial-decisions', 2],
-      ['Push enrollment opt-in browser gate', 'npm run test:e2e:push-enrollment', 5],
+      ['Insurance and Rabbit Hunt 375px decision gate', 'npm run test:e2e:financial-decisions', 4],
+      ['Push enrollment opt-in browser gate', 'npm run test:e2e:push-enrollment', 2],
     ]) {
       const matching = browser.steps.filter((value: { run?: string }) => value.run === command);
       expect(matching).toHaveLength(1);
       expect(step(name)).toBe(matching[0]);
-      expect(matching[0].if).toBe(`matrix.partition == 'general' && matrix.shard == ${shard}`);
+      expect(matching[0].if).toBe(`matrix.shard == ${shard}`);
       expect(matching[0]['continue-on-error']).toBeUndefined();
       expect(matching[0]['timeout-minutes']).toBeUndefined();
     }
@@ -225,7 +237,12 @@ describe('browser qualification parallel delivery', () => {
   });
 
   it('keeps the required aggregate dependent on the entire matrix and Diamond and refuses every non-success result', () => {
-    expect(gate.needs).toEqual(['changes', 'css-beats-e2e', 'diamond-playfield-e2e']);
+    expect(gate.needs).toEqual([
+      'changes',
+      'css-beats-e2e',
+      'css-beats-components',
+      'diamond-playfield-e2e',
+    ]);
     expect(gate.name).toBe('CSS Beat E2E (multi-table + animations)');
     expect(gate.if).toContain('always()');
     expect(gate.if).toContain("needs.changes.result != 'success'");
@@ -236,15 +253,17 @@ describe('browser qualification parallel delivery', () => {
     );
     expect(judge.env).toEqual({
       BEATS_RESULT: '${{ needs.css-beats-e2e.result }}',
+      COMPONENTS_RESULT: '${{ needs.css-beats-components.result }}',
       PLAYFIELD_RESULT: '${{ needs.diamond-playfield-e2e.result }}',
     });
     for (const result of ['success', 'failure', 'cancelled', 'skipped', '', 'unknown']) {
-      for (const field of ['BEATS_RESULT', 'PLAYFIELD_RESULT']) {
+      for (const field of ['BEATS_RESULT', 'COMPONENTS_RESULT', 'PLAYFIELD_RESULT']) {
         const run = spawnSync('bash', ['-e', '-c', judge.run], {
           encoding: 'utf8',
           env: {
             ...process.env,
             BEATS_RESULT: 'success',
+            COMPONENTS_RESULT: 'success',
             PLAYFIELD_RESULT: 'success',
             [field]: result,
           },
@@ -463,7 +482,9 @@ describe('one exact-run disposable browser artifact', () => {
 
   it('retains admission, free runners, same-run identity and a separate production build', () => {
     expect(producer.if.trim()).toBe(
-      browser.if.trim() + " && needs.changes.outputs.server == 'true'"
+      browser.if.trim() +
+        " && needs.changes.outputs.server == 'true'" +
+        " && needs.changes.outputs.listed_client_only != 'true'"
     );
     expect(producer.needs).toBe('changes');
     expect(browser.needs).toEqual(['changes', 'css-beats-build']);
@@ -487,9 +508,14 @@ describe('one exact-run disposable browser artifact', () => {
     expect(upload.with['retention-days']).toBe(1);
     expect(upload.with['include-hidden-files']).toBe(true);
     expect(upload.with['if-no-files-found']).toBe('error');
-    expect(step('Build this commit').if).toBe("needs.changes.outputs.server != 'true'");
-    expect(step('Cache optimized dist media').if).toBe("needs.changes.outputs.server != 'true'");
-    expect(download.if).toBe("needs.changes.outputs.server == 'true'");
+    // A client file a server test reads builds in the shard, like any client change (2026-12-25).
+    const ownBuild =
+      "needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'";
+    expect(step('Build this commit').if).toBe(ownBuild);
+    expect(step('Cache optimized dist media').if).toBe(ownBuild);
+    expect(download.if).toBe(
+      "needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'"
+    );
     expect(verify.if).toBe(download.if);
     expect(
       producer.steps.filter((s: { run?: string }) => s.run === 'npm run build:ci')
@@ -515,7 +541,9 @@ describe('one exact-run disposable browser artifact', () => {
 
   it('retains the producer attempt when only consumers are retried and refuses absent or foreign output', () => {
     const guard = step("Require the producer's browser artifact");
-    expect(guard.if).toBe("needs.changes.outputs.server == 'true'");
+    expect(guard.if).toBe(
+      "needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'"
+    );
     const download = step("Download this run's browser build");
     expect(browser.steps.indexOf(guard) + 1).toBe(browser.steps.indexOf(download));
     expect(download.with.name).not.toContain('github.run_attempt');

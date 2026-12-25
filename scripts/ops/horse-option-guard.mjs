@@ -32,6 +32,7 @@ import {
   withBoundedRetry,
 } from './horse-guard-db-retry.mjs';
 import { writeFileSync } from 'node:fs';
+import { CALIBRATION_VERSION } from './horse-calibration-lib.mjs';
 import { reportExit } from './ops-report-exit-codes.mjs';
 import {
   GUARD_DAYS,
@@ -48,6 +49,7 @@ import {
   combineLayers,
   formatCalibration,
   formatLayeredGuardText,
+  forwardSources,
   guardReportV2,
   pricingContext,
   rankVerdict,
@@ -56,7 +58,7 @@ import {
 import {
   calibrationOf,
   fetchBundle,
-  foldContexts,
+  forwardContext,
   readReplayRoot,
   replayRecordOf,
 } from './horse-option-guard-v2-io.mjs';
@@ -202,8 +204,13 @@ export function runV2(o, { stdout, stderr, deps }) {
     if (!bundle || !Array.isArray(bundle.options) || !Array.isArray(bundle.hands))
       throw new Error('unexpected bundle');
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
-    // out of sample by date block: every hand priced with the response rates and ranges of the other block's days
-    if (o.foldCache) ctx.folds = foldContexts(o.foldCache, { untilMs }).folds;
+    // every hand priced with the response rates and ranges of EARLIER days. A bundle without its days (saved before
+    // 2026-12-25) and no --fold-cache: no estimated line can be told calibrated
+    ctx.forward = o.foldCache
+      ? forwardContext(o.foldCache, { untilMs }).forward
+      : bundle.freqDays
+        ? forwardSources(ctx.store, bundle.freqDays)
+        : null;
     // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
     const cal = deps.calibration
       ? { table: deps.calibration, file: 'given', hands: 0 }
@@ -302,6 +309,7 @@ export function runV2(o, { stdout, stderr, deps }) {
             calibration: {
               file: cal.file,
               hands: cal.hands ?? 0,
+              version: CALIBRATION_VERSION,
               lines: Object.fromEntries(cal.table),
               continuation: ctx.continuation ?? null,
             },

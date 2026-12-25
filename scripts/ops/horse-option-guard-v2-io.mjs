@@ -23,11 +23,11 @@ import { queryReadOnly } from './horse-exploit-report.mjs';
 import {
   buildHistoryDaySql,
   buildReceiptHandsSql,
-  foldOf,
+  forwardSources,
   pointerTableSql,
-  pricingContext,
 } from './horse-option-guard-v2-lib.mjs';
-import { frequencyRowsOfHands, walkHand } from './horse-option-guard-price-lib.mjs';
+import { CALIBRATION_VERSION } from './horse-calibration-lib.mjs';
+import { buildCells, frequencyRowsOfHands, walkHand } from './horse-option-guard-price-lib.mjs';
 
 /** Sum two lists of response-count rows. */
 export function mergeFrequencyRows(a, b) {
@@ -58,8 +58,14 @@ export const utcDays = (sinceMs, untilMs) => {
   return out;
 };
 
+/** The hands of one history day that hold a shown hand, each with its time (a day cached before the SQL gave it: the day's start). */
+const shownOfDay = (rows, day) =>
+  rows
+    .filter((h) => h.shown && Object.keys(h.shown).length)
+    .map((h) => (h.ca ? h : { ...h, ca: `${day}T00:00:00Z` }));
+
 /**
- * { options, hands, shown, freq, hasPointers } for receipt hands in [sinceMs, untilMs) and pricing history from
+ * { options, hands, shown, freq, freqDays, hasPointers } (freqDays: the response counts of each history day, so a decision can be priced with earlier days only) for receipt hands in [sinceMs, untilMs) and pricing history from
  * historySinceMs. options: 'recent' (switched ON in recentDays and still on) or 'all' (every option ON now).
  */
 export function fetchBundle({
@@ -83,6 +89,7 @@ export function fetchBundle({
   log(`options ${g.options.length}, receipt hands ${g.hands.length}`);
   const shown = [];
   const freqHands = [];
+  const freqDays = [];
   const today = new Date(untilMs).toISOString().slice(0, 10);
   if (cache) mkdirSync(cache, { recursive: true });
   let freq = [];
@@ -94,14 +101,16 @@ export function fetchBundle({
       rows = first(q(buildHistoryDaySql(d)), 'history') ?? [];
       if (f && d < today) writeFileSync(f, JSON.stringify(rows));
     }
-    for (const h of rows) if (h.shown && Object.keys(h.shown).length) shown.push(h);
-    freq = mergeFrequencyRows(freq, frequencyRowsOfHands(rows));
+    shown.push(...shownOfDay(rows, d));
+    const counts = frequencyRowsOfHands(rows);
+    freqDays.push([d, counts]);
+    freq = mergeFrequencyRows(freq, counts);
     freqHands.push(rows.length);
   }
   log(
     `history hands ${freqHands.reduce((s, x) => s + x, 0)}, showdown hands ${shown.length}, response-count rows ${freq.length}`
   );
-  return { options: g.options, hands: g.hands, shown, freq, hasPointers };
+  return { options: g.options, hands: g.hands, shown, freq, freqDays, hasPointers };
 }
 
 /**
@@ -398,6 +407,11 @@ export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }
   if (f.endsWith('.json')) {
     const c = JSON.parse(readFileSync(f, 'utf8')).calibration;
     if (!c || !c.lines) throw new Error(`${f} holds no calibration`);
+    // a page written before the calibration could fail (docs/ops/horse-option-guard-v2.md) says nothing
+    if (c.version !== CALIBRATION_VERSION)
+      throw new Error(
+        `${f} holds a calibration of version ${c.version ?? 'none'}, not ${CALIBRATION_VERSION}: make the page again`
+      );
     if (c.continuation) ctx.continuation = c.continuation;
     return { table: new Map(Object.entries(c.lines)), file: c.file, hands: c.hands };
   }
@@ -407,22 +421,19 @@ export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }
 }
 
 /**
- * The pricing sources of the two date blocks (foldOf by date), from the cached history days (history-YYYY-MM-DD.json
- * in `dir`, as fetchBundle caches them): the shown ranges and response rates of each block's days only. A hand is
- * priced with the other block's (sourceFor), so nothing it is judged on was measured on its own days.
+ * The pricing sources by day (forwardSources), from the cached history days (history-YYYY-MM-DD.json in `dir`, as
+ * fetchBundle caches them). A decision is priced with the shown ranges and response rates of EARLIER UTC days only, so
+ * nothing it is judged on was measured on its own or a later day. -> { forward, days }
  */
-export function foldContexts(dir, { untilMs = Infinity } = {}) {
-  const shown = [[], []];
-  let freq = [[], []];
-  const days = [0, 0];
+export function forwardContext(dir, { untilMs = Infinity } = {}) {
+  const shown = [];
+  const freqDays = [];
   for (const f of readdirSync(dir).sort()) {
     const m = /^history-(\d{4}-\d{2}-\d{2})\.json$/.exec(f);
     if (!m || Date.parse(`${m[1]}T00:00:00Z`) >= untilMs) continue;
-    const k = foldOf(null, `${m[1]}T12:00:00Z`);
     const rows = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-    for (const h of rows) if (h.shown && Object.keys(h.shown).length) shown[k].push(h);
-    freq[k] = mergeFrequencyRows(freq[k], frequencyRowsOfHands(rows));
-    days[k] += 1;
+    shown.push(...shownOfDay(rows, m[1]));
+    freqDays.push([m[1], frequencyRowsOfHands(rows)]);
   }
-  return { folds: [0, 1].map((k) => pricingContext(shown[k], freq[k])), days };
+  return { forward: forwardSources(buildCells(shown), freqDays), days: freqDays.length };
 }

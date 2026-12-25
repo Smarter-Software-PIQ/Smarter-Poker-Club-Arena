@@ -210,6 +210,30 @@ const SIZES = [
   ['small phone', 375, 667],
 ] as const;
 
+test('all-tables view: a press on a tile opens that table and never switches it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, `${TABLE} data-action="none"`);
+  await expect(page.locator('.seat__stack')).toHaveCount(6);
+  await page.evaluate(() => {
+    const tile = document.getElementById('root')!;
+    tile.className = 'multi-table-grid__cell';
+    tile.addEventListener('click', () => {
+      tile.dataset.opened = String(Number(tile.dataset.opened ?? 0) + 1);
+    });
+  });
+  await page.waitForTimeout(600);
+  let presses = 0;
+  for (const figure of ['.pot-display__main', '.pot-display__total', '.seat__stack']) {
+    const [x, y] = middle((await page.locator(figure).first().boundingBox())!);
+    await press(page, x, y);
+    await expect(page.locator('#root')).toHaveAttribute('data-opened', String(++presses));
+  }
+  await expect(prompt(page)).toHaveCount(0);
+  expect(allInChips(await figures(page))).toBe(true);
+});
+
 for (const [name, width, height] of SIZES) {
   test(`cash table, ${name}: a click on any amount switches them all, and back`, async ({
     page,

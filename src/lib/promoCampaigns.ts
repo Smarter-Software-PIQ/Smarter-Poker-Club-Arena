@@ -347,6 +347,14 @@ export const campaignIsAhead = (c: PromoCampaign) =>
   c.state === 'pending' ||
   ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? '');
 export const campaignIsReady = (c: PromoCampaign) => c.kind !== 'micro_task' && c.state === 'open';
+/** Whether a deposit bonus may hold the top of the page: one that can be taken,
+ *  is being paid, or is the host's own to switch on. One this player can never
+ *  or not now take (cashed out unplayed, phone already used, funds spent, this
+ *  week's claimed) still says why, further down, and never as the top promo. */
+export const campaignLeads = (c: PromoCampaign) =>
+  isDepositKind(c.kind) &&
+  (['deposit', 'verify_phone', 'open', 'waiting', 'pending'].includes(c.state) ||
+    ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? ''));
 /** A one-time offer already taken has nothing left to say. */
 export const campaignShows = (c: PromoCampaign) => !(c.state === 'claimed' && c.cadence === 'once');
 

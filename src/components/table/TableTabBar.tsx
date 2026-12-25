@@ -13,6 +13,7 @@
  * - Jackpot badge inline
  */
 
+import { formatBigBlinds } from '../../utils/format';
 import React, {
   useCallback,
   useMemo,
@@ -84,6 +85,8 @@ export interface TabInfo {
    *  timer bar under the tab. undefined when it is not your turn there. */
   turnProgress?: number;
   pot?: number;
+  /** The big blind this table prints its figures against, 0 when it prints chips. */
+  shownBigBlind?: number;
   /** Public engine hand identity reported by the owning table page. */
   handNumber?: number;
   buttonTheme?: string;
@@ -1476,7 +1479,9 @@ export function TableTabBar({
                   {!isTournamentTab &&
                     (potToShow !== null ? (
                       <span className="table-tab-bar__tab-sub">
-                        Pot {potToShow.toLocaleString('en-US')}
+                        Pot{' '}
+                        {formatBigBlinds(potToShow, tab.shownBigBlind) ??
+                          potToShow.toLocaleString('en-US')}
                       </span>
                     ) : (
                       tab.stakes && <span className="table-tab-bar__tab-sub">{tab.stakes}</span>
