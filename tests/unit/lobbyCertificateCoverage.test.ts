@@ -93,8 +93,8 @@ describe('complete production lobby coverage', () => {
     expect(workflow).toContain(
       'node scripts/ci/lobby-certificate-coverage.mjs e2e-report/lobby.json'
     );
-    expect(workflow).toContain(
-      'lobby_coverage_rc=$?; [ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc'
-    );
+    // 2026-12-25: skipped only when the suite itself was recorded as a non-verdict.
+    expect(workflow).toContain('lobby_coverage_rc=$?');
+    expect(workflow).toContain('[ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc');
   });
 });

@@ -1,3 +1,5 @@
+import { gamesFillBar } from './tabSlots';
+
 /** An explicit player-watch gesture, never a turn-clock or urgency switch. */
 export interface FollowTournamentPlayer {
   tournamentId: string;
@@ -46,7 +48,7 @@ export function movePlayerFollow<T extends FollowTab>(
   const source = tabs[sourceIndex];
   const activeId = tabs[activeIndex]?.id;
   const existing = tabs.find((t) => t.id === destination.id);
-  if (!existing && source.seated && tabs.length >= cap) {
+  if (!existing && source.seated && gamesFillBar(tabs, cap)) {
     return {
       tabs: tabs.map((t) => (t === source ? { ...t, followPlayer: undefined } : t)),
       activeIndex,

@@ -96,7 +96,12 @@ function PromotionsAccount({
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
   /* Each pill counts the cards its view shows, plus the club's announced events. */
-  const [memberOffers, setMemberOffers] = useState({ active: 0, upcoming: 0, micro: 0 });
+  const [memberOffers, setMemberOffers] = useState<{
+    active: number;
+    upcoming: number;
+    micro: number;
+  } | null>(null);
+  const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -165,6 +170,8 @@ function PromotionsAccount({
      account so a link for one never shows on the other. */
   const inviteScope = `${clubId || ''}:${user?.id || ''}`;
   const [offerClub, setOfferClub] = useState<{ scope: string; id: string } | null>(null);
+  const [clubUnread, setClubUnread] = useState(false);
+  const [clubTry, setClubTry] = useState(0);
   const [shortInvite, setShortInvite] = useState<{ scope: string; url: string } | null>(null);
   const [resolvedClub, setResolvedClub] = useState<{
     scope: string;
@@ -188,7 +195,7 @@ function PromotionsAccount({
     return () => {
       alive = false;
     };
-  }, [clubId, user?.id]);
+  }, [clubId, user?.id, clubTry]);
 
   const resolvedClubUuid =
     resolvedClub && resolvedClub.scope === inviteScope
@@ -237,7 +244,14 @@ function PromotionsAccount({
        apply. Do not remove the filter on the club route. */
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     const setupRealtime = async () => {
-      const resolvedClubId = clubId ? await resolveClubUUID(clubId) : null;
+      const resolvedClubId = clubId
+        ? await resolveClubUUID(clubId).catch((err) => {
+            reportError(err, 'PromotionsPage.offerClub');
+            return null;
+          })
+        : null;
+      // Said on the page with Try Again, or the club's offers silently vanish.
+      if (isMounted) setClubUnread(Boolean(clubId && !resolvedClubId));
 
       /* A club slug that fails to resolve must NOT fall through to an
          unfiltered subscription. Spreading `...(resolved ? {filter} : {})`
@@ -292,7 +306,7 @@ function PromotionsAccount({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clubId]);
+  }, [clubId, clubTry]);
 
   // ── Bus Listeners: cross-page reactivity ──
   useMasterBusSubscriptions(
@@ -443,18 +457,18 @@ function PromotionsAccount({
       <div className="promo-view-pills" role="group" aria-label="Offer View">
         {(
           [
-            ['active', 'Active', countFor('active') + memberOffers.active],
-            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
-            ['micro', 'Micro Tasks', memberOffers.micro],
+            ['active', 'Active', countFor('active') + offersCount.active],
+            ['upcoming', 'Upcoming', countFor('upcoming') + offersCount.upcoming],
+            ['micro', 'Micro Tasks', offersCount.micro],
             [
               'all',
               'All Offers',
-              promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
+              promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
             ],
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            <b>{loading ? '-' : formatInt(total)}</b>
+            <b>{loading || (clubId && user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
             <span>{label}</span>
           </button>
         ))}
@@ -472,6 +486,38 @@ function PromotionsAccount({
         <section className="arena-case arena-ops-case club-offers-list" aria-label="Micro Tasks">
           <h2 className="arena-section-title">Micro Tasks</h2>
           <ArenaState tone="empty" title="Sign In To See Micro Tasks" />
+        </section>
+      )}
+      {user?.id && !clubId && (
+        <section className="arena-case arena-ops-case club-offers-list" aria-label="Choose A Club">
+          <h2 className="arena-section-title">Club Offers</h2>
+          <ArenaState
+            tone="empty"
+            title="Open A Club To See Its Offers"
+            message="Deposit Bonuses, Micro Tasks And Free Events Belong To A Club."
+            actions={
+              <button type="button" onClick={() => navigate('/')}>
+                My Clubs
+              </button>
+            }
+          />
+        </section>
+      )}
+      {user?.id && clubId && clubUnread && offerClub?.scope !== inviteScope && (
+        <section
+          className="arena-case arena-ops-case club-offers-list"
+          aria-label="Club Offers Unavailable"
+        >
+          <h2 className="arena-section-title">Club Offers</h2>
+          <ArenaState
+            tone="error"
+            title="Club Offers Could Not Be Loaded"
+            actions={
+              <button type="button" onClick={() => setClubTry((n) => n + 1)}>
+                Try Again
+              </button>
+            }
+          />
         </section>
       )}
       {user?.id && offerClub?.scope === inviteScope && (

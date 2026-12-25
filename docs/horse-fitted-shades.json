@@ -113,7 +113,6 @@
   "populationPoolings": {
     "untestedFrozen": [
       "src/engine/HorseAllInOrFoldRanges.data.ts",
-      "src/engine/HorseHoldemTournamentAllInAnswers.data.ts",
       "src/engine/HorseHoldemTournamentBigBlindCall.data.ts",
       "src/engine/HorseHoldemTournamentColdCallBehind.data.ts",
       "src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts",
@@ -122,13 +121,8 @@
       "src/engine/HorseHoldemTournamentReraisedOpener.data.ts",
       "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts",
       "src/engine/HorseHoldemTournamentShortStackReshove.data.ts",
-      "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts",
-      "src/engine/HorseOmahaDefendPrior.data.ts",
       "src/engine/HorseOmahaFacingBetRangeTables.json",
-      "src/engine/HorseOmahaOpeningBluffRangeTables.json",
-      "src/engine/HorseOmahaRiverOpeningRangeTables.json",
       "src/engine/HorseOmahaRiverWhoContinuesTables.json",
-      "src/engine/HorseOmahaShownDefence.data.ts",
       "src/engine/HorsePlo6RiverShownRangeTables.json",
       "src/engine/HorsePreflopPricedNeverRolled.data.ts",
       "src/engine/HorseSatelliteSeatPrice.data.ts",
@@ -142,8 +136,9 @@
     "refuted": {
       "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
         "options": [
-          "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole",
-          "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams"
+          "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+          "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+          "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
         ],
         "found": "2026-12-25 (nlh32, read again by jamrole36 on every NLH tournament re-jam and jam over a 3-bet of Dec 1 to 24 plus people's shown jams from Nov 7): each player once, about 95% of the players a Horse. First-in jams agree (premium share 8.7% stored, 8.3% people)",
         "closes": "a read of the jammer that separates the two populations on public play with no identity input (none of his recorded re-raise frequency, played share, raise share of played hands or short-stack re-jam frequency does: lane jamrole36 DEFS-A / DEFS-A2), then a new default-off option beside this one; the table and the on option's graded files are never edited in place. Built 2026-12-25 (rejam38): that read is the jammer's own SHOWN re-jams (the lifetime profile's 18 counts; no public frequency separates the two populations, his shown hands do) and the option beside this one is holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default OFF. It reads this table as the shrink target of each jammer's own record (8 or more shown jams, 32 pseudo-jams at the cell), never as people's range, and only adds calls; it is named here as a reader, so it stays off or watch-only until its grade (recorded folds of Chicago days from 2026-12-26) is read and the lead rules. Recorded caveat: a departure gate (read only players whose record departs from the cell) is NOT a read rule: in December the 374 Horses flagged as departing by chance read worse under the record (-0.070 +/- 0.005 log-likelihood)",
@@ -195,7 +190,25 @@
             "pooled": true,
             "refuted": true
           }
-        ]
+        ],
+        "readers": {
+          "symbols": ["jamByRoleRead", "jamByRoleRange", "jammersShownJamsPrice"],
+          "modules": {
+            "HorseHoldemTournamentExactHead.ts": [
+              "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+            ],
+            "HorseHoldemTournamentAllInCallPrize.ts": [
+              "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+              "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+            ],
+            "HorseHoldemTournamentJammersShownJams.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams"
+            ]
+          }
+        }
       },
       "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
         "options": [
@@ -473,7 +486,191 @@
             "pooled": true,
             "refuted": true
           }
-        ]
+        ],
+        "readers": {
+          "symbols": ["omahaRiverWhoContinuesByPotRule", "omahaRiverByPotPrice"],
+          "modules": {
+            "HorseOmahaRiverWhoContinuesByPot.ts": [
+              "omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"
+            ],
+            "HorseLogic.ts": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
+        "options": [
+          "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+          "satelliteShortStackAllInIsPricedOnSeatProbability"
+        ],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-B.md, hashed before any cell-level number): the RESPONSE cells in the table's own keys, on the fit's own rows (Dec 4 to 21) plus every NLH tournament hand with a person seated from Nov 7 to Dec 23 06:00Z read by the fit's own parser (all before the grade window of the option): 810 answers by 76 people, 14 measured cells read. The opener folds to a re-shove 0.254 +/- 0.043 against the Horses' 0.455; the players behind fold to one that costs 3 to 6 big blinds 0.79 and 0.86 against 0.44 and 0.61. Cells of 6 big blinds and more to add are within 2.8 standard errors. The OVERCALL cells are too few to tell (154 answers by 43 people). The Horse-own-card parts (open ranges, call ranges, realisation) pool nothing",
+        "closes": "RESPONSE cells measured on people's answers apart (or a public read of the answering player with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the option retired. Direction on record: against a person who opened, the re-shove's fold equity is over-priced by 0.20 (first order 1.4 to 2.0 big blinds a re-shove at an equity of 0.40 to 0.30 when called: an approximation); against people behind at 3 to 6 big blinds it is under-priced",
+        "pools": [
+          {
+            "what": "who answers the re-shove: people and Horses, the opener (role raiser)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 130,
+                "players": 36,
+                "mean": 0.254,
+                "se": 0.043
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 40329,
+                "players": 1000,
+                "mean": 0.455,
+                "se": 0.003
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the re-shove: people and Horses, a blind behind with 3 to 6 big blinds to add (behind_blind|1)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 62,
+                "players": 26,
+                "mean": 0.79,
+                "se": 0.061
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 7231,
+                "players": 1000,
+                "mean": 0.44,
+                "se": 0.006
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the re-shove: people and Horses, a non-blind behind with 3 to 6 big blinds to add (behind_other|1)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 42,
+                "players": 22,
+                "mean": 0.857,
+                "se": 0.062
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 4802,
+                "players": 1000,
+                "mean": 0.61,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["ocFirstFold", "ocOverCall", "holdemShortStackReshoveOverCallsReference"],
+          "modules": {
+            "HorseHoldemTournamentShortStackReshoveOverCalls.ts": [
+              "holdemTournamentShortStackReshoveIsPricedWithOverCalls"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+              "satelliteShortStackAllInIsPricedOnSeatProbability"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": {
+        "options": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-B.md, hashed before any cell-level number): ALL_IN_ANSWER_RATES in the table's own keys by the fit's own answersOf, on the fit's own rows (Dec 4 to 21) plus every such hand with a person seated from Nov 7 to Dec 25 06:00Z (all before the grade window of the option): 2,034 answers by 87 people, 50 measured cells read. With no caller yet and under 3 big blinds to add people continue 0.464 +/- 0.070 against the Horses' 0.905 (a Horse calls there by a standing rule); a player with nothing posted continues 0.205 under 3 big blinds and 0.250 at 3 to 6 against 0.906 and 0.479; the small blind at 3 to 6 continues 0.185 against 0.525. With one or more callers the cells are not shown to differ (421 and 63 answers). ALL_IN_CALLED_SHARE is alike (0.506 +/- 0.021 against 0.510 first in, 193 all ins by 46 people)",
+        "closes": "the continue rates of the players behind measured on people's answers apart (or a public read of the answering player with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the option retired. Direction on record: against a person behind, the over-call rate the option counts is 0.44 too high under 3 big blinds and 0.15 to 0.23 too high at 3 to 6; the chips were not measured",
+        "pools": [
+          {
+            "what": "who answers the all in: people and Horses, no caller yet, under 3 big blinds to add (0|*|*|0)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 112,
+                "players": 38,
+                "mean": 0.464,
+                "se": 0.07
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 4179,
+                "players": 1000,
+                "mean": 0.905,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the all in: people and Horses, nothing posted, no caller yet, 3 to 6 big blinds to add (0|*|open|1)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 164,
+                "players": 37,
+                "mean": 0.25,
+                "se": 0.038
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 11882,
+                "players": 1000,
+                "mean": 0.479,
+                "se": 0.005
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the all in: people and Horses, the small blind, no caller yet, 3 to 6 big blinds to add (0|*|sb|1)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 54,
+                "players": 17,
+                "mean": 0.185,
+                "se": 0.053
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 3951,
+                "players": 1000,
+                "mean": 0.525,
+                "se": 0.008
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "ALL_IN_ANSWER_RATES",
+            "ALL_IN_CALLED_SHARE",
+            "allInAnswerRate",
+            "priceAllInCallOnPrize"
+          ],
+          "modules": {
+            "HorseHoldemTournamentAllInCallPrize.ts": [
+              "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"
+            ],
+            "HorseLogic.ts": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"]
+          }
+        }
       }
     }
   }

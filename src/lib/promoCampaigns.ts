@@ -167,10 +167,15 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
 }
 
 export const promoChips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const SIX_DAYS_MS = 6 * 86_400_000;
+/** A weekday alone names the wrong week once the day is further off than that. */
 const when = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString('en-US', {
         weekday: 'short',
+        ...(Math.abs(Date.parse(iso) - Date.now()) > SIX_DAYS_MS
+          ? { month: 'short', day: 'numeric' }
+          : {}),
         hour: 'numeric',
         minute: '2-digit',
       })

@@ -21,6 +21,8 @@ on:
       - .github/workflows/entry-close-takes-the-lane-before-its-row.yml
       - supabase/migrations/20261224145557_an_add_on_batch_keeps_what_it_bought.sql
       - scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
+      - supabase/migrations/20261225055423_the_add_on_field_has_its_promo_fees_ready_before_the_break.sql
+      - scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
 
 permissions:
   contents: read
@@ -45,6 +47,8 @@ jobs:
         run: python3 scripts/ci/test-entry-close-takes-the-lane-before-its-row.py --output artifacts/entry-close-takes-the-lane-before-its-row
       - name: An add-on batch keeps what it bought
         run: python3 scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
+      - name: The add-on field's promo fees are ready before the break
+        run: python3 scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
       - name: Retain the regression evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
