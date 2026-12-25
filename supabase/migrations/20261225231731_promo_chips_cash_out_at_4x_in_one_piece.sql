@@ -389,6 +389,8 @@ END
 $procedure$;
 
 -- Oldest first. A player can take any of these, never one older than he already accepted.
+-- A revision this function does not list still raises current_terms_revision_required,
+-- which the site words as "Terms have changed" and PlayersLockedOutByTerms counts.
 CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_terms_revision text)
  RETURNS jsonb
  LANGUAGE plpgsql

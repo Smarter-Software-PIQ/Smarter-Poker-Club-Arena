@@ -134,6 +134,8 @@ function fixture(
   const started = vi.fn();
   // Reached after the reservation and the controller build: stop the real
   // hand from running so the test observes only whether it was started.
+  // The event's time-bank answer is kept between hands, so this asks every hand.
+  engine.canUseTournamentTimeBankCache = () => null;
   engine.fetchTimeBankExtras = async () => {
     engine.handController.start = started;
     return new Map();
