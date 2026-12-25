@@ -36,6 +36,7 @@ import { buildHorseDecisionKey } from '../../engine/horseDecision/protocol.js';
 // Fixed control helper is JavaScript because the host executes these exact bytes.
 // @ts-expect-error This maintained .mjs has no generated declaration.
 import { inspectDecision8464Records } from '../../../../scripts/ci/horse-tournament-predicate-proof.mjs';
+import { WAIT_BUDGET_MS } from '../../testing/waitBudget.js';
 
 const script = resolve(__dirname, '../../../../scripts/ci/inspect-tournament-refill.py');
 const api = {
@@ -58,7 +59,7 @@ function python(mode: string, value: unknown) {
       `import json,runpy,sys; m=runpy.run_path(sys.argv[1]); v=json.load(sys.stdin); print(json.dumps(m['${mode}'](*v)))`,
       script,
     ],
-    { input: JSON.stringify(value), encoding: 'utf8', timeout: 5000 }
+    { input: JSON.stringify(value), encoding: 'utf8', timeout: WAIT_BUDGET_MS }
   );
 }
 function fixture(probe: 'matched_risk' | 'phase7_allocated' = 'matched_risk') {
@@ -286,7 +287,7 @@ it('admits only closed bounded v4 metadata without changing old selector contrac
     spawnSync('python3', ['-B', script, '--encode-reference-cases', source], {
       input: JSON.stringify(value),
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: WAIT_BUDGET_MS,
     });
   expect(encode(f.input).status).toBe(0);
   for (const bad of [
@@ -343,7 +344,11 @@ it('uses real helper and real original hand reconciliation for a bounded coverin
         "import json,runpy,sys; m=runpy.run_path(sys.argv[1]); d=json.load(sys.stdin); g=m['decision_case_diagnostic'].__globals__; g['TOURNAMENT_PREDICATE_JS']='fixed-control'; g['bounded_command']=lambda *a,**k:json.dumps(d['result']); print(json.dumps(m['decision_case_diagnostic'](d['input'])))",
         script,
       ],
-      { input: JSON.stringify({ input: f.input, result: value }), encoding: 'utf8', timeout: 5000 }
+      {
+        input: JSON.stringify({ input: f.input, result: value }),
+        encoding: 'utf8',
+        timeout: WAIT_BUDGET_MS,
+      }
     );
   const validDispatch = dispatch(result);
   expect(validDispatch.status, validDispatch.stderr).toBe(0);
@@ -434,7 +439,7 @@ it('fails closed for excluded helper domains and invalid or empty allocated cont
 it('generates the exact installed-image adapter without raw export or policy replay', () => {
   const generated = spawnSync('python3', ['-B', script, '--host-script'], {
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: WAIT_BUDGET_MS,
   });
   expect(generated.status).toBe(0);
   const source = readFileSync(script, 'utf8');
@@ -462,7 +467,7 @@ it('bounds the new selector and refuses malformed input before installed APIs', 
     spawnSync('python3', ['-B', script, '--encode-reference-cases', source], {
       input: value,
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: WAIT_BUDGET_MS,
     });
   for (const raw of [
     JSON.stringify({ ...f.input, cases: [{ ...f.input.cases[0], actionOrdinal: true }] }),
@@ -504,13 +509,13 @@ it('checks generated child syntax and observes no agreement for a replaced final
       script,
       resolve(__dirname, '../../../../scripts/ci/horse-tournament-predicate-proof.mjs'),
     ],
-    { encoding: 'utf8', timeout: 5000 }
+    { encoding: 'utf8', timeout: WAIT_BUDGET_MS }
   );
   expect(child.status).toBe(0);
   const syntax = spawnSync(process.execPath, ['--input-type=module', '--check'], {
     input: child.stdout,
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: WAIT_BUDGET_MS,
   });
   expect(syntax.status, syntax.stderr).toBe(0);
   const f = fixture();

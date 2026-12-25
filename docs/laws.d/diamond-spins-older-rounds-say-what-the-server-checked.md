@@ -1,0 +1,3 @@
+# tests/diamond-spins-older-rounds-say-what-the-server-checked.law.test.ts
+
+A finished Mines or Donkey Cross round of contracts 1 to 9 says `checked` and, for a road, where it ended, from the server (owner ruling 2026-12-22: the odds are "internal use only", so the page may not hold the sums that would let it work these out). Migration 20261224210457 draws, prices and pays the round again from its own seed before it says so. No later migration may answer a round without that check, open the checking functions to a browser, or add a price or chance to the answer. Proof: tests/sql/diamond-spins-older-rounds-checked.sql in the accounting harness.

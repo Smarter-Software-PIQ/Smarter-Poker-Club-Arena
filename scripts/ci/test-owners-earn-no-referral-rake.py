@@ -12,6 +12,9 @@ import json, os, pathlib, re, shutil, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SELF = next((ROOT / 'supabase/migrations').glob('*_owners_earn_no_referral_rake_and_notices_arrive.sql'))
+# Referral notices reach player referrers only (owner, 2026-12-24).
+ASKS = next((ROOT / 'supabase/migrations').glob('*_the_referral_bonus_waiting_notice_is_for_players_only.sql'))
+PLAYERS = next((ROOT / 'supabase/migrations').glob('*_an_unverified_referral_notice_reaches_player_referrers_only.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='oer-', dir='/tmp'))
 owner = []
@@ -55,6 +58,7 @@ CREATE TABLE profiles(id uuid PRIMARY KEY, username text, phone_ok boolean, emai
 CREATE TABLE clubs(id uuid PRIMARY KEY, name text, owner_id uuid, union_id uuid, asset text, chip_treasury numeric, updated_at timestamptz);
 CREATE TABLE club_members(club_id uuid, user_id uuid, status text, role text, invited_by uuid, chip_balance numeric DEFAULT 0 CHECK (chip_balance < 9999),
   joined_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz);
+CREATE TABLE unions(id uuid, owner_id uuid);
 CREATE TABLE agents(club_id uuid, user_id uuid, status text);
 CREATE TABLE ca_club_rake_daily_user(club_id uuid, user_id uuid, day date, rake_cents bigint);
 CREATE TABLE accounting_tournament_fee_sources(club_id uuid, player_id uuid, rake_credit numeric);
@@ -162,6 +166,30 @@ try:
     r = monday()
     check('the next run pays what the failure left owed, and closes the alert', bal(GOAT) == 4 and alerts() == 0, r)
     check('every chip that left the treasury is in a wallet', treasury() + float(q('SELECT sum(chip_balance) FROM club_members')) == 1000)
+
+    # 6. 2026-12-24: only a player referrer is told a friend must verify.
+    def friend_of(up, n):
+        q(f"INSERT INTO profiles VALUES('{U(n)}','new{n}',false,false); INSERT INTO club_members(club_id,user_id,status,role,invited_by) VALUES('{CLUB}','{U(n)}','active','player','{up}')")
+    batch = lambda limit=250: int(q(f'SELECT smarter_private.notify_unverified_referrals_batch({limit})'))
+    batch()
+    q(f"UPDATE club_members SET role='super_agent' WHERE user_id='{ROGUE}'")
+    friend_of(ROGUE, 100)
+    check('BEFORE: a super agent is told', batch() == 1 and notes(ROGUE, 'referral_phone_unverified') == 1)
+    asks = re.search(r'CREATE FUNCTION smarter_private\.referral_notice_is_for_player[\s\S]*?\$fn\$[\s\S]*?\$fn\$;', ASKS.read_text()).group(0)
+    q(asks + PLAYERS.read_text())
+    staff = {}
+    for i, role in enumerate(('co_owner', 'admin', 'super_agent', 'agent', 'sub_agent')):
+        staff[role] = U(200 + i)
+        q(f"INSERT INTO profiles VALUES('{U(200 + i)}','{role}',true,true); INSERT INTO club_members(club_id,user_id,status,role) VALUES('{CLUB}','{U(200 + i)}','active','{role}')")
+        friend_of(staff[role], 300 + i)
+    friend_of(BOSS, 400); friend_of(MEG, 401)
+    heard = notes(MEG, 'referral_phone_unverified')
+    check('people who are never told do not use up the limit', batch(1) == 1 and notes(MEG, 'referral_phone_unverified') == heard + 1)
+    check('nothing is left to send', batch() == 0)
+    for role, u in staff.items():
+        check(f'no notice for: {role}, by the hourly run or any other door', int(q(f"SELECT count(*) FROM notifications WHERE user_id='{u}'")) == 0
+              and q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{u}','{KID}','verified_unlock')") == 'f')
+    check('nor for the owner', q(f"SELECT smarter_private.notify_upline_verification_status('{CLUB}','{BOSS}','{KID}','phone_unverified')") == 'f')
     print(f'owners earn no referral rake: {passed} checks passed')
 finally:
     run(owner + [PG / 'pg_ctl', '-D', work / 'd', '-m', 'immediate', 'stop'])

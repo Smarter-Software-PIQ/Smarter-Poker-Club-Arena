@@ -4,7 +4,7 @@
  * cell, the report exit codes (0 clean, 10 flags, 11 act, 12 incomplete, 14 too few, 64 usage), and every adapter's
  * answers on hand-built hands. Offline only: no database.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +12,9 @@ import {
   adapterOfTable,
   clusteredCells,
   compareCells,
+  DRIFT_ACT_MULTIPLE,
+  DRIFT_CHANCE_SHARE,
+  driftChanceOf,
   driftExit,
   driftOfHands,
 } from '../../scripts/ops/horse-measured-table-drift-lib.mjs';
@@ -92,6 +95,27 @@ describe('compareCells and driftExit', () => {
     expect(driftExit({ rows: clean })).toBe(0);
     expect(driftExit({ rows: clean, incomplete: true })).toBe(12);
     expect(driftExit({ rows: thin })).toBe(14);
+  });
+  it('a live table is ACT only beyond the declared multiple of chance-many drifted cells (holdemfb24)', () => {
+    expect(DRIFT_CHANCE_SHARE).toBe(0.05);
+    expect(DRIFT_ACT_MULTIPLE).toBe(2);
+    const rowsOf = (drifted: number, judged: number) =>
+      Array.from({ length: judged }, (_, i) => ({ status: i < drifted ? 'DRIFTED' : 'IN' }));
+    // the live Hold'em people facing-bet prior on Dec 7-21: 55 of 111 judged cells, chance about 6 -> act
+    expect(driftChanceOf(111).chance).toBeCloseTo(5.55, 6);
+    expect(driftExit({ rows: rowsOf(55, 111), liveOptions: ['x'] })).toBe(11);
+    // chance-many drifted cells in a live table are a watch, not an act
+    expect(driftExit({ rows: rowsOf(6, 111), liveOptions: ['x'] })).toBe(10);
+    expect(driftExit({ rows: rowsOf(11, 111), liveOptions: ['x'] })).toBe(10);
+    expect(driftExit({ rows: rowsOf(12, 111), liveOptions: ['x'] })).toBe(11);
+    // beyond chance with no reading option on: a flag only
+    expect(driftExit({ rows: rowsOf(55, 111) })).toBe(10);
+    // the CLI prints the chance count beside every table
+    const src = readFileSync(
+      join(process.cwd(), 'scripts/ops/horse-measured-table-drift.mjs'),
+      'utf8'
+    );
+    expect(src).toMatch(/chance \$\{ch\.chance\.toFixed\(1\)\}, act above/);
   });
 });
 

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FileAlertJournal, emptyAlertJournal } from './engineAlertJournal.js';
 import { EngineAlertDelivery } from './engineAlertDelivery.js';
+import { WAIT_BUDGET_MS } from '../testing/waitBudget.js';
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -82,7 +83,7 @@ describe('engine alert journal on persistent disk', () => {
         cwd: process.cwd(),
         env: { ...process.env, ENGINE_ALERT_TEST_DIR: journal.directory },
         encoding: 'utf8',
-        timeout: 8000,
+        timeout: WAIT_BUDGET_MS,
       }
     );
     expect(child.status, child.stderr).toBe(0);

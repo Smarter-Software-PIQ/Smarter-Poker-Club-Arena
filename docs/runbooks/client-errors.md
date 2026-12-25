@@ -19,6 +19,7 @@ Players' browsers report errors to a first-party sink. Sentry is retired and mus
 - source `main.Unhandled_promise_rejection_caught`: an unhandled promise rejection.
 - `PLATFORM_FROZEN` (also `55006`, and `P0001` with a `PLATFORM_FROZEN` message from builds before 2026-11-07): a real player's entry, buy-in or chip move was refused by the maintenance freeze. Nothing moved. These are not counted toward `ClientErrorSpike`; they have their own gauges, `poker_client_freeze_refusals_10m` and `poker_client_freeze_refusal_users_10m`, and the info alert `PlayersRefusedDuringFreeze` (a record in `operational_alert_events`, never a page). Match them to the freeze in `public.engine_maintenance_thaws`.
 - `ENTRY_CONFIRM_HIDDEN` / `ENTRY_CARD_REOPENED`, source `SignUpHost.*`: the tournament Sign Up card was open with Confirm out of view, or was closed and reopened within 15 seconds. `context` has the event and the screen size. Counted by `PlayersCouldNotEnterTournament`.
+- `Terms have changed. Refresh Club Arena before accepting`: the database refused the terms revision the client sends, so the player cannot enter Club Arena. Counted over an hour by `PlayersLockedOutByTerms` (critical at 3 players).
 - Anything else: the error's own code (a Postgres or PostgREST code) or name, with `source` naming the `reportError` call site.
 
 ## When it fires

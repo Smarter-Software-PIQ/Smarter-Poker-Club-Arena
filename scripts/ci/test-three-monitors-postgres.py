@@ -18,6 +18,7 @@ import os, pathlib, shutil, subprocess, tempfile
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
 CANDIDATE = ROOT / 'supabase/migrations/20261223001325_three_monitors_stop_counting_what_is_not_a_fault.sql'
+DISCONNECT = ROOT / 'supabase/migrations/20261224222043_a_persons_own_disconnect_is_not_a_lightning_wait.sql'
 FIX = ROOT / 'scripts/ci/fixtures/three-monitors'
 
 if os.environ.get('PG_BIN'):
@@ -70,6 +71,7 @@ CREATE TABLE public.cash_lightning_person_session (session_id uuid PRIMARY KEY, 
   entered_at timestamptz, exited_at timestamptz, exit_reason text, hands integer, first_hand_at timestamptz, updated_at timestamptz);
 CREATE TABLE public.lightning_hand (hand_id uuid, cluster_id uuid, formed_at timestamptz, player_count integer,
   hand_history_id uuid, voided_at timestamptz);
+CREATE TABLE public.cash_cluster_events (game_id uuid, kind text, payload jsonb, at timestamptz);
 CREATE TABLE public.lightning_hand_player (hand_id uuid, player_id uuid, waited_ms integer);
 CREATE TABLE public.lightning_pool_session (id uuid, cluster_id uuid, player_id uuid, entered_at timestamptz,
   exited_at timestamptz, exit_reason text, hands integer);
@@ -125,8 +127,9 @@ def late(minutes_past, status='REGISTERING', entrants=0, counter=0):
 G, A, B = ("'00000000-0000-4000-8000-0000000000%s'" % s for s in ('aa', 'bb', 'cc'))
 
 
-def lightning(waits=(), entered=None, brk=None, live=None):
-    """Raised alert text. waits: (ended minutes ago, seconds waited). brk and live: (began, ended) minutes ago."""
+def lightning(waits=(), entered=None, brk=None, live=None, away=(), who=None):
+    """Raised alert text. waits: (ended minutes ago, seconds waited). brk and live: (began, ended) minutes ago.
+    away: (dropped, back or None) minutes ago, for player who (A by default)."""
     q = ["BEGIN", f"INSERT INTO cash_lightning_prime_time VALUES ({G}, 'NLH', true)"]
     for i, (ago, secs) in enumerate(waits):
         q.append(f"INSERT INTO cash_lightning_person_hand VALUES (gen_random_uuid(), {A}, {G}, now() - interval '{ago} minutes', {secs * 1000})")
@@ -136,6 +139,11 @@ def lightning(waits=(), entered=None, brk=None, live=None):
         q.append(f"INSERT INTO engine_maintenance_break_log VALUES (now() - interval '{brk[0]} minutes', now() - interval '{brk[1]} minutes')")
     if live:
         q.append(f"INSERT INTO engine_maintenance_break VALUES (now() - interval '{live[0] + 2} minutes', now() - interval '{live[0]} minutes', now() - interval '{live[1]} minutes')")
+    for gone, back in away:
+        for kind, ago in (('player_disconnected', gone), ('player_reconnected', back)):
+            if ago is not None:
+                q.append(f"INSERT INTO cash_cluster_events SELECT {G}, '{kind}', jsonb_build_object('at', now() - interval '{ago} minutes', "
+                         f"'players', jsonb_build_array(jsonb_build_object('player_id', {who or A}::uuid))), now() - interval '{ago} minutes'")
     q += ["DO $$ BEGIN PERFORM fn_cash_lightning_experience_rollup(15); END $$",
           "SELECT coalesce(string_agg(message, '|'), 'quiet') FROM raised", "ROLLBACK"]
     return sql('; '.join(q))
@@ -199,6 +207,30 @@ try:
     eq('only the service role may call the helper', sql(
         "SELECT has_function_privilege('service_role', 'fn_cash_lightning_stoppage_ms(timestamptz,timestamptz)', 'EXECUTE') "
         "AND NOT has_function_privilege('anon', 'fn_cash_lightning_stoppage_ms(timestamptz,timestamptz)', 'EXECUTE')"), 't')
+
+    # A person's own disconnect (2026-12-24, alert 463741): 137 s, of which 122 s away.
+    drop = dict(waits=[*ELEVEN_FAST, (5, 137)], away=[(7.1, 5.07)])
+    assert 'p95 wait' in lightning(**drop), 'before: a disconnect counted as a wait'
+    r = psql('-f', str(DISCONNECT))
+    assert r.returncode == 0, r.stderr
+    eq('the disconnect migration installs and its live proof holds',
+       sql('SELECT ' + DISCONNECT.read_text().split('\n')[0].removeprefix('-- @live-proof: ')), 't')
+    assert psql('-f', str(DISCONNECT)).returncode != 0, 'a replay must fail closed'
+    eq("disconnect: a person's own absence is not a wait", lightning(**drop), 'quiet')
+    assert 'p95 wait' in lightning([*ELEVEN_FAST, (5, 137)], away=[(7.1, 5.07)], who=B), "somebody else's absence excuses nothing"
+    assert 'p95 wait' in lightning([*ELEVEN_FAST, (5, 137)], away=[(7.1, 6.5)]), 'time after they came back still counts'
+    assert 'p95 wait' in lightning([*ELEVEN_FAST, (5, 137)]), 'a long wait while connected still counts'
+    eq('disconnect: an absence that began before the wait', lightning([*ELEVEN_FAST, (5, 137)], away=[(9, 5.05)]), 'quiet')
+    eq('disconnect: a break and a drop inside it', lightning([*ELEVEN_FAST, (5, 430)], brk=(10.1, 5.1), away=[(9, 5.05)]), 'quiet')
+    eq('disconnect: a first hand held up by a drop', lightning(entered=3, away=[(2.9, None)], who=B), 'quiet')
+    eq('disconnect: shared time is taken off once', sql(f"""BEGIN;
+      INSERT INTO engine_maintenance_break_log VALUES ('2026-12-22 19:00+00', '2026-12-22 19:05+00');
+      INSERT INTO cash_cluster_events SELECT {G}, k, jsonb_build_object('at', t, 'players', jsonb_build_array(jsonb_build_object('player_id', {A}::uuid))), t::timestamptz
+        FROM (VALUES ('player_disconnected', '2026-12-22 19:03+00'), ('player_reconnected', '2026-12-22 19:07+00')) v(k, t);
+      SELECT fn_cash_lightning_excused_ms({G}, {A}, '2026-12-22 18:50+00', '2026-12-22 19:10+00')::integer; ROLLBACK"""), 540000)
+    eq('disconnect: only the service role may call the helper', sql(
+        "SELECT has_function_privilege('service_role', 'fn_cash_lightning_excused_ms(uuid,uuid,timestamptz,timestamptz)', 'EXECUTE') "
+        "AND NOT has_function_privilege('anon', 'fn_cash_lightning_excused_ms(uuid,uuid,timestamptz,timestamptz)', 'EXECUTE')"), 't')
     print(f'three monitors: {passed} named checks passed')
 finally:
     subprocess.run([str(PG / 'pg_ctl'), '-D', str(w / 'd'), '-m', 'immediate', 'stop'], capture_output=True, env=env)
