@@ -48,10 +48,7 @@ import {
   type F06LaneClient,
   type F06LanePool,
 } from '../services/lightningLaneSession.js';
-import {
-  PRIME_TIME_HORSE_RESERVE_SLOTS,
-  computeLightningFeederClusterFloor,
-} from '../services/TournamentRecurringService.js';
+import { computeLightningFeederClusterFloor } from '../services/TournamentRecurringService.js';
 import {
   HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES,
   HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_ENTRIES,
@@ -497,8 +494,7 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     expect(settlement).toContain('const earlyFunded = earlyFundedStacks.get(player.user_id);');
   });
 
-  it('6. Item #8 & #11: enforces 2,500 Prime-Time Horse reserve + Lightning feeder liquidity floor, expands HorseOwnPublicHistory to 192 MiB / 16,384 / 2h unchanged TTL + 30s transient cooldown, and paces ClusterController wakes', async () => {
-    expect(PRIME_TIME_HORSE_RESERVE_SLOTS).toBe(2_500);
+  it('6. Item #8 & #11: enforces the Lightning feeder liquidity floor (the flat 2,500 Horse reserve was withdrawn 2026-12-25: cashRoomReserve.ts), expands HorseOwnPublicHistory to 192 MiB / 16,384 / 2h unchanged TTL + 30s transient cooldown, and paces ClusterController wakes', async () => {
     expect(computeLightningFeederClusterFloor(8)).toBe(18);
     expect(computeLightningFeederClusterFloor(24)).toBe(30);
 
