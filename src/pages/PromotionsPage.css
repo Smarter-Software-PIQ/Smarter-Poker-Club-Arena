@@ -212,3 +212,11 @@
 .promo-view-pills button:focus-visible {
   outline: 2px solid #8adcff;
 }
+
+/* The mast's medallion seats the promo chips, sized like the Daily Bonus gift. */
+.promotions-page.arena-workspace .promotions-page__emblem {
+  position: relative;
+  width: 68%;
+  height: 68%;
+  object-fit: contain;
+}

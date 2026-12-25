@@ -47,4 +47,4 @@ Additional 7-day memory-ON live replay (Dec 1-7, 2026 on `276ce82972c5`, `18,330
 
 ## Off Status
 
-- Off status: needs a test. A chip grade of its bet sizes on fresh PLO5 cash hands with a person. The replay moved only sizes, against 2 people.
+- Off status: booked 2027-01-12. Its bet sizes against people on PLO4/PLO5 cash hands dealt from 2026-12-26: about 8 changed decisions a day, so an effect of 10 bb a change can be seen from that date (sweep41, 2026-12-25).

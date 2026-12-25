@@ -39,4 +39,4 @@ Heads-up river opening (`HorseOmahaRiverOpeningBet.ts`) and flop/turn V38 openin
 
 ## Off Status
 
-- Off status: needs a test. A replay with memory on, on fresh hands with a person, bet sizes priced on real folds. Never graded.
+- Off status: needs a test. Too rare to grade today: about 4 changed decisions a day in hands with a person, so an effect of 10 bb a change needs about 11 weeks of hands (sweep41, 2026-12-25). A replay with memory on, bet sizes priced on real folds.

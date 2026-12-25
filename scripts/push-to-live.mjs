@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+/**
+ * "How long does push-to-live take now?" (2026-12-25)
+ *
+ * Prints the last records written by push-to-live-record.yml, one line per
+ * pull request, newest last, with the stage that went over its budget. It reads
+ * the `push-to-live-records` branch with git only: no GitHub API request, so it
+ * costs nothing from the allowance every agent shares (scripts/gh-status.mjs).
+ *
+ *   node scripts/push-to-live.mjs               the last 20 changes
+ *   node scripts/push-to-live.mjs 50            the last 50
+ *   node scripts/push-to-live.mjs --kind client only client-only changes
+ *   node scripts/push-to-live.mjs --json        the records themselves
+ *
+ * Minutes. Total is from the push of the merged commit until the origin served
+ * it. "n/m" means GitHub gave no instant for that stage (not measured), never
+ * zero. exit 0 answered; 3 could not read the store (CLAUDE.md 10.86).
+ * docs/ops/push-to-live.md explains every column.
+ */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BUDGET_MINUTES } from './ci/push-to-live-budgets.mjs';
+import { KINDS, parseStore } from './ci/push-to-live-record.mjs';
+import { STORE_BRANCH, fetchStore, readStore } from './ci/push-to-live-store.mjs';
+
+const chicago = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago',
+  month: 'short',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const cell = (value) => (value === null || value === undefined ? 'n/m' : String(value));
+export function median(values) {
+  const v = values.filter((x) => typeof x === 'number').sort((a, b) => a - b);
+  if (v.length === 0) return null;
+  const mid = v.length >> 1;
+  return v.length % 2 ? v[mid] : Math.round(((v[mid - 1] + v[mid]) / 2) * 10) / 10;
+}
+
+/** The last `count` records, optionally of one kind, oldest first. */
+export function lastRecords(records, count, kind) {
+  const chosen = kind ? records.filter((r) => r.kind === kind) : records;
+  return [...chosen].sort((a, b) => Date.parse(a.live_at) - Date.parse(b.live_at)).slice(-count);
+}
+
+export function table(records) {
+  if (records.length === 0) return 'No push-to-live record yet.\n';
+  const rows = [
+    [
+      'PR',
+      'kind',
+      'live (Chicago)',
+      'CI runs(att)',
+      'CI',
+      'wait',
+      'publish',
+      'total',
+      'over budget',
+    ],
+    ...records.map((r) => [
+      `#${r.pr}`,
+      r.kind,
+      chicago.format(new Date(r.live_at)),
+      `${cell(r.ci_runs)}(${cell(r.ci_attempts)})`,
+      cell(r.minutes.ci),
+      cell(r.minutes.merge_wait),
+      cell(r.minutes.publish),
+      cell(r.minutes.total),
+      r.over.join(',') || '-',
+    ]),
+  ];
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
+  const lines = rows.map((row) =>
+    row
+      .map((text, i) => text.padEnd(widths[i]))
+      .join('  ')
+      .trimEnd()
+  );
+  lines.push('');
+  for (const kind of KINDS) {
+    const of = records.filter((r) => r.kind === kind);
+    if (of.length === 0) continue;
+    const m = (stage) => cell(median(of.map((r) => r.minutes[stage])));
+    lines.push(
+      `${kind} (${of.length}): median CI ${m('ci')}, wait ${m('merge_wait')}, publish ${m('publish')}, total ${m('total')}`
+    );
+  }
+  lines.push(
+    `Budgets: CI ${BUDGET_MINUTES.ci}, publish ${BUDGET_MINUTES.publish}, total ${BUDGET_MINUTES.clientTotal} (client-only). Minutes; n/m = not measured.`
+  );
+  return lines.join('\n') + '\n';
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  const count = Number(argv.find((a) => /^[1-9][0-9]*$/.test(a)) ?? 20);
+  const kindAt = argv.indexOf('--kind');
+  const kind = kindAt === -1 ? undefined : argv[kindAt + 1];
+  if (kind !== undefined && !KINDS.includes(kind)) {
+    console.error(`--kind is one of: ${KINDS.join(', ')}`);
+    process.exit(2);
+  }
+  let records;
+  try {
+    const cwd = dirname(dirname(fileURLToPath(import.meta.url)));
+    const sha = fetchStore(cwd);
+    // Enough months to hold `count` records even across a month's first days.
+    records = readStore(cwd, sha, 3).flatMap((f) => parseStore(f.text));
+    if (sha === null)
+      console.error(
+        `The ${STORE_BRANCH} branch does not exist yet: no client publication has been recorded.`
+      );
+  } catch (error) {
+    console.error(`COULD NOT TELL: ${error.message}`);
+    process.exit(3);
+  }
+  const chosen = lastRecords(records, count, kind);
+  process.stdout.write(
+    argv.includes('--json') ? JSON.stringify(chosen, null, 2) + '\n' : table(chosen)
+  );
+}
