@@ -1319,9 +1319,9 @@
         }
       },
       "src/engine/omahaMathCore/preflopTables.v2-pooled.json": {
-        "options": ["omahaMathCore"],
+        "options": [],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: in PLO4 people fold to an open 0.28 of the time (2,678 answers by 37 people) against the Horses' 0.71, and to a 3-bet 0.44 (346 by 26) against 0.70. PLO5 is not measurable: one person gives 77% to 93% of people's answers",
-        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices preflop raises against people with too many folds",
+        "closes": "closed 2026-12-25 (sweepH): no module loads it. The math core prices opponents on omahaMathCore/peopleTables.v1.json (people cells, measured only) and on the equilibrium reference where none is measured. cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices preflop raises against people with too many folds",
         "pools": [
           {
             "what": "who answers an open, PLO4: people and Horses",
@@ -1369,26 +1369,14 @@
           }
         ],
         "readers": {
-          "symbols": [
-            "omahaMathCoreRule",
-            "nodeFreq",
-            "preflopFold",
-            "preflopOpponentModel",
-            "behindResponse"
-          ],
-          "modules": {
-            "omahaMathCore/OmahaMathCorePreflop.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCore.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreRule.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreAcceptance.ts": ["omahaMathCore"],
-            "HorseLogic.ts": ["omahaMathCore"]
-          }
+          "symbols": ["PF_TABLES"],
+          "modules": {}
         }
       },
       "src/engine/omahaMathCore/publicTables.v4-pooled.json": {
-        "options": ["omahaMathCore"],
+        "options": [],
         "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: in PLO4 people fold to the first bet of the turn 0.42 of the time (1,071 answers by 29 people) against the Horses' 0.62 and of the river 0.60 (512 by 27) against 0.70. PLO5 is not measurable: one person gives 77% to 93% of people's answers",
-        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices bluffs against people with too many folds",
+        "closes": "closed 2026-12-25 (sweepH): no module loads it. The math core prices opponents on omahaMathCore/peopleTables.v1.json (people cells, measured only) and on the equilibrium reference where none is measured. cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices bluffs against people with too many folds",
         "pools": [
           {
             "what": "who answers the first turn bet, PLO4: people and Horses",
@@ -1436,21 +1424,8 @@
           }
         ],
         "readers": {
-          "symbols": [
-            "omahaMathCoreRule",
-            "responseTo",
-            "wagerNonValue",
-            "preflopFreq",
-            "preflopFoldToRaise"
-          ],
-          "modules": {
-            "omahaMathCore/OmahaMathCore.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreTables.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreWire.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreRule.ts": ["omahaMathCore"],
-            "omahaMathCore/OmahaMathCoreAcceptance.ts": ["omahaMathCore"],
-            "HorseLogic.ts": ["omahaMathCore"]
-          }
+          "symbols": ["publicTables"],
+          "modules": {}
         }
       }
     },

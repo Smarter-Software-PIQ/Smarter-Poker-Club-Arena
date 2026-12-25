@@ -140,12 +140,16 @@ describe('a refuted table names every reader', () => {
     expect(sized).toContain('holdemTournamentReraisedOpenerAllInIsRobustlyPriced');
     expect(sized).toContain('holdemTournamentReraisedOpenerIsPricedByHandClass');
     const core = 'src/engine/omahaMathCore/publicTables.v4-pooled.json';
-    const inFolder = usersOf(refuted[core]!.readers!.symbols, sources, core);
+    const inFolder = usersOf(
+      ['omahaMathCoreRule', 'responseTo', 'wagerNonValue', 'preflopFreq', 'preflopFoldToRaise'],
+      sources,
+      core
+    );
     expect(inFolder).toContain('omahaMathCore/OmahaMathCoreTables.ts');
     // the search before: the engine folder alone
     expect(
       usersOf(
-        refuted[core]!.readers!.symbols,
+        ['omahaMathCoreRule', 'responseTo', 'wagerNonValue', 'preflopFreq', 'preflopFoldToRaise'],
         sources.filter((x) => !x.f.includes('/'))
       )
     ).toEqual(['HorseLogic.ts']);
