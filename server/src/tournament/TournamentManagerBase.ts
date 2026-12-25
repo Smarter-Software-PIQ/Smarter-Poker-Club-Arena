@@ -224,6 +224,8 @@ import {
   readNextLevelIndex,
   readStageEntitlements,
   readTableWatermarks,
+  recordStageBlock,
+  reopenBlockedStage,
   resumeTargetStage,
   runningStage,
   seatStageEntitlement,
@@ -429,6 +431,20 @@ export function addOnHorsesOutOfTime(
     if (message.includes(ADD_ON_PERIOD_CLOSED)) closed += count;
   }
   return Math.max(0, eligible - answered) + closed;
+}
+
+
+/** What a held bag refusal records beside its reason: the refusal's own facts,
+ *  or the rolled-back statement's code and message. Never a credential. */
+function stageRefusalFacts(outcome: StageRpcOutcome): Record<string, unknown> {
+  if (outcome.kind === 'refused') return { ...outcome.data };
+  if (outcome.kind === 'ok') return {};
+  const error = outcome.error as { code?: unknown; message?: unknown } | null;
+  return {
+    outcome: outcome.kind,
+    code: typeof error?.code === 'string' ? error.code : null,
+    message: typeof error?.message === 'string' ? error.message.slice(0, 500) : null,
+  };
 }
 
 export abstract class TournamentManagerBase {
@@ -10920,6 +10936,8 @@ export abstract class TournamentManagerBase {
         return;
       }
       this.rearmStageEndPauseFromPlan();
+      await this.reopenBlockedStageForThisOwner(lifecycle);
+      this.assertLifecycleCurrent(lifecycle);
       this.prizePoolFinalized = tournament.prize_pool_finalized || false;
       this.tournamentEntryWindowClosed = this.prizePoolFinalized;
       this.recordedHudField?.reset();
@@ -11527,10 +11545,84 @@ export abstract class TournamentManagerBase {
     const plan = this.multiDayPlan;
     if (!plan || plan.kind !== 'active') return;
     const stage = runningStage(plan.stages);
-    if (!stage || stage.state !== 'day_ending' || stage.endAfterLevel === null) return;
+    if (
+      !stage ||
+      (stage.state !== 'day_ending' && stage.state !== 'blocked') ||
+      stage.endAfterLevel === null
+    )
+      return;
     this.stageEndPause = { stageNo: stage.stageNo, endedLevel: stage.endAfterLevel };
     console.log(
       `[Tournament:${this.tournamentId.slice(0, 8)}] Adopted DURING day ${stage.stageNo}'s end - tables stay held for the bag`
+    );
+  }
+
+  /**
+   * A BLOCKED DAY IS ASKED AGAIN BY ITS NEXT OWNER (20261217215729).
+   *
+   * The previous manager recorded the refusal durably and held. This manager
+   * owns the event now: it moves the stage back to day_ending through the
+   * receipted, lease-fenced door, so the unchanged bag can be asked once more
+   * when every table is at rest. The stage-end pause is already armed (see
+   * rearmStageEndPauseFromPlan), so no table deals either way. If the reopen
+   * is refused or its answer is unreadable, this manager holds as blocked.
+   */
+  private async reopenBlockedStageForThisOwner(
+    lifecycle: TournamentLifecycleToken | null
+  ): Promise<void> {
+    const plan = this.multiDayPlan;
+    if (!plan || plan.kind !== 'active') return;
+    const stage = runningStage(plan.stages);
+    if (!stage || stage.state !== 'blocked') return;
+    const generation = this.getTournamentLeaseGeneration();
+    if (!generation) {
+      this.stageBagHeldReason = 'blocked';
+      return;
+    }
+    const outcome = await reopenBlockedStage(this.tournamentId, generation, stage.stageNo);
+    if (!this.lifecycleIsCurrent(lifecycle)) return;
+    if (outcome.kind === 'ok') {
+      stage.state = 'day_ending';
+      console.log(
+        `[Tournament:${this.tournamentId.slice(0, 8)}] Day ${stage.stageNo} was blocked; reopened by this owner - the bag is asked again once every table is at rest`
+      );
+      return;
+    }
+    if (outcome.kind === 'refused' && outcome.reason === 'lease_lost') {
+      this.standDownForDatabaseFence();
+      return;
+    }
+    this.stageBagHeldReason = 'blocked';
+    this.reportStageRefusal('reopen', outcome, stage.stageNo);
+  }
+
+  /**
+   * The durable half of a hold (20261217215729): the stage becomes `blocked`
+   * with a receipt naming the refusal, which the event's operators read as
+   * Needs Attention. Written once per hold; a failed write is reported, never
+   * retried on a timer (the in-memory hold stands either way).
+   */
+  private recordStageBlockOnce(stageNo: number, reason: string, facts: Record<string, unknown>): void {
+    const generation = this.getTournamentLeaseGeneration();
+    if (!generation) return;
+    void this.trackLifecycleJob(
+      recordStageBlock(this.tournamentId, generation, stageNo, reason, facts).then((outcome) => {
+        if (outcome.kind === 'ok') {
+          const plan = this.multiDayPlan;
+          const stage =
+            plan && plan.kind === 'active'
+              ? plan.stages.find((row) => row.stageNo === stageNo)
+              : undefined;
+          if (stage) stage.state = 'blocked';
+          return;
+        }
+        this.reportStageRefusal('block_record', outcome, stageNo);
+      })
+    ).catch((error) =>
+      reportError(error, 'Tournament.multi_day_block_record_failed', {
+        tournamentId: this.tournamentId,
+        stageNo,
+      })
     );
   }
 
@@ -11558,7 +11650,10 @@ export abstract class TournamentManagerBase {
       }
     }
     const current = runningStage(plan.stages);
-    if (current?.state === 'day_ending' && current.endAfterLevel !== null) {
+    if (
+      (current?.state === 'day_ending' || current?.state === 'blocked') &&
+      current.endAfterLevel !== null
+    ) {
       // The intent is already durable; only the pause was missing.
       this.armStageEndPause(current.stageNo, current.endAfterLevel);
       return 'ended';
@@ -11803,6 +11898,7 @@ export abstract class TournamentManagerBase {
     }
     this.stageBagHeldReason = outcome.kind === 'refused' ? outcome.reason : outcome.kind;
     this.reportStageRefusal('bag', outcome, stageNo);
+    this.recordStageBlockOnce(stageNo, this.stageBagHeldReason, stageRefusalFacts(outcome));
   }
 
   private redriveStageBag(reason: string, stageNo: number): void {
@@ -11813,6 +11909,7 @@ export abstract class TournamentManagerBase {
     if (this.stageBagRedrives > budget) {
       this.stageBagHeldReason = reason;
       this.reportStageRefusal('bag', { kind: 'refused', reason, data: {} }, stageNo);
+      this.recordStageBlockOnce(stageNo, reason, { redrives: this.stageBagRedrives, budget });
       return;
     }
     this.requestEliminationSweep('multi_day_stage_end');

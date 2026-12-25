@@ -16,7 +16,7 @@ import { referralIdFor } from '../lib/referralId';
 import { masterBus } from '../core/MasterBus';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 import LeaderboardCard from '../components/leaderboard/LeaderboardCard';
-import { promoIconUrl, type PromoIcon } from '../lib/promoArt';
+import { promoIconUrl, promoMastUrl, type PromoIcon } from '../lib/promoArt';
 import ReferralModal from '../components/social/ReferralModal';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
@@ -31,7 +31,6 @@ import DiamondsToChipsButton from '../components/games/DiamondsToChipsButton';
 import { reportError } from '../utils/errorReporter';
 import RewardsOverlayPortal from '../components/rewards/RewardsOverlayPortal';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
-import PageBar from '../components/help/PageBar';
 import { ArenaState } from '../components/ops/ArenaOps';
 import { formatInt } from '../utils/clubDashboard';
 import { publicOrigin } from '../lib/appBase';
@@ -96,7 +95,12 @@ function PromotionsAccount({
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
   /* Each pill counts the cards its view shows, plus the club's announced events. */
-  const [memberOffers, setMemberOffers] = useState({ active: 0, upcoming: 0, micro: 0 });
+  const [memberOffers, setMemberOffers] = useState<{
+    active: number;
+    upcoming: number;
+    micro: number;
+  } | null>(null);
+  const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -118,18 +122,21 @@ function PromotionsAccount({
   // inviter. Both halves now come from the same place the rest of the app
   // shares from: the real player_number, on the real invite route.
   const [playerNumber, setPlayerNumber] = useState<string | null>(null);
+  // The deposit text names the player by Poker Alias (Dan, 2026-12-25).
+  const [pokerAlias, setPokerAlias] = useState<string | null>(null);
   const [profileOwner, setProfileOwner] = useState<string | null>(null);
   const totalReferrals = useReferralCount(user?.id ?? null);
   useEffect(() => {
     let cancelled = false;
     setPlayerNumber(null);
+    setPokerAlias(null);
     setProfileOwner(user?.id ?? null);
     if (!user?.id) return;
     (async () => {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('player_number')
+          .select('player_number, alias, username')
           .eq('id', user.id)
           .maybeSingle();
         if (!ownsAccount() || cancelled) return;
@@ -144,6 +151,11 @@ function PromotionsAccount({
           return;
         }
         setPlayerNumber(referralIdFor(data?.player_number));
+        setPokerAlias(
+          (typeof data?.alias === 'string' && data.alias.trim()) ||
+            (typeof data?.username === 'string' && data.username.trim()) ||
+            null
+        );
       } catch (e) {
         reportError(e, 'PromotionsPage.referral_code_lookup');
       }
@@ -165,6 +177,8 @@ function PromotionsAccount({
      account so a link for one never shows on the other. */
   const inviteScope = `${clubId || ''}:${user?.id || ''}`;
   const [offerClub, setOfferClub] = useState<{ scope: string; id: string } | null>(null);
+  const [clubUnread, setClubUnread] = useState(false);
+  const [clubTry, setClubTry] = useState(0);
   const [shortInvite, setShortInvite] = useState<{ scope: string; url: string } | null>(null);
   const [resolvedClub, setResolvedClub] = useState<{
     scope: string;
@@ -188,7 +202,7 @@ function PromotionsAccount({
     return () => {
       alive = false;
     };
-  }, [clubId, user?.id]);
+  }, [clubId, user?.id, clubTry]);
 
   const resolvedClubUuid =
     resolvedClub && resolvedClub.scope === inviteScope
@@ -237,7 +251,14 @@ function PromotionsAccount({
        apply. Do not remove the filter on the club route. */
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     const setupRealtime = async () => {
-      const resolvedClubId = clubId ? await resolveClubUUID(clubId) : null;
+      const resolvedClubId = clubId
+        ? await resolveClubUUID(clubId).catch((err) => {
+            reportError(err, 'PromotionsPage.offerClub');
+            return null;
+          })
+        : null;
+      // Said on the page with Try Again, or the club's offers silently vanish.
+      if (isMounted) setClubUnread(Boolean(clubId && !resolvedClubId));
 
       /* A club slug that fails to resolve must NOT fall through to an
          unfiltered subscription. Spreading `...(resolved ? {filter} : {})`
@@ -292,7 +313,7 @@ function PromotionsAccount({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clubId]);
+  }, [clubId, clubTry]);
 
   // ── Bus Listeners: cross-page reactivity ──
   useMasterBusSubscriptions(
@@ -424,37 +445,39 @@ function PromotionsAccount({
   return (
     <StandardContentLayout className="promotions-page arena-workspace">
       {/* #SmarterDesign (Dan 2026-11-27): the chrome mast with the club's name
-          and the "?" help, the live offer counts as chrome meters, the two
-          doors as chrome keys, and every offer as a chrome row in one case.
-          The painted Rewards Circuit console is the old style. */}
+          and the "?" help, the two doors as chrome keys, and every offer as a
+          chrome row in one case. The painted Rewards Circuit console is the
+          old style.
+          THE MAST WEARS THE PROMOTIONS PAINTING (Dan, 2026-12-25: the header
+          image "DOESN'T MATCH" what the page does). It borrowed the Club
+          Control room and its dial; it is the crown, chips and gift now. The
+          live status line under it is gone and the pills sit directly
+          beneath (same order). */}
       <ArenaWorkspaceHeader
-        area="control"
+        area="finance"
+        panoramaSrc={promoMastUrl()}
+        emblem={
+          <img className="promotions-page__emblem" src={promoIconUrl('claim-reward')} alt="" />
+        }
         title="Promotions"
         context={clubContext(clubId)}
         summary="Active Club Offers, Scheduled Events, Referral Rewards And Leaderboard Races, With The Live Eligibility And Claim Workflows Beneath Them."
       />
-      <PageBar
-        title="Promotions"
-        titleAs={false}
-        showHelp={false}
-        status={loading ? 'Reading Offers' : loadError ? 'Offers Unavailable' : 'Offer Index Live'}
-        statusTone={loading ? 'attention' : loadError ? 'danger' : 'live'}
-      />
       <div className="promo-view-pills" role="group" aria-label="Offer View">
         {(
           [
-            ['active', 'Active', countFor('active') + memberOffers.active],
-            ['upcoming', 'Upcoming', countFor('upcoming') + memberOffers.upcoming],
-            ['micro', 'Micro Tasks', memberOffers.micro],
+            ['active', 'Active', countFor('active') + offersCount.active],
+            ['upcoming', 'Upcoming', countFor('upcoming') + offersCount.upcoming],
+            ['micro', 'Micro Tasks', offersCount.micro],
             [
               'all',
               'All Offers',
-              promotions.length + memberOffers.active + memberOffers.upcoming + memberOffers.micro,
+              promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
             ],
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            <b>{loading ? '-' : formatInt(total)}</b>
+            <b>{loading || (clubId && user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
             <span>{label}</span>
           </button>
         ))}
@@ -474,6 +497,38 @@ function PromotionsAccount({
           <ArenaState tone="empty" title="Sign In To See Micro Tasks" />
         </section>
       )}
+      {user?.id && !clubId && (
+        <section className="arena-case arena-ops-case club-offers-list" aria-label="Choose A Club">
+          <h2 className="arena-section-title">Club Offers</h2>
+          <ArenaState
+            tone="empty"
+            title="Open A Club To See Its Offers"
+            message="Deposit Bonuses, Micro Tasks And Free Events Belong To A Club."
+            actions={
+              <button type="button" onClick={() => navigate('/')}>
+                My Clubs
+              </button>
+            }
+          />
+        </section>
+      )}
+      {user?.id && clubId && clubUnread && offerClub?.scope !== inviteScope && (
+        <section
+          className="arena-case arena-ops-case club-offers-list"
+          aria-label="Club Offers Unavailable"
+        >
+          <h2 className="arena-section-title">Club Offers</h2>
+          <ArenaState
+            tone="error"
+            title="Club Offers Could Not Be Loaded"
+            actions={
+              <button type="button" onClick={() => setClubTry((n) => n + 1)}>
+                Try Again
+              </button>
+            }
+          />
+        </section>
+      )}
       {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
           key={inviteScope}
@@ -486,7 +541,7 @@ function PromotionsAccount({
           onSummary={setMemberOffers}
           view={view}
           onView={setView}
-          playerNumber={profileOwner === user.id ? playerNumber : null}
+          pokerAlias={profileOwner === user.id ? pokerAlias : null}
         />
       )}
       {user?.id && canWatchTutorial(location.pathname) && (

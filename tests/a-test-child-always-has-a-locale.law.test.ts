@@ -106,7 +106,7 @@ describe('a local run names a missing owned temp folder before it starts', () =>
 
   it('vitest.config.ts runs it once before any file', () => {
     expect(readFileSync(join(ROOT, 'vitest.config.ts'), 'utf8')).toMatch(
-      /globalSetup:\s*\[\s*'tests\/helpers\/ownedScratch\.ts'\s*\]/
+      /globalSetup:\s*\[\s*'tests\/helpers\/ownedScratch\.ts'/
     );
   });
 });

@@ -6,13 +6,17 @@
  * Vitest's default 10 s hook timeout: CashRestartKeepsItsPlayers.test.ts
  * failed twice in a row on Server Engine shard 1 that way (PR #13695) while
  * passing in 6 s locally. GameServerRealtimeOwnership and
- * SynchronizedBreakDeadline already gave their hooks 60 s; two did not. This
- * test fails when a server test imports GameServer inside a beforeAll that
- * keeps the default timeout.
+ * SynchronizedBreakDeadline already gave their hooks 60 s; two did not.
+ *
+ * Since 2026-12-25 the suite gives every hook HOOK_TIMEOUT_MS (vitest.config.ts,
+ * pinned by theWaitBudgetFitsUnderTheCeiling.law.test.ts), so a hook that sets
+ * nothing has that. This test fails when a beforeAll that imports GameServer
+ * ends up with less than 60 s, by its own number or by the suite's.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { HOOK_TIMEOUT_MS } from './testing/waitBudget.js';
 
 const SRC = __dirname;
 
@@ -44,14 +48,14 @@ function beforeAllHooks(src: string): Array<{ body: string; close: string }> {
 }
 
 describe('a hook that imports GameServer has its own budget', () => {
-  it('every beforeAll that imports GameServer sets a timeout of at least 60 s', () => {
+  it('every beforeAll that imports GameServer has at least 60 s', () => {
     const short: string[] = [];
     for (const file of testFiles(SRC)) {
       const src = readFileSync(file, 'utf8');
       for (const hook of beforeAllHooks(src)) {
         if (!/import\(['"](\.\.?\/)+GameServer\.js['"]\)/.test(hook.body)) continue;
         const m = hook.close.match(/^\},\s*([\d_]+)\s*\)/);
-        const ms = m ? Number(m[1].replace(/_/g, '')) : 0;
+        const ms = m ? Number(m[1].replace(/_/g, '')) : HOOK_TIMEOUT_MS;
         if (ms < 60_000) short.push(file.slice(SRC.length + 1));
       }
     }
@@ -62,6 +66,6 @@ describe('a hook that imports GameServer has its own budget', () => {
     const src = readFileSync(join(SRC, 'CashRestartKeepsItsPlayers.test.ts'), 'utf8');
     const hooks = beforeAllHooks(src).filter((h) => h.body.includes("import('./GameServer.js')"));
     expect(hooks).toHaveLength(1);
-    expect(hooks[0].close).toMatch(/^\}, 60_000\);/);
+    expect(hooks[0].close).toMatch(/^\}(, [\d_]+)?\);/);
   });
 });

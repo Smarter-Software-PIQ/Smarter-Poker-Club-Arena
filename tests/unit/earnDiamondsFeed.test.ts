@@ -482,7 +482,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(onOpenInPlace).toHaveBeenCalledWith(partnerOffer);
   });
 
-  it('sends full category, claimedMinutes, and listedDiamonds metadata in recordMicroTaskStart and handles /api/offerwall/launch & missing-claim', async () => {
+  it('names the offer and never its reward in recordMicroTaskStart and handles /api/offerwall/launch & missing-claim', async () => {
     const partnerOffer = makeOffer({
       id: 'offerwallgg:install-77',
       provider: 'offerwallgg',
@@ -520,8 +520,6 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
           event: 'start',
           title: 'Puzzle King',
           category: 'app-installs',
-          claimedMinutes: 3,
-          listedDiamonds: 320,
           repeatable: false,
         }),
       })
@@ -825,10 +823,10 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       offers: [videoRaw],
       streak: { currentDays: 4, bestDays: 9, activeToday: true },
       referralProgress: {
-        completedCount: 3,
-        pendingCount: 2,
-        chipsEarned: 30,
-        totalReferrals: 5,
+        totalInvited: 5,
+        verifiedCount: 3,
+        paidCount: 3,
+        chipsPaid: 30,
       },
     });
     expect(bundle.streak).toEqual({ currentDays: 4, bestDays: 9, activeToday: true });

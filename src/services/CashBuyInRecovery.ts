@@ -188,14 +188,19 @@ type WebLocksLike = Pick<LockManager, 'request'>;
 /**
  * THE BUY-IN NEVER WAITS ON THE DISK (2026-11-14). Web Locks is the mutex every
  * other money intent in this app already uses: it lives in memory, so taking it
- * costs no storage I/O. The cash buy-in alone gated on opening an IndexedDB
- * database and a read/write transaction inside two seconds. On one player's
- * Android phone that took longer fifteen times in an evening, and each time
- * the buy-in was refused on his own device before any request was sent.
+ * costs no storage I/O. IndexedDB remains the fallback where it is missing.
  *
- * The deadline covers only the wait for the lock. It is cancelled the moment
- * `work` starts, so it can never report a failure for work that has run.
- * IndexedDB remains the fallback where Web Locks is missing or refuses.
+ * A BUSY PHONE IS NEVER A REFUSED BUY-IN (2026-12-25). The wait for the lock had
+ * a two second deadline that refused the buy-in, and 12 players in ten days,
+ * nearly all on Android, were told their device could not save it. Two things
+ * use up those seconds with nobody in the way: this page's own thread busy
+ * opening the table (its timer then runs before the grant that was waiting
+ * behind it), and another tab the phone froze as it was handed the lock.
+ *
+ * `work` is one synchronous read and write of this browser's storage, so a holder
+ * past the deadline is not working. The lock is taken from it instead. Two tabs
+ * that still collide reach the server with two requests for one player at one
+ * table, and the database seats one (idx_unique_active_user_per_table).
  */
 export async function lockCashBuyInJournalInBrowser<T>(
   work: () => T,
@@ -203,34 +208,41 @@ export async function lockCashBuyInJournalInBrowser<T>(
   fallback: (work: () => T) => Promise<T> = (w) => lockCashBuyInJournal(w)
 ): Promise<T> {
   if (typeof locks?.request !== 'function') return fallback(work);
+  type Ran = { ok: true; value: T } | { ok: false; error: unknown };
+  let ran = undefined as Ran | undefined;
+  const once = () => {
+    if (ran) return;
+    clearTimeout(timer);
+    try {
+      ran = { ok: true, value: work() };
+    } catch (error) {
+      ran = { ok: false, error };
+    }
+  };
   const controller = new AbortController();
-  let started = false;
-  let timedOut = false;
+  let waitedTooLong = false;
   const timer = setTimeout(() => {
-    if (started) return;
-    timedOut = true;
+    waitedTooLong = true;
     controller.abort();
   }, LOCK_TIMEOUT_MS);
   try {
-    return (await locks.request(
-      JOURNAL_LOCK,
-      { mode: 'exclusive', signal: controller.signal },
-      () => {
-        started = true;
-        clearTimeout(timer);
-        return work();
-      }
-    )) as T;
-  } catch (error) {
-    // `work` ran: its own error is the answer and nothing may run it again.
-    if (started) throw error;
-    if (timedOut) throw new Error(LOCK_TIMEOUT_MESSAGE);
-    // Web Locks refused before granting anything (an insecure or opaque
-    // context). `work` has not run, so the fallback may run it once.
-    return fallback(work);
+    await locks.request(JOURNAL_LOCK, { mode: 'exclusive', signal: controller.signal }, once);
+  } catch {
+    // Refused, given up on, or taken by a sibling. What `work` did is the answer.
   } finally {
     clearTimeout(timer);
   }
+  if (!ran && waitedTooLong) {
+    try {
+      await locks.request(JOURNAL_LOCK, { mode: 'exclusive', steal: true }, once);
+    } catch {
+      // As above.
+    }
+  }
+  // Web Locks granted nothing (an insecure or opaque context): `work` has not run.
+  if (!ran) return fallback(work);
+  if (ran.ok) return ran.value;
+  throw ran.error;
 }
 
 function browserEnvironment(): CashBuyInJournalEnvironment {

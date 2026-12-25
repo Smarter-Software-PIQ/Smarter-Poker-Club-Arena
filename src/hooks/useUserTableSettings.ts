@@ -148,7 +148,12 @@ export interface UserTableSettings {
   card_slide: boolean;
   /** Retired 2026-09-04 in favour of card_slide; column kept, never read. */
   card_squeeze: boolean;
+  /** Cash tables print chip amounts in BB (Dan 2026-12-25: one choice each). */
   show_stack_in_bb: boolean;
+  /** Tournament tables, Spins and Sit & Gos print chip amounts in BB. */
+  show_stack_in_bb_tournament: boolean;
+  /** Ask before a click on a chip amount switches it. "Don't Ask Again" = false. */
+  confirm_bb_switch: boolean;
   auto_time_bank: boolean;
   enhanced_view: boolean;
   voice_message: boolean;
@@ -232,6 +237,8 @@ export const DEFAULT_USER_TABLE_SETTINGS: UserTableSettings = {
   card_slide: false, // 2026-09-04: the corner peel, OFF by default (Dan); 20260905001550
   card_squeeze: false,
   show_stack_in_bb: false,
+  show_stack_in_bb_tournament: false,
+  confirm_bb_switch: true,
   auto_time_bank: true,
   enhanced_view: true,
   voice_message: true,
@@ -273,6 +280,16 @@ export const DEFAULT_USER_TABLE_SETTINGS: UserTableSettings = {
   auto_rabbit_hunt: false,
   all_in_squeeze: true, // 2026-09-05: VIP perk, ON by default (Dan); 20260905195426
 };
+
+/** Which saved choice a table reads: cash and tournaments each keep their own. */
+export type StackDisplayKey = 'show_stack_in_bb' | 'show_stack_in_bb_tournament';
+export const STACK_DISPLAY_KEYS: readonly StackDisplayKey[] = [
+  'show_stack_in_bb',
+  'show_stack_in_bb_tournament',
+];
+export function stackDisplayKey(isTournament: boolean): StackDisplayKey {
+  return isTournament ? 'show_stack_in_bb_tournament' : 'show_stack_in_bb';
+}
 
 // Metadata for rendering toggles
 export interface SettingMeta {
@@ -376,10 +393,22 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   },
   {
     key: 'show_stack_in_bb',
-    label: 'Show Stack In Big Blinds',
+    label: 'Cash Games In Big Blinds',
     description:
-      'Display Every Chip Amount As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+      'Display Every Chip Amount At Cash Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
     quick: true,
+  },
+  {
+    key: 'show_stack_in_bb_tournament',
+    label: 'Tournaments In Big Blinds',
+    description:
+      'Display Every Chip Amount At Tournament Tables As Big Blinds. You Can Also Click Any Chip Amount On The Table To Switch',
+    quick: true,
+  },
+  {
+    key: 'confirm_bb_switch',
+    label: 'Ask Before Switching Chips And BB',
+    description: 'Ask Are You Sure When You Click A Chip Amount On The Table',
   },
   {
     key: 'auto_time_bank',
@@ -472,6 +501,10 @@ export function readCachedSettings(userId: string | null | undefined): UserTable
     const cached = localStorage.getItem(cacheKeyForUser(userId));
     if (cached) {
       const parsed = JSON.parse(cached) as Partial<UserTableSettings>;
+      /* A cache written before the choices were separate (2026-12-25) holds one
+         answer for both. Without this a tournament opens in chips and flips to
+         BB when the row lands. */
+      parsed.show_stack_in_bb_tournament ??= parsed.show_stack_in_bb;
       return { ...defaults, ...parsed };
     }
   } catch {
@@ -834,6 +867,42 @@ function announceSaveFailure(): void {
   });
 }
 
+/**
+ * Save one setting from a surface that does not otherwise need them (a hand
+ * replay), without mounting the hook and its row read. Same cache, broadcast
+ * and ordered queue as a toggle, so every open table follows it at once.
+ */
+export function saveUserTableSetting<K extends keyof UserTableSettings>(
+  userId: string,
+  key: K,
+  value: UserTableSettings[K]
+): void {
+  invalidateUserTableSettingsRowCache(userId);
+  try {
+    localStorage.setItem(
+      cacheKeyForUser(userId),
+      JSON.stringify({ ...readCachedSettings(userId), [key]: value })
+    );
+  } catch {
+    /* private mode */
+  }
+  masterBus.emit('SETTINGS_CHANGED', {
+    setting: key,
+    value,
+    userId,
+    origin: 'saveUserTableSetting',
+  });
+  postUserSettingsBroadcast(userId, key, value);
+  const intentId = beginTableSettingIntent(userId, key, value);
+  void orderTableSettingWrite(userId, key, () =>
+    persistSettingColumn(userId, key, value, () => true, intentId)
+  ).then((outcome) => {
+    if (outcome.status !== 'failed') return;
+    reportError(outcome.error, 'useUserTableSettings.Save_failed');
+    announceSaveFailure();
+  });
+}
+
 export function useUserTableSettings(userId: string | null | undefined) {
   const [settings, setSettings] = useState<UserTableSettings>(() => readCachedSettings(userId));
   const [loading, setLoading] = useState(true);
@@ -937,6 +1006,11 @@ export function useUserTableSettings(userId: string | null | undefined) {
             card_slide: row.card_slide ?? DEFAULT_USER_TABLE_SETTINGS.card_slide,
             card_squeeze: row.card_squeeze ?? DEFAULT_USER_TABLE_SETTINGS.card_squeeze,
             show_stack_in_bb: row.show_stack_in_bb ?? DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb,
+            show_stack_in_bb_tournament:
+              row.show_stack_in_bb_tournament ??
+              DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb_tournament,
+            confirm_bb_switch:
+              row.confirm_bb_switch ?? DEFAULT_USER_TABLE_SETTINGS.confirm_bb_switch,
             auto_time_bank: row.auto_time_bank ?? DEFAULT_USER_TABLE_SETTINGS.auto_time_bank,
             enhanced_view: resolvedEnhancedView,
             voice_message: row.voice_message ?? DEFAULT_USER_TABLE_SETTINGS.voice_message,

@@ -25,7 +25,7 @@ export default function PromoCampaignCard({
   onSetup,
   onOpened,
   onText,
-  playerNumber,
+  pokerAlias,
 }: {
   campaign: PromoCampaign;
   clubId: string;
@@ -40,7 +40,7 @@ export default function PromoCampaignCard({
   onOpened?: (c: PromoCampaign) => void;
   /** Tells the host who is asking. Never waited for: the link opens the text itself. */
   onText?: (c: PromoCampaign) => void;
-  playerNumber?: string | null;
+  pokerAlias?: string | null;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -65,7 +65,7 @@ export default function PromoCampaignCard({
       </a>
     );
   }
-  const text = depositTextHref(c, playerNumber);
+  const text = depositTextHref(c, pokerAlias);
   if (text) {
     return (
       <a
