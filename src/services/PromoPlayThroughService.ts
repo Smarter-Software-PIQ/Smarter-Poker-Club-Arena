@@ -23,6 +23,8 @@ export interface PromoPlayThroughSummary {
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
   profit_percent?: number;
+  /** Chips of the open promos already freed. */
+  unlocked_so_far?: number;
   expired_locked?: number;
   integrity_available?: boolean;
   override_available?: boolean;
@@ -169,6 +171,7 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     'profit_fee_progress',
     'profit_fee_remaining',
     'profit_percent',
+    'unlocked_so_far',
   ] as const) {
     // Missing position-specific fields never borrow aggregate grant custody.
     const value = row[key] === undefined ? 0 : row[key];
@@ -330,6 +333,23 @@ export async function readMyPromoPlayThrough(
   );
   if (error) throw error;
   return parsePromoPlayThrough(data);
+}
+
+/** Hands every locked promo in this club back to its fund. The server decides what that is. */
+export async function giveUpMyPromo(clubId: string): Promise<void> {
+  const clubUUID = await resolveClubUUID(clubId);
+  if (!isUUID(clubUUID)) throw new Error('That Club Could Not Be Resolved');
+  const { data, error } = await supabase.rpc('fn_ca_give_up_promo', { p_club_id: clubUUID });
+  if (error) {
+    throw new Error(
+      error.hint === 'promo_in_play'
+        ? error.message
+        : 'The Promo Could Not Be Given Up. Refresh And Try Again.'
+    );
+  }
+  const answer = (data ?? {}) as { success?: boolean; error?: string };
+  if (answer.success !== true)
+    throw new Error(answer.error ?? 'The Promo Could Not Be Given Up. Refresh And Try Again.');
 }
 
 /**

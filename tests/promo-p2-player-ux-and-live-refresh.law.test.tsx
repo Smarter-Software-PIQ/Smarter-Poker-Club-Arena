@@ -353,7 +353,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(timelinePanel.textContent).toContain('Agent Note: Verify handle first');
   });
 
-  it('blocks every cashout for a promo-only player until promo play-through is 100% met', async () => {
+  it('lets a promo-only player cash out what a paid quarter unlocked, inside his 10x limit', async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline')
@@ -378,17 +378,13 @@ describe('CashoutRequestModal Track C UX', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('checklist-promo').textContent).toContain(
-        'Cashouts Locked Until 100% Met'
+        'Promo Chips Stay Locked. The Rest Can Be Cashed Out'
       )
     );
-    expect(screen.getByTestId('checklist-promo').textContent).toContain('Blocked');
+    expect(screen.getByTestId('checklist-promo').textContent).toContain('Pass');
     expect((screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement).disabled).toBe(
-      true
+      false
     );
-    expect(
-      (screen.getByRole('button', { name: 'Check Or Request Cashout' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
   });
 
@@ -414,7 +410,7 @@ describe('CashoutRequestModal Track C UX', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('checklist-promo').textContent).toContain(
-        'Your Own Chips Can Be Cashed Out'
+        'The Rest Can Be Cashed Out'
       )
     );
     expect(screen.getByTestId('checklist-promo').textContent).not.toContain('Blocked');

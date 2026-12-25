@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useDiamondGamesEntry } from '../../hooks/useDiamondGamesEntry';
+import { useFirstDepositOffer } from '../../hooks/useFirstDepositOffer';
+import { phoneWords, promoChips } from '../../lib/promoCampaigns';
+import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './DiamondBustPrompt.css';
 
-/** The server excludes seats still in play, including an all-in zero stack. */
+/**
+ * The one out-of-chips popup. The server excludes seats still in play,
+ * including an all-in zero stack. It leads with the club's First Deposit Bonus
+ * when the club offers this player one, and with Diamond Spins otherwise.
+ */
 export default function DiamondBustPrompt({ clubId }: { clubId: string | null | undefined }) {
   const { user } = useAuthUser();
   /* The Diamond Arena has no chip wallet to run out of and must never acquire
@@ -20,7 +27,9 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
   const previousBalance = useRef<{ key: string; eligible: boolean } | null>(null);
   const [shortageKey, setShortageKey] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const eligible = entry?.bust_prompt === true && entry.member_chips === 0 && entry.diamonds >= 25;
+  const spins = entry?.bust_prompt === true && entry.member_chips === 0 && entry.diamonds >= 25;
+  // Without `out_of_chips` from the server, only a player with diamonds is known to be bust.
+  const eligible = spins || (entry?.out_of_chips === true && entry.member_chips === 0);
   useEffect(() => {
     // Opening a club is not a bust. Only an observed transition into a
     // server-confirmed chip shortage opens this invitation. Buy-in, rebuy and add-on shortages
@@ -56,7 +65,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
       /* In-memory dismissal still works. */
     }
   };
-  const isOpen = Boolean(
+  const wanted = Boolean(
     !inDiamondArena &&
     user?.id &&
     clubId &&
@@ -65,10 +74,54 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
     dismissed !== key &&
     !stored
   );
+  // Asked only once the player is out of chips, and answered before anything is
+  // shown, so the popup never changes under a thumb.
+  const { settled, offer } = useFirstDepositOffer(clubId, user?.id, wanted);
+  const isOpen = wanted && settled && (offer !== null || spins);
   // A dismissed invitation must stop covering the lobby even if its exit
   // animation stalls. Keep this component mounted for account-scoped dismissal
   // and chip-replenishment resets, but remove the Modal's presence boundary.
   if (!isOpen) return null;
+  const goTo = (path: string) => {
+    close();
+    navigate(path);
+  };
+  const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo(`/clubs/${clubId}/wheel`) };
+  if (offer) {
+    const { campaign, textHref } = offer;
+    return (
+      <Modal
+        isOpen={isOpen}
+        onClose={close}
+        ariaLabel="You Are Out Of Chips"
+        showCloseButton={false}
+        size="small"
+        className="diamond-bust-prompt"
+      >
+        <SpadeConsole
+          onClose={close}
+          title="You Are Out Of Chips"
+          eyebrow={titleCase(campaign.title)}
+          pill={`+${promoChips(campaign.matchPercent)}%`}
+          pillInk="green"
+          plates={{
+            secondary: spins ? playSpins : { label: 'Not Now', onClick: close },
+            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: close },
+          }}
+        >
+          <p className="sc-copy">
+            Deposit Now And Get {promoChips(campaign.matchPercent)}% More Chips
+            {campaign.maxBonus > 0 ? `, Up To ${promoChips(campaign.maxBonus)} Bonus Chips` : ''}.
+          </p>
+          {campaign.contactPhone && (
+            <p className="sc-copy">
+              Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press Send.
+            </p>
+          )}
+        </SpadeConsole>
+      </Modal>
+    );
+  }
   return (
     <Modal
       isOpen={isOpen}
@@ -86,13 +139,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         pill={`${entry?.diamonds ?? 0} Diamonds`}
         plates={{
           secondary: { label: 'Not Now', onClick: close },
-          primary: {
-            label: 'Play Diamond Spins',
-            onClick: () => {
-              close();
-              navigate(`/clubs/${clubId}/wheel`);
-            },
-          },
+          primary: playSpins,
         }}
       >
         <p className="sc-copy">
@@ -102,12 +149,16 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         <button
           type="button"
           className="diamond-bust-prompt__earn"
-          onClick={() => {
-            close();
-            navigate(`/clubs/${clubId}/earn-diamonds`);
-          }}
+          onClick={() => goTo(`/clubs/${clubId}/earn-diamonds`)}
         >
           Earn Diamonds Daily
+        </button>
+        <button
+          type="button"
+          className="diamond-bust-prompt__earn"
+          onClick={() => goTo(`/clubs/${clubId}/cashier`)}
+        >
+          Request Chips From Your Agent
         </button>
       </SpadeConsole>
     </Modal>

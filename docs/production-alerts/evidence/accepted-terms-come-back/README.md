@@ -13,13 +13,13 @@ one by one. Run 51561183494 passed, so it is a race.
 
 **What the browser did** in run 51634004311 (Supabase edge log, HeadlessChrome):
 
-| Time (UTC) | Request |
-|---|---|
-| 18:08:51.531 | last `get_my_full_profile` before acceptance (fills the 2 s cache) |
-| 18:08:52.419 | terms accepted (the receipt in the job log) |
-| 18:08:52.525 | `clubs?select=slug,union_id,is_union`: `SlugEnforcer`, about to change the address |
-| 18:08:52.722 | `fn_ca_pending_player_notice` and `sp_daily_rewards_v1`: sent only after the profile gate has answered, so the page was up |
-| 18:08:54 to 18:09:55 | only background polling; the layout, and its gate marker, had gone |
+| Time (UTC)           | Request                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 18:08:51.531         | last `get_my_full_profile` before acceptance (fills the 2 s cache)                                                         |
+| 18:08:52.419         | terms accepted (the receipt in the job log)                                                                                |
+| 18:08:52.525         | `clubs?select=slug,union_id,is_union`: `SlugEnforcer`, about to change the address                                         |
+| 18:08:52.722         | `fn_ca_pending_player_notice` and `sp_daily_rewards_v1`: sent only after the profile gate has answered, so the page was up |
+| 18:08:54 to 18:09:55 | only background polling; the layout, and its gate marker, had gone                                                         |
 
 **Inferred, not seen:** the screenshot and page of that run could not be opened
 from this session, so the Terms screen there is inferred from the timing above

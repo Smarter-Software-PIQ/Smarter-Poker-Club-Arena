@@ -148,6 +148,7 @@ import { CashierFrameBalance } from '../components/wallet/CashierFrameBalance';
 import DataHelpTip from '../components/club/DataHelpTip';
 import DiamondWalletTransfer from '../components/wallet/DiamondWalletTransfer';
 import { DEFAULT_CASHIER_WALLET, secondsLeftFromServer } from '../components/wallet/cashierModes';
+import { sendKindLine } from '../components/wallet/sendKind';
 import {
   canSeeClubBank,
   canHoldAgentWallet,
@@ -3738,6 +3739,19 @@ function CashierTradeWorkspace() {
           if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
           return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
         })();
+
+  const sendKindNote = (target: DownlineRow) => {
+    const line = sendKindLine({
+      source: sendSource,
+      destination: transferDestination(target),
+      toSelf: target.userId === user?.id,
+    });
+    return line ? (
+      <p className={styles.modalHint} data-testid="send-kind">
+        {line}
+      </p>
+    ) : null;
+  };
 
   // ── Money actions ──────────────────────────────────────────────────────────
   // A confirmed transaction is finished. Leave history in the ledger and
@@ -8603,6 +8617,7 @@ function CashierTradeWorkspace() {
                         </span>
                       </label>
                     )}
+                    {amountModal === 'send' && picked.length === 1 && sendKindNote(picked[0])}
                     {walletBalancesError && amountModal === 'send' && (
                       <p role="alert">{walletBalancesError}</p>
                     )}
@@ -8642,6 +8657,7 @@ function CashierTradeWorkspace() {
                               />
                             </span>
                           </label>
+                          {sendKindNote(r)}
                         </div>
                       ))}
                     {/* WHO, WHEN THERE IS MORE THAN ONE (Dan 2026-08-25). On a

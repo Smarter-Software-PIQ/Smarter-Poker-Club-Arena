@@ -109,6 +109,8 @@ export interface PlayerCashoutVerification {
   isPromoOnly?: boolean;
   lifetimeRake?: number;
   promoGrantedTotal?: number;
+  /** When his first cashout opens. */
+  cashoutOpensAt?: string | null;
   payoutSchedule?: '15th_of_month' | 'standard';
   payoutOpensAt?: string | null;
   /** What he really bought and kept, was paid, and may still take; null when not sent. */
@@ -564,6 +566,11 @@ export async function fetchPlayerCashoutVerification(
       isPromoOnly: row.is_promo_only === true,
       lifetimeRake: finiteMoney(row.lifetime_rake),
       promoGrantedTotal: finiteMoney(row.promo_granted_total),
+      cashoutOpensAt:
+        typeof row.cashout_opens_at === 'string' &&
+        Number.isFinite(Date.parse(row.cashout_opens_at))
+          ? row.cashout_opens_at
+          : null,
       payoutSchedule: row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard',
       payoutOpensAt: parsePayoutOpensAt(row.payout_opens_at),
       netDeposits: finiteNonNegative(row.net_deposits),

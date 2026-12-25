@@ -127,9 +127,7 @@ it('hides completed progress and the empty promo card in wallet, cashout, member
   state.summary = { ...active, locked: 25 };
   view.rerender(content());
   expect(screen.getAllByRole('progressbar')).toHaveLength(4);
-  expect(screen.getAllByText('100.00 Chips In Fees Left To Unlock 25.00 Free Chips')).toHaveLength(
-    4
-  );
+  expect(screen.getAllByText('100.00 More Unlocks All 25.00')).toHaveLength(4);
 });
 it('a refunded unfinished fee still shows the real remaining requirement', () => {
   render(
@@ -138,7 +136,7 @@ it('a refunded unfinished fee still shows the real remaining requirement', () =>
     />
   );
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('10');
-  expect(screen.getByText('180.00 Chips In Fees Left To Unlock 50.00 Free Chips')).toBeTruthy();
+  expect(screen.getByText('180.00 More Unlocks All 50.00')).toBeTruthy();
 });
 
 it('shows a second balance only for wallet principal or restricted promo profits, never a review-only difference', () => {
