@@ -110,6 +110,9 @@ const POPULATION_REFUTED = [
   'src/engine/HorsePreflopPricedNeverRolled.data.ts',
   'src/engine/omahaMathCore/preflopTables.v2-pooled.json',
   'src/engine/omahaMathCore/publicTables.v4-pooled.json',
+  // sweepD, 2026-12-25: measured numbers typed into source, found when they got a record; pooled since November
+  'src/engine/HorseMind.ts#RESPONSE_READ_PRIOR',
+  'src/engine/HorseMind.ts#SCOPED_SHRINK_PRIOR',
 ];
 /** The tables that price a field total, with their cells as the engine reads them. By name: a third is a ruling. */
 const FIELD_TOTALS: Readonly<Record<string, Readonly<Record<string, { se: number }>>>> = {
@@ -250,6 +253,18 @@ function measuredTableRecords(): Record<string, TableRecord> {
       measuredTables?: Record<string, TableRecord>;
     };
     for (const [path, rec] of Object.entries(d.measuredTables ?? {})) out[path] = rec;
+  }
+  // a measured number typed into source that the data refute is held to the same clause as a refuted table (the
+  // others carry their own state: tests/a-measured-number-typed-into-source-is-on-record.law.test.ts)
+  const inline = join(ROOT, 'docs/horse-inline-measured-numbers.d');
+  for (const f of readdirSync(inline).filter((x) => x.endsWith('.json'))) {
+    const d = JSON.parse(readFileSync(join(inline, f), 'utf8')) as {
+      source: string;
+      measured?: Record<string, { whose?: string; options?: string[]; populations?: string }>;
+    };
+    for (const [name, rec] of Object.entries(d.measured ?? {}))
+      if (rec.populations === 'refuted')
+        out[`${d.source}#${name}`] = { whose: rec.whose, options: rec.options };
   }
   return out;
 }
