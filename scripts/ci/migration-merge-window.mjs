@@ -58,6 +58,7 @@ import {
 import { windowDeclaration } from './maintenance-window-migrations.mjs';
 import { isNonEngineMigration } from './non-engine-migration.mjs';
 import { controlLists, releaseControlChanges } from './release-control-paths.mjs';
+import { releasesAutoMerge, waitForRelease, waitForTurn } from './one-merge-at-a-time.mjs';
 import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodies.mjs';
 
 export const MERGE_WINDOW_CONTEXT = 'Migration merge window';
@@ -458,7 +459,7 @@ export function gh(args, input, { giveUpOn = null, timeoutMs = GH_READ_TIMEOUT_M
 // files), and only a head it has not seen costs a file read. 369 open pull
 // requests made each minute of a window cost ten file-heavy pages.
 const filesByHead = new Map();
-const PR_FIELDS_SLIM = `number state isDraft updatedAt headRefOid baseRefName body
+const PR_FIELDS_SLIM = `number state isDraft updatedAt headRefOid baseRefName body autoMergeRequest{enabledAt}
   labels(first:30){nodes{name}}
   commits(last:1){nodes{commit{status{contexts{context state description}}}}}`;
 
@@ -472,7 +473,7 @@ const PR_QUERY = `query($owner:String!,$name:String!,$after:String,$number:Int!,
   }
 }
 fragment pr on PullRequest{
-  number state isDraft updatedAt headRefOid baseRefName body
+  number state isDraft updatedAt headRefOid baseRefName body autoMergeRequest{enabledAt}
   labels(first:30){nodes{name}}
   files(first:100){totalCount nodes{path changeType}}
   commits(last:1){nodes{commit{status{contexts{context state description}}}}}
@@ -566,10 +567,15 @@ function currentStatus(pr) {
  */
 export const PREFETCH_LEAD_MS = 25_000;
 
-/** Write order: ready before draft, then most recently updated, then newest number. */
+/**
+ * Write order: ready before draft, then armed before not armed, then most
+ * recently updated, then newest number. Armed ones go first because they are
+ * opened one merge at a time (one-merge-at-a-time.mjs), and a person merging an
+ * unarmed one by hand in the middle of that would move main under them.
+ */
 export function publishOrder(prs) {
   const ts = (p) => Date.parse(p.updatedAt ?? '') || 0;
-  return [...prs].sort((a, b) => Number(Boolean(a.isDraft)) - Number(Boolean(b.isDraft)) || ts(b) - ts(a) || b.number - a.number);
+  return [...prs].sort((a, b) => Number(Boolean(a.isDraft)) - Number(Boolean(b.isDraft)) || Number(!a.autoMergeRequest) - Number(!b.autoMergeRequest) || ts(b) - ts(a) || b.number - a.number);
 }
 
 const bodies = {}; // one reader a repository, kept across a keeper's passes
@@ -578,6 +584,7 @@ const bodies = {}; // one reader a repository, kept across a keeper's passes
 export function prepare({ repo, number = null }) {
   const slim = number === null && sweepState.fullPassDone;
   const prepared = [];
+  prepared.single = number !== null; // this keeper runs beside the shared one
   for (const pr of readPullRequests(repo, number, slim)) {
     let files = null;
     let error = null;
@@ -651,33 +658,38 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
     ));
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
     const { files, error, bodyHold } = byNumber.get(pr.number);
-    let verdict;
-    try {
-      if (error) throw error;
-      const nowMs = now();
-      verdict = mergeWindowVerdict({
-        nowMs,
-        cadence,
-        baseRef: pr.baseRefName,
-        files,
-        labels: pr.labels.nodes.map((l) => l.name),
-        body: pr.body,
-        isDraft: Boolean(pr.isDraft),
-        updatedAt: pr.updatedAt ?? null,
-      });
-      // A clash is never opened, not by a window and not by an outage override:
-      // the second file would merge and never install.
-      const held = holdsAt(nowMs).get(pr.number);
-      if (held) verdict = { state: 'failure', description: held };
-      const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
-      if (lawHold) verdict = { state: 'failure', description: lawHold };
-      // Like a clash, not opened by an outage override either.
-      if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
-    } catch (e) {
-      verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
-    }
+    const judge = () => {
+      let verdict;
+      try {
+        if (error) throw error;
+        const nowMs = now();
+        verdict = mergeWindowVerdict({
+          nowMs,
+          cadence,
+          baseRef: pr.baseRefName,
+          files,
+          labels: pr.labels.nodes.map((l) => l.name),
+          body: pr.body,
+          isDraft: Boolean(pr.isDraft),
+          updatedAt: pr.updatedAt ?? null,
+        });
+        // A clash is never opened, not by a window and not by an outage override:
+        // the second file would merge and never install.
+        const held = holdsAt(nowMs).get(pr.number);
+        if (held) verdict = { state: 'failure', description: held };
+        const lawHold = verdict.state === 'success' ? failedLawHold({ pr, files }) : null;
+        if (lawHold) verdict = { state: 'failure', description: lawHold };
+        // Like a clash, not opened by an outage override either.
+        if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
+      } catch (e) {
+        verdict = { state: 'failure', description: `Merge window could not be computed: ${String(e?.message ?? e).slice(0, 90)}` };
+      }
+      return verdict;
+    };
+    let verdict = judge();
     const current = currentStatus(pr);
-    const changed = !current || current.state.toLowerCase() !== verdict.state || current.description !== verdict.description;
+    const differs = () => !current || current.state.toLowerCase() !== verdict.state || current.description !== verdict.description;
+    let changed = differs();
     let writeFailed = false;
     if (changed && stopped === null && now() >= deadline) stopped = 'the pass deadline passed';
     if (changed && stopped !== null) {
@@ -685,6 +697,17 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       unwritten += 1;
       resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, writeFailed: true });
       continue;
+    }
+    const releases = () => changed && releasesAutoMerge({ pr, current, state: verdict.state });
+    if (prepared.single && releases()) {
+      const turn = waitForTurn(ghRunner, { repo, number: pr.number, now, deadline });
+      if (turn !== 'go') {
+        log(`#${pr.number} ${turn === 'opened' ? 'was opened by another keeper' : 'waits for its turn: other merges are landing'}`);
+        resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed: false, writeFailed: turn === 'busy' });
+        continue;
+      }
+      verdict = judge(); // the wait may have reached the close
+      changed = differs();
     }
     if (changed) {
       const args = ['api', '-X', 'POST', `repos/${repo}/statuses/${pr.headRefOid}`, '-f', `state=${verdict.state}`, '-f', `context=${MERGE_WINDOW_CONTEXT}`, '-f', `description=${verdict.description}`];
@@ -708,6 +731,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
     }
     if (!writeFailed) log(`#${pr.number} ${pr.headRefOid.slice(0, 12)} ${verdict.state}${changed ? '' : ' (unchanged)'}: ${verdict.description}`);
     resultByNumber.set(pr.number, { number: pr.number, ...verdict, changed, writeFailed });
+    if (!writeFailed && releases()) waitForRelease(ghRunner, { repo, number: pr.number, now, deadline, log });
   }
   if (stopped !== null) log(`PASS STOPPED EARLY: ${stopped}; ${unwritten} changed status(es) not attempted, left for the next pass.`);
   return prepared.map((p) => resultByNumber.get(p.pr.number));
