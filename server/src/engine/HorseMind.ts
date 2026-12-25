@@ -535,6 +535,9 @@ export interface DecisionReadOptions {
    *  durable shown river record the decision's pooled row carried (HorseLongShownMemory.mergeLongShownBuckets). Only
    *  an explicit true engages; absent, the style read is what it was. */
   styleLongShownMemory?: boolean;
+  /** opponentRaiseReferenceCountsEverySeat (2026-12-25): the reference a raise rate is compared with counts every seat of
+   *  every hand learned. Present only when true. */
+  raiseReferenceCountsEverySeat?: boolean;
   /** opponentMemoryCountsEveryHand (2026-12-22): the reference a raise rate is compared with also counts the hands with
    *  no person dealt in. Only an explicit true engages; absent, the style read is what it was. */
   styleReferenceCountsEveryHand?: boolean;
@@ -1691,6 +1694,51 @@ export class HorseMind {
   private static styleSizeShownLightning = new Map<string, SizeBucketTallies>();
   private static styleAggressionLightning = new Map<string, StreetAggression>();
   private static styleHorseReferenceLightning = new Map<string, StreetAggression>();
+  /** opponentRaiseReferenceCountsEverySeat (default OFF; identity44 2026-12-25): the reference counted from EVERY seat of
+   *  every hand learned. Who made an action is never asked: the one above counts Horse seats of hands with a person. Kept
+   *  always (one small row per game, format and table size), read only while the option is on. */
+  private static styleReferenceEverySeat = {
+    pooled: new Map<string, StreetAggression>(),
+    lightning: new Map<string, StreetAggression>(),
+    seen: new Set<string>(),
+  };
+  private static styleReferenceEverySeatDiffered = 0;
+  /** Style reads whose raise signal took another side, or existed at all, only because every seat counts. */
+  static everySeatReferenceDiffered(): number {
+    return this.styleReferenceEverySeatDiffered;
+  }
+  /** The every-seat reference held for one (variant, format, table size), a copy (diagnostics and tests). */
+  static everySeatReferenceOf(
+    variant: string,
+    mode: MemoryMode,
+    size: MemorySize,
+    target: StyleMapTarget = 'pooled'
+  ): StreetAggression | null {
+    const v = memoryVariant(variant);
+    const row = v ? this.styleReferenceEverySeat[target].get(`${v}|${mode}|${size}`) : undefined;
+    return row ? addStreetAggression(undefined, row) : null;
+  }
+  /** One completed hand, once per hand key: the live learner and both boot reads call it. */
+  static learnEverySeatReference(
+    handKey: string,
+    increments: ReadonlyMap<string, StreetAggression>,
+    variant: string | null | undefined,
+    mode: MemoryMode,
+    size: MemorySize,
+    lightning: boolean
+  ): boolean {
+    const all = this.styleReferenceEverySeat;
+    const v = memoryVariant(variant);
+    if (!v || !handKey || all.seen.has(handKey)) return false;
+    all.seen.add(handKey);
+    evictOldest(all.seen, this.STYLE_REFERENCE_OTHER_HANDS_SEEN_MAX);
+    const key = `${v}|${mode}|${size}`;
+    for (const inc of increments.values()) {
+      all.pooled.set(key, addStreetAggression(all.pooled.get(key), inc));
+      if (lightning) all.lightning.set(key, addStreetAggression(all.lightning.get(key), inc));
+    }
+    return true;
+  }
   /** opponentMemoryCountsEveryHand (default OFF; adapt26 2026-12-22): the same reference counted from the hands with NO
    *  person dealt in, kept apart so that with the option off nothing it reads changes. Null until the option arms it
    *  (armEveryHandStyleReference): until then nothing is learned here. Keyed as the reference maps above. */
@@ -4380,6 +4428,14 @@ export class HorseMind {
             : this.styleReferenceOtherHands?.pooled
           )?.get(`${variant}|${mode}|${size}`)
         : undefined;
+    // opponentRaiseReferenceCountsEverySeat: the one reference in which nobody asked who a player is. It holds every
+    // hand learned, so it stands in for today's (and for the hands opponentMemoryCountsEveryHand adds to today's)
+    const everySeat =
+      variant && this.decisionReadOptions.raiseReferenceCountsEverySeat === true
+        ? lightningSeparate
+          ? this.styleReferenceEverySeat.lightning
+          : this.styleReferenceEverySeat.pooled
+        : null;
     const styleInput: Parameters<typeof classifyOpponentStyle>[0] = {
       scope,
       variant: this.decisionVariant,
@@ -4394,9 +4450,11 @@ export class HorseMind {
       ...(this.decisionReadOptions.styleTightMethodLine === true ? { tightMethodLine: true } : {}),
       sizeBuckets,
       streetAggression: agg ?? null,
-      horseStreetReference: referenceOther
-        ? addStreetAggression(referenceToday ?? undefined, referenceOther)
-        : referenceToday,
+      horseStreetReference: everySeat
+        ? (everySeat.get(`${variant}|${mode}|${size}`) ?? null)
+        : referenceOther
+          ? addStreetAggression(referenceToday ?? undefined, referenceOther)
+          : referenceToday,
       tallies: s
         ? {
             bigBetSD: (inFormat.bigBetSD ?? 0) + w * s.bigBetSD,
@@ -4425,6 +4483,14 @@ export class HorseMind {
         )
       )
         this.styleReferenceEveryHandDiffered++;
+    }
+    if (everySeat && agg) {
+      const now = style.signals.streetRaise;
+      const today = classifyOpponentStyle({ ...styleInput, horseStreetReference: referenceToday })
+        .signals.streetRaise;
+      // another reference moves the signal's size as well as its side: any of it is the option's
+      if (JSON.stringify(now ?? null) !== JSON.stringify(today ?? null))
+        this.styleReferenceEverySeatDiffered++;
     }
     this.fireStyleReadReceipts(style);
     return style;
@@ -4649,6 +4715,8 @@ export class HorseMind {
     this.styleAggressionLightning.clear();
     this.styleHorseReferenceLightning.clear();
     this.styleReferenceOtherHands = null;
+    this.styleReferenceEverySeat = { pooled: new Map(), lightning: new Map(), seen: new Set() };
+    this.styleReferenceEverySeatDiffered = 0;
     this.durableOpponentImportClock.clear();
     this.planFingerprints.clear();
     this.durableOpponentMemory = false;
@@ -7352,7 +7420,18 @@ export class HorseMind {
             styleSize,
             lightning
           );
-        for (const [uid, inc] of postflopAggressionIncrements(actions)) {
+        const handIncrements = postflopAggressionIncrements(actions);
+        // opponentRaiseReferenceCountsEverySeat: every seat of every hand (read only while the option is on)
+        if (this.sandboxDepth === 0)
+          this.learnEverySeatReference(
+            handKey,
+            handIncrements,
+            styleVariant,
+            styleMode,
+            styleSize,
+            lightning
+          );
+        for (const [uid, inc] of handIncrements) {
           if (styleHasHuman && horses.has(uid)) {
             const ref = addStreetAggression(this.styleHorseReference.get(refKey), inc);
             this.styleHorseReference.delete(refKey);
