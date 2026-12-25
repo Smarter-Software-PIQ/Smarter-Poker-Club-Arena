@@ -1,5 +1,5 @@
 {
-  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law (27: 26 on 2026-12-25 06:00 and the river who-continues table by pot size, merged at 07:10 the same morning), never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. The rest of the list was read on 2026-12-25 (pooled42): 12 more are refuted, 2 price a field total and are their own kind (whose: field-total in their record), and readAndNotSettled says why each of the 6 left cannot be told. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason.",
+  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law (27: 26 on 2026-12-25 06:00 and the river who-continues table by pot size, merged at 07:10 the same morning), never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. The rest of the list was read on 2026-12-25 (pooled42): 12 more are refuted, 2 price a field total and are their own kind (whose: field-total in their record), and readAndNotSettled says why each of the 6 left cannot be told. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason. builtInCurves (sweepB, 2026-12-25): a measured curve written into engine code (file#CONSTANT) that pools people and Horses and was never shown to hold for people; its options may be watched and may not act (switch check 11f). A curve leaves the list when it is fitted on people alone or tested.",
   "untestedFrozen": [
     "V61_RIVER_SHADE_CAP",
     "V61_RIVER_SHADE_SHAPE",
@@ -1461,6 +1461,124 @@
       "src/engine/HorseSatelliteSeatPrice.data.ts": "too few people: 8 answers by 5 people to a first-in jam in satellites, 6 by 3 without forced folds",
       "src/engine/omahaMathCore/playbookTexture.v2-pooled.json": "one person gives 59% to 64% of people's 13,300 answers, so no cell over both games is measured; the same answers in PLO4 alone refute publicTables.v4-pooled",
       "src/engine/omahaMathCore/preflopRealization.v2-pooled.json": "no difference shown and none ruled out: the first version of the table held the split, heads-up PLO4 0.87 +/- 0.12 against people (n 2,185) and 0.97 +/- 0.12 against Horses, PLO5 1.01 +/- 0.07 (n 2,932) and 1.03 +/- 0.14"
+    },
+    "builtInCurves": {
+      "src/engine/HorseOmahaRiverFirstToActBet.ts#OMAHA_RIVER_FIRST_TO_ACT_RESPONSE": {
+        "options": [
+          "omahaRiverFirstToActBetIsPriced",
+          "omahaRiverBetFoldIsHisRecord",
+          "omahaRiverBetFoldIsPeopleMeasured",
+          "omahaRiverBetCheckIsHisRecord"
+        ],
+        "fitWindow": ["2026-11-13", "2026-11-17"],
+        "whose": "pooled",
+        "what": "how the one opponent answers a river bet made by the first player to act, PLO4 and PLO5 cash, every player pooled",
+        "read": [
+          {
+            "quantity": "fold share",
+            "people": {
+              "mean": 0.544,
+              "se": 0.03,
+              "n": 752,
+              "players": 56
+            },
+            "horses": {
+              "mean": 0.57,
+              "se": 0.014,
+              "n": 1221
+            }
+          },
+          {
+            "quantity": "raise share of the answers that continue",
+            "people": {
+              "mean": 0.283,
+              "se": 0.018,
+              "n": 343,
+              "players": 46
+            },
+            "horses": {
+              "mean": 0.123,
+              "se": 0.015,
+              "n": 542
+            }
+          }
+        ],
+        "untested": "cannot be told by the rule: one person gives 59% of the people answers and 53% of their continues (Nov 21 to Dec 25 2026, people hands). The folds look alike; people raise more than twice as often as the Horses among the answers that continue, which would refute the raise branch if it held without him",
+        "closes": "a curve fitted on people alone, or 40 or more answers of 8 or more people in each size with no person over a third of them, read by the lane rule (sweep41/B/DEFS-CURVES.md, 2026-12-25)"
+      },
+      "src/engine/HorseOmahaRiverCheckedToBet.ts#OMAHA_RIVER_CHECKED_TO_RESPONSE": {
+        "options": [
+          "omahaRiverCheckedToBetIsMeasured",
+          "omahaRiverBetFoldIsHisRecord",
+          "omahaRiverBetFoldIsPeopleMeasured",
+          "omahaRiverBetCheckIsHisRecord"
+        ],
+        "fitWindow": ["2026-11-13", "2026-11-17"],
+        "whose": "pooled",
+        "what": "how the one opponent answers a river bet made after he checked, PLO4 and PLO5 cash, every player pooled",
+        "read": [
+          {
+            "quantity": "fold share",
+            "people": {
+              "mean": 0.657,
+              "se": 0.027,
+              "n": 721,
+              "players": 50
+            },
+            "horses": {
+              "mean": 0.63,
+              "se": 0.019,
+              "n": 708
+            }
+          },
+          {
+            "quantity": "raise share of the answers that continue",
+            "people": {
+              "mean": 0.117,
+              "se": 0.026,
+              "n": 247,
+              "players": 39
+            },
+            "horses": {
+              "mean": 0.003,
+              "se": 0.003,
+              "n": 279
+            }
+          }
+        ],
+        "untested": "cannot be told by the rule: one person gives 69% of the people answers and 63% of their continues (Nov 21 to Dec 25 2026, people hands). The folds look alike; the Horses almost never raise here and people do in 12% of the answers that continue",
+        "closes": "a curve fitted on people alone, or 40 or more answers of 8 or more people in each size with no person over a third of them, read by the lane rule (sweep41/B/DEFS-CURVES.md, 2026-12-25)"
+      },
+      "src/engine/omahaMathCore/OmahaMathCoreTrapRate.ts#OMAHA_TRAP_RATE_TABLE": {
+        "options": [
+          "omahaMathCore",
+          "omahaMathCorePlo4Flop",
+          "omahaMathCorePlo4Turn",
+          "omahaMathCorePlo4River",
+          "omahaMathCorePlo5Flop",
+          "omahaMathCorePlo5Turn",
+          "omahaMathCorePlo5River"
+        ],
+        "whose": "pooled",
+        "what": "how often a player who could have bet a strong hand checked it, by street, position and field, PLO4 and PLO5 cash, every player pooled",
+        "untested": "no reading of people against Horses exists: the fit counted every player once, which makes it a table of the Horses by number, and nobody has split it",
+        "closes": "the table read for people against Horses by the lane rule (pooled39/DEFS-B.md), or refitted on people alone; the math core package is being anchored on people first (sweep41, family H)"
+      },
+      "src/engine/omahaMathCore/OmahaMathCore.ts#OMAHA_MATH_CORE_REALIZATION_CALIBRATION": {
+        "options": [
+          "omahaMathCore",
+          "omahaMathCorePlo4Flop",
+          "omahaMathCorePlo4Turn",
+          "omahaMathCorePlo4River",
+          "omahaMathCorePlo5Flop",
+          "omahaMathCorePlo5Turn",
+          "omahaMathCorePlo5River"
+        ],
+        "whose": "pooled",
+        "what": "the share of his equity a player really won from the flop or turn on, by street and action, PLO4 and PLO5 cash, every player pooled",
+        "untested": "no reading of people against Horses exists: the PLO5 flop cells count 571,358 decisions of 867 players, almost all of them Horses, and nobody has split them",
+        "closes": "the table read for people against Horses by the lane rule (pooled39/DEFS-B.md), or refitted on people alone; the math core package is being anchored on people first (sweep41, family H)"
+      }
     }
   }
 }
