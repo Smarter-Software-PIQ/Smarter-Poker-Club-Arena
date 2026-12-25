@@ -19,6 +19,7 @@ import {
   omahaMathCoreRecoverAdmission,
   omahaMathCoreSwitchOn,
 } from './omahaMathCore/OmahaMathCoreSwitchState.js';
+import { tournamentBreakKeepsMemoryOn } from './horseDecision/tournamentBreakMemorySwitch.js';
 import type { OmahaMathCoreDecisionReceipt } from './omahaMathCore/OmahaMathCoreRule.js';
 import { recheckHorsePhase8GuardBeforeAcceptance } from './HorsePhase8GuardAcceptance.js';
 import { liveHorsePhase8GuardAuthority } from './HorseTournamentCatastropheGuardAuthority.js';
@@ -4184,6 +4185,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // noteTournamentContextIssues): launch-day data must say why a tournament
     // decision had no ICM utility, not only that it had none.
     noteTournamentContextIssues(contextStatus, localIssues);
+    // aTournamentBreakKeepsTheHorsesMemory (default off, read from the delivered switch on this thread): the snapshot
+    // of a hand played while the level clock is paused is marked, and counted once per marked decision.
+    const breakKeepsMemory =
+      tournamentBreakKeepsMemoryOn() && localIssues.includes('level_timing_paused');
+    if (breakKeepsMemory) noteFire('tournament_break_memory_marked');
 
     return {
       // Tournament metadata may name a Spin/MTT/HU structure only after the
@@ -4270,6 +4276,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         addOnChips: tctx?.addOnChips ?? null,
         addOnLevels: tctx?.addOnLevels ?? null,
         onBreak: tctx?.onBreak ?? false,
+        // aTournamentBreakKeepsTheHorsesMemory (default off): a paused level clock is marked so the hand keeps the
+        // observer memory it is played under (HorseObserverReadContext). Absent with the option off: same bytes.
+        ...(breakKeepsMemory ? { breakKeepsMemory: true as const } : {}),
         handForHand: this.handForHandPaused,
         handForHandExpected: tctx?.handForHandExpected ?? false,
         m,

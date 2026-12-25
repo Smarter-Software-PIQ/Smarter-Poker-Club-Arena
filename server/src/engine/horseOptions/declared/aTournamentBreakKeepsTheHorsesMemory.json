@@ -1,0 +1,41 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "aTournamentBreakKeepsTheHorsesMemory",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker seat37 2026-12-25 (owner Dec 22: a Horse must never decide on less than it has seen of a player). Default off (read === true). Tournaments, every game: a decision whose tournament context is incomplete only because the level clock is paused (the event went on a break while the hand is still played; issue level_timing_paused) derived no observer context unless the event was a satellite with no award depth, so the Horse decided on an empty memory: no own view, no stored profiles, no winner reads (2,116 decisions in 27 hours Dec 24-25, 92.5% stamped in minute 55-59; continuity C3 286 of 308). On: the engine's main thread marks the paused snapshot (breakKeepsMemory) and the pause is read on its own facts (on break, seen by the same cache generation, the dealt ante rule agrees with the hand's public memory domain), so the decision reads the view the hand is played under. Off: no mark, the same bytes, decided as before. Cash games never carry the issue.",
+    "since": "2026-12-25",
+    "consumer": "ServerTableEngineTurns.horseTournamentContext + HorseObserverReadContext.horseObserverReadContextFromRequest (aTournamentBreakKeepsTheHorsesMemory)",
+    "receipts": [
+      {
+        "key": "tournament_break_memory_marked",
+        "consumer": "ServerTableEngineTurns.horseTournamentContext (aTournamentBreakKeepsTheHorsesMemory)",
+        "note": "the engine marked a Horse decision's tournament snapshot whose level clock is paused as memory-readable (aTournamentBreakKeepsTheHorsesMemory on in the delivered switch); once per marked decision",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["tournament_break_memory_kept_decided"]
+  },
+  "actedReceipts": {
+    "none": "an input option: its only per-decision receipt names the decision that read its observer memory through the engine's mark, and the mark counter is not a decision receipt"
+  },
+  "league": [
+    {
+      "name": "{variant}_a_tournament_break_keeps_the_horses_memory",
+      "variants": ["nlh", "plo4"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "aTournamentBreakKeepsTheHorsesMemory": true
+      },
+      "b": {}
+    }
+  ],
+  "costLaw": "engine/aTournamentBreakNeverEmptiesAHorsesMemory.law.test.ts",
+  "referenceDecisionSources": {
+    "src/engine/horseDecision/tournamentBreakMemorySwitch.ts": "the main thread's read of aTournamentBreakKeepsTheHorsesMemory from the delivered switch (seat37, 2026-12-25): whether a paused-clock tournament snapshot is marked",
+    "src/engine/horseDecision/tournamentBreakMemoryReceipt.ts": "the per-hand receipt mark of aTournamentBreakKeepsTheHorsesMemory (seat37, 2026-12-25): telemetry only, never the action"
+  }
+}

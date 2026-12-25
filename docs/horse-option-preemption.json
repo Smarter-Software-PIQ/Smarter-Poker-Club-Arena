@@ -102,6 +102,7 @@
           "receipts": [
             "horse_tournament_utility_work_budget_decided",
             "own_public_history_as_of_read_decided",
+            "tournament_break_memory_kept_decided",
             "style_evidence_floor_read",
             "style_evidence_floor_differs",
             "entry_floor_read_seeding",
@@ -121,6 +122,7 @@
           "options": [
             "horseTournamentUtilityBudgetIsWork",
             "ownPublicHistoryIsAsOfItsRead",
+            "aTournamentBreakKeepsTheHorsesMemory",
             "styleEvidenceIsTheSameOnEveryWorker",
             "observerEntryReadsTheFloorRecordWindowed",
             "horseHoldsOneMemoryOfAnOpponent",
@@ -541,6 +543,7 @@
       "order": [
         "horseTournamentUtilityBudgetIsWork",
         "ownPublicHistoryIsAsOfItsRead",
+        "aTournamentBreakKeepsTheHorsesMemory",
         "styleEvidenceIsTheSameOnEveryWorker",
         "observerEntryReadsTheFloorRecordWindowed",
         "horseHoldsOneMemoryOfAnOpponent",

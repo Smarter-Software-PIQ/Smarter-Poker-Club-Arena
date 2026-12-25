@@ -1652,6 +1652,7 @@ import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { withBubbleFromPayout } from './TournamentBubbleFromPayout.js';
 import { openerRejamWidth } from './HorseHoldemTournamentOpenerRejamRate.js';
+import { threeBettorAllInFourBetPrice } from './HorseHoldemTournamentThreeBettorAllInFourBet.js';
 import { jammersShownJamsPrice } from './HorseHoldemTournamentJammersShownJams.js';
 import { decisionShownJamsOf } from './opponentHud/ShownJamDecision.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -1882,6 +1883,7 @@ import {
   type TournamentUtilityWorkMeter,
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
+import { takeTournamentBreakMemoryKept } from './horseDecision/tournamentBreakMemoryReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { takeOneMemoryRead } from './horseDecision/oneOpponentMemoryReceipt.js';
@@ -20828,6 +20830,15 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     telemetryOn(opts)
   )
     noteDecisionRuleReceipt('own_public_history_as_of_read_decided', null, final);
+  // aTournamentBreakKeepsTheHorsesMemory PER-HAND RECEIPT (seat37, telemetry only): this decision read its observer
+  // memory while the level clock was paused, through the engine's mark (the option is on in the delivered switch).
+  if (
+    omahaDecideDepth === 1 &&
+    takeTournamentBreakMemoryKept() &&
+    opts.aTournamentBreakKeepsTheHorsesMemory === true &&
+    telemetryOn(opts)
+  )
+    noteDecisionRuleReceipt('tournament_break_memory_kept_decided', null, final);
   // styleEvidenceIsTheSameOnEveryWorker PER-HAND RECEIPTS (styleA23, telemetry only): this decision's style read took
   // the seated players' rows from the worker's style evidence floor as of its own time. The receipts name the action
   // the OUTERMOST decision left (before none: an input option): that the floor was read, whether a row differed from
@@ -30019,6 +30030,82 @@ function holdemBountyHeadOpenJam(
 }
 
 /**
+ * holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF, read `=== true`;
+ * HorseHoldemTournamentThreeBettorAllInFourBet.ts; root cause
+ * docs/horse-root-causes.d/a-three-bettor-facing-an-all-in-four-bet-had-no-price-above-25-bb.md). Preflop, two-card
+ * no-limit hold'em tournaments (never All-In-Or-Fold, never a satellite): the Horse made the second raise and is not
+ * committed, exactly one opponent is left and he made the third raise all in, nobody else is live or to act. The
+ * reference's fold is priced on the measured range of an all-in 4-bet at that depth and becomes the call where the
+ * equity clears the price by the all-in call price's lock margin. It runs after the all-in call price and only on a
+ * fold that price left standing (25 big blinds or less and a committed stack are that price's own). It never changes
+ * a call or a raise and never folds. No identity, no random draw.
+ */
+function holdemThreeBettorAllInFourBetReference(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  tele: boolean,
+  phase6Ref: Phase6ReferenceObservation | null
+): HorseDecision {
+  if (opts.holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange !== true) return decision;
+  if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
+  if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return decision;
+  if (trustedTournamentContext(gs)?.satellite === true) return decision;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return decision;
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  if (!(toCall > 0)) return decision;
+  const legal = gs.legalActions;
+  if (Array.isArray(legal) && !legal.includes('call') && !legal.includes('all_in')) return decision;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+  );
+  if (live.length !== 1) return decision;
+  const allIn = live[0];
+  if (allIn.is_all_in !== true || !(allIn.bet >= gs.currentBet - 1e-9)) return decision;
+  if (holdemCommittedShare(player) >= HOLDEM_TOURNAMENT_ALL_IN_COMMITTED_SHARE) return decision;
+  const history: Array<{ seat: number; action: string; amount: number }> = (gs.actionHistory ?? [])
+    .filter((a) => a.stage === 'preflop')
+    .map((a) => ({ seat: a.seat, action: a.action, amount: Number(a.amount) || 0 }));
+  const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
+  const roles = preflopRoles(history, allInSeats, bb);
+  const mine = roles.get(player.seat);
+  const his = roles.get(allIn.seat);
+  if (!mine || mine.kind !== 'raise' || mine.raiseIndex !== 2) return decision;
+  if (!his || his.kind !== 'jam_over_three_bet' || his.raiseIndex !== 3) return decision;
+  const call = Math.min(toCall, player.stack);
+  const priced = threeBettorAllInFourBetPrice({
+    hero: player.cards,
+    effectiveBB: Math.min(player.stack + player.bet, allIn.stack + allIn.bet) / bb,
+    call,
+    winnable: holdemCallWinnable(player, gs, call),
+    bubbleFactor: payJumpBubbleFactor(gs, player.stack, player.user_id, call) ?? 1,
+  });
+  if (priced === null) return decision;
+  if (tele) noteFire('holdem_tournament_three_bettor_all_in_four_bet_seen');
+  if (!priced.calls) return decision;
+  const calls = holdemPricedCall(player, gs, decision.thinkTime);
+  // The priced call takes ownership: a named route that could not have returned it hands the receipt to the active
+  // preflop reference owner, as the all-in call price does (AReferenceNodeRuleIsAReferenceReturn).
+  if (
+    phase6Ref &&
+    (phase6Ref.route === 'chart_open_jam' ||
+      phase6Ref.route === 'chart_bb_defend' ||
+      phase6Ref.route === 'variant_price')
+  ) {
+    phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+    phase6Ref.lookup = null;
+  }
+  if (tele) {
+    noteFire('holdem_tournament_three_bettor_all_in_four_bet_call');
+    noteDecisionRuleReceipt('holdem_tournament_three_bettor_all_in_four_bet_call', decision, calls);
+  }
+  return calls;
+}
+
+/**
  * holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF, read `=== true`;
  * HorseHoldemTournamentJammersShownJams.ts; root cause
  * docs/horse-root-causes.d/a-wide-re-jammer-was-priced-like-everyone-else.md). Preflop, two-card no-limit hold'em
@@ -32870,6 +32957,11 @@ export class HorseLogic {
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = namedStep('holdem_all_in_call', decision, (stepIn) =>
         holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+      );
+      // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): the 3-bettor's fold to an all-in
+      // 4-bet above 25 big blinds, which the price above does not own, is priced on the measured range.
+      decision = namedStep('holdem_tournament_three_bettor_all_in_four_bet', decision, (stepIn) =>
+        holdemThreeBettorAllInFourBetReference(stepIn, player, gs, vi, opts, tele, phase6Reference)
       );
       // holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF): a fold to a lone re-jam, or to a
       // jam over the Horse's 3-bet, that the prices above left standing is priced on the jammer's own shown jams.

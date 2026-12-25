@@ -1,0 +1,140 @@
+{
+  "version": "2026-12-25.nlh32",
+  "note": "NLH tournaments (not All-In-Or-Fold, not a satellite), preflop: the hand classes of people's ALL-IN 4-bets (the third raise, over anyone's 3-bet) at an effective depth above 25 and at most 40 big blinds, read only where the money went in preflop and the hand was shown (mucked = false). classes: shown hands by class, each class spread over its combos. classesByRole: the same hands by who made the 4-bet (the opener, or a third player cold), kept apart because their ranges differ (pools); the option reads the pooled range and the opener's and prices on the lower equity. cells: the share of three groups among them, error clustered by person. A Horse's 4-bet is counted and never read.",
+  "source": {
+    "hands": 70781,
+    "fourBets": 42,
+    "horseFourBets": 195,
+    "shown": 22,
+    "from": "2026-11-07T06:11:23.378Z",
+    "to": "2026-12-25T05:59:34.610Z"
+  },
+  "depth": {
+    "aboveBB": 25,
+    "atMostBB": 40
+  },
+  "people": {
+    "players": 14,
+    "topShare": 0.1818
+  },
+  "classes": {
+    "82o": 1,
+    "85o": 1,
+    "87o": 1,
+    "A4s": 1,
+    "A5o": 1,
+    "AA": 1,
+    "AJo": 2,
+    "AKo": 3,
+    "AQs": 2,
+    "JJ": 2,
+    "K2o": 1,
+    "KK": 1,
+    "KQo": 1,
+    "Q8s": 1,
+    "QQ": 1,
+    "TT": 2
+  },
+  "classesByRole": {
+    "opener": {
+      "shown": 12,
+      "players": 9,
+      "topShare": 0.3333,
+      "classes": {
+        "82o": 1,
+        "A5o": 1,
+        "AJo": 2,
+        "AKo": 2,
+        "JJ": 2,
+        "KK": 1,
+        "QQ": 1,
+        "TT": 2
+      }
+    },
+    "cold": {
+      "shown": 10,
+      "players": 7,
+      "topShare": 0.4,
+      "classes": {
+        "85o": 1,
+        "87o": 1,
+        "A4s": 1,
+        "AA": 1,
+        "AKo": 1,
+        "AQs": 2,
+        "K2o": 1,
+        "KQo": 1,
+        "Q8s": 1
+      }
+    }
+  },
+  "pools": [
+    {
+      "what": "who made the all-in 4-bet: the opener, or a third player cold",
+      "unit": "share of a person's shown all-in 4-bets that are aces to sevens, ace-king to ace-jack, KQs or ATs; each person one number",
+      "groups": [
+        {
+          "name": "opener",
+          "n": 12,
+          "players": 9,
+          "mean": 0.8611,
+          "se": 0.1111
+        },
+        {
+          "name": "cold",
+          "n": 10,
+          "players": 7,
+          "mean": 0.3571,
+          "se": 0.1798
+        }
+      ],
+      "p": 0.0171,
+      "pooled": false
+    },
+    {
+      "what": "effective depth inside the cell: 25 to 32.5 big blinds, 32.5 to 40",
+      "unit": "share of a person's shown all-in 4-bets that are aces to sevens, ace-king to ace-jack, KQs or ATs; each person one number",
+      "groups": [
+        {
+          "name": "25-32.5",
+          "n": 16,
+          "players": 12,
+          "mean": 0.5556,
+          "se": 0.1303
+        },
+        {
+          "name": "32.5-40",
+          "n": 6,
+          "players": 5,
+          "mean": 0.8,
+          "se": 0.2
+        }
+      ],
+      "p": 0.3059,
+      "pooled": true
+    }
+  ],
+  "cells": {
+    "premium": {
+      "rate": 0.2727,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0887
+    },
+    "medium": {
+      "rate": 0.3636,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0972
+    },
+    "other": {
+      "rate": 0.3636,
+      "n": 22,
+      "players": 14,
+      "topWeight": 0.1818,
+      "se": 0.0885
+    }
+  }
+}

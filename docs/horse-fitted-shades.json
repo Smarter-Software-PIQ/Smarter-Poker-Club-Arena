@@ -127,7 +127,6 @@
       "src/engine/HorseOmahaFacingBetRangeTables.json",
       "src/engine/HorseOmahaOpeningBluffRangeTables.json",
       "src/engine/HorseOmahaRiverOpeningRangeTables.json",
-      "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json",
       "src/engine/HorseOmahaRiverWhoContinuesTables.json",
       "src/engine/HorseOmahaShownDefence.data.ts",
       "src/engine/HorsePlo6RiverShownRangeTables.json",
@@ -420,6 +419,57 @@
               }
             ],
             "p": 0,
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+        "options": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-A.md, hashed before any number): every heads-up PLO4 cash river opening decision of a Horse from Nov 21 to Dec 25 06:00Z (development data, before the grade window of the option), the opponent a person in 283 bets by hands in the bands (50 people) and 459 checks (51 people). People FOLD to the bet as Horses do (0.473 +/- 0.030 against 0.466 +/- 0.005 at the same pot and size mix; no pot class beyond 1.1 standard errors): the fold cells hold. They do not answer alike otherwise: they raise it three times as often, and a check returns 0.13 of the pot more against a person than the stored cell (under 15 big blinds +0.159 +/- 0.029, 15 to 30 +0.140 +/- 0.031; 30 and more not shown, n 118). The bettor share of an answered bet is not shown to differ overall (-0.037 +/- 0.038, n 149, 41 people; 15 big blinds and more -0.121 +/- 0.049, under 15 +0.119 +/- 0.056)",
+        "closes": "a check value (and, where it is shown to differ, an answered-bet share) that is not the Horses own for a person: measured on people apart, or read from a public record of the opponent with a sample gate and no identity input, in a successor table read by a successor option with its own bars; or this option retired. Direction on record (the option own verdict with no stored record, development data): the bets it stops against people lose 4.71 +/- 3.23 big blinds against the stored check (n 82, 31 people); in pots of 15 big blinds and more 11.13 +/- 6.01 (n 41, 20 people); in pots under 15 they are not shown to lose (+1.70 +/- 1.02, n 41, 20 people; +0.57 +/- 1.01 with the check at what it returns against people)",
+        "pools": [
+          {
+            "what": "who the opponent is when the Horse checks: people and Horses (the check value v)",
+            "unit": "the river net of a Horse river check over the pot minus the stored cell v of its band half, position and pot class, clustered by the opponent; the Horses weighted to the people mix of position and pot class",
+            "groups": [
+              {
+                "name": "people",
+                "n": 459,
+                "players": 51,
+                "mean": 0.127,
+                "se": 0.024
+              },
+              {
+                "name": "Horses at the same cells",
+                "n": 11057,
+                "players": 452,
+                "mean": -0.011,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the bet: people and Horses (the raise share of the answers)",
+            "unit": "share of river opening bets by hands in the bands that were raised, clustered by the answering player; the Horses weighted to the people mix of pot class and size class",
+            "groups": [
+              {
+                "name": "people",
+                "n": 283,
+                "players": 50,
+                "mean": 0.113,
+                "se": 0.015
+              },
+              {
+                "name": "Horses at the same cells",
+                "n": 16230,
+                "players": 456,
+                "mean": 0.033,
+                "se": 0.002
+              }
+            ],
             "pooled": true,
             "refuted": true
           }
