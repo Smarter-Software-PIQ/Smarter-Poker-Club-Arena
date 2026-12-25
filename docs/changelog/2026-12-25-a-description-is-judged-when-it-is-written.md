@@ -23,3 +23,10 @@ did ended the whole job, and `ci.yml` does not run on `edited`, so a corrected d
 
 The law runs the early step as written, against a stand-in file list: a missing section is refused, a filled one passes,
 an empty file list is not a pass. It pins the required step's command, its place and that nothing made it advisory.
+
+## Also: Browser Jobs Do Not Write The Evidence Archives
+
+`docs/evidence`, `server/release-evidence` and `art-source` are 41,825 of the tree's files and 470 MB. Every job wrote them
+to disk at checkout. The five browser jobs (17 machines on a client change) now leave them out. Only these five: the law
+proves that nothing they run names one of the folders, and that no other job leaves anything out, because the unit,
+engine, accounting and repository checks do read them.

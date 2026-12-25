@@ -1055,6 +1055,25 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
             expect(step['timeout-minutes']).toBe(10);
             delete step['timeout-minutes'];
           }
+      // 2026-12-25: the five browser jobs leave out three folders none of them reads.
+      for (const name of [
+        'build',
+        'css-beats-build',
+        'css-beats-e2e',
+        'css-beats-components',
+        'diamond-playfield-e2e',
+      ]) {
+        const checkout = normalized.jobs[name].steps.find((step: { uses?: string }) =>
+          String(step.uses ?? '').startsWith('actions/checkout@')
+        );
+        expect(checkout.with['sparse-checkout-cone-mode'], name).toBe(false);
+        expect(checkout.with['sparse-checkout'], name).toBe(
+          '/*\n!/docs/evidence/\n!/server/release-evidence/\n!/art-source/\n'
+        );
+        delete checkout.with['sparse-checkout-cone-mode'];
+        delete checkout.with['sparse-checkout'];
+        if (!Object.keys(checkout.with).length) delete checkout.with;
+      }
       const added = Object.keys(normalized.jobs).filter(
         (name) => name === 'build_gate' || name.startsWith('stop_on_')
       );

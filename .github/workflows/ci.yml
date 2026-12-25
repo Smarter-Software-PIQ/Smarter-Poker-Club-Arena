@@ -5030,6 +5030,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5714,6 +5721,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -5934,6 +5948,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -6344,6 +6365,13 @@ jobs:
           fetch-depth: 0
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -6561,6 +6589,14 @@ jobs:
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

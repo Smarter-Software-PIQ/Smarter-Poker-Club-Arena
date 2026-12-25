@@ -13,7 +13,7 @@
  * exactly one machine and none to nobody; the weights only balance; and a
  * change to the deal runs the suite it deals.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -59,6 +59,68 @@ describe('only a case that opens the built client waits for one', () => {
     const input = cssBeatJobInputs(ROOT);
     for (const spec of [...specsOf(built), ...specsOf(components)])
       expect(input(spec), spec).toBe(true);
+  });
+});
+
+describe('a browser job does not write the evidence archives to disk', () => {
+  const FOLDERS = ['docs/evidence', 'server/release-evidence', 'art-source'];
+  const BROWSER = [
+    'build',
+    'css-beats-build',
+    'css-beats-e2e',
+    'css-beats-components',
+    'diamond-playfield-e2e',
+  ];
+
+  it('and no other job leaves anything of them out, because the others may read them', () => {
+    const without = Object.entries<any>(ci.jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some((step: any) =>
+          String(step.with?.['sparse-checkout'] ?? '').includes('!/')
+        )
+      )
+      .map(([name]) => name);
+    expect(without.sort()).toEqual([...BROWSER].sort());
+    for (const name of BROWSER) {
+      const checkout = ci.jobs[name].steps.find((step: any) =>
+        String(step.uses ?? '').startsWith('actions/checkout@')
+      );
+      expect(checkout.with['sparse-checkout'].trim().split('\n'), name).toEqual([
+        '/*',
+        ...FOLDERS.map((folder) => `!/${folder}/`),
+      ]);
+    }
+  });
+
+  it('nothing a browser job runs names one of them', () => {
+    const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
+    const commands = [
+      ...BROWSER.flatMap((name) => ci.jobs[name].steps.map((step: any) => step.run ?? '')),
+      ...Object.entries(scripts)
+        .filter(([name]) => /^(?:build|test:(?:e2e|performance|a11y)|check:stats)/.test(name))
+        .map(([, command]) => command),
+    ].join('\n');
+    const files = new Set(
+      commands.match(/(?:scripts|tests)\/[\w./-]+\.(?:mjs|sh|ts)/g)!.filter((file) => {
+        try {
+          return Boolean(read(file));
+        } catch {
+          return false;
+        }
+      })
+    );
+    expect(files.size).toBeGreaterThan(40);
+    const walk = (dir: string): string[] =>
+      readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`]
+      );
+    for (const dir of ['tests/e2e', 'tests/live-turn', 'tests/push-browser'])
+      for (const file of walk(dir)) if (/\.(?:ts|tsx|mjs)$/.test(file)) files.add(file);
+    const readers = [...files].filter((file) => {
+      const source = read(file);
+      return FOLDERS.some((folder) => source.includes(folder));
+    });
+    expect(readers).toEqual([]);
   });
 });
 
