@@ -53,6 +53,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_promo_job_watch()
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '2s'
 AS $function$
 DECLARE
   v_last timestamptz;
