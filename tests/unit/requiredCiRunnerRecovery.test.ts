@@ -1899,7 +1899,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       accounting_postgres: '36237b6221a814e849226ae223616b1dc59fd1f69051687026adc5b822e4ad62',
       // 2026-12-02 (Wave G): drop duplicate `npx tsc --noEmit` on Shard 2 (`npm run build` compiles
       // the exact same server/tsconfig.json with NODE_OPTIONS=--max-old-space-size=6144).
-      server_shards: '220b5293dc42d8e6aa979de8365a2776be59b2de5b3207d1eb714f69e657af3c',
+      // Moved 2026-12-25: an empty `engine` beside a server change runs the shards.
+      server_shards: 'f0270c5a27eea0669b6a042cf993802507fe38e312e9f67eb098e72d108bbb17',
       // Added 2026-12-24: the engine tests that read files outside server/, in
       // place of the shards when nothing under server/ changed
       // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).

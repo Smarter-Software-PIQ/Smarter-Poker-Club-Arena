@@ -218,6 +218,34 @@ describe('the workflow', () => {
     expect(readersJob.if).toContain("needs.changes.result == 'success'");
   });
 
+  // On 2026-12-25 four alert fixes were refused with no engine test run: main's
+  // workflow read `engine` from a branch whose classifier did not publish it yet.
+  it('a branch whose classifier does not publish engine runs the shards', () => {
+    const runs = (job: any, outputs: Record<string, string>, result = 'success') =>
+      new Function(
+        'needs',
+        'github',
+        'cancelled',
+        `return Boolean(${job.if.replace(/\s+/g, ' ')});`
+      )(
+        { changes: { result, outputs: { engine: '', head_current: 'true', ...outputs } } },
+        { event_name: 'pull_request' },
+        () => false
+      );
+    const both = (outputs: Record<string, string>, result?: string) => [
+      runs(shards, outputs, result),
+      runs(readersJob, outputs, result),
+    ];
+    // [the eight shards, the tests that read the repository]
+    expect(both({ server: 'true' }), 'an older branch').toEqual([true, false]);
+    expect(both({ server: 'false' }), 'an older branch, docs only').toEqual([false, false]);
+    expect(both({ server: 'true', engine: 'true' })).toEqual([true, false]);
+    expect(both({ server: 'true', engine: 'false' })).toEqual([false, true]);
+    expect(both({ server: 'false', engine: 'false' })).toEqual([false, false]);
+    expect(both({ server: '' }, 'failure'), 'an unreadable diff').toEqual([true, false]);
+    expect(both({ server: 'true', head_current: 'false' }), 'superseded').toEqual([false, false]);
+  });
+
   it('runs every database driver the shards run', () => {
     const drivers = script(shards).match(/scripts\/ci\/test-[\w-]+\.py/g) ?? [];
     expect(drivers.length).toBeGreaterThan(5);
