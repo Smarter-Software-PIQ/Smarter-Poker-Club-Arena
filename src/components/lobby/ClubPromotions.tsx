@@ -39,9 +39,9 @@ import { DepositRequestsPanel, PromoResultsPanel, RecentPayouts } from './PromoH
 import PromoDepositSetup from './PromoDepositSetup';
 import {
   campaignIsReady,
+  campaignLeads,
   campaignShows,
   claimWords,
-  isDepositKind,
   phoneWords,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
@@ -297,7 +297,7 @@ export default function ClubPromotions({
   const campaigns = (ready?.campaigns ?? [])
     .filter(campaignShows)
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
-  const lead = campaigns.filter((c) => isDepositKind(c.kind) && c.state !== 'soon');
+  const lead = campaigns.filter(campaignLeads);
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
   const feed = data?.feed ?? {
     status: 'loading' as const,
