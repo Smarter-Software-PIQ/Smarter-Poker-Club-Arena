@@ -1,0 +1,8 @@
+{
+  "branch": "claude/alerts-promo-fee-window-starts-with-its-pool",
+  "feature": "Promo fee reads start with the pool, not with enforcement",
+  "holder": "session_013U37bWmv9d8dpSN7pZBbcM",
+  "claimedAt": "2026-12-25T02:15:45.533Z",
+  "renewedAt": "2026-12-25T02:15:45.533Z",
+  "expiresAt": "2026-12-25T06:15:45.533Z"
+}
