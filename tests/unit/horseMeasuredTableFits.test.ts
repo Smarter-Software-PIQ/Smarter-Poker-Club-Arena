@@ -227,7 +227,8 @@ describe('the fits and the refit proposal', () => {
     // + the recent crowd's river fold by position (rivbluff24)
     // + the rolling recent people prior (holdemfb24)
     // + the All-In-Or-Fold ranges (aof24)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(32);
+    // + the PLO4 river who-continues table by pot size (riverbet31)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(33);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

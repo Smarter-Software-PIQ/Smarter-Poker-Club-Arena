@@ -1,0 +1,88 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaRiverOpeningBetIsPricedOnWhoContinuesByPot",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker riverbet31 2026-12-25, the successor of omahaRiverOpeningBetIsPricedOnWhoContinues (graded once Dec 25: Evidence NOT MET, bars B4 and B14). Root cause of both failures (docs/horse-root-causes.d/the-river-who-continues-price-had-no-pot-size-and-one-table-for-three-games.md): the first table held three games and no pot size. In PLO5 and PLO6 the opponents fold 60 to 80% of river opening bets, so middling-hand bets earn there, and thin cells shrunk to an 85%-PLO4 parent turned them into checks; in PLO4 the fold to a bet over 3/4 pot falls from 63% under 15 bb to 45% at 60 bb and more and the bet's loss grows from -0.35 to -25.7 bb, which one pooled cell could not price. This option: PLO4 CASH ONLY (table and Lightning, high only, one board, no bomb pot; never a tournament; PLO5 and PLO6 decisions are returned as given), heads-up river, nothing to call, the Horse's first river action: a BET that reaches the end of the river opening rules by a hand in the measured middle bands (the exact share of his holdings that beat it in (.10, .85]) is priced on WHO CONTINUES AT THIS POT, from measured outcomes by band, size class, pot class (the pot at the decision in big blinds: under 15, 15 to under 30, 30 to under 60, 60 and more) and position (HorseOmahaRiverWhoContinuesByPotTables.json), his fold = the cell's moved by his own public river record shrunk hard (k 3,000). A value bet is never changed; otherwise the bet stands only when it beats the check by more than the errors of those cells and of his fold, else it becomes the check. Strong hands (share <= .10) and very weak hands (> .85, the true bluffs) are never touched. It stands down when the first option is on (one owner). It never makes a bet, a raise, a call or a fold; no hand category, no fixed frequency, no random draw, no account, name or person/Horse label. Default off (read === true).",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "omaha_river_bet_priced_by_pot_checked",
+        "consumer": "HorseLogic.decidePostflop wager rules (omahaRiverWhoContinuesByPotRule, omahaRiverOpeningBetIsPricedOnWhoContinuesByPot)",
+        "note": "default-off omahaRiverOpeningBetIsPricedOnWhoContinuesByPot: a PLO4 heads-up river opening bet by a middling hand did not beat the check on who continues at this pot size (measured outcomes, errors included) and became the check",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_river_bet_priced_by_pot_checked"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "no range model: who continues is measured, at this pot size. The Horse's share of the final pot when its PLO4 river opening bet was answered (w), the share of such bets folded to (f0), the part of the pot a folded-to bet returned (fw) and the part of the pot a check returned (v), by band of q (the exact share of his holdings that beat the hand, card removal exact), size class, the pot at the decision in big blinds (under 15, 15 to under 30, 30 to under 60, 60 and more) and position (HorseOmahaRiverWhoContinuesByPotTables.json; PLO4 hands only; public actions and outcomes, the betting Horse's own cards only to band its own decision, every opponent with no label)",
+    "equity": "w' = the measured share against the hands that continue, moved for HIS fold: W = w (1 - f0) hands continue and lose, Bf = max(0, (1 - c) - (1 - f0)(1 - w)) folded hands were better; a player who folds more folds W first, one who folds less continues with Bf first (omahaRiverWhoContinuesShare, HorseOmahaRiverWhoContinues.ts; the cells are HorseOmahaRiverWhoContinuesByPot.ts)",
+    "realization": "river showdown (no later street, no realization factor); the check's value is the measured chips a check returned in that position at that pot size, bets after the check included",
+    "price": "gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P against a margin = the root sum of squares of the gain's move over one standard error of w, v and f; f = the pot-class cell's fold moved by his own lifetime river record shrunk at k = 3,000 answers; a value bet (w' > 0.5) is never changed; the bet becomes the check only when gain <= margin; PLO5 and PLO6 decisions are never priced"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_river_bet_priced_by_pot_checked": {
+      "kind": "priced",
+      "range": "no range model: who continues is measured, at this pot size. The Horse's share of the final pot when its PLO4 river opening bet was answered (w), the share of such bets folded to (f0), the part of the pot a folded-to bet returned (fw) and the part of the pot a check returned (v), by band of q (the exact share of his holdings that beat the hand, card removal exact), size class, the pot at the decision in big blinds (under 15, 15 to under 30, 30 to under 60, 60 and more) and position (HorseOmahaRiverWhoContinuesByPotTables.json; PLO4 hands only; public actions and outcomes, the betting Horse's own cards only to band its own decision, every opponent with no label)",
+      "equity": "w' = the measured share against the hands that continue, moved for HIS fold: W = w (1 - f0) hands continue and lose, Bf = max(0, (1 - c) - (1 - f0)(1 - w)) folded hands were better; a player who folds more folds W first, one who folds less continues with Bf first (omahaRiverWhoContinuesShare, HorseOmahaRiverWhoContinues.ts; the cells are HorseOmahaRiverWhoContinuesByPot.ts)",
+      "realization": "river showdown (no later street, no realization factor); the check's value is the measured chips a check returned in that position at that pot size, bets after the check included",
+      "price": "gain = f fw P + (1 - f)(w' (P + 2B) - B) - v P against a margin = the root sum of squares of the gain's move over one standard error of w, v and f; f = the pot-class cell's fold moved by his own lifetime river record shrunk at k = 3,000 answers; a value bet (w' > 0.5) is never changed; the bet becomes the check only when gain <= margin; PLO5 and PLO6 decisions are never priced"
+    }
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "the PLO4 cash heads-up river opening bet of a middling hand priced on who continues at this pot size (measured outcomes of such bets and of the check by pot class; a bet becomes the check only when it does not beat it beyond the errors; PLO5 and PLO6 never; default OFF)"
+  },
+  "costLaw": "engine/anOmahaRiverOpeningBetIsPricedOnWhoContinuesByPot.law.test.ts",
+  "shadowStage": {
+    "games": [4],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_river_bet_priced_by_pot_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_river_opening_bet_is_priced_on_who_continues_by_pot",
+      "variants": ["plo4"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaRiverBluffIsPricedOnBlockers": true,
+        "omahaRiverBluffIsPricedOnPeopleFolds": true,
+        "omahaRiverBluffIsPricedOnRangeAdvantage": true,
+        "omahaRiverOpeningBetIsPricedOnWhoContinuesByPot": true
+      },
+      "b": {
+        "omahaRiverBluffIsPricedOnBlockers": true,
+        "omahaRiverBluffIsPricedOnPeopleFolds": true,
+        "omahaRiverBluffIsPricedOnRangeAdvantage": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaRiverWhoContinuesByPot.ts": "the default-off PLO4 river opening bet priced on who continues at this pot size (PLO lead-26 riverbet31, 2026-12-25, omahaRiverOpeningBetIsPricedOnWhoContinuesByPot): a heads-up PLO4 cash river bet by a middling hand becomes the check when measured outcomes at this pot class, errors included, do not say it beats the check; PLO5 and PLO6 decisions are returned as given; pure, no clock, no random draw; off it is never called past its first line",
+    "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": "the rolling PLO4 outcome table by pot class behind HorseOmahaRiverWhoContinuesByPot.ts (server/scripts/omaha-river-who-continues-by-pot-fit.ts, run by scripts/ops/horse-measured-table-refit.mjs --table omaha-river-who-continues-by-pot)"
+  },
+  "measuredTables": {
+    "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+      "options": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"],
+      "whose": "pooled",
+      "measures": "heads-up PLO4 cash river opening decisions of Horses by the pot at the decision in big blinds: the share of the final pot a bet returned when answered, the share of bets folded to, the part of the pot a folded-to bet and a check returned, by band of the bettor's hand (the exact share of holdings that beat it), size class, pot class and position; and the fold share to such bets by record size class and by pot class (public actions and outcomes; every opponent, no label; no PLO5 or PLO6 hand)",
+      "fitWindow": {
+        "from": "2026-12-11",
+        "to": "2026-12-25",
+        "recorded": "the table's fitWindow (2026-12-11 06:00Z .. 2026-12-25 06:00Z); declared in the option's bars before the fit and before any option code; a rolling two weeks"
+      },
+      "horseShare": 0.99,
+      "horseShareRecorded": "lane record riverbet31 (the recorded PLO4 heads-up river opening bets of Dec 15-24 in the first option's design, held-out and grade replays): 15301 of 15455 were answered by a Horse; the bettors are Horses by construction",
+      "playChangedBy": ["^(omaha|plo)"],
+      "fit": "omaha-river-who-continues-by-pot"
+    }
+  }
+}
