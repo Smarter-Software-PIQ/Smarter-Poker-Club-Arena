@@ -78,6 +78,20 @@ export async function ensureAcceptedTerms(page: Page): Promise<boolean> {
 
   const request = response.request().postDataJSON();
   const receipt = await response.json();
+  // The served client asked for, and was granted, terms newer or older than the
+  // ones these checks were built with: another release is being served. That is
+  // not a refused player. The marker counts as a non-verdict only where the
+  // release window separately proves a forward publish; otherwise it stays red.
+  if (
+    receipt?.success === true &&
+    typeof request?.termsRevision === 'string' &&
+    receipt.termsRevision === request.termsRevision &&
+    request.termsRevision !== TERMS_REVISION
+  ) {
+    throw new Error(
+      `PRODUCTION_ADVANCED_DURING_PROOF: production serves terms ${request.termsRevision}; these checks were built with ${TERMS_REVISION}.`
+    );
+  }
   if (
     request?.termsRevision !== TERMS_REVISION ||
     receipt?.success !== true ||
