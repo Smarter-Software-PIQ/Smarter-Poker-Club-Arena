@@ -4211,22 +4211,32 @@ export class LightningHandHost {
           }
         : record;
     });
+    const request = {
+      handId: this.handId,
+      requestId,
+      hostTableId: this.hostTableId,
+      results,
+      rake,
+      bbj,
+      handRow,
+    };
+    // A HAND THAT CANNOT SETTLE KEEPS ITS RESULT (2026-12-25, LightningUnsettledHand): said on every way out
+    // of here but the settled one, before the instance is voided, and never awaited.
+    const keep = (outcome: string) => {
+      void this.deps.backend.keepUnsettled?.(request, outcome).catch(() => undefined);
+    };
+    let lastReason = 'unknown';
     for (let attempt = 1; attempt <= SETTLE_ATTEMPTS; attempt++) {
       const lease = this.deps.leaseFor(this.hostTableId);
       if (!lease) {
+        keep('host_lease_lost_before_settlement');
         this.state = 'dealing';
         return void (await this.abandon('host_lease_lost_before_settlement'));
       }
       const out = await this.deps.backend.settle({
-        handId: this.handId,
-        requestId,
-        hostTableId: this.hostTableId,
+        ...request,
         leaseInstance: lease.instance,
         leaseGeneration: lease.generation,
-        results,
-        rake,
-        bbj,
-        handRow,
       });
       if (out.ok) {
         this.state = 'complete';
@@ -4394,6 +4404,7 @@ export class LightningHandHost {
       if (out.reason === 'cluster_frozen') {
         // The Cluster was ALREADY frozen (by another hand's settlement): this
         // one moved nothing. Void the instance, and make sure the worker stops.
+        keep('cluster_frozen');
         this.state = 'dealing';
         await this.abandon('cluster_frozen');
         this.deps.onClusterFrozen?.(this.clusterId);
@@ -4402,6 +4413,7 @@ export class LightningHandHost {
       if (out.frozen) {
         // A conservation disagreement: the database FROZE the Cluster. Terminal:
         // never retried, never abandoned; the worker for the Cluster stops.
+        keep(`froze_the_cluster:${out.reason}`);
         this.state = 'frozen';
         this.metrics.recordHand('frozen');
         this.logger.error(
@@ -4413,13 +4425,16 @@ export class LightningHandHost {
       }
       if (!out.transport) {
         // A definite refusal moved nothing: void the instance.
+        keep(`settlement_refused:${out.reason}`);
         this.state = 'dealing';
         return void (await this.abandon(`settlement_refused:${out.reason}`));
       }
+      lastReason = out.reason;
       if (attempt < SETTLE_ATTEMPTS) await this.sleep(250 * attempt);
     }
     // UNKNOWN: it may have committed. Never abandon and never settle again
     // under another id; the reaper voids the instance only if it did not.
+    keep(`settlement_unknown:${lastReason}`);
     this.state = 'settlement_unknown';
     this.metrics.recordHand('settlement_unknown');
     this.logger.error(

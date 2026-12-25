@@ -1,0 +1,30 @@
+name: A hand that could not settle keeps its result
+# A finished Lightning hand whose settlement was refused keeps its result
+# behind row security, and a voided one says it is owed.
+# scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py proves it by
+# execution on a throwaway PostgreSQL 17, only when it or its migration changes.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py'
+      - 'supabase/migrations/20261225163623_a_hand_that_could_not_settle_keeps_its_result.sql'
+      - '.github/workflows/a-hand-that-could-not-settle-keeps-its-result.yml'
+concurrency:
+  group: a-hand-that-could-not-settle-keeps-its-result-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: Prove the record, its privacy and the alert
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
