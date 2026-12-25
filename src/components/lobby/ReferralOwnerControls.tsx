@@ -33,6 +33,7 @@ const OFFER_NAMES: Record<string, string> = {
   rakeback: 'Weekly Rakeback',
   achievements: 'Achievements',
   leaderboards: 'Leaderboards',
+  micro_task: 'Micro Tasks',
 };
 const chips = (n: number) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const draftOf = (v: OwnerView): ReferralSettingsDraft => ({
