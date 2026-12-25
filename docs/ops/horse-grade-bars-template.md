@@ -16,7 +16,9 @@ What the check reads. Four kinds of line, anywhere in the file. Everything else 
 - `- Bar <id> (<kind>): <the bar>`: every bar, with its kind: `value` (a mean and its standard error, "mean - k SE > threshold"), `count`, `identity` (0 differences), `no-harm`, `report` (printed, no bar).
 - `- Power: bar <id>; effect <e>; se-per-day <s>; days <n>; k <k>; [threshold <t>;] chance <c>; from <where e and s were measured>`: one for every `value` bar. `effect` is the true mean a RIGHT option has, measured on development hands the grade will never read; `se-per-day` is one day's standard error of the bar's own quantity on such hands; `chance` is pasted from the tool.
 
-What the check flags: a `value` bar with no Power line; a chance under 0.90 at the planned window (with the days it needs); a stated chance that is not what the arithmetic gives; a Power line planned on another window than the file's; no Window or no Minimum line; an effect or standard error with no stated source. A file it cannot read is "NOT CHECKED", never clean.
+- `- Hidable: bar <id>; hide <bb>; from <the known ground it was measured on>; checked by scripts/ops/horse-hidable-bias.py on a MET`: one for every `value` bar. `hide` is the largest error the bar's instrument can carry unseen: 0 when both actions are realised chips or exact on known cards; for one estimated line, |predicted minus realised| + 2 standard errors where that line really was played, in the same game, street and hand class; for two, |the difference of their errors| + 2 x the root of the summed squares.
+
+What the check flags: a `value` bar with no Hidable line, one that does not name the check, or a planned effect that does not exceed what the instrument can hide; a `value` bar with no Power line; a chance under 0.90 at the planned window (with the days it needs); a stated chance that is not what the arithmetic gives; a Power line planned on another window than the file's; no Window or no Minimum line; an effect or standard error with no stated source. A file it cannot read is "NOT CHECKED", never clean.
 
 How to fill a Power line. Measure the bar's quantity day by day on development hands (the pinned build, hands before the window), take the mean of the daily standard errors, and state the effect a right option is expected to show (not the best day). Then, with the planned window:
 
@@ -26,6 +28,14 @@ B5: at 1 day (SE 0.240) it passes a true +0.7 with chance 0.820 (under 0.9: 2 da
 $ node scripts/ops/horse-grade-bar-power.mjs --bar B5 --effect 0.70 --se-per-day 0.24 --days 3 --floor 0.9
 B5: at 3 days (SE 0.139) it passes a true +0.7 with chance 0.999
 ```
+
+After the grade. A MET is not enough when its instrument estimated a line that was not played. The job writes `hidable-input.json` beside its verdict (every valued decision with its game, street, change, hand class and which lines were estimated; the known ground of those lines), and the lead runs, before any review:
+
+```
+python3 scripts/ops/horse-hidable-bias.py check <job folder>     # exit 0 only for a MET that is SHOWN; it reads finished grades only
+```
+
+SHOWN: the effect exceeds what the instrument can hide and is above 0 by more than 2 standard errors. Not shown, or no `hidable-input.json`: watch-only at most. A class with fewer than 30 rows of known ground of its own is never judged on a wider pool: on 2026-12-25 a pool that was 78% strong hands hid a 13.7 bb error on weak ones. `python3 scripts/ops/horse-hidable-bias.py cites <lane folder>` lists the new jobs that do not name the check. Exits and the input format are in the head of the script.
 
 Choose the window from the weakest bar, state the minimum counts that window is expected to give (a count far under the expected one means a day was thin: the job waits a day rather than grade on it), and paste the tool's line under the Power line it justifies. For a threshold other than 0, pass the tool `effect minus threshold`.
 
@@ -58,6 +68,10 @@ Written <date> Chicago, BEFORE any option code and before any hand of the window
   B3a: at 3 days (SE 0.029) it passes a true +0.88 with chance 1.000
 - Power: bar B5; effect 0.70; se-per-day 0.24; days 3; k 2; chance 0.999; from succ27/b/an3.txt (Dec 16 to Dec 22, 19,014 calls: seven-day mean +0.751, daily standard errors 0.19 to 0.27)
   B5: at 3 days (SE 0.139) it passes a true +0.7 with chance 0.999
+
+## What the instrument can hide
+- Hidable: bar B3a; hide 0.31; from the really played calls of Dec 16 to Dec 22 (priced minus realised, by band, the worst band); checked by scripts/ops/horse-hidable-bias.py on a MET
+- Hidable: bar B5; hide 0; from nothing estimated (realised chips on both sides); checked by scripts/ops/horse-hidable-bias.py on a MET
 ```
 
 ## What the check does not do
