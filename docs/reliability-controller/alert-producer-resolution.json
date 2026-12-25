@@ -38,6 +38,10 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs (heads-up-rematch-certification.yml resolved verdict)"
     },
+    "club-arena.ledger-anchor": {
+      "kind": "twin-event",
+      "via": "scripts/ci/ledger-anchor-alert.mjs clean verdict (schema-manifest-refresh.yml anchor-ledger-days job)"
+    },
     "club-arena.migration-merge-window": {
       "kind": "twin-event",
       "via": "scripts/ci/migration-merge-window.mjs resolved verdict when window clears"
