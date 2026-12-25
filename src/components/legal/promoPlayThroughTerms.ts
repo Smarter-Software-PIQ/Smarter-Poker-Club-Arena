@@ -1,6 +1,6 @@
 /** Shared by the actual pre-play agreement, published terms and senders. */
 export const PROMO_PLAY_THROUGH_SENDER_TERMS =
-  'Promo Chips Unlock In Four Equal Parts As Qualifying Fees Are Paid. The Total Is Four Times The Promo Chips Received, And Each Quarter Of That Total Paid Unlocks A Quarter Of The Promo, Oldest Promo First. Winnings From Promo Chips Unlock Once Four Times All Open Promo Chips Plus Twice Those Winnings Is Paid In Qualifying Fees. Your Own Chips, Deposits And Rakeback Need No Fees To Unlock.';
+  'Promo Chips Unlock In Equal Steps As Qualifying Fees Are Paid. The Total Is Four Times The Promo Chips Received. A Promo Of 5 Chips Or More Unlocks 5% Each Time 5% Of That Total Is Paid, And A Smaller Promo A Quarter Each Time A Quarter Is Paid, Oldest Promo First. Winnings From Promo Chips Unlock Once Four Times All Open Promo Chips Plus Twice Those Winnings Is Paid In Qualifying Fees. Your Own Chips, Deposits And Rakeback Need No Fees To Unlock.';
 
 export const PROMO_PLAY_THROUGH_TERMS =
   PROMO_PLAY_THROUGH_SENDER_TERMS +
